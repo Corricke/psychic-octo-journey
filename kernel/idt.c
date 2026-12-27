@@ -81,6 +81,7 @@ static void dispatch(struct regs *r)
             kprintf("\n%s in '%s' (pid %d) at %p -- killed\n",
                     exception_names[r->int_no], task_current()->name,
                     task_current()->pid, r->eip);
+            task_current()->killed = KILL_FAULT;
             task_exit(-1);      /* does not return */
         }
         uint32_t cr2;

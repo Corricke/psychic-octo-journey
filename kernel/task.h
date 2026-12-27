@@ -32,6 +32,7 @@ enum task_kill {
     NOT_KILLED = 0,
     KILL_USER,                  /* Ctrl-C or the kill command */
     KILL_PIPE,                  /* wrote to a pipe that nobody reads */
+    KILL_FAULT,                 /* did something the CPU didn't allow */
 };
 
 struct task {

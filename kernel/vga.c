@@ -179,7 +179,7 @@ void vga_putc(char c)
         }
         break;
     case '\t':
-        cur_col = (cur_col + 8) & ~7;
+        cur_col = clamp((cur_col + 8) & ~7, VGA_COLS);
         break;
     default:
         if (cur_col >= VGA_COLS) {

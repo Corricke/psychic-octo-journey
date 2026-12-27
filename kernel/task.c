@@ -239,8 +239,13 @@ void task_exit(int code)
     for (int i = 0; i < TASK_FDS; i++) {
         struct file *f = t->fds[i];
         t->fds[i] = 0;
-        if (f)
-            file_close(f);
+        if (!f)
+            continue;
+        /* What a stopped program was writing is incomplete. Its standard
+         * output is still worth having, though. */
+        if (t->killed && i > 2)
+            file_discard(f);
+        file_close(f);
     }
     console_release(t->pid);
 

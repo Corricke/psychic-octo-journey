@@ -11,6 +11,8 @@ KERNEL_LBA     equ 1            ; kernel starts in the sector after us
 KERNEL_CHUNKS  equ KERNEL_SECTORS / 64  ; set by the Makefile
 %if KERNEL_SECTORS % 64
 %error KERNEL_SECTORS must be a multiple of 64
+%elif KERNEL_SECTORS > 896
+%error the kernel would be loaded over the stack at 0x90000
 %endif
 KERNEL_SEG     equ 0x1000       ; physical 0x10000
 E820_COUNT     equ 0x0500       ; u32 entry count

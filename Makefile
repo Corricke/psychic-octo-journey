@@ -40,7 +40,8 @@ TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 
 .PHONY: all disk run run-vga test clean
 .DELETE_ON_ERROR:
-.SECONDARY:
+# Keep these; make would delete them as intermediate files.
+.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT)
 
 all: os.img
 

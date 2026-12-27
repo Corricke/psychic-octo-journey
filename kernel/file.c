@@ -26,7 +26,7 @@ struct file {
     uint32_t size;                      /* valid bytes in buf */
     uint32_t cap;                       /* allocated bytes in buf */
     uint32_t pos;                       /* read cursor */
-    int failed;                         /* a write was refused */
+    const char *no_save;                /* why not to save it, or 0 */
     char path[PATH_MAX];
 };
 
@@ -126,9 +126,9 @@ int file_close(struct file *f)
 
     int rc = 0;
     struct pipe *p = f->pipe;
-    if (f->type == F_WRITE && f->failed) {
+    if (f->type == F_WRITE && f->no_save) {
         /* Better the old file than the first part of the new one. */
-        kprintf("%s not saved: too big\n", f->path);
+        kprintf("%s not saved: %s\n", f->path, f->no_save);
         rc = -1;
     } else if (f->type == F_WRITE) {
         rc = fat_write_file(f->path, f->buf, f->size);
@@ -145,6 +145,11 @@ int file_close(struct file *f)
     kfree(f->buf);
     kfree(f);
     return rc;
+}
+
+void file_discard(struct file *f)
+{
+    f->no_save = "program stopped";
 }
 
 /* Sleep until the pipe changes. -1 if the task was killed meanwhile. */
@@ -248,8 +253,8 @@ int file_write(struct file *f, const void *src, uint32_t n)
     case F_PIPE_WR:
         return pipe_write(f->pipe, src, n);
     case F_WRITE:
-        if (f->failed || file_grow(f, n) < 0) {
-            f->failed = 1;
+        if (f->no_save || file_grow(f, n) < 0) {
+            f->no_save = "too big";
             return -1;
         }
         memcpy(f->buf + f->size, src, n);

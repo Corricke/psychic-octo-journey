@@ -317,19 +317,22 @@ static int dir_next_file(struct dir_iter *it, struct dirent *d,
 
 static void format_name(const uint8_t *raw, char *out)
 {
-    int n = 0;
-    for (int i = 0; i < 8 && raw[i] != ' '; i++)
-        out[n++] = (char)raw[i];
-    if (raw[8] != ' ') {
+    int n = 8, ext = 3;         /* lengths without the padding */
+    while (n > 0 && raw[n - 1] == ' ')
+        n--;
+    while (ext > 0 && raw[8 + ext - 1] == ' ')
+        ext--;
+    memcpy(out, raw, (uint32_t)n);
+    if (ext) {
         out[n++] = '.';
-        for (int i = 8; i < 11 && raw[i] != ' '; i++)
-            out[n++] = (char)raw[i];
+        memcpy(out + n, raw + 8, (uint32_t)ext);
+        n += ext;
     }
     out[n] = '\0';
 }
 
 /* Convert one path component (length len) to padded 8.3 form. -1 if it
- * isn't a name FAT allows. */
+ * doesn't have that form. */
 static int to_83(const char *name, int len, uint8_t *out)
 {
     memset(out, ' ', 11);
@@ -348,11 +351,28 @@ static int to_83(const char *name, int len, uint8_t *out)
             end = 11;
             continue;
         }
-        if (n == end || c <= ' ' || c > '~' || strchr("\"*+,:;<=>?[\\]|", c))
+        if (n == end)
             return -1;
         out[n++] = (uint8_t)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
     }
     return n ? 0 : -1;
+}
+
+/* May a new file have this name? Existing ones from other systems can be
+ * odder than this, and still have to be found. */
+static int name_ok(const uint8_t *name83)
+{
+    int padding = 0;
+    for (int i = 0; i < 11; i++) {
+        uint8_t c = name83[i];
+        if (i == 8)
+            padding = 0;
+        if (c < ' ' || c > '~' || strchr("\"*+,:;<=>?[\\]|", c) ||
+            (padding && c != ' '))
+            return 0;
+        padding = c == ' ';
+    }
+    return 1;
 }
 
 /* Look up one 8.3 name in a directory. Returns 1 if found, 0 if not, -1
@@ -558,10 +578,12 @@ static int dir_free_slot(uint16_t dir_cluster, struct loc *where)
     uint16_t c = cluster_alloc();
     if (!c)
         return -1;
-    if (cluster_zero(c) < 0 || fat_set(it.cluster, c) < 0) {
+    if (cluster_zero(c) < 0) {
         chain_free(c);
         return -1;
     }
+    if (fat_set(it.cluster, c) < 0)
+        return -1;              /* may be linked in one FAT: don't free */
     where->lba = cluster_lba(c);
     where->off = 0;
     return 0;
@@ -618,8 +640,12 @@ static int find_target(const char *path, struct dirent *parent,
         return -1;
     }
     int exists = dir_find(parent->cluster_lo, name83, d, where);
-    if (exists < 0)
+    if (exists < 0) {
         console_puts("read error\n");
+    } else if (!exists && !name_ok(name83)) {
+        kprintf("bad path: %s\n", path);
+        return -1;
+    }
     return exists;
 }
 
@@ -780,6 +806,7 @@ int fat_mkdir(const char *path)
     d.cluster_lo = c;
     if (loc_update(&where, &d) == 0)
         return 0;
+    c = 0;                      /* the entry may be on the disk: don't free */
 
 fail:
     chain_free(c);

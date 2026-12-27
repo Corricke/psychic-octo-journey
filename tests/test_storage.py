@@ -111,6 +111,34 @@ def test_names_and_paths(image):
         check(v)
 
 
+def test_names_only_other_systems_make(image):
+    def setup(v):
+        v.put("/ODD.TXT", b"odd\n")
+        v.poke(dirent_offset(v, b"ODD     TXT"), b"O D+D   T X")
+
+    with VM(image, setup=setup) as v:
+        assert "O D+D.T X  4 bytes" in v.cmd("ls")
+        assert v.cmd("cat 'o d+d.t x'") == "odd\n"
+        assert v.cmd("rm 'o d+d.t x'") == ""
+        assert "bad path" in v.cmd("echo x > 'o d.txt'")
+        check(v)
+
+
+def test_stopped_programs_leave_old_files_alone(image):
+    with VM(image) as v:
+        for how in ("k", "f"):              # killed by Ctrl-C, or crashed
+            v.cmd("write keep.txt precious")
+            v.send(f"test/half.elf {how} > out.txt\r")
+            if how == "k":
+                v.expect("half written")
+                v.send("\x03")
+            v.expect("/KEEP.TXT not saved".lower())
+            v.expect("octo:/> ")
+            assert v.cmd("cat keep.txt") == "precious\n"
+            assert v.cmd("cat out.txt") == "output so far\n"
+        check(v)
+
+
 def test_very_deep_directories(image):
     with VM(image) as v:
         for _ in range(14):                 # 14 * 9 = 126 characters
