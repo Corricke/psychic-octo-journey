@@ -7,8 +7,9 @@
 #include "file.h"
 #include "string.h"
 #include "console.h"
+#include "io.h"
 
-#define KSTACK_SIZE 4096
+#define KSTACK_SIZE 8192
 
 extern void ctx_switch(uint32_t *old_esp, uint32_t new_esp);
 extern void user_entry(void);
@@ -48,7 +49,8 @@ struct task *task_table(void)
 }
 
 int task_spawn_user(const char *name, const void *image, uint32_t size,
-                    const char *args)
+                    const char *args, struct file *in, struct file *out,
+                    int job)
 {
     int slot = -1;
     for (int i = 0; i < MAX_TASKS; i++) {
@@ -67,8 +69,8 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
         console_puts("out of memory\n");
         return -1;
     }
-    uint32_t entry;
-    if (elf_load(pgdir, image, size, &entry) < 0) {
+    uint32_t entry, end;
+    if (elf_load(pgdir, image, size, &entry, &end) < 0) {
         paging_destroy_user(pgdir);
         console_puts("not a valid executable\n");
         return -1;
@@ -106,8 +108,12 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
     t->cr3 = pgdir;
     t->pgdir = pgdir;
     t->kstack = kstack;
+    t->brk = (end + 15) & ~15u;
     t->pid = next_pid++;
-    t->exit_code = 0;
+    t->job = job ? job : t->pid;
+    t->fds[0] = file_ref(in);
+    t->fds[1] = file_ref(out);
+    t->fds[2] = file_ref(file_console());
     int n = 0;
     while (name[n] && n < 15) {
         t->name[n] = name[n];
@@ -115,7 +121,7 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
     }
     t->name[n] = '\0';
     n = 0;
-    while (args[n] && n < 63) {
+    while (args[n] && n < TASK_ARGS - 1) {
         t->args[n] = args[n];
         n++;
     }
@@ -128,7 +134,6 @@ void task_reap(struct task *t)
 {
     if (t->state != TASK_ZOMBIE)
         return;
-    file_close_all(t->pid);     /* flush anything left open */
     if (t->pgdir)
         paging_destroy_user(t->pgdir);
     if (t->kstack)
@@ -168,13 +173,16 @@ void schedule(void)
     ctx_switch(&prev->esp, to->esp);
 }
 
-void task_sleep(const volatile void *chan)
+int task_sleep(const volatile void *chan)
 {
     struct task *t = &tasks[current];
+    if (t->killed)
+        return -1;
     t->chan = chan;
     t->state = TASK_BLOCKED;
     schedule();
     t->chan = 0;
+    return t->killed ? -1 : 0;
 }
 
 void task_wakeup(const volatile void *chan)
@@ -186,9 +194,46 @@ void task_wakeup(const volatile void *chan)
         }
 }
 
+void task_kill(struct task *t, enum task_kill why)
+{
+    if (!t->pgdir || t->state == TASK_FREE || t->state == TASK_ZOMBIE)
+        return;                 /* never the shell */
+    t->killed = why;
+    if (t->state == TASK_BLOCKED)
+        t->state = TASK_READY;
+    task_resched = 1;
+}
+
+void task_kill_job(int job)
+{
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].job == job)
+            task_kill(&tasks[i], KILL_USER);
+}
+
+void task_wait(struct task *t)
+{
+    uint32_t flags = irq_save();
+    while (t->state != TASK_ZOMBIE)
+        task_sleep(t);
+    irq_restore(flags);
+}
+
 void task_exit(int code)
 {
     struct task *t = &tasks[current];
+
+    /* Close files here, not in task_reap: whoever is at the other end of
+     * a pipe has to notice right away. */
+    __asm__ volatile ("sti");
+    for (int i = 0; i < TASK_FDS; i++) {
+        struct file *f = t->fds[i];
+        t->fds[i] = 0;
+        if (f)
+            file_close(f);
+    }
+    console_release(t->pid);
+
     __asm__ volatile ("cli");
     t->exit_code = code;
     t->state = TASK_ZOMBIE;

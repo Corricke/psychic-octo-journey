@@ -11,6 +11,9 @@
 #define USER_STACK_TOP 0x40400000u
 #define USER_STACK_PAGES 4
 #define USER_IMAGE_MAX (0x400000u - USER_STACK_PAGES * PAGE_SIZE)
+/* The heap stops one unmapped page short of the stack, so that running
+ * off the end of the stack is a fault and not silent corruption. */
+#define USER_HEAP_TOP  (USER_BASE + USER_IMAGE_MAX - PAGE_SIZE)
 
 #define PTE_P  0x001
 #define PTE_W  0x002
@@ -19,6 +22,8 @@
 
 void paging_init(void);
 uint32_t kernel_pgdir(void);
+/* Is [addr, addr + len) inside the kernel's identity mapping? */
+int paging_kernel_ok(uint32_t addr, uint32_t len);
 
 /* Create an empty user address space (stack pages mapped); 0 on failure. */
 uint32_t paging_new_user(void);

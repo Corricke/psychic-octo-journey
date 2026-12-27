@@ -29,23 +29,69 @@ static int user_strnlen(uint32_t ptr, uint32_t max)
     return (int)max;
 }
 
-/* fd 0: console. Blocks for the first byte, then drains what's pending. */
-static int read_console(char *buf, uint32_t len)
+static struct file *fd_get(uint32_t fd)
 {
-    if (len == 0)
-        return 0;
-    uint32_t got = 0;
-    buf[got++] = console_getc();
-    int c;
-    while (got < len && (c = console_trygetc()) >= 0)
-        buf[got++] = (char)c;
-    return (int)got;
+    return fd < TASK_FDS ? task_current()->fds[fd] : 0;
+}
+
+static int sys_open(uint32_t path, int mode)
+{
+    struct task *t = task_current();
+    int len = user_strnlen(path, PATH_ARG_MAX + 1);
+    if (len <= 0 || len > PATH_ARG_MAX)
+        return -1;
+    for (int fd = 0; fd < TASK_FDS; fd++) {
+        if (!t->fds[fd]) {
+            t->fds[fd] = file_open((const char *)path, mode);
+            return t->fds[fd] ? fd : -1;
+        }
+    }
+    return -1;
+}
+
+static int sys_close(uint32_t fd)
+{
+    struct file *f = fd_get(fd);
+    if (!f)
+        return -1;
+    task_current()->fds[fd] = 0;
+    return file_close(f);
+}
+
+/* One key from the console, or one byte of whatever stdin is. */
+static int sys_getc(void)
+{
+    struct file *f = fd_get(0);
+    if (!f)
+        return -1;
+    if (file_is_console(f))
+        return console_getc();
+    uint8_t c;
+    return file_read(f, &c, 1) == 1 ? c : -1;
+}
+
+static int write_out(const void *src, uint32_t n)
+{
+    struct file *f = fd_get(1);
+    return f ? file_write(f, src, n) : -1;
+}
+
+/* Grow the heap by n bytes; returns where the new memory starts. */
+static int sys_sbrk(uint32_t n)
+{
+    struct task *t = task_current();
+    uint32_t old = t->brk;
+    if (n > USER_HEAP_TOP || old > USER_HEAP_TOP - n)
+        return -1;
+    for (uint32_t va = old & ~(PAGE_SIZE - 1); va < old + n; va += PAGE_SIZE)
+        if (!paging_user_page(t->pgdir, va))
+            return -1;
+    t->brk = old + n;
+    return (int)old;
 }
 
 int syscall_dispatch(struct regs *r)
 {
-    int pid = task_current()->pid;
-
     /* The gate arrives with interrupts off. Turn them on so that serial
      * input isn't lost during long disk operations. */
     __asm__ volatile ("sti");
@@ -54,19 +100,17 @@ int syscall_dispatch(struct regs *r)
     case SYS_EXIT:
         task_exit((int)r->ebx);     /* does not return */
         return 0;
-    case SYS_PUTC:
-        console_putc((char)r->ebx);
-        return 0;
+    case SYS_PUTC: {
+        char c = (char)r->ebx;
+        return write_out(&c, 1) == 1 ? 0 : -1;
+    }
     case SYS_GETC:
-        return console_getc();
+        return sys_getc();
     case SYS_PUTS: {
-        const char *s = (const char *)r->ebx;
         int len = user_strnlen(r->ebx, 4096);
         if (len < 0)
             return -1;
-        for (int i = 0; i < len; i++)
-            console_putc(s[i]);
-        return 0;
+        return write_out((const void *)r->ebx, (uint32_t)len) == len ? 0 : -1;
     }
     case SYS_TICKS:
         return (int)timer_ticks();
@@ -74,33 +118,21 @@ int syscall_dispatch(struct regs *r)
         __asm__ volatile ("cli");
         schedule();
         return 0;
-    case SYS_OPEN: {
-        int len = user_strnlen(r->ebx, PATH_ARG_MAX + 1);
-        if (len < 0 || len > PATH_ARG_MAX)
-            return -1;
-        return file_open(pid, (const char *)r->ebx, (int)r->ecx);
-    }
+    case SYS_OPEN:
+        return sys_open(r->ebx, (int)r->ecx);
     case SYS_CLOSE:
-        return file_close(pid, (int)r->ebx);
+        return sys_close(r->ebx);
     case SYS_READ: {
-        if (!user_range(r->ecx, r->edx))
+        struct file *f = fd_get(r->ebx);
+        if (!f || !user_range(r->ecx, r->edx))
             return -1;
-        int fd = (int)r->ebx;
-        if (fd == 0)
-            return read_console((char *)r->ecx, r->edx);
-        return file_read(pid, fd, (void *)r->ecx, r->edx);
+        return file_read(f, (void *)r->ecx, r->edx);
     }
     case SYS_WRITE: {
-        if (!user_range(r->ecx, r->edx))
+        struct file *f = fd_get(r->ebx);
+        if (!f || !user_range(r->ecx, r->edx))
             return -1;
-        int fd = (int)r->ebx;
-        if (fd == 1 || fd == 2) {
-            const char *s = (const char *)r->ecx;
-            for (uint32_t i = 0; i < r->edx; i++)
-                console_putc(s[i]);
-            return (int)r->edx;
-        }
-        return file_write(pid, fd, (const void *)r->ecx, r->edx);
+        return file_write(f, (const void *)r->ecx, r->edx);
     }
     case SYS_GETARGS: {
         if (r->ecx == 0 || !user_range(r->ebx, r->ecx))
@@ -113,6 +145,10 @@ int syscall_dispatch(struct regs *r)
         ((char *)r->ebx)[len] = '\0';
         return (int)len;
     }
+    case SYS_SBRK:
+        return sys_sbrk(r->ebx);
+    case SYS_CONMODE:
+        return console_set_raw(r->ebx != 0);
     default:
         return -1;
     }

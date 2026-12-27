@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include <stdint.h>
 #include "shell.h"
 #include "console.h"
@@ -9,12 +10,17 @@
 #include "heap.h"
 #include "ata.h"
 #include "fat.h"
+#include "file.h"
 #include "task.h"
 #include "frame.h"
+#include "paging.h"
 
-#define LINE_MAX 128
+#define LINE_MAX   128
+#define HIST_MAX   8
+#define MAX_STAGES 6
+#define PATH_ARG   81
 
-#define HIST_MAX 8
+/* ---- line editor ------------------------------------------------------- */
 
 static char history[HIST_MAX][LINE_MAX];
 static int hist_len;
@@ -30,92 +36,182 @@ static void hist_push(const char *line)
     memcpy(history[hist_len++], line, strlen(line) + 1);
 }
 
-static void line_replace(char *buf, int *len, const char *src)
+/* The line being edited; the screen cursor is always at text[cur]. */
+struct edit {
+    char *text;
+    int len, cur;
+};
+
+static void repeat(char c, int n)
 {
-    while (*len > 0) {
-        console_puts("\b \b");
-        (*len)--;
+    while (n-- > 0)
+        console_putc(c);
+}
+
+static void move_to(struct edit *e, int pos)
+{
+    while (e->cur > pos) {
+        console_putc('\b');
+        e->cur--;
     }
-    while (*src && *len < LINE_MAX - 1) {
-        buf[(*len)++] = *src;
-        console_putc(*src++);
+    while (e->cur < pos)
+        console_putc(e->text[e->cur++]);
+}
+
+/* Remove the n characters before the cursor. */
+static void delete_back(struct edit *e, int n)
+{
+    int tail = e->len - e->cur;
+    move_to(e, e->cur - n);
+    memmove(e->text + e->cur, e->text + e->cur + n, (uint32_t)tail);
+    e->len -= n;
+    for (int i = e->cur; i < e->len; i++)
+        console_putc(e->text[i]);
+    repeat(' ', n);
+    repeat('\b', tail + n);
+}
+
+static void insert(struct edit *e, char c)
+{
+    if (e->len == LINE_MAX - 1)
+        return;
+    memmove(e->text + e->cur + 1, e->text + e->cur,
+            (uint32_t)(e->len - e->cur));
+    e->text[e->cur] = c;
+    e->len++;
+    int back = e->len - e->cur - 1;
+    move_to(e, e->len);
+    move_to(e, e->len - back);
+}
+
+static void replace(struct edit *e, const char *text)
+{
+    move_to(e, e->len);
+    delete_back(e, e->len);
+    while (*text)
+        insert(e, *text++);
+}
+
+enum { KEY_UP = 256, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END,
+       KEY_DELETE, KEY_OTHER };
+
+/* Read a key, turning escape sequences into KEY_ codes. */
+static int read_key(void)
+{
+    int c = console_getc();
+    if (c != 27)
+        return c;
+    c = console_getc();
+    if (c != '[' && c != 'O')
+        return KEY_OTHER;
+
+    int param = 0;
+    while ((c = console_getc()) < '@')
+        param = (c >= '0' && c <= '9') ? param * 10 + (c - '0') : 0;
+    switch (c) {
+    case 'A': return KEY_UP;
+    case 'B': return KEY_DOWN;
+    case 'C': return KEY_RIGHT;
+    case 'D': return KEY_LEFT;
+    case 'H': return KEY_HOME;
+    case 'F': return KEY_END;
+    case '~':
+        return param == 1 ? KEY_HOME : param == 3 ? KEY_DELETE :
+               param == 4 ? KEY_END : KEY_OTHER;
     }
+    return KEY_OTHER;
 }
 
 static void read_line(char *buf)
 {
-    int len = 0;
-    int browse = -1;            /* -1: editing a fresh line */
-    int esc = 0;                /* serial escape parser: ESC [ A..D */
+    struct edit e = { buf, 0, 0 };
+    int browse = hist_len;      /* hist_len: not in the history */
 
     for (;;) {
-        uint8_t c = (uint8_t)console_getc();
-
-        if (esc == 1) {
-            esc = (c == '[') ? 2 : 0;
-            continue;
-        }
-        if (esc == 2) {
-            esc = 0;
-            switch (c) {
-            case 'A': c = KEY_UP; break;
-            case 'B': c = KEY_DOWN; break;
-            case 'C': c = KEY_RIGHT; break;
-            case 'D': c = KEY_LEFT; break;
-            default: continue;
+        int c = read_key();
+        switch (c) {
+        case KEY_UP:
+        case KEY_DOWN:
+            if (c == KEY_UP ? browse == 0 : browse == hist_len)
+                break;
+            browse += c == KEY_UP ? -1 : 1;
+            replace(&e, browse < hist_len ? history[browse] : "");
+            break;
+        case KEY_LEFT:
+            if (e.cur > 0)
+                move_to(&e, e.cur - 1);
+            break;
+        case KEY_RIGHT:
+            if (e.cur < e.len)
+                move_to(&e, e.cur + 1);
+            break;
+        case KEY_HOME:
+        case CTRL('a'):
+            move_to(&e, 0);
+            break;
+        case KEY_END:
+        case CTRL('e'):
+            move_to(&e, e.len);
+            break;
+        case '\b':
+        case 0x7F:
+            if (e.cur > 0)
+                delete_back(&e, 1);
+            break;
+        case KEY_DELETE:
+            if (e.cur < e.len) {
+                move_to(&e, e.cur + 1);
+                delete_back(&e, 1);
             }
-        } else if (c == 27) {
-            esc = 1;
-            continue;
-        }
-
-        if (c == KEY_UP) {
-            if (hist_len == 0)
-                continue;
-            if (browse < 0)
-                browse = hist_len - 1;
-            else if (browse > 0)
-                browse--;
-            line_replace(buf, &len, history[browse]);
-            continue;
-        }
-        if (c == KEY_DOWN) {
-            if (browse < 0)
-                continue;
-            browse++;
-            if (browse >= hist_len) {
-                browse = -1;
-                line_replace(buf, &len, "");
-            } else {
-                line_replace(buf, &len, history[browse]);
-            }
-            continue;
-        }
-        if (c == KEY_LEFT || c == KEY_RIGHT)
-            continue;
-
-        if (c == '\r' || c == '\n') {
+            break;
+        case CTRL('u'):
+            replace(&e, "");
+            break;
+        case CTRL('c'):
+            move_to(&e, e.len);
+            console_puts("^C\n");
+            buf[0] = '\0';
+            return;
+        case '\r':
+        case '\n':
+            move_to(&e, e.len);
             console_putc('\n');
-            buf[len] = '\0';
-            if (len > 0)
+            buf[e.len] = '\0';
+            if (e.len > 0)
                 hist_push(buf);
             return;
-        }
-        if (c == '\b' || c == 0x7F) {
-            if (len > 0) {
-                len--;
-                console_puts("\b \b");
+        default:
+            if (c >= ' ' && c <= '~') {
+                insert(&e, (char)c);
+                browse = hist_len;
             }
-            continue;
-        }
-        if (c < ' ' || c > '~')
-            continue;
-        if (len < LINE_MAX - 1) {
-            buf[len++] = (char)c;
-            console_putc((char)c);
-            browse = -1;
         }
     }
+}
+
+/* ---- helpers for commands ------------------------------------------------ */
+
+/* Where the running command's output goes: the console, a file or a pipe.
+ * Error messages use kprintf and always reach the console. */
+static struct file *out;
+
+static void emit_out(char c, void *arg)
+{
+    (void)arg;
+    file_write(out, &c, 1);
+}
+
+static void outf(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vformat(emit_out, 0, fmt, ap);
+    va_end(ap);
+}
+
+static int stopped(void)
+{
+    return console_interrupted();
 }
 
 /* Split off the first word; returns the rest of the line (or ""). */
@@ -169,47 +265,190 @@ static int parse_dec(const char *s, uint32_t *out)
     return 0;
 }
 
-static void cmd_help(void)
-{
-    console_puts(
-        "Commands:\n"
-        "  help               show this list\n"
-        "  about              about OctoOS\n"
-        "  echo <text>        print text\n"
-        "  clear              clear the screen\n"
-        "  ls [path]          list a directory\n"
-        "  cat <file>         print a file\n"
-        "  write <file> <txt> write text to a file\n"
-        "  rm <path>          remove a file or empty directory\n"
-        "  mkdir <dir>        create a directory\n"
-        "  cd <dir>           change directory\n"
-        "  run <file> [args] [&]  run a user program (& = background)\n"
-        "  ps                 list tasks\n"
-        "  history            show command history\n"
-        "  mem                BIOS E820 memory map\n"
-        "  heap               kernel heap statistics\n"
-        "  disk               ATA drive information\n"
-        "  uptime             time since boot\n"
-        "  peek <hex> [len]   hex dump of physical memory\n"
-        "  color <fg> <bg>    set text color (0-15)\n"
-        "  reboot             reboot the machine\n"
-        "  shutdown           power off (QEMU/Bochs/VirtualBox)\n");
-}
-
-static void cmd_about(void)
-{
-    console_puts(
-        "OctoOS 0.1 -- a tiny command-line OS for x86\n"
-        "Boot sector -> 32-bit protected mode -> flat C kernel.\n"
-        "Console on VGA text mode and COM1 serial.\n");
-}
+/* ---- built-in commands --------------------------------------------------- */
 
 static void print_hex_digits(uint32_t v, int digits)
 {
-    while (digits--) {
-        uint32_t d = (v >> (digits * 4)) & 0xF;
-        console_putc((char)(d < 10 ? '0' + d : 'a' + d - 10));
+    while (digits--)
+        outf("%x", (v >> (digits * 4)) & 0xF);
+}
+
+static void cmd_about(char *args)
+{
+    (void)args;
+    outf("OctoOS 0.2 -- a tiny command-line OS for x86\n"
+         "Boot sector -> 32-bit protected mode -> flat C kernel.\n"
+         "Console on VGA text mode and COM1 serial.\n");
+}
+
+static void cmd_echo(char *args)
+{
+    outf("%s\n", args);
+}
+
+static void cmd_clear(char *args)
+{
+    (void)args;
+    console_puts("\x1b[2J\x1b[H");
+}
+
+static void cmd_ls(char *args)
+{
+    struct fat_entry e;
+    for (uint32_t i = 0; fat_list(args, i, &e) > 0 && !stopped(); i++) {
+        if (e.is_dir)
+            outf("%s  <DIR>\n", e.name);
+        else
+            outf("%s  %u bytes\n", e.name, e.size);
     }
+}
+
+static void cmd_cat(char *args)
+{
+    char buf[512];
+    int n;
+    struct file *f = file_open(args, O_RDONLY);
+    if (!f)
+        return;
+    while ((n = file_read(f, buf, sizeof(buf))) > 0 && !stopped())
+        if (file_write(out, buf, (uint32_t)n) < 0)
+            break;
+    file_close(f);
+}
+
+/* write takes the rest of the line literally, quotes and all. */
+static void cmd_write(char *args)
+{
+    char *text = split_args(args);
+    if (!*args || !*text) {
+        console_puts("usage: write <file> <text>\n");
+        return;
+    }
+    uint32_t len = strlen(text);
+    text[len] = '\n';           /* reuse the line buffer's NUL slot */
+    if (fat_write_file(args, text, len + 1) == 0)
+        console_puts("ok\n");
+}
+
+static void cmd_rm(char *args)
+{
+    fat_rm(args);
+}
+
+static void cmd_mkdir(char *args)
+{
+    fat_mkdir(args);
+}
+
+static void cmd_cd(char *args)
+{
+    fat_cd(*args ? args : "/");
+}
+
+static void cmd_ps(char *args)
+{
+    static const char *const states[] = {
+        [TASK_READY] = "ready  ", [TASK_BLOCKED] = "blocked",
+        [TASK_ZOMBIE] = "exited ",
+    };
+    struct task *tasks = task_table();
+
+    (void)args;
+    outf("pid  state    name\n");
+    for (int i = 0; i < MAX_TASKS; i++) {
+        struct task *t = &tasks[i];
+        if (t->state != TASK_FREE)
+            outf("%d    %s  %s%s\n", t->pid, states[t->state], t->name,
+                 t == task_current() ? " *" : "");
+    }
+    outf("free frames: %u (%u KiB)\n",
+         frame_free_count(), frame_free_count() * 4);
+}
+
+/* Find a running program by the pid in args. */
+static struct task *find_task(const char *args)
+{
+    uint32_t pid;
+    struct task *t = 0;
+    if (parse_dec(args, &pid) == 0)
+        t = task_by_pid((int)pid);
+    if (!t || t->state == TASK_ZOMBIE)
+        kprintf("no such process: %s\n", args);
+    else if (t == task_current())
+        console_puts("that is the shell\n");
+    else
+        return t;
+    return 0;
+}
+
+static void cmd_kill(char *args)
+{
+    struct task *t = find_task(args);
+    if (t) {
+        task_kill(t, KILL_USER);
+        task_wait(t);           /* the main loop reports and reaps it */
+    }
+}
+
+/* Wait for every process of a job with the console in its hands. */
+static void wait_job(int job)
+{
+    struct task *tasks = task_table();
+    struct task *last = 0;
+    int interrupted = 0;
+
+    console_set_fg(job);
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state != TASK_FREE && tasks[i].job == job)
+            task_wait(&tasks[i]);
+    console_set_fg(0);
+
+    for (int i = 0; i < MAX_TASKS; i++) {
+        struct task *t = &tasks[i];
+        if (t->state != TASK_ZOMBIE || t->job != job)
+            continue;
+        if (t->killed == KILL_USER)
+            interrupted = 1;
+        if (!last || t->pid > last->pid)
+            last = t;
+    }
+    if (interrupted)
+        console_puts("^C\n");
+    else if (last && last->exit_code && !last->killed)
+        kprintf("exit code %d\n", last->exit_code);
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state == TASK_ZOMBIE && tasks[i].job == job)
+            task_reap(&tasks[i]);
+}
+
+static void cmd_fg(char *args)
+{
+    struct task *tasks = task_table();
+    struct task *t = 0;
+
+    if (*args) {
+        t = find_task(args);
+        if (!t)
+            return;
+    } else {
+        for (int i = 1; i < MAX_TASKS; i++)     /* the newest one */
+            if ((tasks[i].state == TASK_READY ||
+                 tasks[i].state == TASK_BLOCKED) &&
+                (!t || tasks[i].pid > t->pid))
+                t = &tasks[i];
+        if (!t) {
+            console_puts("no background program\n");
+            return;
+        }
+    }
+    wait_job(t->job);
+}
+
+static void cmd_history(char *args)
+{
+    (void)args;
+    for (int i = 0; i < hist_len; i++)
+        outf("%d  %s\n", i + 1, history[i]);
 }
 
 static void print_hex64(uint64_t v)
@@ -218,132 +457,64 @@ static void print_hex64(uint64_t v)
     print_hex_digits((uint32_t)v, 8);
 }
 
-static void cmd_mem(void)
+static void cmd_mem(char *args)
 {
     uint32_t n = E820_COUNT;
     uint64_t usable = 0;
 
+    (void)args;
     if (n == 0 || n > 64) {
         console_puts("no E820 map available\n");
         return;
     }
 
-    console_puts("base              length            type\n");
+    outf("base              length            type\n");
     for (uint32_t i = 0; i < n; i++) {
         volatile struct e820_entry *e = &E820_MAP[i];
         print_hex64(e->base);
-        console_puts("  ");
+        outf("  ");
         print_hex64(e->length);
-        kprintf("  %u%s\n", e->type, e->type == 1 ? " (usable)" : "");
+        outf("  %u%s\n", e->type, e->type == 1 ? " (usable)" : "");
         if (e->type == 1)
             usable += e->length;
     }
-    kprintf("usable: %u KiB\n", (uint32_t)(usable / 1024));
+    outf("usable: %u KiB\n", (uint32_t)(usable / 1024));
 }
 
-static void cmd_heap(void)
+static void cmd_heap(char *args)
 {
     struct heap_stats st;
+
+    (void)args;
     heap_get_stats(&st);
     if (!st.total) {
         console_puts("heap not initialized\n");
         return;
     }
-    kprintf("total: %u KiB, used: %u bytes, free: %u KiB\n",
-            st.total / 1024, st.used, st.free / 1024);
-    kprintf("blocks: %u, largest free: %u KiB\n",
-            st.blocks, st.largest_free / 1024);
+    outf("total: %u KiB, used: %u bytes, free: %u KiB\n",
+         st.total / 1024, st.used, st.free / 1024);
+    outf("blocks: %u, largest free: %u KiB\n",
+         st.blocks, st.largest_free / 1024);
 }
 
-static void cmd_disk(void)
+static void cmd_disk(char *args)
 {
+    (void)args;
     if (!ata_sectors()) {
         console_puts("no drive detected\n");
         return;
     }
-    kprintf("model: %s\n", ata_model());
-    kprintf("sectors: %u (%u MiB)\n",
-            ata_sectors(), ata_sectors() / 2048);
+    outf("model: %s\n", ata_model());
+    outf("sectors: %u (%u MiB)\n", ata_sectors(), ata_sectors() / 2048);
 }
 
-static void cmd_run(char *args)
-{
-    char *rest = split_args(args);
-    if (!*args) {
-        console_puts("usage: run <file> [args] [&]\n");
-        return;
-    }
-
-    /* A trailing lone '&' means background. */
-    int background = 0;
-    uint32_t rlen = strlen(rest);
-    if (rlen >= 1 && rest[rlen - 1] == '&' &&
-        (rlen == 1 || rest[rlen - 2] == ' ')) {
-        background = 1;
-        rest[rlen - 1] = '\0';
-        while (rlen > 1 && rest[rlen - 2] == ' ')
-            rest[--rlen - 1] = '\0';
-    }
-
-    uint32_t size;
-    void *image = fat_read_file(args, &size);
-    if (!image)
-        return;
-
-    int pid = task_spawn_user(args, image, size, rest);
-    kfree(image);
-    if (pid < 0)
-        return;
-
-    if (background) {
-        kprintf("[%d] %s\n", pid, args);
-        return;
-    }
-
-    struct task *t = task_by_pid(pid);
-    uint32_t flags = irq_save();
-    while (t->state != TASK_ZOMBIE)
-        task_sleep(t);
-    irq_restore(flags);
-    if (t->exit_code)
-        kprintf("exit code %d\n", t->exit_code);
-    task_reap(t);
-}
-
-static void cmd_ps(void)
-{
-    struct task *tasks = task_table();
-    console_puts("pid  state    name\n");
-    for (int i = 0; i < MAX_TASKS; i++) {
-        struct task *t = &tasks[i];
-        if (t->state == TASK_FREE)
-            continue;
-        kprintf("%d    %s   %s%s\n", t->pid,
-                t->state == TASK_ZOMBIE ? "zombie" : "ready ",
-                t->name, t == task_current() ? " *" : "");
-    }
-    kprintf("free frames: %u (%u KiB)\n",
-            frame_free_count(), frame_free_count() * 4);
-}
-
-/* Reap finished background tasks (the foreground path reaps its own). */
-static void reap_zombies(void)
-{
-    struct task *tasks = task_table();
-    for (int i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].state == TASK_ZOMBIE) {
-            kprintf("[%d] %s exited (%d)\n", tasks[i].pid, tasks[i].name,
-                    tasks[i].exit_code);
-            task_reap(&tasks[i]);
-        }
-    }
-}
-
-static void cmd_uptime(void)
+static void cmd_uptime(char *args)
 {
     uint32_t t = timer_ticks();
-    kprintf("up %u.%u%u s (%u ticks @ %u Hz)\n",
-            t / TIMER_HZ, (t % TIMER_HZ) / 10, t % 10, t, TIMER_HZ);
+
+    (void)args;
+    outf("up %u.%u%u s (%u ticks @ %u Hz)\n",
+         t / TIMER_HZ, (t % TIMER_HZ) / 10, t % 10, t, TIMER_HZ);
 }
 
 static void cmd_peek(char *args)
@@ -351,34 +522,35 @@ static void cmd_peek(char *args)
     char *len_arg = split_args(args);
     uint32_t addr, len = 64;
 
-    if (parse_hex(args, &addr) < 0) {
-        console_puts("usage: peek <hex-addr> [len]\n");
-        return;
-    }
-    if (*len_arg && parse_dec(len_arg, &len) < 0) {
+    if (parse_hex(args, &addr) < 0 ||
+        (*len_arg && parse_dec(len_arg, &len) < 0)) {
         console_puts("usage: peek <hex-addr> [len]\n");
         return;
     }
     if (len > 4096)
         len = 4096;
+    if (!paging_kernel_ok(addr, len)) {
+        console_puts("not mapped\n");
+        return;
+    }
 
-    for (uint32_t off = 0; off < len; off += 16) {
-        kprintf("%p  ", addr + off);
-        for (uint32_t i = 0; i < 16; i++) {
-            if (off + i < len) {
-                uint8_t b = *(volatile uint8_t *)(addr + off + i);
-                print_hex_digits(b, 2);
-                console_putc(' ');
+    const volatile uint8_t *p = (const volatile uint8_t *)addr;
+    for (uint32_t off = 0; off < len && !stopped(); off += 16) {
+        outf("%p  ", addr + off);
+        for (uint32_t i = off; i < off + 16; i++) {
+            if (i < len) {
+                print_hex_digits(p[i], 2);
+                outf(" ");
             } else {
-                console_puts("   ");
+                outf("   ");
             }
         }
-        console_puts(" |");
-        for (uint32_t i = 0; i < 16 && off + i < len; i++) {
-            uint8_t b = *(volatile uint8_t *)(addr + off + i);
-            console_putc((b >= ' ' && b <= '~') ? (char)b : '.');
+        outf(" |");
+        for (uint32_t i = off; i < off + 16 && i < len; i++) {
+            uint8_t b = p[i];
+            outf("%c", (b >= ' ' && b <= '~') ? b : '.');
         }
-        console_puts("|\n");
+        outf("|\n");
     }
 }
 
@@ -396,8 +568,9 @@ static void cmd_color(char *args)
     console_puts("color set\n");
 }
 
-static void cmd_reboot(void)
+static void cmd_reboot(char *args)
 {
+    (void)args;
     console_puts("rebooting...\n");
     /* Pulse the CPU reset line via the 8042 keyboard controller. */
     while (inb(0x64) & 0x02)
@@ -407,8 +580,9 @@ static void cmd_reboot(void)
         __asm__ volatile ("hlt");
 }
 
-static void cmd_shutdown(void)
+static void cmd_shutdown(char *args)
 {
+    (void)args;
     console_puts("shutting down...\n");
     outw(0x604, 0x2000);        /* QEMU */
     outw(0xB004, 0x2000);       /* Bochs and older QEMU */
@@ -418,10 +592,330 @@ static void cmd_shutdown(void)
         __asm__ volatile ("cli; hlt");
 }
 
+static void cmd_help(char *args);
+
+static const struct command {
+    const char *name;
+    void (*fn)(char *args);
+    int min_args;               /* 1: refuses to run without arguments */
+    const char *usage;
+    const char *help;
+} commands[] = {
+    { "help",     cmd_help,     0, "",               "show this list" },
+    { "about",    cmd_about,    0, "",               "about OctoOS" },
+    { "echo",     cmd_echo,     0, "<text>",         "print text" },
+    { "clear",    cmd_clear,    0, "",               "clear the screen" },
+    { "ls",       cmd_ls,       0, "[path]",         "list a directory" },
+    { "cat",      cmd_cat,      1, "<file>",         "print a file" },
+    { "write",    cmd_write,    1, "<file> <text>",  "write text to a file" },
+    { "rm",       cmd_rm,       1, "<path>",
+      "remove a file or empty directory" },
+    { "mkdir",    cmd_mkdir,    1, "<dir>",          "create a directory" },
+    { "cd",       cmd_cd,       0, "[dir]",          "change directory" },
+    { "ps",       cmd_ps,       0, "",               "list processes" },
+    { "kill",     cmd_kill,     1, "<pid>",          "stop a process" },
+    { "fg",       cmd_fg,       0, "[pid]",
+      "bring a background program to the front" },
+    { "history",  cmd_history,  0, "",               "show command history" },
+    { "mem",      cmd_mem,      0, "",               "BIOS E820 memory map" },
+    { "heap",     cmd_heap,     0, "",               "kernel heap statistics" },
+    { "disk",     cmd_disk,     0, "",               "ATA drive information" },
+    { "uptime",   cmd_uptime,   0, "",               "time since boot" },
+    { "peek",     cmd_peek,     1, "<hex> [len]",
+      "hex dump of physical memory" },
+    { "color",    cmd_color,    1, "<fg> <bg>",      "set text color (0-15)" },
+    { "reboot",   cmd_reboot,   0, "",               "reboot the machine" },
+    { "shutdown", cmd_shutdown, 0, "",
+      "power off (QEMU/Bochs/VirtualBox)" },
+};
+
+#define NCOMMANDS (sizeof(commands) / sizeof(commands[0]))
+
+static const struct command *find_command(const char *name)
+{
+    for (uint32_t i = 0; i < NCOMMANDS; i++)
+        if (strcmp(commands[i].name, name) == 0)
+            return &commands[i];
+    return 0;
+}
+
+static void cmd_help(char *args)
+{
+    (void)args;
+    outf("Built-in commands:\n");
+    for (uint32_t i = 0; i < NCOMMANDS; i++) {
+        const struct command *c = &commands[i];
+        outf("  %s %s", c->name, c->usage);
+        for (uint32_t n = strlen(c->name) + strlen(c->usage); n < 22; n++)
+            outf(" ");
+        outf("%s\n", c->help);
+    }
+    outf("Anything else runs a program: /BIN/<name>.ELF, or a path.\n"
+         "  a | b   < in   > out   >> out   'quoted | text'   "
+         "& at the end: background\n"
+         "Ctrl-C stops the running program.\n");
+}
+
+static void run_builtin(const struct command *c, char *args)
+{
+    if (c->min_args && !*args)
+        kprintf("usage: %s %s\n", c->name, c->usage);
+    else
+        c->fn(args);
+}
+
+/* ---- command lines ------------------------------------------------------- */
+
+struct stage {
+    char *name;                 /* as typed, for messages and ps */
+    char *args;
+    const struct command *builtin;      /* or 0 for a program: */
+    char path[PATH_ARG];
+};
+
+struct pipeline {
+    struct stage stage[MAX_STAGES];
+    int count;
+    char in[PATH_ARG], out[PATH_ARG];   /* "" for none */
+    int append;
+    int background;
+};
+
+/* Copy one word, honouring quotes. Returns where it ends, 0 on error. */
+static const char *take_word(const char *s, char *word)
+{
+    int n = 0;
+    while (*s == ' ')
+        s++;
+    char quote = (*s == '"' || *s == '\'') ? *s++ : 0;
+    while (*s && (quote ? *s != quote : !strchr(" |<>", *s))) {
+        if (n == PATH_ARG - 1)
+            return 0;
+        word[n++] = *s++;
+    }
+    word[n] = '\0';
+    if (quote && *s++ != quote)
+        return 0;
+    return n ? s : 0;
+}
+
+/*
+ * Split a line into pipeline stages, editing it in place: operators and
+ * quotes disappear, and each stage ends up NUL-terminated. A quote only
+ * counts at the start of a word, so that "don't" needs no quoting.
+ * Returns -1 with a message if the line makes no sense.
+ */
+static int parse(char *line, struct pipeline *p)
+{
+    const char *r = line;
+    char *w = line;
+    int word_start = 1;
+
+    memset(p, 0, sizeof(*p));
+    p->stage[0].name = w;
+    for (;;) {
+        char c = *r;
+        const char *after = r + 1;
+        while (c == '&' && *after == ' ')
+            after++;
+
+        if (c == '\0' || c == '|' || (c == '&' && !*after)) {
+            struct stage *s = &p->stage[p->count];
+            while (w > s->name && w[-1] == ' ')
+                w--;
+            *w++ = '\0';
+            if (!*s->name) {
+                console_puts("syntax error: missing command\n");
+                return -1;
+            }
+            s->args = split_args(s->name);
+            p->count++;
+            p->background = c == '&';
+            if (c != '|')
+                return 0;
+            if (p->count == MAX_STAGES) {
+                kprintf("too many commands (at most %d)\n", MAX_STAGES);
+                return -1;
+            }
+            p->stage[p->count].name = w;
+            word_start = 1;
+            r++;
+        } else if (c == '<' || c == '>') {
+            int append = c == '>' && r[1] == '>';
+            char *file = c == '<' ? p->in : p->out;
+            if (*file || (c == '<' && p->count)) {
+                kprintf("syntax error: unexpected '%c'\n", c);
+                return -1;
+            }
+            r = take_word(r + 1 + append, file);
+            if (!r) {
+                kprintf("syntax error: bad file name after '%c'\n", c);
+                return -1;
+            }
+            if (c == '>')
+                p->append = append;
+        } else if (word_start && (c == '"' || c == '\'')) {
+            for (r++; *r && *r != c; r++)
+                *w++ = *r;
+            if (!*r++) {
+                kprintf("syntax error: missing %c\n", c);
+                return -1;
+            }
+            word_start = 0;
+        } else {
+            if (c != ' ' || w > p->stage[p->count].name)
+                *w++ = c;
+            word_start = c == ' ';
+            r++;
+        }
+    }
+}
+
+/* Decide what a stage runs. A plain name means /BIN/<name>.ELF. */
+static int look_up(struct stage *s)
+{
+    int run = strcmp(s->name, "run") == 0;      /* "run x" insists on a file */
+    if (run) {
+        s->name = s->args;
+        s->args = split_args(s->name);
+        if (!*s->name) {
+            console_puts("usage: run <file> [args] [&]\n");
+            return -1;
+        }
+    } else if ((s->builtin = find_command(s->name))) {
+        return 0;
+    }
+
+    uint32_t len = strlen(s->name);
+    if (len < PATH_ARG) {
+        memcpy(s->path, s->name, len + 1);
+        if (fat_is_file(s->path))
+            return 0;
+    }
+    if (len <= 8 && !strchr(s->name, '/') && !strchr(s->name, '.')) {
+        memcpy(s->path, "/BIN/", 5);
+        memcpy(s->path + 5, s->name, len);
+        memcpy(s->path + 5 + len, ".ELF", 5);
+        if (fat_is_file(s->path))
+            return 0;
+    }
+    if (run)
+        kprintf("no such file: %s\n", s->name);
+    else
+        kprintf("unknown command: %s (try 'help')\n", s->name);
+    return -1;
+}
+
+static int spawn(const struct stage *s, struct file *in, struct file *to,
+                 int job)
+{
+    uint32_t size;
+    void *image = fat_read_file(s->path, &size);
+    if (!image)
+        return -1;
+    int pid = task_spawn_user(s->name, image, size, s->args, in, to, job);
+    kfree(image);
+    return pid;
+}
+
+static void run_pipeline(struct pipeline *p)
+{
+    for (int i = 0; i < p->count; i++) {
+        if (look_up(&p->stage[i]) < 0)
+            return;
+        if (p->stage[i].builtin && (i > 0 || p->in[0])) {
+            kprintf("%s does not read any input\n", p->stage[i].name);
+            return;
+        }
+    }
+
+    struct file *in = p->in[0] ? file_open(p->in, O_RDONLY)
+                               : file_ref(file_console());
+    if (!in)
+        return;
+    struct file *dest = p->out[0]
+        ? file_open(p->out, p->append ? O_APPEND : O_WRONLY)
+        : file_ref(file_console());
+    if (!dest) {
+        file_close(in);
+        return;
+    }
+
+    /*
+     * Start the programs from left to right. None of them runs before the
+     * shell sleeps, so a built-in at the front can go last; its output
+     * end stays open in builtin_out until then.
+     */
+    struct file *builtin_out = 0;
+    int job = 0, pid = 0;
+    for (int i = 0; i < p->count; i++) {
+        struct file *to = dest, *next_in = 0;
+        if (i < p->count - 1 && file_pipe(&next_in, &to) < 0) {
+            console_puts("out of memory\n");
+            pid = -1;
+            next_in = to = 0;
+        } else if (p->stage[i].builtin) {
+            builtin_out = file_ref(to);
+        } else {
+            pid = spawn(&p->stage[i], in, to, job);
+            if (!job && pid > 0)
+                job = pid;
+        }
+        file_close(in);
+        if (to && to != dest)
+            file_close(to);
+        in = next_in;
+        if (pid < 0)
+            break;
+    }
+    if (in)
+        file_close(in);
+
+    if (pid < 0) {              /* undo what was started */
+        if (builtin_out)
+            file_close(builtin_out);
+        task_kill_job(job);
+    } else if (builtin_out) {
+        /* If the readers need Ctrl-C, it should reach them. */
+        console_set_fg(job);
+        out = builtin_out;
+        run_builtin(p->stage[0].builtin, p->stage[0].args);
+        out = file_console();
+        console_set_fg(0);
+        file_close(builtin_out);
+    }
+    file_close(dest);
+
+    if (!job)
+        return;
+    if (p->background && pid > 0)
+        kprintf("[%d] %s\n", job, p->stage[p->count - 1].name);
+    else
+        wait_job(job);
+}
+
+/* Reap finished background tasks (the foreground path reaps its own). */
+static void reap_zombies(void)
+{
+    struct task *tasks = task_table();
+    for (int i = 0; i < MAX_TASKS; i++) {
+        struct task *t = &tasks[i];
+        if (t->state != TASK_ZOMBIE)
+            continue;
+        if (t->killed)
+            kprintf("[%d] %s killed\n", t->pid, t->name);
+        else
+            kprintf("[%d] %s exited (%d)\n", t->pid, t->name, t->exit_code);
+        task_reap(t);
+    }
+}
+
 void shell_run(void)
 {
+    static struct pipeline pipeline;
     char line[LINE_MAX];
 
+    out = file_console();
     for (;;) {
         reap_zombies();
         kprintf("octo:%s> ", fat_cwd());
@@ -432,74 +926,9 @@ void shell_run(void)
             cmd++;
         if (!*cmd)
             continue;
-        char *args = split_args(cmd);
-
-        if (strcmp(cmd, "help") == 0)
-            cmd_help();
-        else if (strcmp(cmd, "about") == 0)
-            cmd_about();
-        else if (strcmp(cmd, "echo") == 0)
-            kprintf("%s\n", args);
-        else if (strcmp(cmd, "clear") == 0)
-            vga_clear();
-        else if (strcmp(cmd, "ls") == 0)
-            fat_ls(args);
-        else if (strcmp(cmd, "cat") == 0) {
-            if (*args)
-                fat_cat(args);
-            else
-                console_puts("usage: cat <file>\n");
-        }
-        else if (strcmp(cmd, "write") == 0) {
-            char *text = split_args(args);
-            if (*args && *text) {
-                uint32_t len = strlen(text);
-                text[len] = '\n';   /* reuse the line buffer's NUL slot */
-                if (fat_write_file(args, text, len + 1) == 0)
-                    console_puts("ok\n");
-            } else {
-                console_puts("usage: write <file> <text>\n");
-            }
-        }
-        else if (strcmp(cmd, "rm") == 0) {
-            if (*args)
-                fat_rm(args);
-            else
-                console_puts("usage: rm <path>\n");
-        }
-        else if (strcmp(cmd, "mkdir") == 0) {
-            if (*args)
-                fat_mkdir(args);
-            else
-                console_puts("usage: mkdir <dir>\n");
-        }
-        else if (strcmp(cmd, "cd") == 0)
-            fat_cd(*args ? args : "/");
-        else if (strcmp(cmd, "run") == 0)
-            cmd_run(args);
-        else if (strcmp(cmd, "ps") == 0)
-            cmd_ps();
-        else if (strcmp(cmd, "history") == 0) {
-            for (int i = 0; i < hist_len; i++)
-                kprintf("%d  %s\n", i + 1, history[i]);
-        }
-        else if (strcmp(cmd, "mem") == 0)
-            cmd_mem();
-        else if (strcmp(cmd, "heap") == 0)
-            cmd_heap();
-        else if (strcmp(cmd, "disk") == 0)
-            cmd_disk();
-        else if (strcmp(cmd, "uptime") == 0)
-            cmd_uptime();
-        else if (strcmp(cmd, "peek") == 0)
-            cmd_peek(args);
-        else if (strcmp(cmd, "color") == 0)
-            cmd_color(args);
-        else if (strcmp(cmd, "reboot") == 0)
-            cmd_reboot();
-        else if (strcmp(cmd, "shutdown") == 0)
-            cmd_shutdown();
-        else
-            kprintf("unknown command: %s (try 'help')\n", cmd);
+        if (strncmp(cmd, "write ", 6) == 0)
+            cmd_write(split_args(cmd));
+        else if (parse(cmd, &pipeline) == 0)
+            run_pipeline(&pipeline);
     }
 }

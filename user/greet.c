@@ -11,8 +11,8 @@ int main(const char *args)
 
     puts("What is your name? ");
     for (;;) {
-        char c = getc();
-        if (c == '\r' || c == '\n')
+        int c = getc();
+        if (c < 0 || c == '\r' || c == '\n')
             break;
         if ((c == '\b' || c == 0x7F) && n > 0) {
             n--;
@@ -20,8 +20,8 @@ int main(const char *args)
             continue;
         }
         if (c >= ' ' && c <= '~' && n < 63) {
-            name[n++] = c;
-            putc(c);
+            name[n++] = (char)c;
+            putc((char)c);
         }
     }
     name[n] = '\0';

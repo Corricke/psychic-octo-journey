@@ -1,29 +1,57 @@
 #ifndef CONSOLE_H
 #define CONSOLE_H
 
+#include <stdarg.h>
 #include <stdint.h>
 
 /*
- * The console multiplexes output to the VGA text buffer and COM1, and
+ * The console multiplexes output to the VGA text buffer and COM1, which
+ * both understand the usual ANSI escapes (see vga.c for which), and
  * draws input from a single ring buffer fed by the keyboard and serial
  * RX interrupt handlers.
  */
 
-/* Special keys are delivered in-band as bytes above the ASCII range
- * (the PS/2 driver emits them directly; serial arrives as ESC [ A..D
- * and is translated by the line editor). */
-#define KEY_UP    0x80
-#define KEY_DOWN  0x81
-#define KEY_LEFT  0x82
-#define KEY_RIGHT 0x83
+/*
+ * Special keys arrive as the escape sequences a terminal sends, from the
+ * PS/2 driver too: ESC [ A/B/C/D for the arrows, ESC [ H and F for Home
+ * and End, ESC [ 3~ 5~ 6~ for Delete, Page Up and Page Down.
+ */
+
+#define CTRL(c) ((c) & 0x1F)
 
 void console_init(void);
 void console_putc(char c);
 void console_puts(const char *s);
 void kprintf(const char *fmt, ...);
 
+/* kprintf's formatting (%s %c %d %u %x %p) to any destination. */
+typedef void (*emit_fn)(char c, void *arg);
+void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap);
+
 void console_input(char c);     /* called from IRQ handlers */
-char console_getc(void);        /* blocks, hlt-ing between interrupts */
-int console_trygetc(void);      /* -1 if no input pending */
+
+/*
+ * Input belongs to the foreground job (0 is the shell). Any other task
+ * that asks for input sleeps until it is in the foreground. Ctrl-C kills
+ * the foreground job, unless it has asked for raw input; Ctrl-\ always
+ * does.
+ */
+void console_set_fg(int job);
+
+/* One raw byte; blocks. -1 if the task has been killed. */
+int console_getc(void);
+
+/* Up to n bytes. Normally a line at a time, with echo and backspace, and
+ * 0 for end of input after Ctrl-D; in raw mode, whatever has arrived. */
+int console_read(char *dst, uint32_t n);
+
+/* Raw mode, for full-screen programs. Foreground only; ends with the
+ * task that set it. Returns 0 on success. */
+int console_set_raw(int on);
+void console_release(int pid);
+
+/* For the shell's own long-running output: has Ctrl-C been typed? If so,
+ * forgets it along with any input before it. */
+int console_interrupted(void);
 
 #endif

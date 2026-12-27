@@ -15,6 +15,8 @@
 #define SYS_READ    9
 #define SYS_WRITE   10
 #define SYS_GETARGS 11
+#define SYS_SBRK    12
+#define SYS_CONMODE 13
 
 int syscall_dispatch(struct regs *r);
 

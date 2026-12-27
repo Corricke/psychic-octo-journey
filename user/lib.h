@@ -1,0 +1,47 @@
+#ifndef USER_LIB_H
+#define USER_LIB_H
+
+#include <stddef.h>
+#include "syscall.h"
+
+/* A little of what a C library provides, linked into every program. */
+
+/* Memory. Exhausted memory gives a null pointer, and leaves the old block
+ * alone in the case of realloc. */
+void *malloc(size_t size);
+void free(void *ptr);
+void *realloc(void *ptr, size_t size);
+
+void *memcpy(void *dst, const void *src, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
+void *memset(void *dst, int c, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
+size_t strlen(const char *s);
+int strcmp(const char *a, const char *b);
+char *strchr(const char *s, int c);
+
+/* %s %c %d %u %x and %%. fdprintf(2, ...) reaches the console even when
+ * the output is redirected: use it for error messages. */
+void printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void fdprintf(int fd, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
+/* Copy the first word of args into word (max bytes with the NUL) and
+ * return what follows it and any spaces. An empty word means there was
+ * none; the result is null if the word doesn't fit. */
+const char *next_word(const char *args, char *word, size_t max);
+
+/* Buffered reading from a descriptor. */
+struct reader {
+    int fd;
+    int pos, len;
+    char buf[512];
+};
+
+void reader_init(struct reader *r, int fd);
+int read_byte(struct reader *r);        /* -1 at the end */
+/* The next line without its newline, to be freed by the caller. Null at
+ * the end of the input or when memory runs out. */
+char *read_line(struct reader *r);
+
+#endif

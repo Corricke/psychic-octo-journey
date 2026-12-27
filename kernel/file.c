@@ -3,23 +3,54 @@
 #include "heap.h"
 #include "console.h"
 #include "string.h"
+#include "task.h"
+#include "io.h"
 
-#define MAX_FILES  16
-#define FD_BASE    3
-#define WRITE_CAP  (64u * 1024)
-#define PATH_MAX   96
+#define FILE_MAX   (1024u * 1024)       /* largest file a program can write */
+#define PATH_MAX   224                  /* cwd + '/' + an 80-byte path */
+#define PIPE_SIZE  4096u
 
-struct file {
-    int used;
-    int pid;
-    int mode;
-    char path[PATH_MAX];
-    uint8_t *buf;
-    uint32_t size;              /* valid bytes in buf */
-    uint32_t pos;               /* read cursor */
+enum file_type { F_CONSOLE, F_READ, F_WRITE, F_PIPE_RD, F_PIPE_WR };
+
+struct pipe {
+    uint32_t head, tail;                /* running totals; head - tail used */
+    int readers, writers;               /* ends still open */
+    uint8_t data[PIPE_SIZE];
 };
 
-static struct file files[MAX_FILES];
+struct file {
+    enum file_type type;
+    int refs;
+    struct pipe *pipe;
+    uint8_t *buf;
+    uint32_t size;                      /* valid bytes in buf */
+    uint32_t cap;                       /* allocated bytes in buf */
+    uint32_t pos;                       /* read cursor */
+    char path[PATH_MAX];
+};
+
+static struct file console = { .type = F_CONSOLE, .refs = 1 };
+
+struct file *file_console(void)
+{
+    return &console;
+}
+
+int file_is_console(const struct file *f)
+{
+    return f->type == F_CONSOLE;
+}
+
+static struct file *file_new(enum file_type type)
+{
+    struct file *f = kmalloc(sizeof(*f));
+    if (!f)
+        return 0;
+    memset(f, 0, sizeof(*f));
+    f->type = type;
+    f->refs = 1;
+    return f;
+}
 
 /* Resolve against the cwd at open time so a later close writes to the
  * right place even if the shell has cd'd elsewhere meanwhile. */
@@ -40,93 +71,180 @@ static int abs_path(const char *path, char *out)
     return 0;
 }
 
-static struct file *get(int pid, int fd)
+struct file *file_open(const char *path, int mode)
 {
-    int i = fd - FD_BASE;
-    if (i < 0 || i >= MAX_FILES || !files[i].used || files[i].pid != pid)
+    if (mode != O_RDONLY && mode != O_WRONLY && mode != O_APPEND)
         return 0;
-    return &files[i];
-}
 
-int file_open(int pid, const char *path, int mode)
-{
-    int slot = -1;
-    for (int i = 0; i < MAX_FILES; i++) {
-        if (!files[i].used) {
-            slot = i;
-            break;
-        }
-    }
-    if (slot < 0)
-        return -1;
-
-    struct file *f = &files[slot];
-    memset(f, 0, sizeof(*f));
+    struct file *f = file_new(mode == O_RDONLY ? F_READ : F_WRITE);
+    if (!f)
+        return 0;
     if (abs_path(path, f->path) < 0)
-        return -1;
+        goto fail;
 
-    if (mode == O_RDONLY) {
+    /* Refuse a bad path now, not when the data is lost at close. */
+    int exists = 0;
+    if (mode != O_RDONLY && (exists = fat_check_write(f->path)) < 0)
+        goto fail;
+    if (mode == O_RDONLY || (mode == O_APPEND && exists)) {
         f->buf = fat_read_file(f->path, &f->size);
         if (!f->buf)
-            return -1;
-    } else if (mode == O_WRONLY) {
-        f->buf = kmalloc(WRITE_CAP);
-        if (!f->buf)
-            return -1;
-    } else {
-        return -1;
+            goto fail;
+        f->cap = f->size;
     }
+    return f;
 
-    f->used = 1;
-    f->pid = pid;
-    f->mode = mode;
-    return slot + FD_BASE;
+fail:
+    kfree(f);
+    return 0;
 }
 
-int file_close(int pid, int fd)
+int file_pipe(struct file **rd, struct file **wr)
 {
-    struct file *f = get(pid, fd);
-    if (!f)
+    struct pipe *p = kmalloc(sizeof(*p));
+    *rd = file_new(F_PIPE_RD);
+    *wr = file_new(F_PIPE_WR);
+    if (!p || !*rd || !*wr) {
+        kfree(p);
+        kfree(*rd);
+        kfree(*wr);
         return -1;
+    }
+    p->head = p->tail = 0;
+    p->readers = p->writers = 1;
+    (*rd)->pipe = (*wr)->pipe = p;
+    return 0;
+}
+
+struct file *file_ref(struct file *f)
+{
+    f->refs++;
+    return f;
+}
+
+int file_close(struct file *f)
+{
+    if (--f->refs > 0 || f->type == F_CONSOLE)
+        return 0;
 
     int rc = 0;
-    if (f->mode == O_WRONLY)
+    struct pipe *p = f->pipe;
+    if (f->type == F_WRITE)
         rc = fat_write_file(f->path, f->buf, f->size);
+    if (p) {
+        if (f->type == F_PIPE_RD)
+            p->readers--;
+        else
+            p->writers--;
+        task_wakeup(p);         /* the other side sees EOF or no reader */
+        if (!p->readers && !p->writers)
+            kfree(p);
+    }
     kfree(f->buf);
-    f->used = 0;
+    kfree(f);
     return rc;
 }
 
-int file_read(int pid, int fd, void *dst, uint32_t n)
+/* Sleep until the pipe changes. -1 if the task was killed meanwhile. */
+static int pipe_wait(struct pipe *p)
 {
-    struct file *f = get(pid, fd);
-    if (!f || f->mode != O_RDONLY)
-        return -1;
+    uint32_t flags = irq_save();
+    int rc = task_sleep(p);
+    irq_restore(flags);
+    return rc;
+}
 
-    uint32_t left = f->size - f->pos;
-    if (n > left)
-        n = left;
-    memcpy(dst, f->buf + f->pos, n);
-    f->pos += n;
+static int pipe_read(struct pipe *p, uint8_t *dst, uint32_t n)
+{
+    while (p->head == p->tail) {
+        if (!p->writers || !n)
+            return 0;
+        if (pipe_wait(p) < 0)
+            return -1;
+    }
+    uint32_t got = 0;
+    while (got < n && p->tail != p->head)
+        dst[got++] = p->data[p->tail++ % PIPE_SIZE];
+    task_wakeup(p);
+    return (int)got;
+}
+
+static int pipe_write(struct pipe *p, const uint8_t *src, uint32_t n)
+{
+    for (uint32_t done = 0; done < n; ) {
+        if (!p->readers) {
+            /* Nobody will ever read this. Most programs don't check for
+             * that, so end them, as SIGPIPE would. */
+            task_kill(task_current(), KILL_PIPE);
+            return -1;
+        }
+        if (p->head - p->tail == PIPE_SIZE) {
+            if (pipe_wait(p) < 0)
+                return -1;
+            continue;
+        }
+        while (done < n && p->head - p->tail < PIPE_SIZE)
+            p->data[p->head++ % PIPE_SIZE] = src[done++];
+        task_wakeup(p);
+    }
     return (int)n;
 }
 
-int file_write(int pid, int fd, const void *src, uint32_t n)
+int file_read(struct file *f, void *dst, uint32_t n)
 {
-    struct file *f = get(pid, fd);
-    if (!f || f->mode != O_WRONLY)
+    switch (f->type) {
+    case F_CONSOLE:
+        return console_read(dst, n);
+    case F_PIPE_RD:
+        return pipe_read(f->pipe, dst, n);
+    case F_READ:
+        if (n > f->size - f->pos)
+            n = f->size - f->pos;
+        memcpy(dst, f->buf + f->pos, n);
+        f->pos += n;
+        return (int)n;
+    default:
         return -1;
-
-    if (f->size + n > WRITE_CAP)
-        return -1;
-    memcpy(f->buf + f->size, src, n);
-    f->size += n;
-    return (int)n;
+    }
 }
 
-void file_close_all(int pid)
+/* Make room for n more bytes, doubling so that appends stay cheap. */
+static int file_grow(struct file *f, uint32_t n)
 {
-    for (int i = 0; i < MAX_FILES; i++)
-        if (files[i].used && files[i].pid == pid)
-            file_close(pid, i + FD_BASE);
+    if (n > FILE_MAX || f->size > FILE_MAX - n)
+        return -1;
+    if (f->size + n <= f->cap)
+        return 0;
+
+    uint32_t cap = f->cap < 4096 ? 4096 : f->cap;
+    while (cap < f->size + n)
+        cap *= 2;
+    uint8_t *buf = kmalloc(cap);
+    if (!buf)
+        return -1;
+    memcpy(buf, f->buf, f->size);
+    kfree(f->buf);
+    f->buf = buf;
+    f->cap = cap;
+    return 0;
+}
+
+int file_write(struct file *f, const void *src, uint32_t n)
+{
+    switch (f->type) {
+    case F_CONSOLE:
+        for (uint32_t i = 0; i < n; i++)
+            console_putc(((const char *)src)[i]);
+        return (int)n;
+    case F_PIPE_WR:
+        return pipe_write(f->pipe, src, n);
+    case F_WRITE:
+        if (file_grow(f, n) < 0)
+            return -1;
+        memcpy(f->buf + f->size, src, n);
+        f->size += n;
+        return (int)n;
+    default:
+        return -1;
+    }
 }

@@ -26,6 +26,8 @@ C_SRCS  := $(wildcard kernel/*.c)
 C_OBJS  := $(patsubst kernel/%.c,$(BUILD)/%.o,$(C_SRCS))
 OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o $(C_OBJS)
 
+# Every program links crt0 (startup) and lib (malloc, printf, strings).
+USER_RT    := $(BUILD)/user/crt0.o $(BUILD)/user/lib.o
 USER_PROGS := hello ticker greet cp wc
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
 
@@ -84,19 +86,20 @@ $(BUILD)/fat.img: README.md $(USER_BINS) | $(BUILD)
 # User programs: static ELF executables linked at USER_BASE.
 $(BUILD)/user/%.o: user/%.c | $(BUILD)
 	@mkdir -p $(BUILD)/user
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -ffunction-sections -c $< -o $@
 
-$(BUILD)/user/%.elf: $(BUILD)/user/crt0.o $(BUILD)/user/%.o user/user.ld
-	$(LD) -m elf_i386 -T user/user.ld -s -nostdlib --no-warn-rwx-segments \
-	    $(BUILD)/user/crt0.o $(BUILD)/user/$*.o -o $@
+LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
+	    --no-warn-rwx-segments $(filter %.o,$^) -o $@
+
+$(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
+	$(LINK_USER)
 
 $(BUILD)/test/%.o: tests/user/%.c | $(BUILD)
 	@mkdir -p $(BUILD)/test
-	$(CC) $(CFLAGS) -Iuser -c $< -o $@
+	$(CC) $(CFLAGS) -ffunction-sections -Iuser -c $< -o $@
 
-$(BUILD)/test/%.elf: $(BUILD)/user/crt0.o $(BUILD)/test/%.o user/user.ld
-	$(LD) -m elf_i386 -T user/user.ld -s -nostdlib --no-warn-rwx-segments \
-	    $(BUILD)/user/crt0.o $(BUILD)/test/$*.o -o $@
+$(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
+	$(LINK_USER)
 
 $(BUILD)/boot.bin: boot/boot.asm | $(BUILD)
 	$(NASM) -f bin $< -o $@

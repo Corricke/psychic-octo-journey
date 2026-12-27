@@ -71,3 +71,11 @@ int strncmp(const char *a, const char *b, size_t n)
     }
     return n ? (uint8_t)*a - (uint8_t)*b : 0;
 }
+
+char *strchr(const char *s, int c)
+{
+    for (; *s != (char)c; s++)
+        if (!*s)
+            return 0;
+    return (char *)s;
+}

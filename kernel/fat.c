@@ -358,7 +358,7 @@ static int resolve(const char *path, int parent_of,
 
 /* ---- read side --------------------------------------------------------- */
 
-int fat_ls(const char *path)
+int fat_list(const char *path, uint32_t index, struct fat_entry *e)
 {
     if (!fs.mounted) {
         console_puts("no filesystem mounted\n");
@@ -367,7 +367,7 @@ int fat_ls(const char *path)
 
     struct dirent d;
     if (resolve(path, 0, &d, 0, 0) < 0 || !(d.attr & ATTR_DIR)) {
-        kprintf("not a directory: %s\n", *path ? path : "?");
+        kprintf("not a directory: %s\n", path);
         return -1;
     }
 
@@ -377,16 +377,21 @@ int fat_ls(const char *path)
     while (dir_next(&it, &d, &l)) {
         if (d.name[0] == 0x00)
             break;
-        if (!entry_in_use(&d))
+        if (!entry_in_use(&d) || index--)
             continue;
-        char name[13];
-        format_name(d.name, name);
-        if (d.attr & ATTR_DIR)
-            kprintf("%s  <DIR>\n", name);
-        else
-            kprintf("%s  %u bytes\n", name, d.size);
+        format_name(d.name, e->name);
+        e->is_dir = (d.attr & ATTR_DIR) != 0;
+        e->size = d.size;
+        return 1;
     }
     return 0;
+}
+
+int fat_is_file(const char *path)
+{
+    struct dirent d;
+    return fs.mounted && resolve(path, 0, &d, 0, 0) == 0 &&
+           !(d.attr & ATTR_DIR);
 }
 
 /* Walk a file's clusters, invoking fn(chunk, len, arg) for each piece. */
@@ -415,14 +420,6 @@ static int file_stream(const struct dirent *d,
     return remaining ? -1 : 0;
 }
 
-static void stream_print(const uint8_t *buf, uint32_t len, void *arg)
-{
-    (void)arg;
-    for (uint32_t i = 0; i < len; i++)
-        if (buf[i] != '\r')
-            console_putc((char)buf[i]);
-}
-
 static void stream_copy(const uint8_t *buf, uint32_t len, void *arg)
 {
     uint8_t **dst = arg;
@@ -442,18 +439,6 @@ static int lookup_file(const char *path, struct dirent *d)
     }
     if (d->attr & ATTR_DIR) {
         kprintf("%s is a directory\n", path);
-        return -1;
-    }
-    return 0;
-}
-
-int fat_cat(const char *path)
-{
-    struct dirent d;
-    if (lookup_file(path, &d) < 0)
-        return -1;
-    if (file_stream(&d, stream_print, 0) < 0) {
-        console_puts("\nread error\n");
         return -1;
     }
     return 0;
@@ -554,28 +539,46 @@ fail:
     return 0;
 }
 
-int fat_write_file(const char *path, const void *data, uint32_t size)
+/* Find where a file is, or would go. Returns whether it exists (filling
+ * *d and *where if so), or -1 with a message. */
+static int write_target(const char *path, struct dirent *parent,
+                        uint8_t *name83, struct dirent *d, struct loc *where)
 {
     if (!fs.mounted) {
         console_puts("no filesystem mounted\n");
         return -1;
     }
-
-    struct dirent parent, d;
-    struct loc where;
-    uint8_t name83[11];
-    if (resolve(path, 1, &parent, 0, name83) < 0 ||
-        !(parent.attr & ATTR_DIR) || name83[0] == '.') {
+    if (resolve(path, 1, parent, 0, name83) < 0 ||
+        !(parent->attr & ATTR_DIR) || name83[0] == '.') {
         kprintf("bad path: %s\n", path);
         return -1;
     }
+    if (!dir_find(parent->cluster_lo, name83, d, where))
+        return 0;
+    if (d->attr & ATTR_DIR) {
+        kprintf("%s is a directory\n", path);
+        return -1;
+    }
+    return 1;
+}
 
-    int exists = dir_find(parent.cluster_lo, name83, &d, &where);
+int fat_check_write(const char *path)
+{
+    struct dirent parent, d;
+    struct loc where;
+    uint8_t name83[11];
+    return write_target(path, &parent, name83, &d, &where);
+}
+
+int fat_write_file(const char *path, const void *data, uint32_t size)
+{
+    struct dirent parent, d;
+    struct loc where;
+    uint8_t name83[11];
+    int exists = write_target(path, &parent, name83, &d, &where);
+    if (exists < 0)
+        return -1;
     if (exists) {
-        if (d.attr & ATTR_DIR) {
-            kprintf("%s is a directory\n", path);
-            return -1;
-        }
         if (d.cluster_lo >= 2)
             chain_free(d.cluster_lo);
     } else {

@@ -15,13 +15,23 @@
  * with them disables interrupts around the access.
  */
 
-#define MAX_TASKS 8
+#define MAX_TASKS 16
+#define TASK_FDS  16
+#define TASK_ARGS 128           /* as long as a shell line */
+
+struct file;
 
 enum task_state {
     TASK_FREE = 0,
     TASK_READY,
     TASK_BLOCKED,               /* in task_sleep, waiting for a wakeup */
     TASK_ZOMBIE,
+};
+
+enum task_kill {
+    NOT_KILLED = 0,
+    KILL_USER,                  /* Ctrl-C or the kill command */
+    KILL_PIPE,                  /* wrote to a pipe that nobody reads */
 };
 
 struct task {
@@ -31,10 +41,14 @@ struct task {
     const volatile void *chan;  /* what a blocked task is waiting for */
     uint8_t *kstack;            /* kmalloc'd; 0 for the boot task */
     uint32_t pgdir;             /* user page dir to free; 0 for kernel */
+    uint32_t brk;               /* end of the program's heap */
     int pid;
+    int job;                    /* pid of the pipeline's first process */
     int exit_code;
+    volatile enum task_kill killed;     /* set: exits, not back to ring 3 */
+    struct file *fds[TASK_FDS]; /* 0 stdin, 1 stdout, 2 console */
     char name[16];
-    char args[64];
+    char args[TASK_ARGS];
 };
 
 void task_init(void);
@@ -42,11 +56,19 @@ struct task *task_current(void);
 struct task *task_by_pid(int pid);
 struct task *task_table(void);  /* for ps */
 
-/* Spawn a ring-3 process from an ELF image. Returns pid or -1. */
+/* Spawn a ring-3 process from an ELF image. It gets its own references
+ * to in and out. job 0 starts a new job. Returns pid or -1. */
 int task_spawn_user(const char *name, const void *image, uint32_t size,
-                    const char *args);
+                    const char *args, struct file *in, struct file *out,
+                    int job);
 
-void task_reap(struct task *t);
+/* Ask a task to exit: it does so the next time it would return to ring 3,
+ * and is woken if it was asleep. Both are safe in interrupts. */
+void task_kill(struct task *t, enum task_kill why);
+void task_kill_job(int job);    /* KILL_USER */
+
+void task_wait(struct task *t); /* sleep until it has exited */
+void task_reap(struct task *t); /* free everything it still holds */
 void task_exit(int code);       /* current task; does not return */
 
 void schedule(void);            /* call with interrupts disabled */
@@ -56,8 +78,9 @@ extern volatile int task_resched;
 
 /* Sleep until task_wakeup(chan). Call with interrupts disabled and the
  * condition checked, then check it again on return: wakeups are shared by
- * everyone waiting on the same chan. */
-void task_sleep(const volatile void *chan);
+ * everyone waiting on the same chan. Returns -1 if the task was killed,
+ * and the caller must then give up and return. */
+int task_sleep(const volatile void *chan);
 void task_wakeup(const volatile void *chan);    /* safe in interrupts */
 
 #endif

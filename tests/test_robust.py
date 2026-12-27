@@ -50,3 +50,10 @@ def test_disk_survives_concurrent_writers(image):
         assert v.disk_file("/HELLO.TXT") == \
             b"Hello from the OctoOS filesystem!\n"
         assert v.disk_file("/STORM.TXT") == b"S" * 8192
+
+
+def test_user_heap(image):
+    with VM(image) as v:
+        before = v.cmd("ps").split("free frames")[1]
+        assert v.cmd("test/memory.elf") == "memory: ok\n"
+        assert v.cmd("ps").split("free frames")[1] == before

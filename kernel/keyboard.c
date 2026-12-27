@@ -4,7 +4,7 @@
 #include "console.h"
 
 /* PS/2 keyboard, scancode set 1. Translated characters are pushed into
- * the console input buffer. */
+ * the console input buffer; special keys become escape sequences. */
 
 static const char map_lower[128] = {
     0, 27, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b',
@@ -22,7 +22,33 @@ static const char map_upper[128] = {
     '*', 0, ' ',
 };
 
-static int shift, caps, ext;
+static int shift, ctrl, caps, ext;
+
+static void send(const char *s)
+{
+    while (*s)
+        console_input(*s++);
+}
+
+/* Scancodes after an E0 prefix: right Ctrl and the grey keys. */
+static void extended(uint8_t sc)
+{
+    switch (sc) {
+    case 0x1D: ctrl = 1; break;
+    case 0x9D: ctrl = 0; break;
+    case 0x1C: send("\n"); break;       /* keypad Enter */
+    case 0x35: send("/"); break;        /* keypad / */
+    case 0x48: send("\x1b[A"); break;
+    case 0x50: send("\x1b[B"); break;
+    case 0x4D: send("\x1b[C"); break;
+    case 0x4B: send("\x1b[D"); break;
+    case 0x47: send("\x1b[H"); break;
+    case 0x4F: send("\x1b[F"); break;
+    case 0x53: send("\x1b[3~"); break;
+    case 0x49: send("\x1b[5~"); break;
+    case 0x51: send("\x1b[6~"); break;
+    }
+}
 
 void keyboard_irq(void)
 {
@@ -34,24 +60,29 @@ void keyboard_irq(void)
     }
     if (ext) {
         ext = 0;
-        switch (sc) {           /* make codes only; releases ignored */
-        case 0x48: console_input((char)KEY_UP); break;
-        case 0x50: console_input((char)KEY_DOWN); break;
-        case 0x4B: console_input((char)KEY_LEFT); break;
-        case 0x4D: console_input((char)KEY_RIGHT); break;
-        }
+        extended(sc);
         return;
     }
 
-    if (sc == 0x2A || sc == 0x36) { shift = 1; return; }
-    if (sc == 0xAA || sc == 0xB6) { shift = 0; return; }
-    if (sc == 0x3A) { caps = !caps; return; }
+    switch (sc) {
+    case 0x2A: case 0x36: shift = 1; return;
+    case 0xAA: case 0xB6: shift = 0; return;
+    case 0x1D: ctrl = 1; return;
+    case 0x9D: ctrl = 0; return;
+    case 0x3A: caps = !caps; return;
+    }
     if (sc & 0x80)              /* other key release */
         return;
 
     char c = shift ? map_upper[sc] : map_lower[sc];
     if (!c)
         return;
+    if (ctrl) {
+        c = map_lower[sc];
+        if ((c >= 'a' && c <= 'z') || c == '\\')
+            console_input(CTRL(c));
+        return;
+    }
     if (caps && !shift && c >= 'a' && c <= 'z')
         c = (char)(c - 'a' + 'A');
     else if (caps && shift && c >= 'A' && c <= 'Z')

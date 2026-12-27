@@ -23,7 +23,7 @@ void kmain(void)
 
     console_puts(
         "\n"
-        "  OctoOS 0.1 -- x86 command-line operating system\n"
+        "  OctoOS 0.2 -- x86 command-line operating system\n"
         "  Type 'help' for a list of commands.\n"
         "\n");
 

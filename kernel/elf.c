@@ -56,7 +56,7 @@ static int load_segment(uint32_t pgdir, const uint8_t *image,
 }
 
 int elf_load(uint32_t pgdir, const void *image, uint32_t size,
-             uint32_t *entry)
+             uint32_t *entry, uint32_t *end)
 {
     const uint8_t *img = image;
     const struct elf32_ehdr *eh = image;
@@ -74,6 +74,7 @@ int elf_load(uint32_t pgdir, const void *image, uint32_t size,
         eh->e_phoff + (uint32_t)eh->e_phnum * eh->e_phentsize > size)
         return -1;
 
+    *end = USER_BASE;
     for (int i = 0; i < eh->e_phnum; i++) {
         const struct elf32_phdr *ph = (const struct elf32_phdr *)
             (img + eh->e_phoff + (uint32_t)i * eh->e_phentsize);
@@ -83,13 +84,15 @@ int elf_load(uint32_t pgdir, const void *image, uint32_t size,
             ph->p_offset + ph->p_filesz > size ||
             ph->p_vaddr < USER_BASE ||
             ph->p_vaddr + ph->p_memsz < ph->p_vaddr ||
-            ph->p_vaddr + ph->p_memsz > USER_BASE + USER_IMAGE_MAX)
+            ph->p_vaddr + ph->p_memsz > USER_HEAP_TOP)
             return -1;
         if (load_segment(pgdir, img, ph) < 0)
             return -1;
+        if (ph->p_vaddr + ph->p_memsz > *end)
+            *end = ph->p_vaddr + ph->p_memsz;
     }
 
-    if (eh->e_entry < USER_BASE || eh->e_entry >= USER_BASE + USER_IMAGE_MAX)
+    if (eh->e_entry < USER_BASE || eh->e_entry >= USER_HEAP_TOP)
         return -1;
     *entry = eh->e_entry;
     return 0;

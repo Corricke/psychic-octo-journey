@@ -4,7 +4,13 @@
 
 static volatile uint16_t *const vmem = (uint16_t *)0xB8000;
 static int cur_row, cur_col;
-static uint8_t attr = 0x07;     /* light grey on black */
+static uint8_t base_attr = 0x07;        /* light grey on black */
+static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
+
+/* Escape sequence being received: ESC [ param ; param final */
+#define MAX_PARAMS 4
+static enum { TEXT, GOT_ESC, IN_CSI } state;
+static int param[MAX_PARAMS], nparam, private;
 
 static void move_cursor(void)
 {
@@ -17,7 +23,7 @@ static void move_cursor(void)
 
 void vga_set_color(uint8_t fg, uint8_t bg)
 {
-    attr = (uint8_t)((bg << 4) | (fg & 0x0F));
+    base_attr = attr = (uint8_t)((bg << 4) | (fg & 0x0F));
 }
 
 void vga_clear(void)
@@ -40,8 +46,119 @@ static void scroll(void)
     cur_row = VGA_ROWS - 1;
 }
 
+static void erase(int from, int to)
+{
+    for (int i = from; i < to; i++)
+        vmem[i] = (uint16_t)(attr << 8) | ' ';
+}
+
+static int clamp(int v, int max)
+{
+    return v < 0 ? 0 : v > max ? max : v;
+}
+
+/* ESC [ ... m: colours. ANSI numbers them RGB, the VGA BGR. */
+static void set_graphics(void)
+{
+    static const uint8_t color[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
+
+    for (int i = 0; i < nparam; i++) {
+        int p = param[i];
+        if (p == 0)
+            attr = base_attr;
+        else if (p == 1)
+            attr |= 0x08;
+        else if (p == 7)
+            attr = (uint8_t)((attr << 4) | (attr >> 4));
+        else if (p >= 30 && p <= 37)
+            attr = (uint8_t)((attr & 0xF8) | color[p - 30]);
+        else if (p >= 40 && p <= 47)
+            attr = (uint8_t)((attr & 0x0F) | (color[p - 40] << 4));
+    }
+}
+
+/* The subset of ANSI control sequences that OctoOS programs use. */
+static void control(char final)
+{
+    int pos = cur_row * VGA_COLS + cur_col;
+    int n = param[0] ? param[0] : 1;
+
+    switch (final) {
+    case 'A': cur_row = clamp(cur_row - n, VGA_ROWS - 1); break;
+    case 'B': cur_row = clamp(cur_row + n, VGA_ROWS - 1); break;
+    case 'C': cur_col = clamp(cur_col + n, VGA_COLS - 1); break;
+    case 'D': cur_col = clamp(cur_col - n, VGA_COLS - 1); break;
+    case 'H':
+        cur_row = clamp(param[0] - 1, VGA_ROWS - 1);
+        cur_col = clamp(param[1] - 1, VGA_COLS - 1);
+        break;
+    case 'J':
+        erase(param[0] ? 0 : pos, param[0] == 1 ? pos + 1
+                                                : VGA_COLS * VGA_ROWS);
+        break;
+    case 'K':
+        erase(param[0] ? pos - cur_col : pos,
+              param[0] == 1 ? pos + 1 : pos - cur_col + VGA_COLS);
+        break;
+    case 'm':
+        set_graphics();
+        break;
+    case 'h': case 'l':
+        if (private && param[0] == 25) {        /* show or hide the cursor */
+            outb(0x3D4, 0x0A);
+            outb(0x3D5, (uint8_t)((inb(0x3D5) & ~0x20) |
+                                  (final == 'l' ? 0x20 : 0)));
+        }
+        break;
+    }
+}
+
+/* Returns 1 if the character was part of an escape sequence. */
+static int escape(char c)
+{
+    switch (state) {
+    case TEXT:
+        if (c != 27)
+            return 0;
+        state = GOT_ESC;
+        return 1;
+    case GOT_ESC:
+        if (c != '[') {
+            state = TEXT;
+            return 0;
+        }
+        state = IN_CSI;
+        memset(param, 0, sizeof(param));
+        nparam = 1;
+        private = 0;
+        return 1;
+    case IN_CSI:
+        if (c >= '0' && c <= '9') {
+            int *p = &param[nparam - 1];
+            if (*p < 1000)
+                *p = *p * 10 + (c - '0');
+        } else if (c == ';') {
+            if (nparam < MAX_PARAMS)
+                nparam++;
+        } else if (c == '?') {
+            private = 1;
+        } else {
+            state = TEXT;
+            if (c < '@')
+                return 0;       /* malformed: treat as text */
+            control(c);
+            move_cursor();
+        }
+        return 1;
+    }
+    return 0;
+}
+
 void vga_putc(char c)
 {
+    if (escape(c))
+        return;
+
     switch (c) {
     case '\n':
         cur_col = 0;
@@ -50,10 +167,12 @@ void vga_putc(char c)
     case '\r':
         cur_col = 0;
         break;
-    case '\b':
+    case '\b':                  /* move only; back over a wrapped line too */
         if (cur_col > 0) {
             cur_col--;
-            vmem[cur_row * VGA_COLS + cur_col] = (uint16_t)(attr << 8) | ' ';
+        } else if (cur_row > 0) {
+            cur_row--;
+            cur_col = VGA_COLS - 1;
         }
         break;
     case '\t':

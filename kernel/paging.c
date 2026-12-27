@@ -39,6 +39,12 @@ uint32_t kernel_pgdir(void)
     return kdir;
 }
 
+int paging_kernel_ok(uint32_t addr, uint32_t len)
+{
+    uint32_t top = IDENTITY_PDES << 22;
+    return addr <= top && len <= top - addr;
+}
+
 static void free_user_pages(uint32_t pgdir)
 {
     uint32_t *dir = (uint32_t *)pgdir;

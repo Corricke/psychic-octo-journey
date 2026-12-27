@@ -1,4 +1,3 @@
-#include <stdarg.h>
 #include "console.h"
 #include "vga.h"
 #include "serial.h"
@@ -7,9 +6,17 @@
 #include "task.h"
 
 #define INBUF_SIZE 256
+#define KEY_QUIT   CTRL('\\')
 
 static volatile char inbuf[INBUF_SIZE];
 static volatile uint8_t in_head, in_tail;
+
+static volatile int fg_job;
+static volatile int raw_pid;    /* task that set raw mode, 0 if cooked */
+
+/* The line being typed, or the rest of it still to be read. */
+static char line[256];
+static uint32_t line_len, line_pos;
 
 void console_init(void)
 {
@@ -31,6 +38,12 @@ void console_puts(const char *s)
 
 void console_input(char c)
 {
+    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !raw_pid))) {
+        in_tail = in_head;      /* typed ahead for the dying job */
+        task_kill_job(fg_job);
+        return;
+    }
+
     uint8_t next = (uint8_t)(in_head + 1);
     if (next == in_tail)
         return;                 /* buffer full, drop */
@@ -39,27 +52,125 @@ void console_input(char c)
     task_wakeup(inbuf);
 }
 
-int console_trygetc(void)
-{
-    if (in_head == in_tail)
-        return -1;
-    uint8_t c = (uint8_t)inbuf[in_tail];
-    in_tail++;
-    return c;
-}
-
-char console_getc(void)
+void console_set_fg(int job)
 {
     uint32_t flags = irq_save();
-    while (in_head == in_tail)
-        task_sleep(inbuf);
-    char c = inbuf[in_tail];
-    in_tail++;
+    if (job != fg_job) {
+        fg_job = job;
+        line_len = line_pos = 0;
+        task_wakeup(&fg_job);
+    }
+    irq_restore(flags);
+}
+
+int console_getc(void)
+{
+    int c = -1;
+    uint32_t flags = irq_save();
+    for (;;) {
+        int mine = task_current()->job == fg_job;
+        if (mine && in_head != in_tail) {
+            c = (uint8_t)inbuf[in_tail];
+            in_tail++;
+            break;
+        }
+        if (task_sleep(mine ? (const volatile void *)inbuf : &fg_job) < 0)
+            break;
+    }
     irq_restore(flags);
     return c;
 }
 
-static void print_uint(uint32_t v, unsigned base, int min_digits)
+/* Collect a line in line[], echoing. Returns -1 if killed. */
+static int edit_line(void)
+{
+    int esc = 0;                /* 1 after ESC, 2 inside ESC [ ... */
+
+    line_len = line_pos = 0;
+    for (;;) {
+        int c = console_getc();
+        if (c < 0)
+            return -1;
+        if (esc) {              /* no cursor movement here: skip keys */
+            esc = esc == 1 ? (c == '[' ? 2 : 0) : (c < '@' ? 2 : 0);
+        } else if (c == 27) {
+            esc = 1;
+        } else if (c == '\r' || c == '\n') {
+            line[line_len++] = '\n';
+            console_putc('\n');
+            return 0;
+        } else if (c == CTRL('d')) {
+            return 0;           /* hand over what there is, maybe nothing */
+        } else if (c == '\b' || c == 0x7F) {
+            if (line_len) {
+                line_len--;
+                console_puts("\b \b");
+            }
+        } else if ((c >= ' ' || c == '\t') && line_len < sizeof(line) - 1) {
+            line[line_len++] = (char)c;
+            console_putc((char)c);
+        }
+    }
+}
+
+int console_read(char *dst, uint32_t n)
+{
+    uint32_t got = 0;
+    if (n == 0)
+        return 0;
+
+    if (raw_pid) {
+        int c = console_getc();
+        if (c < 0)
+            return -1;
+        dst[got++] = (char)c;
+        while (got < n && in_tail != in_head) {
+            dst[got++] = inbuf[in_tail];
+            in_tail++;
+        }
+        return (int)got;
+    }
+
+    if (line_pos == line_len && edit_line() < 0)
+        return -1;
+    while (got < n && line_pos < line_len)
+        dst[got++] = line[line_pos++];
+    return (int)got;
+}
+
+int console_set_raw(int on)
+{
+    struct task *t = task_current();
+    if (t->job != fg_job)
+        return -1;
+    raw_pid = on ? t->pid : 0;
+    return 0;
+}
+
+void console_release(int pid)
+{
+    if (raw_pid != pid)
+        return;
+    raw_pid = 0;
+    console_puts("\x1b[0m\x1b[?25h");    /* plain text, visible cursor */
+}
+
+int console_interrupted(void)
+{
+    int hit = 0;
+    uint32_t flags = irq_save();
+    for (uint8_t i = in_tail; i != in_head; i++) {
+        if (inbuf[i] == CTRL('c')) {
+            in_tail = (uint8_t)(i + 1);
+            hit = 1;
+        }
+    }
+    irq_restore(flags);
+    return hit;
+}
+
+static void format_uint(emit_fn emit, void *arg, uint32_t v, unsigned base,
+                        int min_digits)
 {
     char buf[16];
     int i = 0;
@@ -71,59 +182,73 @@ static void print_uint(uint32_t v, unsigned base, int min_digits)
     while (i < min_digits)
         buf[i++] = '0';
     while (i--)
-        console_putc(buf[i]);
+        emit(buf[i], arg);
 }
 
-void kprintf(const char *fmt, ...)
+static void format_str(emit_fn emit, void *arg, const char *s)
 {
-    va_list ap;
-    va_start(ap, fmt);
+    while (*s)
+        emit(*s++, arg);
+}
 
+void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap)
+{
     for (; *fmt; fmt++) {
         if (*fmt != '%') {
-            console_putc(*fmt);
+            emit(*fmt, arg);
             continue;
         }
         fmt++;
         switch (*fmt) {
         case 's': {
             const char *s = va_arg(ap, const char *);
-            console_puts(s ? s : "(null)");
+            format_str(emit, arg, s ? s : "(null)");
             break;
         }
         case 'c':
-            console_putc((char)va_arg(ap, int));
+            emit((char)va_arg(ap, int), arg);
             break;
         case 'd': {
             int v = va_arg(ap, int);
-            if (v < 0) {
-                console_putc('-');
-                v = -v;
-            }
-            print_uint((uint32_t)v, 10, 1);
+            if (v < 0)
+                emit('-', arg);
+            format_uint(emit, arg, v < 0 ? 0u - (uint32_t)v : (uint32_t)v,
+                        10, 1);
             break;
         }
         case 'u':
-            print_uint(va_arg(ap, uint32_t), 10, 1);
+            format_uint(emit, arg, va_arg(ap, uint32_t), 10, 1);
             break;
         case 'x':
-            print_uint(va_arg(ap, uint32_t), 16, 1);
+            format_uint(emit, arg, va_arg(ap, uint32_t), 16, 1);
             break;
         case 'p':
-            console_puts("0x");
-            print_uint(va_arg(ap, uint32_t), 16, 8);
+            format_str(emit, arg, "0x");
+            format_uint(emit, arg, va_arg(ap, uint32_t), 16, 8);
             break;
         case '%':
-            console_putc('%');
+            emit('%', arg);
             break;
         case '\0':
-            va_end(ap);
             return;
         default:
-            console_putc('%');
-            console_putc(*fmt);
+            emit('%', arg);
+            emit(*fmt, arg);
             break;
         }
     }
+}
+
+static void emit_console(char c, void *arg)
+{
+    (void)arg;
+    console_putc(c);
+}
+
+void kprintf(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vformat(emit_console, 0, fmt, ap);
     va_end(ap);
 }

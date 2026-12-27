@@ -5,7 +5,7 @@ NASM assembly. It boots from a raw disk image on real hardware or in QEMU —
 no GRUB, no libc, no dependencies beyond a compiler.
 
 ```
-  OctoOS 0.1 -- x86 command-line operating system
+  OctoOS 0.2 -- x86 command-line operating system
   Type 'help' for a list of commands.
 
 octo:/> mkdir docs

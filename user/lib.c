@@ -1,0 +1,319 @@
+#include <stdarg.h>
+#include "lib.h"
+
+/* ---- memory ------------------------------------------------------------ */
+
+/*
+ * First fit over blocks that lie back to back from the first sbrk on, so
+ * the next block is always found by adding the size. Free neighbours are
+ * merged while searching.
+ */
+struct block {
+    size_t size;                /* of the payload, a multiple of 8 */
+    size_t used;
+};
+
+#define GROW 16384              /* ask the kernel for at least this much */
+
+static char *heap, *heap_end;
+
+static struct block *next(struct block *b)
+{
+    return (struct block *)((char *)(b + 1) + b->size);
+}
+
+/* Cut b down to size, if the rest is worth keeping as its own block. */
+static void split(struct block *b, size_t size)
+{
+    if (b->size < size + sizeof(struct block) + 8)
+        return;
+    struct block *rest;
+    size_t left = b->size - size - sizeof(struct block);
+    b->size = size;
+    rest = next(b);
+    rest->size = left;
+    rest->used = 0;
+}
+
+static void merge(struct block *b)
+{
+    while ((char *)next(b) < heap_end && !next(b)->used)
+        b->size += sizeof(struct block) + next(b)->size;
+}
+
+void *malloc(size_t size)
+{
+    if (size == 0 || size > 0x7FFFFFF0)
+        return 0;
+    size = (size + 7) & ~(size_t)7;
+
+    struct block *b = (struct block *)heap, *last = 0;
+    for (; (char *)b < heap_end; last = b, b = next(b)) {
+        if (b->used)
+            continue;
+        merge(b);
+        if (b->size >= size)
+            goto found;
+    }
+
+    size_t more = size + sizeof(struct block);
+    if (more < GROW)
+        more = GROW;
+    b = sbrk(more);
+    if (b == (void *)-1)
+        return 0;
+    if (!heap)
+        heap = (char *)b;
+    heap_end = (char *)b + more;
+    b->size = more - sizeof(struct block);
+    b->used = 0;
+    if (last && !last->used) {  /* continue the free block at the end */
+        merge(last);
+        b = last;
+    }
+found:
+    split(b, size);
+    b->used = 1;
+    return b + 1;
+}
+
+void free(void *ptr)
+{
+    if (ptr)
+        ((struct block *)ptr - 1)->used = 0;
+}
+
+void *realloc(void *ptr, size_t size)
+{
+    if (!ptr)
+        return malloc(size);
+    if (size == 0 || size > 0x7FFFFFF0)
+        return 0;
+    size = (size + 7) & ~(size_t)7;
+
+    struct block *b = (struct block *)ptr - 1;
+    size_t old = b->size;
+    merge(b);                   /* grow in place if possible */
+    if (b->size >= size) {
+        split(b, size);
+        return ptr;
+    }
+    void *new = malloc(size);
+    if (new) {
+        memcpy(new, ptr, old);
+        free(ptr);
+    }
+    return new;
+}
+
+/* ---- strings ------------------------------------------------------------- */
+
+void *memcpy(void *dst, const void *src, size_t n)
+{
+    char *d = dst;
+    const char *s = src;
+    while (n--)
+        *d++ = *s++;
+    return dst;
+}
+
+void *memmove(void *dst, const void *src, size_t n)
+{
+    char *d = dst;
+    const char *s = src;
+    if (d <= s)
+        return memcpy(dst, src, n);
+    while (n--)
+        d[n] = s[n];
+    return dst;
+}
+
+void *memset(void *dst, int c, size_t n)
+{
+    char *d = dst;
+    while (n--)
+        *d++ = (char)c;
+    return dst;
+}
+
+int memcmp(const void *a, const void *b, size_t n)
+{
+    const unsigned char *p = a, *q = b;
+    for (; n--; p++, q++)
+        if (*p != *q)
+            return *p - *q;
+    return 0;
+}
+
+size_t strlen(const char *s)
+{
+    size_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+int strcmp(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
+char *strchr(const char *s, int c)
+{
+    for (; *s != (char)c; s++)
+        if (!*s)
+            return 0;
+    return (char *)s;
+}
+
+/* ---- output ---------------------------------------------------------------- */
+
+struct out {
+    int fd, len;
+    char buf[128];
+};
+
+static void out_char(struct out *o, char c)
+{
+    if (o->len == sizeof(o->buf)) {
+        write(o->fd, o->buf, o->len);
+        o->len = 0;
+    }
+    o->buf[o->len++] = c;
+}
+
+static void out_uint(struct out *o, unsigned v, unsigned base)
+{
+    char tmp[12];
+    int n = 0;
+    do {
+        tmp[n++] = "0123456789abcdef"[v % base];
+        v /= base;
+    } while (v);
+    while (n)
+        out_char(o, tmp[--n]);
+}
+
+static void format(int fd, const char *fmt, va_list ap)
+{
+    struct out o;
+    o.fd = fd;
+    o.len = 0;
+    for (; *fmt; fmt++) {
+        if (*fmt != '%') {
+            out_char(&o, *fmt);
+            continue;
+        }
+        switch (*++fmt) {
+        case 's':
+            for (const char *s = va_arg(ap, const char *); *s; s++)
+                out_char(&o, *s);
+            break;
+        case 'c':
+            out_char(&o, (char)va_arg(ap, int));
+            break;
+        case 'd': {
+            int v = va_arg(ap, int);
+            if (v < 0)
+                out_char(&o, '-');
+            out_uint(&o, v < 0 ? 0u - (unsigned)v : (unsigned)v, 10);
+            break;
+        }
+        case 'u':
+            out_uint(&o, va_arg(ap, unsigned), 10);
+            break;
+        case 'x':
+            out_uint(&o, va_arg(ap, unsigned), 16);
+            break;
+        case '\0':
+            fmt--;
+            break;
+        default:
+            out_char(&o, *fmt);
+        }
+    }
+    if (o.len)
+        write(fd, o.buf, o.len);
+}
+
+void printf(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    format(1, fmt, ap);
+    va_end(ap);
+}
+
+void fdprintf(int fd, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    format(fd, fmt, ap);
+    va_end(ap);
+}
+
+/* ---- arguments and input ----------------------------------------------------- */
+
+const char *next_word(const char *args, char *word, size_t max)
+{
+    size_t n = 0;
+    while (*args == ' ')
+        args++;
+    while (*args && *args != ' ') {
+        if (n + 1 >= max)
+            return 0;
+        word[n++] = *args++;
+    }
+    word[n] = '\0';
+    while (*args == ' ')
+        args++;
+    return args;
+}
+
+void reader_init(struct reader *r, int fd)
+{
+    r->fd = fd;
+    r->pos = r->len = 0;
+}
+
+int read_byte(struct reader *r)
+{
+    if (r->pos >= r->len) {
+        r->pos = 0;
+        r->len = read(r->fd, r->buf, sizeof(r->buf));
+        if (r->len <= 0) {
+            r->len = 0;
+            return -1;
+        }
+    }
+    return (unsigned char)r->buf[r->pos++];
+}
+
+char *read_line(struct reader *r)
+{
+    int c = read_byte(r);
+    if (c < 0)
+        return 0;
+
+    size_t len = 0, cap = 64;
+    char *line = malloc(cap);
+    while (line && c >= 0 && c != '\n') {
+        if (len + 1 == cap) {
+            char *bigger = realloc(line, cap *= 2);
+            if (!bigger)
+                free(line);
+            line = bigger;
+            if (!line)
+                break;
+        }
+        line[len++] = (char)c;
+        c = read_byte(r);
+    }
+    if (line)
+        line[len] = '\0';
+    return line;
+}

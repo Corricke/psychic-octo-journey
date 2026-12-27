@@ -121,8 +121,11 @@ void isr_handler(struct regs *r)
 
     /* Only the way back to ring 3 is a preemption point: see task.h. */
     __asm__ volatile ("cli");
-    if ((r->cs & 3) == 3 && task_resched) {
-        schedule();
+    if ((r->cs & 3) == 3) {
+        if (task_resched)
+            schedule();
+        if (task_current()->killed)
+            task_exit(-1);
     }
 }
 

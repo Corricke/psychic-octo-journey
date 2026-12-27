@@ -22,14 +22,17 @@ static inline void exit(int code)
 }
 
 static inline void putc(char c)     { _sys(2, c, 0, 0); }
-static inline char getc(void)       { return (char)_sys(3, 0, 0, 0); }
+/* One key (or byte of redirected input), without echo; -1 at the end. */
+static inline int getc(void)        { return _sys(3, 0, 0, 0); }
 static inline void puts(const char *s) { _sys(4, (int)s, 0, 0); }
 static inline unsigned ticks(void)  { return (unsigned)_sys(5, 0, 0, 0); }
 static inline void yield(void)      { _sys(6, 0, 0, 0); }
 
-/* File I/O. fd 0 reads the console, fds 1/2 write to it. */
+/* File I/O. fd 0 is the input and fd 1 the output: the console, unless the
+ * shell connected them to a file or a pipe. fd 2 is always the console. */
 #define O_RDONLY 0
-#define O_WRONLY 1
+#define O_WRONLY 1              /* create or truncate */
+#define O_APPEND 2              /* create or add to the end */
 
 static inline int open(const char *path, int mode)
 {
@@ -48,6 +51,14 @@ static inline int getargs(char *buf, int max)
 {
     return _sys(11, (int)buf, max, 0);
 }
+
+/* Grow the heap; returns the start of the new memory, (void *)-1 if there
+ * is no room. */
+static inline void *sbrk(unsigned n) { return (void *)_sys(12, (int)n, 0, 0); }
+
+/* Raw console input for full-screen programs: every key at once, no echo,
+ * Ctrl-C is an ordinary key. */
+static inline int conmode(int raw)  { return _sys(13, raw, 0, 0); }
 
 /* Small conveniences for demo programs. */
 static inline int str_len(const char *s)

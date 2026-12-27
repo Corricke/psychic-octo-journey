@@ -4,19 +4,32 @@
 #include <stdint.h>
 
 /*
- * File descriptors for user processes. fds 0/1/2 are the console;
- * fds >= 3 are FAT files. Reads buffer the whole file at open; writes
- * accumulate in memory and hit the disk at close. Descriptors are
- * tracked per pid and force-closed when a process is reaped.
+ * Open files: the console, a FAT file, or one end of a pipe. They are
+ * reference counted, because a pipeline shares them between the shell and
+ * several processes; each process holds its own table of them (task.h).
+ *
+ * A FAT file is read into memory when opened. Writes collect in memory
+ * and reach the disk when the last reference is closed.
  */
 
 #define O_RDONLY 0
 #define O_WRONLY 1              /* create or truncate */
+#define O_APPEND 2              /* create or add to the end */
 
-int file_open(int pid, const char *path, int mode);
-int file_close(int pid, int fd);
-int file_read(int pid, int fd, void *dst, uint32_t n);
-int file_write(int pid, int fd, const void *src, uint32_t n);
-void file_close_all(int pid);
+struct file;
+
+struct file *file_console(void);
+struct file *file_open(const char *path, int mode);     /* 0 on failure */
+int file_pipe(struct file **rd, struct file **wr);      /* 0 on success */
+
+struct file *file_ref(struct file *f);
+int file_close(struct file *f);         /* -1 if the data was not saved */
+
+/* These may sleep. They return the byte count, 0 at the end of the data,
+ * or -1 on error or when the calling task has been killed. */
+int file_read(struct file *f, void *dst, uint32_t n);
+int file_write(struct file *f, const void *src, uint32_t n);
+
+int file_is_console(const struct file *f);
 
 #endif
