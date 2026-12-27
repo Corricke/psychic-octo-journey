@@ -36,62 +36,79 @@ static void hist_push(const char *line)
     memcpy(history[hist_len++], line, strlen(line) + 1);
 }
 
-/* The line being edited; the screen cursor is always at text[cur]. */
+/* The line being edited. The screen cursor is always at text[cur], except
+ * inside the functions below. */
 struct edit {
     char *text;
     int len, cur;
-    int too_long;               /* something typed didn't fit */
+    int start;                  /* screen column where the text begins */
+    const char *bad;            /* why not to run it, or 0 */
 };
 
-static void repeat(char c, int n)
+/*
+ * Lines can be longer than the screen is wide. Terminals disagree about
+ * what the cursor does at the edge, so wrap before it matters, and never
+ * rely on backspace to get back to the line above.
+ */
+static int at_edge(const struct edit *e)
 {
-    while (n-- > 0)
-        console_putc(c);
+    return (e->start + e->cur) % VGA_COLS == 0;
+}
+
+static void put(struct edit *e, char c)
+{
+    console_putc(c);
+    e->cur++;
+    if (at_edge(e))
+        console_putc('\n');
 }
 
 static void move_to(struct edit *e, int pos)
 {
     while (e->cur > pos) {
-        console_putc('\b');
+        if (at_edge(e))
+            kprintf("\x1b[A\x1b[%dC", VGA_COLS - 1);
+        else
+            console_putc('\b');
         e->cur--;
     }
     while (e->cur < pos)
-        console_putc(e->text[e->cur++]);
+        put(e, e->text[e->cur]);
 }
 
 /* Remove the n characters before the cursor. */
 static void delete_back(struct edit *e, int n)
 {
-    int tail = e->len - e->cur;
     move_to(e, e->cur - n);
-    memmove(e->text + e->cur, e->text + e->cur + n, (uint32_t)tail);
+    int pos = e->cur;
     e->len -= n;
-    for (int i = e->cur; i < e->len; i++)
-        console_putc(e->text[i]);
-    repeat(' ', n);
-    repeat('\b', tail + n);
+    memmove(e->text + pos, e->text + pos + n, (uint32_t)(e->len - pos));
+    move_to(e, e->len);
+    for (int i = 0; i < n; i++)
+        put(e, ' ');
+    move_to(e, pos);
+    if (n)
+        e->bad = 0;             /* they have seen what is there */
 }
 
 static void insert(struct edit *e, char c)
 {
     if (e->len == LINE_MAX - 1) {
-        e->too_long = 1;
+        e->bad = "line too long";
         return;
     }
-    memmove(e->text + e->cur + 1, e->text + e->cur,
-            (uint32_t)(e->len - e->cur));
-    e->text[e->cur] = c;
+    int pos = e->cur;
+    memmove(e->text + pos + 1, e->text + pos, (uint32_t)(e->len - pos));
+    e->text[pos] = c;
     e->len++;
-    int back = e->len - e->cur - 1;
     move_to(e, e->len);
-    move_to(e, e->len - back);
+    move_to(e, pos + 1);
 }
 
 static void replace(struct edit *e, const char *text)
 {
     move_to(e, e->len);
     delete_back(e, e->len);
-    e->too_long = 0;
     while (*text)
         insert(e, *text++);
 }
@@ -105,7 +122,8 @@ static int read_key(void)
     int c = console_getc();
     if (c != 27)
         return c;
-    c = console_getc();
+    while (c == 27)
+        c = console_getc();
     if (c != '[' && c != 'O')
         return c;               /* that was just the Esc key */
 
@@ -131,12 +149,21 @@ static int read_key(void)
 
 static void read_line(char *buf)
 {
-    struct edit e = { buf, 0, 0, 0 };
+    struct edit e = { buf, 0, 0, vga_column(), 0 };
     int browse = hist_len;      /* hist_len: the line being typed, */
     static char draft[LINE_MAX];        /* kept here while browsing */
+    const char *draft_bad = 0;
+
+    if (e.start == VGA_COLS) {
+        console_putc('\n');
+        e.start = 0;
+    }
+    console_gap();
 
     for (;;) {
         int c = read_key();
+        if (console_gap())
+            e.bad = "some input was lost";
         switch (c) {
         case KEY_UP:
         case KEY_DOWN:
@@ -145,9 +172,12 @@ static void read_line(char *buf)
             if (browse == hist_len) {
                 memcpy(draft, buf, (uint32_t)e.len);
                 draft[e.len] = '\0';
+                draft_bad = e.bad;
             }
             browse += c == KEY_UP ? -1 : 1;
             replace(&e, browse < hist_len ? history[browse] : draft);
+            if (browse == hist_len)
+                e.bad = draft_bad;
             break;
         case KEY_LEFT:
             if (e.cur > 0)
@@ -187,16 +217,18 @@ static void read_line(char *buf)
         case '\r':
         case '\n':
             move_to(&e, e.len);
-            console_putc('\n');
+            if (!e.len || !at_edge(&e))
+                console_putc('\n');
             buf[e.len] = '\0';
-            if (e.too_long) {   /* half a command could do damage */
-                kprintf("line too long (at most %d characters)\n",
-                        LINE_MAX - 1);
+            if (e.bad) {        /* half a command could do damage */
+                kprintf("%s: not run\n", e.bad);
                 buf[0] = '\0';
             } else if (e.len > 0)
                 hist_push(buf);
             return;
         default:
+            if (c == '\t')      /* from a paste */
+                c = ' ';
             if (c >= ' ' && c <= '~')
                 insert(&e, (char)c);
         }
@@ -208,11 +240,13 @@ static void read_line(char *buf)
 /* Where the running command's output goes: the console, a file or a pipe.
  * Error messages use kprintf and always reach the console. */
 static struct file *out;
+static int out_failed;          /* nobody wants the output any more */
 
 static void emit_out(char c, void *arg)
 {
     (void)arg;
-    file_write(out, &c, 1);
+    if (!out_failed && file_write(out, &c, 1) < 0)
+        out_failed = 1;
 }
 
 static void outf(const char *fmt, ...)
@@ -223,9 +257,15 @@ static void outf(const char *fmt, ...)
     va_end(ap);
 }
 
+/* Commands with a lot to say ask this from time to time. */
 static int stopped(void)
 {
-    return console_interrupted();
+    task_yield();               /* a killed reader has to run to exit */
+    if (console_interrupted()) {
+        console_puts("^C\n");
+        return 1;
+    }
+    return out_failed;
 }
 
 /* Split off the first word; returns the rest of the line (or ""). */
@@ -314,7 +354,8 @@ static void cmd_clear(char *args)
 static void cmd_ls(char *args)
 {
     struct fat_entry e;
-    for (uint32_t i = 0; fat_list(args, i, &e) > 0 && !stopped(); i++) {
+    uint32_t pos = 0;
+    while (fat_list(args, &pos, &e) > 0 && !stopped()) {
         if (e.is_dir)
             outf("%s  <DIR>\n", e.name);
         else
@@ -409,6 +450,17 @@ static void cmd_kill(char *args)
     }
 }
 
+static void reap_job(int job)
+{
+    struct task *tasks = task_table();
+    for (int i = 0; i < MAX_TASKS; i++) {
+        if (tasks[i].state == TASK_FREE || tasks[i].job != job)
+            continue;
+        task_wait(&tasks[i]);
+        task_reap(&tasks[i]);
+    }
+}
+
 /* Wait for every process of a job with the console in its hands. */
 static void wait_job(int job)
 {
@@ -435,9 +487,7 @@ static void wait_job(int job)
         console_puts("^C\n");
     else if (last && last->exit_code && !last->killed)
         kprintf("exit code %d\n", last->exit_code);
-    for (int i = 0; i < MAX_TASKS; i++)
-        if (tasks[i].state == TASK_ZOMBIE && tasks[i].job == job)
-            task_reap(&tasks[i]);
+    reap_job(job);
 }
 
 static void cmd_fg(char *args)
@@ -713,6 +763,16 @@ struct pipeline {
     int background;
 };
 
+/* Is s at an & that ends the line? */
+static int at_background(const char *s)
+{
+    if (*s++ != '&')
+        return 0;
+    while (*s == ' ')
+        s++;
+    return !*s;
+}
+
 /* Copy one word, honouring quotes. Returns where it ends, 0 on error. */
 static const char *take_word(const char *s, char *word)
 {
@@ -720,7 +780,8 @@ static const char *take_word(const char *s, char *word)
     while (*s == ' ')
         s++;
     char quote = (*s == '"' || *s == '\'') ? *s++ : 0;
-    while (*s && (quote ? *s != quote : !strchr(" |<>", *s))) {
+    while (*s && (quote ? *s != quote
+                        : !strchr(" |<>", *s) && !at_background(s))) {
         if (n == PATH_ARG - 1)
             return 0;
         word[n++] = *s++;
@@ -731,74 +792,85 @@ static const char *take_word(const char *s, char *word)
     return n ? s : 0;
 }
 
+static int syntax_error(const char *what)
+{
+    kprintf("syntax error: %s\n", what);
+    return -1;
+}
+
 /*
  * Split a line into pipeline stages, editing it in place: operators and
- * quotes disappear, and each stage ends up NUL-terminated. A quote only
- * counts at the start of a word, so that "don't" needs no quoting.
- * Returns -1 with a message if the line makes no sense.
+ * quotes disappear, and each stage becomes two strings, name and args. A
+ * quote only counts at the start of a word, so that "don't" needs no
+ * quoting. Returns -1 with a message if the line makes no sense.
  */
 static int parse(char *line, struct pipeline *p)
 {
-    const char *r = line;
-    char *w = line;
-    int word_start = 1;
+    const char *r = line;       /* read here, */
+    char *w = line;             /* write here; w never overtakes r */
 
     memset(p, 0, sizeof(*p));
-    p->stage[0].name = w;
     for (;;) {
-        char c = *r;
-        const char *after = r + 1;
-        while (c == '&' && *after == ' ')
-            after++;
+        struct stage *s = &p->stage[p->count];
+        char *keep = w;         /* end of quoted text: no trimming that */
+        int word_start = 1;
 
-        if (c == '\0' || c == '|' || (c == '&' && !*after)) {
-            struct stage *s = &p->stage[p->count];
-            while (w > s->name && w[-1] == ' ')
-                w--;
-            *w++ = '\0';
-            if (!*s->name) {
-                console_puts("syntax error: missing command\n");
-                return -1;
-            }
-            s->args = split_args(s->name);
-            p->count++;
-            p->background = c == '&';
-            if (c != '|')
-                return 0;
-            if (p->count == MAX_STAGES) {
-                kprintf("too many commands (at most %d)\n", MAX_STAGES);
-                return -1;
-            }
-            p->stage[p->count].name = w;
-            word_start = 1;
-            r++;
-        } else if (c == '<' || c == '>') {
-            int append = c == '>' && r[1] == '>';
-            char *file = c == '<' ? p->in : p->out;
-            if (*file || (c == '<' && p->count)) {
-                kprintf("syntax error: unexpected '%c'\n", c);
-                return -1;
-            }
-            r = take_word(r + 1 + append, file);
-            if (!r) {
-                kprintf("syntax error: bad file name after '%c'\n", c);
-                return -1;
-            }
-            if (c == '>')
-                p->append = append;
-        } else if (word_start && (c == '"' || c == '\'')) {
-            for (r++; *r && *r != c; r++)
-                *w++ = *r;
-            if (!*r++) {
-                kprintf("syntax error: missing %c\n", c);
-                return -1;
-            }
-            word_start = 0;
-        } else {
-            if (c != ' ' || w > p->stage[p->count].name)
+        s->name = w;
+        while (*r && *r != '|' && !at_background(r)) {
+            char c = *r;
+            if (c == '<' || c == '>') {
+                int append = c == '>' && r[1] == '>';
+                char *file = c == '<' ? p->in : p->out;
+                if (*file || (c == '<' && p->count))
+                    return syntax_error(c == '<' ? "unexpected <"
+                                                 : "unexpected >");
+                r = take_word(r + 1 + append, file);
+                if (!r)
+                    return syntax_error(c == '<' ? "bad file name after <"
+                                                 : "bad file name after >");
+                p->append |= append;
+                word_start = 1;
+            } else if (c == ' ') {
+                r++;
+                word_start = 1;
+                if (!s->args && w > s->name) {
+                    *w++ = '\0';        /* that was the name */
+                    s->args = keep = w;
+                } else if (s->args && w > s->args) {
+                    *w++ = ' ';
+                }
+            } else if (word_start && (c == '"' || c == '\'')) {
+                for (r++; *r && *r != c; r++)
+                    *w++ = *r;
+                if (!*r++)
+                    return syntax_error("missing quote");
+                keep = w;
+                word_start = 0;
+            } else {
                 *w++ = c;
-            word_start = c == ' ';
-            r++;
+                r++;
+                word_start = 0;
+            }
+        }
+
+        while (w > keep && w[-1] == ' ')
+            w--;
+        char end = *r;          /* w may be about to overwrite it */
+        r += end != '\0';
+        *w++ = '\0';
+        if (!s->args)
+            s->args = w - 1;
+        if (!*s->name)
+            return syntax_error("missing command");
+        p->count++;
+        p->background = end == '&';
+        if (end != '|')
+            return 0;
+        if (p->out[0])
+            return syntax_error("> only works on the last command");
+        if (p->count == MAX_STAGES) {
+            kprintf("too many commands (at most %d)\n", MAX_STAGES);
+            return -1;
         }
     }
 }
@@ -859,6 +931,11 @@ static void run_pipeline(struct pipeline *p)
             kprintf("%s does not read any input\n", p->stage[i].name);
             return;
         }
+        if (p->stage[i].builtin && p->stage[i].builtin->fn == cmd_fg &&
+            p->count > 1) {     /* it would wait for its own reader */
+            console_puts("fg can't be part of a pipeline\n");
+            return;
+        }
     }
 
     struct file *in = p->in[0] ? file_open(p->in, O_RDONLY)
@@ -906,22 +983,29 @@ static void run_pipeline(struct pipeline *p)
     if (pid < 0) {              /* undo what was started */
         if (builtin_out)
             file_close(builtin_out);
-        task_kill_job(job);
+        file_discard(dest, ""); /* nothing ran, so change nothing */
+        if (job) {
+            task_kill_job(job);
+            reap_job(job);
+            job = 0;
+        }
     } else if (builtin_out) {
         /* If the readers need Ctrl-C, it should reach them. */
         console_set_fg(job);
         out = builtin_out;
+        out_failed = 0;
         run_builtin(p->stage[0].builtin, p->stage[0].args);
         out = file_console();
-        console_set_fg(0);
+        if (p->background)
+            console_set_fg(0);  /* else wait_job goes on */
         file_close(builtin_out);
     }
     file_close(dest);
 
     if (!job)
         return;
-    if (p->background && pid > 0)
-        kprintf("[%d] %s\n", job, p->stage[p->count - 1].name);
+    if (p->background)
+        kprintf("[%d] %s\n", pid, p->stage[p->count - 1].name);
     else
         wait_job(job);
 }

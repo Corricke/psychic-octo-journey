@@ -16,7 +16,7 @@ saved to disk for real
 octo:/> wc docs/note.txt
 1 lines, 5 words, 23 bytes
 octo:/> ls | wc
-5 lines, 11 words, 90 bytes
+5 lines, 13 words, 89 bytes
 octo:/> ls > files.txt
 octo:/> ticker &
 [4] ticker
@@ -24,7 +24,7 @@ octo:/> [tick]ps
 pid  state    name
 1    ready    shell *
 4    ready    ticker
-free frames: 16376 (65504 KiB)
+free frames: 16375 (65500 KiB)
 octo:/> kill 4
 [4] ticker killed
 ```
@@ -71,8 +71,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   subdirectory support with a current working directory, plus write
   operations: create/overwrite files, delete, and mkdir (both FAT copies
   kept in sync). New contents are written before the old ones are given
-  up, so a failed or interrupted save leaves the old file. No long file
-  names — 8.3 only.
+  up, so a save that fails, or is cut off by a power loss, leaves the old
+  file. No long file names — 8.3 only.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets
   its own page directory with a 4 MiB user window at `0x40000000`: image
@@ -89,7 +89,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 - **Files and pipes**: each process has a table of up to 16 descriptors: 0
   input, 1 output, 2 the console. Behind one is the console, a file or a
   pipe. Files are read into memory when opened, and written to disk when
-  closed (up to 1 MiB).
+  closed (up to 1 MiB). A program that is stopped or crashes doesn't save
+  the files it was still writing, but its redirected output is kept.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, and
   conmode for raw console input. User wrappers live in `user/syscall.h`.
@@ -107,9 +108,9 @@ Anything that is not a built-in command runs a program: `wc` is
 |---|---|
 | `a \| b` | feed the output of `a` to `b` (up to 6 commands; only the first can be a built-in) |
 | `a < file` | read input from a file |
-| `a > file`, `a >> file` | write output to a file, or add it to the end |
+| `a > file`, `a >> file` | write the output of the last command to a file, or add it to the end |
 | `'a \| b'`, `"a > b"` | quotes at the start of a word keep it as it is |
-| `a &` | run a program in the background |
+| `a &` | run a program in the background (a built-in at the front of a pipeline still finishes first) |
 
 | key | |
 |---|---|
@@ -127,7 +128,7 @@ Anything that is not a built-in command runs a program: `wc` is
 | `clear` | clear the screen |
 | `ls [path]` | list a directory |
 | `cat <file>` | print a file |
-| `write <file> <text>` | write the rest of the line, exactly as typed, to a file |
+| `write <file> <text>` | write the rest of the line, with any quotes and `\|` or `>` in it, to a file |
 | `rm <path>` | remove a file or empty directory |
 | `mkdir <dir>` | create a directory |
 | `cd <dir>` | change directory |
@@ -160,6 +161,9 @@ make            # produces os.img
 make run        # QEMU, serial console on stdio (headless)
 make run-vga    # QEMU with the VGA window, serial mirrored to stdio
 ```
+
+Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`, or
+press Ctrl-] and then x.
 
 Both boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/BIN` on it.
@@ -196,13 +200,25 @@ reading lines. To add a program, write `user/name.c` and add its name to
 `USER_PROGS` in the Makefile. The build copies them into `/BIN` on the
 filesystem image:
 
-| program | demo |
+| program | |
 |---|---|
 | `HELLO.ELF` | hello world |
 | `TICKER.ELF` | background multitasking |
 | `GREET.ELF` | interactive console input |
-| `CP.ELF` | file copy through read/write syscalls |
-| `WC.ELF` | line/word/byte count |
+| `CP.ELF` | `cp <from> <to>`: copy a file |
+| `WC.ELF` | `wc [file]`: count lines, words and bytes |
+| `GREP.ELF` | `grep [-i] [-v] [-n] [-c] <text> [file]`: lines that contain a text; write a space in it as `\ ` |
+| `HEAD.ELF` | `head [-n N] [file]`: the first lines |
+| `SORT.ELF` | `sort [-r] [-n] [file]`: sort lines |
+| `MORE.ELF` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |
+| `EDIT.ELF` | `edit <file>`: full-screen text editor |
+
+Where a file is optional, the program reads its input instead: `ls | sort`.
+
+The editor shows its keys on the bottom line: Ctrl-S saves, Ctrl-O saves
+under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
+lines and Ctrl-U pastes them. Tabs, line endings and bytes it can't display
+are kept as they are. It edits files up to 1 MiB, and has no undo.
 
 ## Layout
 
@@ -234,7 +250,8 @@ kernel/linker.ld   links the kernel as a flat binary at 0x10000
 user/syscall.h     user-mode syscall wrappers
 user/crt0.c        user program entry (fetches args, calls main)
 user/lib.c         malloc, printf, strings, line reading
-user/*.c           demo programs (hello, ticker, greet, cp, wc)
+user/edit.c        the text editor
+user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, screen, disk
 tests/run.py       test runner
 tests/test_*.py    the tests

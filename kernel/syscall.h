@@ -18,6 +18,10 @@
 #define SYS_SBRK    12
 #define SYS_CONMODE 13
 
+/* Failed calls return -1, except that opening a file that isn't there
+ * returns this: */
+#define E_MISSING -2
+
 int syscall_dispatch(struct regs *r);
 
 #endif

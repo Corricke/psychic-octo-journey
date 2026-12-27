@@ -17,11 +17,14 @@ struct fat_entry {
     uint32_t size;
 };
 
-/* Get the index'th entry of a directory ("" is the cwd). Returns 1, 0 past
- * the last entry, or -1 with a message. Nothing is remembered between
+/* Get the next entry of a directory ("" is the cwd). *pos says where to
+ * continue: 0 to start, then what the last call left there. Returns 1, 0
+ * at the end, or -1 with a message. Nothing else is remembered between
  * calls, so the caller may sleep while the directory changes. */
-int fat_list(const char *path, uint32_t index, struct fat_entry *e);
+int fat_list(const char *path, uint32_t *pos, struct fat_entry *e);
 int fat_is_file(const char *path);      /* quietly */
+/* Is there nothing at this path, in a directory that does exist? */
+int fat_is_missing(const char *path);
 void *fat_read_file(const char *path, uint32_t *size); /* kmalloc'd */
 
 /* Could fat_write_file(path) work? Says why not and returns -1, else

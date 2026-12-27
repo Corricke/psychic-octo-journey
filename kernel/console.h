@@ -19,6 +19,8 @@
 
 #define CTRL(c) ((c) & 0x1F)
 
+struct task;
+
 void console_init(void);
 void console_putc(char c);
 void console_puts(const char *s);
@@ -29,29 +31,34 @@ typedef void (*emit_fn)(char c, void *arg);
 void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap);
 
 void console_input(char c);     /* called from IRQ handlers */
+int console_room(void);         /* does it want more input right now? */
 
 /*
  * Input belongs to the foreground job (0 is the shell). Any other task
  * that asks for input sleeps until it is in the foreground. Ctrl-C kills
- * the foreground job, unless it has asked for raw input; Ctrl-\ always
- * does.
+ * the foreground job, unless one of its programs has asked for raw input;
+ * Ctrl-\ always does.
  */
 void console_set_fg(int job);
 
 /* One raw byte; blocks. -1 if the task has been killed. */
 int console_getc(void);
 
+/* Was input lost just before a key taken since the last call? */
+int console_gap(void);
+
 /* Up to n bytes. Normally a line at a time, with echo and backspace, and
  * 0 for end of input after Ctrl-D; in raw mode, whatever has arrived. */
 int console_read(char *dst, uint32_t n);
 
-/* Raw mode, for full-screen programs. Foreground only; ends with the
- * task that set it. Returns 0 on success. */
+/* Raw mode for the calling task, which must be in the foreground: for
+ * full-screen programs. Returns 0 on success. */
 int console_set_raw(int on);
-void console_release(int pid);
+void console_release(struct task *t);   /* it is about to exit */
 
-/* For the shell's own long-running output: has Ctrl-C been typed? If so,
- * forgets it along with any input before it. */
+/* For the shell's own long-running commands: has Ctrl-C been typed? If so,
+ * forgets it along with any input before it. While a job has the console,
+ * Ctrl-C is for the job. */
 int console_interrupted(void);
 
 #endif

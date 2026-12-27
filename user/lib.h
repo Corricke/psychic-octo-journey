@@ -7,7 +7,8 @@
 /* A little of what a C library provides, linked into every program. */
 
 /* Memory. Exhausted memory gives a null pointer, and leaves the old block
- * alone in the case of realloc. */
+ * alone in the case of realloc. Don't call sbrk in a program that uses
+ * these (or read_line): they need all of it in one piece. */
 void *malloc(size_t size);
 void free(void *ptr);
 void *realloc(void *ptr, size_t size);

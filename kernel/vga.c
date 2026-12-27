@@ -9,9 +9,9 @@ static uint8_t base_attr = 0x07;        /* light grey on black */
 static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
 
 /* Escape sequence being received: ESC [ param ; param final */
-#define MAX_PARAMS 4
+#define MAX_PARAMS 8
 static enum { TEXT, GOT_ESC, IN_CSI } state;
-static int param[MAX_PARAMS], nparam, private;
+static int param[MAX_PARAMS + 1], nparam, private;     /* + 1: overflow */
 
 static void move_cursor(void)
 {
@@ -64,7 +64,7 @@ static void set_graphics(void)
 {
     static const uint8_t color[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
 
-    for (int i = 0; i < nparam; i++) {
+    for (int i = 0; i < nparam && i < MAX_PARAMS; i++) {
         int p = param[i];
         if (p == 0)
             attr = base_attr;
@@ -82,7 +82,8 @@ static void set_graphics(void)
 /* The subset of ANSI control sequences that OctoOS programs use. */
 static void control(char final)
 {
-    cur_col = clamp(cur_col, VGA_COLS - 1);
+    if (final >= 'A' && final <= 'K')   /* these need a real position */
+        cur_col = clamp(cur_col, VGA_COLS - 1);
     int pos = cur_row * VGA_COLS + cur_col;
     int n = param[0] ? param[0] : 1;
 
@@ -119,12 +120,13 @@ static void control(char final)
 /* Returns 1 if the character was part of an escape sequence. */
 static int escape(char c)
 {
-    switch (state) {
-    case TEXT:
-        if (c != 27)
-            return 0;
+    if (c == 27) {              /* also in the middle of another one */
         state = GOT_ESC;
         return 1;
+    }
+    switch (state) {
+    case TEXT:
+        return 0;
     case GOT_ESC:
         if (c != '[') {
             state = TEXT;
@@ -141,7 +143,7 @@ static int escape(char c)
             if (*p < 1000)
                 *p = *p * 10 + (c - '0');
         } else if (c == ';') {
-            if (nparam < MAX_PARAMS)
+            if (nparam <= MAX_PARAMS)
                 nparam++;
         } else if (c == '?') {
             private = 1;
@@ -195,6 +197,11 @@ void vga_putc(char c)
     if (cur_row >= VGA_ROWS)
         scroll();
     move_cursor();
+}
+
+int vga_column(void)
+{
+    return cur_col;
 }
 
 void vga_init(void)

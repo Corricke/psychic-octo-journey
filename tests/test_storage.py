@@ -1,6 +1,8 @@
 """The filesystem must never lose or damage data, whatever goes wrong."""
 
+import re
 import struct
+import time
 
 from octo import VM
 
@@ -96,7 +98,7 @@ def test_names_and_paths(image):
         assert v.cmd("write //sub//a.txt one") == "ok\n"
         assert v.cmd("cat /sub/../sub/./a.txt") == "one\n"
         assert v.cmd("cat //sub/a.txt") == "one\n"
-        assert "no such directory" in v.cmd("ls nowhere")
+        assert "no such file or directory" in v.cmd("ls nowhere")
         assert "not a directory" in v.cmd("cd hello.txt")
         assert "is a directory" in v.cmd("cat sub")
         assert "not empty" in v.cmd("rm sub")
@@ -203,3 +205,124 @@ def test_shutdown_saves_open_files(image):
         v.cmd("echo x")
         check(v)
         assert v.disk_file("/LOG.TXT") is not None
+
+
+def test_two_writers_append_to_one_file(image):
+    with VM(image) as v:
+        v.cmd("echo start > log.txt")
+        v.cmd("ticker >> log.txt &")
+        time.sleep(0.7)                     # it has said something by now
+        for i in range(3):
+            v.cmd(f"echo shell {i} >> log.txt")
+        v.cmd("kill 2")
+        assert v.cmd("cat log.txt").startswith(
+            "start\nshell 0\nshell 1\nshell 2\n[tick]")
+        v.cmd("hello >> empty.txt")
+        assert v.cmd("cat empty.txt") == "Hello from ring 3!\n"
+        check(v)
+
+
+def test_long_name_across_sectors(image):
+    """The entries of one long name spread over two directory sectors."""
+    name = "a very long file name indeed, with many entries for one file.txt"
+
+    def setup(v):
+        v.mtools("mmd", "::/D")
+        for i in range(11):         # with "." and "..": three slots left
+            v.put(f"/D/F{i}", b"x")
+        v.put("/D/" + name, b"long\n")
+
+    with VM(image, setup=setup) as v:
+        assert v.cmd("rm d/averyl~1.txt") == ""
+        assert v.cmd("ls d").count("\n") == 13
+        check(v)
+
+
+def test_big_directory(image):
+    def setup(v):
+        v.mtools("mmd", "::/D")
+        names = [f"F{i}" for i in range(400)]
+        for name in names:
+            open(f"{v.dir}/{name}", "w").close()
+        v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
+
+    with VM(image, setup=setup) as v:
+        listing = v.cmd("ls d").splitlines()
+        assert [line.split()[0] for line in listing] == \
+            [".", ".."] + [f"F{i}" for i in range(400)]
+
+
+# ---- a disk that stops accepting writes at some point -----------------------
+
+def break_off(image, setup, command, verify):
+    """Run a command again and again, with the disk refusing the 1st write
+    and all later ones, then the 2nd, and so on until it goes through.
+    Whatever is on the disk then must pass verify(vm, succeeded, n), and
+    fsck may find nothing worse than what fat.c promises."""
+    harmless = re.compile(
+        r"fsck\.fat .*|Reclaimed \d+ unused clusters? .*|"
+        r"FATs differ but appear to be intact\.|  Using first FAT\.|"
+        r"Orphaned long file name part .*|Leaving filesystem unchanged\.|"
+        r".* files, .* clusters|\s*")
+    for n in range(1, 60):
+        def write_rules(v):
+            setup(v)
+            with open(v.dir + "/rules", "w") as f:
+                for i in range(1, n):
+                    f.write(f'[set-state]\nevent = "write_aio"\n'
+                            f'state = "{i}"\nnew_state = "{i + 1}"\n')
+                f.write(f'[inject-error]\nevent = "write_aio"\n'
+                        f'iotype = "write"\nstate = "{n}"\nerrno = "5"\n')
+
+        with VM(image, setup=write_rules,
+                drive="-drive if=ide,format=raw,werror=report,"
+                      "file.driver=blkdebug,file.config={dir}/rules,"
+                      "file.image.filename={}") as v:
+            succeeded = v.cmd(command) == ""
+            v.poweroff()
+            clean, report = v.fsck()
+            for line in report.splitlines():
+                assert harmless.fullmatch(line), (n, report)
+            verify(v, succeeded, n)
+        if succeeded and clean:
+            assert n > 4, "nothing was tested"
+            return
+    raise AssertionError("never finished")
+
+
+def test_broken_off_overwrite(image):
+    old, new = b"old" * 1000, b"new" * 1000
+
+    def verify(v, done, n):
+        assert v.disk_file("/KEEP.TXT") == (new if done else old) or \
+            v.disk_file("/KEEP.TXT") == new, n
+
+    break_off(image, lambda v: (v.put("/KEEP.TXT", old), v.put("/NEW", new)),
+              "cat new > keep.txt", verify)
+
+
+def test_broken_off_rm(image):
+    def verify(v, done, n):
+        assert v.disk_file("/ALONGF~1.TXT") in \
+            ([None] if done else [None, b"x" * 5000]), n
+
+    break_off(image, lambda v: v.put("/A long file name.txt", b"x" * 5000),
+              "rm alongf~1.txt", verify)
+
+
+def test_broken_off_mkdir(image):
+    """In a directory that is full, so that it has to grow as well."""
+    def setup(v):
+        v.mtools("mmd", "::/D")
+        names = [f"F{i}" for i in range(62)]
+        for name in names:
+            with open(f"{v.dir}/{name}", "w") as f:
+                f.write(name)
+        v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
+
+    def verify(v, done, n):
+        assert v.disk_file("/D/F61") == b"F61", n
+        listing = v.mtools("mdir", "-b", "::/D").decode()
+        assert not done or "/D/SUB/" in listing, n
+
+    break_off(image, setup, "mkdir d/sub", verify)

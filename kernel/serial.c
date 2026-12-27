@@ -41,7 +41,9 @@ void serial_putc(char c)
 void serial_irq(void)
 {
     static char last;
-    while (present && (inb(COM1 + 5) & 0x01)) {
+    /* What there is no room for stays in the UART. console.c comes back
+     * for it, and a good terminal program waits. */
+    while (present && console_room() && (inb(COM1 + 5) & 0x01)) {
         char c = (char)inb(COM1);
         if (c != '\n' || last != '\r')  /* CR LF is one Enter */
             console_input(c);

@@ -9,7 +9,8 @@
  * several processes; each process holds its own table of them (task.h).
  *
  * A FAT file is read into memory when opened. Writes collect in memory
- * and reach the disk when the last reference is closed.
+ * and reach the disk when the last reference is closed; appended data is
+ * added to whatever the file holds at that point.
  */
 
 #define O_RDONLY 0
@@ -24,7 +25,8 @@ int file_pipe(struct file **rd, struct file **wr);      /* 0 on success */
 
 struct file *file_ref(struct file *f);
 int file_close(struct file *f);         /* -1 if the data was not saved */
-void file_discard(struct file *f);      /* closing it won't save it */
+/* Closing f won't save it, and will say why, unless why is "". */
+void file_discard(struct file *f, const char *why);
 
 /* These may sleep. They return the byte count, 0 at the end of the data,
  * or -1 on error or when the calling task has been killed. */

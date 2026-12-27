@@ -6,13 +6,17 @@
 
 /*
  * Changes are ordered so that stopping halfway, through an error or a
- * power cut, leaves at worst some clusters marked used that no file owns.
- * New data is written before a directory entry points at it, and old
- * clusters are freed only after nothing points at them any more.
+ * power cut, leaves at worst some clusters marked used that no file owns,
+ * the FAT copies differing, or parts of a deleted file's long name. New data
+ * is written before a directory entry points at it, and old clusters are
+ * freed only after nothing points at them any more.
  */
 
 #define SECTOR_SIZE 512
 #define NO_SECTOR   0xFFFFFFFFu
+
+#define ENTRIES_PER_SECTOR (SECTOR_SIZE / 32)
+#define DIR_MAX_ENTRIES    65536u       /* FAT's own limit */
 
 #define ATTR_RDONLY 0x01
 #define ATTR_VOLUME 0x08
@@ -41,7 +45,7 @@ struct dir_iter {
     uint16_t cluster;           /* current cluster (0 = root area) */
     uint32_t sector;            /* sector index within root/cluster */
     uint32_t entry;             /* entry index within sector */
-    uint32_t visited;           /* clusters so far, to stop on a loop */
+    uint32_t visited;           /* clusters before this one */
 };
 
 /* Where a directory entry lives on disk, so it can be rewritten. */
@@ -244,6 +248,26 @@ static void chain_free(uint16_t cluster)
 
 /* ---- directory iteration --------------------------------------------- */
 
+static uint32_t entries_per_cluster(void)
+{
+    return fs.sectors_per_cluster * ENTRIES_PER_SECTOR;
+}
+
+/* Go to the next cluster of a directory. Returns 1, 0 if there is none, or
+ * -1 on an error, which includes a chain that is too long or loops. */
+static int dir_next_cluster(struct dir_iter *it)
+{
+    int next = next_cluster(it->cluster);
+    if (next <= 0)
+        return next;
+    if ((it->visited + 1) * entries_per_cluster() >= DIR_MAX_ENTRIES)
+        return -1;
+    it->visited++;
+    it->cluster = (uint16_t)next;
+    it->sector = 0;
+    return 1;
+}
+
 static void dir_begin(struct dir_iter *it, uint16_t dir_cluster)
 {
     memset(it, 0, sizeof(*it));
@@ -254,7 +278,7 @@ static void dir_begin(struct dir_iter *it, uint16_t dir_cluster)
  * location). Returns 1, 0 past the last entry, or -1 on a read error. */
 static int dir_next(struct dir_iter *it, struct dirent *d, struct loc *where)
 {
-    if (it->entry == SECTOR_SIZE / 32) {
+    if (it->entry == ENTRIES_PER_SECTOR) {
         it->entry = 0;
         it->sector++;
     }
@@ -262,13 +286,9 @@ static int dir_next(struct dir_iter *it, struct dirent *d, struct loc *where)
         if (it->sector >= fs.root_sectors)
             return 0;
     } else if (it->sector >= fs.sectors_per_cluster) {
-        int next = next_cluster(it->cluster);
-        if (next == 0)
-            return 0;
-        if (next < 0 || ++it->visited > fs.max_cluster)
-            return -1;
-        it->cluster = (uint16_t)next;
-        it->sector = 0;
+        int r = dir_next_cluster(it);
+        if (r <= 0)
+            return r;
     } else if (!cluster_ok(it->cluster)) {
         return -1;
     }
@@ -405,8 +425,11 @@ static int dir_find(uint16_t dir_cluster, const uint8_t *name83,
  * Resolve a path. With last83 set, resolves to the containing directory
  * and copies the final component there; otherwise resolves the full path.
  * Returns the directory/file via *out (for the root directory, a
- * synthetic DIR entry with cluster 0 and where->lba 0). 0 on success.
+ * synthetic DIR entry with cluster 0 and where->lba 0). 0 on success, or
+ * -1 and the reason in resolve_error.
  */
+static const char *resolve_error;
+
 static int resolve(const char *path, struct dirent *out, struct loc *where,
                    uint8_t *last83)
 {
@@ -414,6 +437,7 @@ static int resolve(const char *path, struct dirent *out, struct loc *where,
     memset(where, 0, sizeof(*where));
     out->attr = ATTR_DIR;
     out->cluster_lo = *path == '/' ? 0 : cwd_cluster;
+    resolve_error = "no such file or directory";
     while (*path == '/')
         path++;
 
@@ -436,7 +460,10 @@ static int resolve(const char *path, struct dirent *out, struct loc *where,
             memcpy(last83, name83, 11);
             return 0;
         }
-        if (dir_find(out->cluster_lo, name83, out, where) <= 0)
+        int found = dir_find(out->cluster_lo, name83, out, where);
+        if (found < 0)
+            resolve_error = "read error";
+        if (found <= 0)
             return -1;
     }
     return last83 ? -1 : 0;
@@ -451,7 +478,7 @@ static int find_dir(const char *path, struct dirent *d)
     if (!mounted())
         return -1;
     if (resolve(path, d, &where, 0) < 0) {
-        kprintf("no such directory: %s\n", path);
+        kprintf("%s: %s\n", resolve_error, path);
         return -1;
     }
     if (!(d->attr & ATTR_DIR)) {
@@ -461,26 +488,37 @@ static int find_dir(const char *path, struct dirent *d)
     return 0;
 }
 
-int fat_list(const char *path, uint32_t index, struct fat_entry *e)
+int fat_list(const char *path, uint32_t *pos, struct fat_entry *e)
 {
     struct dirent d;
     if (find_dir(path, &d) < 0)
         return -1;
 
+    /* Go back to where the last call stopped. */
     struct dir_iter it;
-    struct loc l;
-    int r;
+    uint32_t in_cluster = *pos;
+    int r = 1;
     dir_begin(&it, d.cluster_lo);
-    while ((r = dir_next_file(&it, &d, &l)) > 0) {
-        if (index--)
-            continue;
+    if (it.cluster) {
+        in_cluster %= entries_per_cluster();
+        while (r > 0 && it.visited < *pos / entries_per_cluster())
+            r = dir_next_cluster(&it);
+    }
+    it.sector = in_cluster / ENTRIES_PER_SECTOR;
+    it.entry = in_cluster % ENTRIES_PER_SECTOR;
+
+    struct loc l;
+    if (r > 0)
+        r = dir_next_file(&it, &d, &l);
+    if (r > 0) {
+        *pos = it.visited * entries_per_cluster() +
+               it.sector * ENTRIES_PER_SECTOR + it.entry;
         format_name(d.name, e->name);
         e->is_dir = (d.attr & ATTR_DIR) != 0;
         e->size = d.size;
-        return 1;
-    }
-    if (r < 0)
+    } else if (r < 0) {
         console_puts("read error\n");
+    }
     return r;
 }
 
@@ -520,7 +558,7 @@ void *fat_read_file(const char *path, uint32_t *size)
     if (!mounted())
         return 0;
     if (resolve(path, &d, &where, 0) < 0) {
-        kprintf("no such file: %s\n", path);
+        kprintf("%s: %s\n", resolve_error, path);
         return 0;
     }
     if (d.attr & ATTR_DIR) {
@@ -562,7 +600,7 @@ static int cluster_zero(uint16_t cluster)
 }
 
 /* Find a slot for a new entry, extending a full directory. The root has
- * a fixed size and can't grow. */
+ * a fixed size and can't grow. Returns -1 with a message on failure. */
 static int dir_free_slot(uint16_t dir_cluster, struct loc *where)
 {
     struct dir_iter it;
@@ -572,18 +610,26 @@ static int dir_free_slot(uint16_t dir_cluster, struct loc *where)
     while ((r = dir_next(&it, &d, where)) > 0)
         if (d.name[0] == 0x00 || d.name[0] == 0xE5)
             return 0;
-    if (r < 0 || dir_cluster == 0)
-        return -1;
-
-    uint16_t c = cluster_alloc();
-    if (!c)
-        return -1;
-    if (cluster_zero(c) < 0) {
-        chain_free(c);
+    if (r < 0) {
+        console_puts("read error\n");
         return -1;
     }
-    if (fat_set(it.cluster, c) < 0)
+    if (dir_cluster == 0 ||
+        (it.visited + 1) * entries_per_cluster() >= DIR_MAX_ENTRIES) {
+        console_puts("directory full\n");
+        return -1;
+    }
+
+    uint16_t c = cluster_alloc();
+    if (!c || cluster_zero(c) < 0) {
+        chain_free(c);
+        console_puts("disk full or write error\n");
+        return -1;
+    }
+    if (fat_set(it.cluster, c) < 0) {
+        console_puts("write error\n");
         return -1;              /* may be linked in one FAT: don't free */
+    }
     where->lba = cluster_lba(c);
     where->off = 0;
     return 0;
@@ -662,6 +708,16 @@ static int find_writable(const char *path, struct dirent *parent,
     return exists;
 }
 
+int fat_is_missing(const char *path)
+{
+    struct dirent parent, d;
+    struct loc where;
+    uint8_t name83[11];
+    return fs.mounted && resolve(path, &parent, &where, name83) == 0 &&
+           (parent.attr & ATTR_DIR) &&
+           dir_find(parent.cluster_lo, name83, &d, &where) == 0;
+}
+
 int fat_check_write(const char *path)
 {
     struct dirent parent, d;
@@ -679,10 +735,8 @@ int fat_write_file(const char *path, const void *data, uint32_t size)
     if (exists < 0)
         return -1;
     if (!exists) {
-        if (dir_free_slot(parent.cluster_lo, &where) < 0) {
-            console_puts("directory full\n");
+        if (dir_free_slot(parent.cluster_lo, &where) < 0)
             return -1;
-        }
         memset(&d, 0, sizeof(d));
         memcpy(d.name, name83, 11);
     }
@@ -727,7 +781,7 @@ int fat_rm(const char *path)
     if (!mounted())
         return -1;
     if (resolve(path, &d, &where, 0) < 0) {
-        kprintf("no such file: %s\n", path);
+        kprintf("%s: %s\n", resolve_error, path);
         return -1;
     }
 
@@ -748,20 +802,32 @@ int fat_rm(const char *path)
         return -1;
     }
 
-    /* Delete the entry, after any long-name entries that belong to it. */
+    /* Delete the entry together with the long-name entries before it, in
+     * one write as far as they share its sector. */
     uint16_t cluster = d.cluster_lo;
     struct dir_iter it = where.first;
     struct loc l;
     do {
-        if (dir_next(&it, &d, &l) <= 0)
-            return -1;
-        d.name[0] = 0xE5;
-        if (loc_update(&l, &d) < 0) {
-            console_puts("write error\n");
+        if (dir_next(&it, &d, &l) <= 0) {
+            console_puts("read error\n");
             return -1;
         }
-    } while (l.lba != where.lba || l.off != where.off);
+    } while (l.lba != where.lba);
+    int rc = ata_read(where.lba, 1, sector_buf);
+    for (uint32_t off = l.off; off <= where.off; off += 32)
+        sector_buf[off] = 0xE5;
+    if (rc < 0 || ata_write(where.lba, 1, sector_buf) < 0) {
+        console_puts("write error\n");
+        return -1;
+    }
     chain_free(cluster);
+
+    /* The file is gone. Tidy up a long name that began further ahead. */
+    it = where.first;
+    while (dir_next(&it, &d, &l) > 0 && l.lba != where.lba) {
+        d.name[0] = 0xE5;
+        loc_update(&l, &d);
+    }
     return 0;
 }
 
@@ -777,10 +843,8 @@ int fat_mkdir(const char *path)
         kprintf("already exists: %s\n", path);
         return -1;
     }
-    if (dir_free_slot(parent.cluster_lo, &where) < 0) {
-        console_puts("directory full\n");
+    if (dir_free_slot(parent.cluster_lo, &where) < 0)
         return -1;
-    }
 
     uint16_t c = cluster_alloc();
     if (!c || cluster_zero(c) < 0)

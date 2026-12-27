@@ -31,7 +31,7 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o $(C_OBJS)
 
 # Every program links crt0 (startup) and lib (malloc, printf, strings).
 USER_RT    := $(BUILD)/user/crt0.o $(BUILD)/user/lib.o
-USER_PROGS := hello ticker greet cp wc grep head sort more
+USER_PROGS := hello ticker greet cp wc grep head sort more edit
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
 
 # Programs that misbehave on purpose; only the test image gets them.
@@ -131,11 +131,15 @@ disk: os.img
 	    cp os.img disk.img ; \
 	fi
 
+# mon: gives OctoOS all keys, Ctrl-C included, except for one that QEMU
+# listens to itself: Ctrl-] followed by x quits.
+STDIO := -serial mon:stdio -echr 0x1d
+
 run: disk
-	$(QEMU) -drive format=raw,file=disk.img -display none -serial stdio
+	$(QEMU) -drive format=raw,file=disk.img -display none $(STDIO)
 
 run-vga: disk
-	$(QEMU) -drive format=raw,file=disk.img -serial stdio
+	$(QEMU) -drive format=raw,file=disk.img $(STDIO)
 
 # Boot the test image in QEMU and check behaviour from the outside.
 # One test: make test T=name

@@ -30,7 +30,7 @@ class VM:
         self.dir = tempfile.mkdtemp(prefix="octo-")
         self.img = os.path.join(self.dir, "disk.img")
         shutil.copyfile(image, self.img)
-        self.args = [*drive.format(self.img).split(), "-serial", serial,
+        self.args = [*drive.format(self.img, dir=self.dir).split(), "-serial", serial,
                      "-display", "none", "-no-reboot", *args]
         self.proc = None
         if setup:
@@ -129,22 +129,28 @@ class VM:
 
     def cmd(self, line, timeout=10):
         """Run a shell command; returns its output without echo or prompt."""
+        prompts = PROMPT.findall(self.out)
         self.mark = len(self.out)
         self.send(line + "\r")
         text = self.expect(PROMPT, timeout)
         text = text[:text.rindex("octo:")]
-        _, _, body = text.partition("\n")   # drop the echoed command
-        return body
+        return text.split("\n", self._echo_lines(prompts[-1], line))[-1]
+
+    @staticmethod
+    def _echo_lines(prompt, line):
+        """How many newlines the echo of a command contains: the shell
+        starts a new one whenever it reaches the edge of the screen."""
+        start, end = len(prompt), len(prompt) + min(len(line), 127)
+        return (start % 80 == 0) + end // 80 - start // 80 + (end % 80 > 0)
 
     # ---- keyboard and screen -------------------------------------------
 
     def monitor(self, command):
         """Run a QEMU monitor command and return its output."""
         if not self.mon:
-            self.wait_for(lambda: os.path.exists(self.mon_path))
             self.mon = socket.socket(socket.AF_UNIX)
             self.mon.settimeout(10)
-            self.mon.connect(self.mon_path)
+            self.wait_for(lambda: self.mon.connect_ex(self.mon_path) == 0)
             self._mon_read()
         self.mon.sendall(command.encode() + b"\n")
         return self._mon_read()

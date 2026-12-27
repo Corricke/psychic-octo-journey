@@ -32,6 +32,9 @@ struct elf32_phdr {
 
 #define PT_LOAD 1
 
+/* Thousands of segments could keep the kernel copying for minutes. */
+#define MAX_SEGMENTS 16
+
 /* Copy one PT_LOAD segment into the address space page by page.
  * Frames come zeroed, which covers the p_memsz > p_filesz (.bss) tail. */
 static int load_segment(uint32_t pgdir, const uint8_t *image,
@@ -73,6 +76,7 @@ int elf_load(uint32_t pgdir, const void *image, uint32_t size,
     /* The file can hold anything: compare without sums that might wrap. */
     uint32_t table = (uint32_t)eh->e_phnum * eh->e_phentsize;
     if (eh->e_phentsize < sizeof(struct elf32_phdr) || eh->e_phnum == 0 ||
+        eh->e_phnum > MAX_SEGMENTS ||
         table > size || eh->e_phoff > size - table)
         return ELF_INVALID;
 

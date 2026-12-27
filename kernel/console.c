@@ -11,12 +11,20 @@
 static volatile char inbuf[INBUF_SIZE];
 static volatile uint32_t in_head, in_tail;      /* running totals */
 
-static volatile int fg_job;
-static volatile int raw_pid;    /* task that set raw mode, 0 if cooked */
+/* Input that didn't fit was dropped just before position lost_at. */
+static volatile int lost;
+static volatile uint32_t lost_at;
+static int gap;                 /* the last key taken came after that */
 
-/* The line being typed, or the rest of it still to be read. */
+static volatile int fg_job;
+
+/* The line being typed for a program, or the rest of one still to be
+ * read. It belongs to whoever is in the foreground and not to a reader,
+ * as there can be several and each can be killed at any point. */
 static char line[256];
 static uint32_t line_len, line_pos;
+static int line_done;
+static enum { TEXT, GOT_ESC, IN_CSI, SKIP_ONE } line_esc;
 
 void console_init(void)
 {
@@ -36,19 +44,117 @@ void console_puts(const char *s)
         console_putc(*s++);
 }
 
+/* Has a program in the foreground asked for raw input? */
+static int fg_raw(void)
+{
+    struct task *tasks = task_table();
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state != TASK_FREE && tasks[i].raw &&
+            tasks[i].job == fg_job)
+            return 1;
+    return 0;
+}
+
+int console_room(void)
+{
+    /* With a program in front, keep looking at what comes in even if there
+     * is no room for it: it might be Ctrl-C. */
+    return fg_job || in_head - in_tail < INBUF_SIZE;
+}
+
 void console_input(char c)
 {
-    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !raw_pid))) {
+    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !fg_raw()))) {
         in_tail = in_head;      /* typed ahead for the dying job */
+        lost = 0;
         task_kill_job(fg_job);
         return;
     }
 
-    if (in_head - in_tail == INBUF_SIZE)
-        return;                 /* buffer full, drop */
+    if (in_head - in_tail == INBUF_SIZE) {
+        if (!lost)
+            lost_at = in_head;
+        lost = 1;
+        return;
+    }
     inbuf[in_head % INBUF_SIZE] = c;
     in_head++;
     task_wakeup(inbuf);
+}
+
+/* The functions from here to console_getc need interrupts disabled. */
+
+static int take_key(void)
+{
+    int c = (uint8_t)inbuf[in_tail % INBUF_SIZE];
+    if (lost && in_tail == lost_at) {
+        lost = 0;
+        gap = 1;
+    }
+    in_tail++;
+    serial_irq();               /* now there is room for more */
+    return c;
+}
+
+/* If a key is waiting, drop it and everything typed before it. */
+static int take_until(char key)
+{
+    int found = 0;
+    for (uint32_t i = in_tail; i != in_head; i++) {
+        if (inbuf[i % INBUF_SIZE] == key) {
+            in_tail = i + 1;
+            found = 1;
+        }
+    }
+    if (lost && (int)(lost_at - in_tail) < 0)
+        lost = 0;               /* that part is gone anyway */
+    serial_irq();
+    return found;
+}
+
+static void line_reset(void)
+{
+    line_len = line_pos = 0;
+    line_done = 0;
+    line_esc = TEXT;
+}
+
+/* Add a key to the line, with echo. Cursor keys and the like are skipped:
+ * there is no moving around in this line. */
+static void line_key(int c)
+{
+    if (c == 27) {
+        line_esc = GOT_ESC;
+        return;
+    }
+    if (c >= ' ' && line_esc != TEXT) {
+        if (line_esc == GOT_ESC && (c == '[' || c == 'O')) {
+            line_esc = c == '[' ? IN_CSI : SKIP_ONE;
+            return;
+        }
+        if (line_esc != GOT_ESC) {
+            if (line_esc == SKIP_ONE || c >= '@')
+                line_esc = TEXT;
+            return;
+        }
+    }
+    line_esc = TEXT;            /* that was just the Esc key */
+
+    if (c == '\r' || c == '\n') {
+        line[line_len++] = '\n';        /* always fits: see below */
+        line_done = 1;
+        console_putc('\n');
+    } else if (c == CTRL('d')) {
+        line_done = 1;          /* hand over what there is, maybe nothing */
+    } else if (c == '\b' || c == 0x7F) {
+        if (line_len) {
+            line_len--;
+            console_puts("\b \b");
+        }
+    } else if ((c >= ' ' || c == '\t') && line_len < sizeof(line) - 1) {
+        line[line_len++] = (char)c;
+        console_putc((char)c);
+    }
 }
 
 void console_set_fg(int job)
@@ -56,85 +162,80 @@ void console_set_fg(int job)
     uint32_t flags = irq_save();
     if (job != fg_job) {
         fg_job = job;
-        line_len = line_pos = 0;
+        line_reset();
         task_wakeup(&fg_job);
+        serial_irq();           /* see console_room: this may change it */
+        /* Ctrl-C typed while the program was still being loaded. */
+        if (job && (take_until(KEY_QUIT) ||
+                    (!fg_raw() && take_until(CTRL('c')))))
+            task_kill_job(job);
     }
     irq_restore(flags);
+}
+
+/* Sleep until this task may have a key to take. -1 if killed. */
+static int wait_key(void)
+{
+    for (;;) {
+        int mine = task_current()->job == fg_job;
+        if (mine && in_head != in_tail)
+            return 0;
+        if (task_sleep(mine ? (const volatile void *)inbuf : &fg_job) < 0)
+            return -1;
+    }
 }
 
 int console_getc(void)
 {
-    int c = -1;
     uint32_t flags = irq_save();
-    for (;;) {
-        int mine = task_current()->job == fg_job;
-        if (mine && in_head != in_tail) {
-            c = (uint8_t)inbuf[in_tail % INBUF_SIZE];
-            in_tail++;
-            break;
-        }
-        if (task_sleep(mine ? (const volatile void *)inbuf : &fg_job) < 0)
-            break;
-    }
+    int c = wait_key() < 0 ? -1 : take_key();
     irq_restore(flags);
     return c;
 }
 
-/* Collect a line in line[], echoing. Returns -1 if killed. */
-static int edit_line(void)
+int console_gap(void)
 {
-    int esc = 0;                /* 1 after ESC, 2 inside ESC [ ... */
-
-    line_len = line_pos = 0;
-    for (;;) {
-        int c = console_getc();
-        if (c < 0)
-            return -1;
-        if (c == 27) {          /* no cursor movement here: skip keys */
-            esc = 1;
-        } else if (esc && c >= ' ') {
-            esc = (esc == 1 && c == '[') || (esc == 2 && c < '@') ? 2 : 0;
-        } else if (c == '\r' || c == '\n') {
-            line[line_len++] = '\n';
-            console_putc('\n');
-            return 0;
-        } else if (c == CTRL('d')) {
-            return 0;           /* hand over what there is, maybe nothing */
-        } else if (c == '\b' || c == 0x7F) {
-            if (line_len) {
-                line_len--;
-                console_puts("\b \b");
-            }
-        } else if ((c >= ' ' || c == '\t') && line_len < sizeof(line) - 1) {
-            line[line_len++] = (char)c;
-            console_putc((char)c);
-        }
-    }
+    int was = gap;
+    gap = 0;
+    return was;
 }
 
 int console_read(char *dst, uint32_t n)
 {
-    uint32_t got = 0;
+    struct task *t = task_current();
+    int got = 0;
     if (n == 0)
         return 0;
 
-    if (raw_pid) {
-        int c = console_getc();
-        if (c < 0)
-            return -1;
-        dst[got++] = (char)c;
-        while (got < n && in_tail != in_head) {
-            dst[got++] = inbuf[in_tail % INBUF_SIZE];
-            in_tail++;
+    uint32_t flags = irq_save();
+    if (t->raw) {
+        if (wait_key() < 0)
+            got = -1;
+        else
+            while ((uint32_t)got < n && in_head != in_tail)
+                dst[got++] = (char)take_key();
+    } else {
+        /* Whenever this task sleeps, another program of the job may finish
+         * the line, or read it, or both. */
+        while (!(line_done && t->job == fg_job)) {
+            if (t->job == fg_job && in_head != in_tail) {
+                line_key(take_key());
+                if (line_done)
+                    task_wakeup(inbuf);
+            } else if (task_sleep(t->job == fg_job
+                                  ? (const volatile void *)inbuf
+                                  : &fg_job) < 0) {
+                irq_restore(flags);
+                return -1;
+            }
         }
-        return (int)got;
+        while ((uint32_t)got < n && line_pos < line_len)
+            dst[got++] = line[line_pos++];
+        if (line_pos == line_len)
+            line_reset();
     }
-
-    if (line_pos == line_len && edit_line() < 0)
-        return -1;
-    while (got < n && line_pos < line_len)
-        dst[got++] = line[line_pos++];
-    return (int)got;
+    irq_restore(flags);
+    return got;
 }
 
 int console_set_raw(int on)
@@ -142,28 +243,21 @@ int console_set_raw(int on)
     struct task *t = task_current();
     if (t->job != fg_job)
         return -1;
-    raw_pid = on ? t->pid : 0;
+    t->raw = on;
     return 0;
 }
 
-void console_release(int pid)
+void console_release(struct task *t)
 {
-    if (raw_pid != pid)
-        return;
-    raw_pid = 0;
-    console_puts("\x1b[0m\x1b[?25h");    /* plain text, visible cursor */
+    if (t->raw)
+        console_puts("\x1b[0m\x1b[?25h");     /* plain text, visible cursor */
+    t->raw = 0;
 }
 
 int console_interrupted(void)
 {
-    int hit = 0;
     uint32_t flags = irq_save();
-    for (uint32_t i = in_tail; i != in_head; i++) {
-        if (inbuf[i % INBUF_SIZE] == CTRL('c')) {
-            in_tail = i + 1;
-            hit = 1;
-        }
-    }
+    int hit = !fg_job && take_until(CTRL('c'));
     irq_restore(flags);
     return hit;
 }

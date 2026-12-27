@@ -56,11 +56,16 @@ void *malloc(size_t size)
             goto found;
     }
 
-    size_t more = size + sizeof(struct block);
-    if (more < GROW)
-        more = GROW;
+    /* Just enough to extend a free block at the end, or for a new one;
+     * rounded up if there is plenty. */
+    size_t need = last && !last->used ? size - last->size
+                                      : size + sizeof(struct block);
+    size_t more = need < GROW ? GROW : need;
     b = sbrk(more);
-    if (b == (void *)-1)
+    if (b == (void *)-1 && more > need)
+        b = sbrk(more = need);
+    /* Memory from somewhere else: the program has used sbrk itself. */
+    if (b == (void *)-1 || (heap && (char *)b != heap_end))
         return 0;
     if (!heap)
         heap = (char *)b;

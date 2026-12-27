@@ -4,6 +4,8 @@
 #include "task.h"
 #include "paging.h"
 #include "file.h"
+#include "fat.h"
+#include "frame.h"
 #include "string.h"
 
 #define PATH_ARG_MAX 80
@@ -38,14 +40,21 @@ static int sys_open(uint32_t path, int mode)
 {
     struct task *t = task_current();
     int len = user_strnlen(path, PATH_ARG_MAX + 1);
-    if (len <= 0 || len > PATH_ARG_MAX)
+    if (len <= 0)
         return -1;
+    if (len > PATH_ARG_MAX) {
+        console_puts("file name too long\n");
+        return -1;
+    }
     for (int fd = 0; fd < TASK_FDS; fd++) {
         if (!t->fds[fd]) {
             t->fds[fd] = file_open((const char *)path, mode);
-            return t->fds[fd] ? fd : -1;
+            if (t->fds[fd])
+                return fd;
+            return fat_is_missing((const char *)path) ? E_MISSING : -1;
         }
     }
+    console_puts("too many open files\n");
     return -1;
 }
 
@@ -64,8 +73,10 @@ static int sys_getc(void)
     struct file *f = fd_get(0);
     if (!f)
         return -1;
-    if (file_is_console(f))
-        return console_getc();
+    if (file_is_console(f)) {
+        int key = console_getc();
+        return key == CTRL('d') && !task_current()->raw ? -1 : key;
+    }
     uint8_t c;
     return file_read(f, &c, 1) == 1 ? c : -1;
 }
@@ -82,6 +93,11 @@ static int sys_sbrk(uint32_t n)
     struct task *t = task_current();
     uint32_t old = t->brk;
     if (n > USER_HEAP_TOP || old > USER_HEAP_TOP - n)
+        return -1;
+    /* Don't start on what can't be finished: the pages would be stuck. */
+    uint32_t pages = (old + n + PAGE_SIZE - 1) / PAGE_SIZE -
+                     (old + PAGE_SIZE - 1) / PAGE_SIZE;
+    if (pages > frame_free_count())
         return -1;
     for (uint32_t va = old & ~(PAGE_SIZE - 1); va < old + n; va += PAGE_SIZE)
         if (!paging_user_page(t->pgdir, va))

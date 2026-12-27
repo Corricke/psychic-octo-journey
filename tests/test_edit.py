@@ -1,0 +1,675 @@
+"""The full-screen editor, on the VGA screen and on a serial terminal."""
+
+import os
+import random
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+
+from octo import FAT_OFFSET, VM
+
+UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
+HOME, END, DELETE = "\x1b[H", "\x1b[F", "\x1b[3~"
+PGUP, PGDN, ESC, BACKSPACE = "\x1b[5~", "\x1b[6~", "\x1b", "\x7f"
+SAVE, SAVE_AS, QUIT, FIND, NEXT, CUT, PASTE, REDRAW = \
+    "\x13", "\x0f", "\x11", "\x06", "\x07", "\x0b", "\x15", "\x0c"
+STATUS, HELP = 23, 24
+
+
+class Terminal:
+    """An 80x25 terminal that knows only what the editor may use, and
+    fails when something is written in the last column."""
+
+    def __init__(self):
+        self.cells = [[" "] * 80 for _ in range(25)]
+        self.row = self.col = 0
+
+    def feed(self, data):
+        text = data.decode("latin1")
+        for m in re.finditer(r"\x1b\[([\d;?]*)([@-~])|([ -~])|(.)", text,
+                             re.S):
+            params, final, char, other = m.groups()
+            if char:
+                assert self.col < 79, f"wrote {char!r} in the last column"
+                self.cells[self.row][self.col] = char
+                self.col += 1
+            elif other == "\r":     # only in messages of the kernel
+                self.col = 0
+            elif other:
+                assert other == "\n" and self.row < 24, repr(other)
+                self.row += 1
+            elif final == "H":
+                row, col = params.split(";") if params else (1, 1)
+                self.row, self.col = int(row) - 1, int(col) - 1
+                assert self.row < 25 and self.col < 80
+            elif final == "J":
+                assert params == "2"
+                self.cells = [[" "] * 80 for _ in range(25)]
+            elif final == "K":
+                assert params == ""
+                self.cells[self.row][self.col:] = [" "] * (80 - self.col)
+            else:
+                assert final == "m" and params in ("0", "7"), (params, final)
+
+    def screen(self):
+        return ["".join(row).rstrip() for row in self.cells]
+
+
+class Editor:
+    """An editor running in a VM, already on the screen."""
+
+    def __init__(self, vm, name):
+        self.v = vm
+        self.start = len(vm.out)
+        vm.send(f"edit {name}\r")
+        self.wait(lambda s: "^S Save" in s[HELP])
+
+    def wait(self, condition, timeout=10):
+        """Wait for the screen to satisfy a condition, and to stand still;
+        returns it."""
+        deadline = time.time() + timeout
+        last = None
+        while True:
+            screen = self.v.screen()
+            if condition(screen) and screen == last:
+                return screen
+            last = screen
+            if time.time() > deadline or not self.v.alive():
+                raise AssertionError("the screen is:\n" + "\n".join(screen))
+            time.sleep(0.01)
+
+    def type(self, *keys):
+        """Send keys, in portions that fit in the console's buffer."""
+        data = ""
+        for key in keys:
+            if len(data) + len(key) > 200:
+                self.v.send(data)
+                self.redraw()       # has read everything when it does so
+                data = ""
+            data += key
+        self.v.send(data)
+
+    def redraw(self):
+        before = len(self.v.out)
+        self.v.send(REDRAW)
+        self.v.wait_for(lambda: b"\x1b[2J" in self.v.out[before:])
+
+    def at(self, line, col):
+        """Wait until the status line shows this position."""
+        return self.wait(lambda s: s[STATUS].endswith(
+            f" Line {line}  Col {col}"))
+
+    def says(self, text, timeout=10):
+        return self.wait(lambda s: text in s[STATUS], timeout)
+
+    def save(self):
+        self.type(SAVE)
+        screen = self.says("Saved ")
+        assert "[modified]" not in screen[STATUS], screen[STATUS]
+
+    def quit(self, *answer):
+        self.v.mark = len(self.v.out)
+        self.type(QUIT, *answer)
+        self.v.expect("octo:/> ")
+
+    def serial(self):
+        """What a serial terminal shows by now."""
+        out = bytes(self.v.out[self.start:])
+        out = out[out.index(b"\x1b[0m\x1b[2J\x1b[H"):]
+        t = Terminal()
+        t.feed(re.sub(rb"\x1b(\[[\d;]*)?$", b"", out))   # half a sequence
+        return t.screen()
+
+    def same_on_serial(self):
+        return self.wait(lambda s: s == self.serial())
+
+
+@contextmanager
+def disk_with(image, files):
+    """An image with more files in it: {name: content}."""
+    with tempfile.TemporaryDirectory(prefix="octo-") as d:
+        copy = os.path.join(d, "disk.img")
+        shutil.copyfile(image, copy)
+        for name, content in files.items():
+            subprocess.run(["mcopy", "-i", f"{copy}@@{FAT_OFFSET}", "-",
+                            "::" + name], input=content, check=True)
+        yield copy
+
+
+def test_new_file(image):
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        s = e.says("New file")
+        assert s[:STATUS] == [""] * STATUS, s
+        assert "new.txt" in s[STATUS] and "[modified]" not in s[STATUS]
+        e.type("Hello", "\r", "\tworld")
+        s = e.at(2, 14)
+        assert s[:3] == ["Hello", "        world", ""]
+        assert "[modified]" in s[STATUS]
+        e.same_on_serial()
+        e.save()
+        e.quit()
+        s = v.screen()
+        assert s == ["octo:/>"] + [""] * 24, s
+        assert v.cmd("cat new.txt") == "Hello\n\tworld"
+        v.poweroff()
+        assert v.disk_file("/NEW.TXT") == b"Hello\n\tworld"
+        assert v.fsck()[0]
+
+
+def test_quitting_asks_about_changes(image):
+    with VM(image) as v:
+        e = Editor(v, "gone.txt")
+        e.quit()                            # nothing to save, no question
+        assert "no such file" in v.cmd("cat gone.txt")
+        e = Editor(v, "gone.txt")
+        e.save()                            # unless it is asked for
+        e.quit()
+        assert v.cmd("cat gone.txt") == ""
+
+        e = Editor(v, "note.txt")
+        e.type("one")
+        for cancel in (ESC, "\x03"):
+            e.type(QUIT)
+            e.says("Save the changes")
+            e.type(cancel)
+            s = e.wait(lambda s: "[modified]" in s[STATUS])
+            assert s[0] == "one"
+        e.type("x", BACKSPACE, " two")      # Esc did not swallow anything
+        e.at(1, 8)
+        e.quit("y")
+        assert v.cmd("cat note.txt") == "one two"
+
+        e = Editor(v, "note.txt")
+        e.type("junk")
+        e.quit("n")
+        assert v.cmd("cat note.txt") == "one two"
+
+
+def test_ps2_keyboard(image):
+    with VM(image) as v:
+        v.keys(*"edit", "spc", *"kb", "ret")
+        e = Editor.__new__(Editor)
+        e.v = v
+        e.says("New file")
+        v.keys("a", "c", "left", "b", "end", "ret", "tab", "shift-d", "home",
+               "delete", "up", "backspace")
+        s = e.at(1, 1)
+        assert s[:2] == ["abc", "D"], s
+        v.keys("down", "end", "backspace", "e", "pgup", "ctrl-s")
+        e.says("Saved 5 bytes")
+        v.keys("ctrl-c")
+        e.says("^Q quits")
+        v.keys("ctrl-q")
+        v.expect("octo:/> ")
+        assert v.cmd("cat kb") == "abc\ne"
+
+
+def test_keys_cut_in_pieces(image):
+    """A read may end in the middle of an escape sequence."""
+    def slowly(keys):
+        for byte in keys:
+            v.send(byte)
+            time.sleep(0.01)
+
+    with VM(image) as v:
+        e = Editor(v, "lorem.txt")
+        e.type(DOWN * 9, END)
+        e.at(10, 54)
+        slowly(UP + DOWN + CUT + DELETE + PGDN)
+        e.at(32, 1)
+        e.type(PGUP)
+        assert e.at(10, 1)[9].startswith("ine 11 ")
+        # But the Esc key and then a bracket are two keys.
+        v.send(ESC)
+        time.sleep(0.2)
+        e.type("[Hl")
+        assert e.at(10, 4)[9].startswith("[Hline 11 ")
+        # A question is not cancelled by the first byte of another key, and
+        # the rest of that key does nothing to the text.
+        e.type(FIND, "line")
+        e.says("Find: line")
+        slowly(LEFT + DELETE + "\x1b[15~" + " 20\r")
+        assert e.at(19, 1)[18].startswith("line 20 ")
+        e.type(QUIT)
+        e.says("Save the changes")
+        slowly(DELETE + "x" + ESC)
+        e.at(19, 1)
+        slowly("x" + UP)                        # Esc did not swallow these
+        assert e.at(18, 2)[18].startswith("xline 20 ")
+        e.quit("n")
+
+
+def test_unknown_keys_type_nothing(image):
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        # F1 and F5 of a terminal, Ctrl-Right, Ctrl-Delete, Ctrl-B, NUL
+        e.type("a\x1bOP\x1b[15~\x1b[1;5C\x1b[3;5~\x02\x00b")
+        assert e.at(1, 3)[0] == "ab"
+        e.type("\x1bOH", "c")                   # some send Home like this
+        assert e.at(1, 2)[0] == "cab"
+
+
+def test_moving_and_scrolling(image):
+    def line(n):
+        return f"line {n} of a file big enough to span several clusters"
+
+    with VM(image) as v:
+        e = Editor(v, "lorem.txt")
+        s = e.at(1, 1)
+        assert s[:STATUS] == [line(n) for n in range(1, 24)]
+        e.type(PGDN)
+        assert e.at(23, 1)[0] == line(23)
+        e.type(DOWN, END)
+        assert e.at(24, 54)[1] == line(24)
+        e.type(PGUP, PGUP)
+        assert e.at(1, 53)[0] == line(1)
+        e.type(DOWN * 23)
+        assert e.at(24, 54)[0] == line(2)   # still in column 54
+        e.type(PGDN * 40)
+        s = e.at(701, 1)                    # after the last newline
+        assert s[21:23] == [line(700), ""], s
+        e.type(LEFT)
+        e.at(700, 55)
+        e.type(RIGHT, UP * 30)
+        s = e.at(671, 1)
+        assert s[0] == line(671)
+        e.same_on_serial()
+
+
+def test_long_lines_and_tabs(image):
+    long = "".join(chr(65 + i % 26) for i in range(200))
+    text = f"{'x' * 79}\n{long}\na\tb\tc\n\t\tx\n"
+    with disk_with(image, {"wide.txt": text.encode()}) as img, VM(img) as v:
+        e = Editor(v, "wide.txt")
+        s = e.at(1, 1)
+        assert s[0] == "x" * 79                 # it just fits
+        assert s[1] == long[:78] + ">"
+        assert s[2:4] == ["a       b       c", " " * 16 + "x"]
+        e.type(DOWN, END)
+        s = e.at(2, 201)
+        assert s[1].startswith("<") and s[1].endswith(long[-1])
+        assert s[1][1:] in long and ">" not in s[1]
+        e.same_on_serial()
+        # Vertical moves keep the column, tabs count for what they show.
+        e.type(HOME, RIGHT * 10, DOWN)
+        s = e.at(3, 10)
+        assert s[1] == long[:78] + ">"
+        e.type(DOWN)
+        e.at(4, 9)
+        e.type(UP * 2, "!")
+        assert e.at(2, 12)[1] == (long[:10] + "!" + long[10:77] + ">")
+        e.type(DOWN, HOME, RIGHT, DELETE)       # the first tab
+        assert e.at(3, 2)[2] == "ab      c"
+        e.save()
+        e.quit()
+        assert v.cmd("cat wide.txt") == text\
+            .replace(long, long[:10] + "!" + long[10:]).replace("a\tb", "ab")
+
+
+def test_splitting_and_joining_lines(image):
+    with disk_with(image, {"j.txt": b"one two\nthree\n\nfour"}) as img, \
+            VM(img) as v:
+        e = Editor(v, "j.txt")
+        e.type(RIGHT * 3, "\r", DELETE)         # one / two
+        s = e.at(2, 1)
+        assert s[:4] == ["one", "two", "three", ""]
+        e.type(DOWN, BACKSPACE)                 # twothree
+        assert e.at(2, 4)[:4] == ["one", "twothree", "", "four"]
+        e.type(END, DELETE, DELETE)             # twothreefour
+        s = e.at(2, 9)
+        assert s[:3] == ["one", "twothreefour", ""], s
+        e.type(PGUP, HOME, BACKSPACE, LEFT, "0")    # nothing before it
+        e.type(PGDN, END, RIGHT, DELETE, "9")       # or after the end
+        s = e.at(2, 14)
+        e.save()
+        e.quit()
+        assert v.cmd("cat j.txt") == "0one\ntwothreefour9"
+
+
+def test_unusual_bytes_survive(image):
+    every = bytes(range(256))
+    files = {
+        "crlf.txt": b"one\r\ntwo\r\n\r\nfour\r\n",
+        "mixed.txt": b"a\nb\r\n\rc\r\r\n" + every + b"\r",
+        "utf8.txt": "gr\u00fc\u00dfe \u2603\nend".encode(),
+        "empty.txt": b"",
+    }
+    with disk_with(image, files) as img, VM(img) as v:
+        e = Editor(v, "crlf.txt")
+        s = e.at(1, 1)
+        assert s[:5] == ["one", "two", "", "four", ""]  # no trace of the CRs
+        e.type(END, "!", RIGHT, RIGHT, "\r", LEFT, LEFT)
+        e.at(2, 1)
+        e.type(DOWN, DOWN, DOWN, BACKSPACE, DELETE, DELETE)
+        assert e.at(4, 1)[:5] == ["one!", "t", "wo", "ur", ""]
+        e.save()
+        e.quit()
+
+        e = Editor(v, "mixed.txt")
+        assert e.at(1, 1)[2] == "?c?"
+        e.type("X")
+        e.at(1, 2)
+        e.same_on_serial()
+        e.save()
+        e.quit()
+
+        e = Editor(v, "utf8.txt")
+        e.type(DOWN, END, "\xe9")               # typed on the terminal
+        assert e.at(2, 5)[:2] == ["gr????e ???", "end?"]
+        e.save()
+        e.quit()
+
+        e = Editor(v, "empty.txt")
+        assert e.at(1, 1)[0] == ""
+        e.type(BACKSPACE, DELETE, CUT, PASTE, UP, DOWN, PGDN, PGUP, END, LEFT)
+        e.type(RIGHT)
+        assert "[modified]" not in e.at(1, 1)[STATUS]
+        e.save()
+        e.quit()
+
+        v.poweroff()
+        assert v.disk_file("/CRLF.TXT") == b"one!\r\nt\r\nwo\r\nur\r\n"
+        assert v.disk_file("/MIXED.TXT") == b"X" + files["mixed.txt"]
+        assert v.disk_file("/UTF8.TXT") == files["utf8.txt"] + b"\xe9"
+        assert v.disk_file("/EMPTY.TXT") == b""
+        assert v.fsck()[0]
+
+
+def test_find(image):
+    with VM(image) as v:
+        e = Editor(v, "lorem.txt")
+        e.type(FIND)
+        e.says("Find:")
+        e.type("LI\x00NE 60x", BACKSPACE, " \r")    # any case, no NUL
+        assert e.at(60, 1)[11].startswith("line 60 ")   # in the middle
+        e.type(FIND, "x\x15line 30\r", NEXT)
+        e.at(301, 1)
+        e.type(FIND)
+        e.says("Find [line 30]:")
+        e.type("\r")                            # again
+        e.at(302, 1)
+        e.type(NEXT * 8)
+        s = e.says("Continued at the top")
+        assert s[STATUS].endswith("Line 30  Col 1")
+        e.type(FIND, "nowhere\r")
+        s = e.says("Not found")
+        assert s[STATUS].endswith("Line 30  Col 1")
+        e.type(FIND, "line 7", ESC)
+        assert "[modified]" not in e.at(30, 1)[STATUS]
+        e.type(NEXT)
+        e.says("Not found")                     # still the old pattern
+        e.quit()
+
+
+def test_cut_and_paste(image):
+    with disk_with(image, {"c.txt": b"a\nb\nc\nd\ne"}) as img, VM(img) as v:
+        e = Editor(v, "c.txt")
+        e.type(DOWN, CUT, CUT)                  # b and c together
+        assert e.at(2, 1)[:4] == ["a", "d", "e", ""]
+        e.type(PASTE, DOWN, PASTE)
+        e.wait(lambda s: s[:8] == ["a", "b", "c", "d", "b", "c", "e", ""])
+        e.type(CUT, CUT, UP, CUT, PASTE, PASTE) # e, nothing, then c alone
+        s = e.wait(lambda s: s[:7] == ["a", "b", "c", "d", "b", "c", "c"])
+        assert s[7] == ""
+        e.save()
+        e.quit()
+        assert v.cmd("cat c.txt") == "a\nb\nc\nd\nb\nc\nc\n"
+
+
+def test_moving_the_last_line(image):
+    """A last line without a newline stays a line when it is moved up, and
+    does not get a newline from being cut and put back."""
+    files = {"lf.txt": b"a\nb\nc", "crlf.txt": b"a\r\nb\r\nc"}
+    with disk_with(image, files) as img, VM(img) as v:
+        for name in files:
+            e = Editor(v, name)
+            e.type(PGDN, CUT, PASTE)
+            assert e.at(3, 2)[:4] == ["a", "b", "c", ""]
+            e.type(CUT, UP, PASTE)
+            assert e.at(3, 1)[:4] == ["a", "c", "b", ""]
+            e.save()
+            e.type(PGDN, PASTE)                 # nothing follows
+            assert e.at(4, 2)[:5] == ["a", "c", "b", "c", ""]
+            e.quit("n")
+        v.poweroff()
+        assert v.disk_file("/LF.TXT") == b"a\nc\nb\n"
+        assert v.disk_file("/CRLF.TXT") == b"a\r\nc\r\nb\r\n"
+
+
+def test_what_cannot_be_edited(image):
+    """Only a file that isn't there is a new file."""
+    with disk_with(image, {"huge.bin": bytes(9 << 20)}) as img, \
+            VM(img) as v:
+        for name, why in (("nodir/x.txt", "no such file"),
+                          ("bin", "is a directory"),
+                          ("huge.bin", "out of memory")):
+            out = v.cmd("edit " + name)
+            assert why in out and "exit code 1" in out, out
+
+
+def test_failed_saves_keep_the_text(image):
+    files = {"locked.txt": b"", "huge.bin": b"huge" * (9 << 18),
+             "big.txt": b"x\n" * (1 << 19)}
+    with disk_with(image, files) as img, VM(img, setup=lambda v: v.mtools(
+            "mattrib", "+r", "::/LOCKED.TXT")) as v:
+        e = Editor(v, "locked.txt")
+        e.type("precious", SAVE)
+        s = e.says("NOT SAVED: can't write that file ")
+        assert s[0] == "precious" and "[modified]" in s[STATUS]
+        assert s[HELP].startswith(" ^S Save")
+        e.same_on_serial()
+        e.type("!", QUIT, "y")
+        e.wait(lambda s: s[0] == "precious!" and    # so it didn't quit
+               "NOT SAVED" in s[STATUS])
+        # The text can go somewhere else, but not over another file.
+        e.type(SAVE_AS, "\x15", "hello.txt\r")
+        e.says("already exists")
+        e.type("n")
+        assert "[modified]" in e.says("Not saved")[STATUS]
+        e.type(SAVE_AS, "\x15", "huge.bin\r")
+        assert "[modified]" in e.says("NOT SAVED")[STATUS]
+        e.type(SAVE_AS, "\x15", "rescued.txt\r")
+        s = e.says("Saved 9 bytes")
+        assert "rescued.txt" in s[STATUS] and "[modified]" not in s[STATUS]
+        e.type("?", SAVE_AS, "\r")              # the same name: don't ask
+        e.says("Saved 10 bytes")
+        e.quit()
+
+        e = Editor(v, "big.txt")                # 1 MiB, one more is too much
+        e.type("y", SAVE)
+        assert "[modified]" in e.says("NOT SAVED: larger")[STATUS]
+        e.quit("n")
+
+        v.poweroff()
+        assert v.fsck()[0]
+        assert v.disk_file("/RESCUED.TXT") == b"precious!?"
+        assert v.disk_file("/HELLO.TXT") == \
+            b"Hello from the OctoOS filesystem!\n"
+        assert v.disk_file("/BIG.TXT") == files["big.txt"]
+        assert v.disk_file("/HUGE.BIN") == files["huge.bin"]
+
+
+def test_out_of_memory_while_saving(image):
+    """The kernel may have destroyed the old contents by the time it fails,
+    so even unchanged text must not be left without a question."""
+    files = {"hold.bin": bytes(7 << 20), "t.txt": b"x\n" * (850 << 9)}
+    with disk_with(image, files) as img, VM(img) as v:
+        # A program that never reads its input keeps it in the kernel's 8
+        # MiB. What is left can load the text, but not collect a new file.
+        v.cmd("test/spin.elf < hold.bin &", 30)
+        e = Editor(v, "t.txt")
+        e.type(SAVE)
+        s = e.says("NOT SAVED", 30)
+        assert "[modified]" in s[STATUS]
+        e.type(QUIT)
+        e.says("Save the changes")
+        e.quit("n")
+
+
+def test_disk_full(image):
+    room = int(re.sub(r"\D", "", re.search(
+        r"(.*) bytes free", subprocess.run(
+            ["mdir", "-i", f"{image}@@{FAT_OFFSET}", "::"],
+            capture_output=True, text=True, check=True).stdout)[1]))
+    with disk_with(image, {"fill.bin": bytes(room)}) as img, VM(img) as v:
+        e = Editor(v, "new.txt")
+        e.type("precious", SAVE)
+        time.sleep(0.01)
+        e.type("!")                 # typed ahead, must not hide the message
+        s = e.wait(lambda s: s[0] == "precious!", 30)
+        assert "[modified]  NOT SAVED: disk" in s[STATUS], s[STATUS]
+        e.same_on_serial()
+        e.quit("n")
+        v.poweroff()
+        assert v.fsck()[0]
+        assert v.disk_file("/NEW.TXT") is None
+
+
+def test_too_big_to_edit(image):
+    files = {"over.txt": b"x" * 1048577, "line.txt": b"y" * 900000}
+    with disk_with(image, files) as img, VM(img) as v:
+        assert "over.txt: larger than 1 MiB" in v.cmd("edit over.txt")
+        assert "usage: edit" in v.cmd("edit") + v.cmd("edit a b")
+        assert "usage: edit" in v.cmd("edit " + "x" * 100)
+        v.send("edit hello.txt &\r")
+        v.expect("can't run in the background")
+
+        # Paste until the memory is gone: only the last paste is refused.
+        e = Editor(v, "line.txt")
+        e.type(CUT)
+        e.wait(lambda s: s[0] == "")
+        full = 0
+        while True:
+            e.type(PASTE)
+            s = e.wait(lambda s: "Out of memory" in s[STATUS] or
+                       s[STATUS].endswith(f"Col {(full + 1) * 900000 + 1}"))
+            if "Out of memory" in s[STATUS]:
+                break
+            full += 1
+        assert full >= 1 and s[STATUS].endswith(f"Col {full * 900000 + 1}")
+        e.type("z")
+        assert e.at(1, full * 900000 + 2)[0].endswith("yyyz")
+        e.quit("n")
+
+
+def test_redirected(image):
+    """The editor always draws on the console, and survives the end of its
+    input."""
+    with VM(image) as v:
+        v.cmd("echo typed > keys.txt")
+        out = v.cmd("edit x.txt < keys.txt > out.txt")
+        assert "end of input, changes to x.txt not saved" in out
+        assert v.cmd("wc out.txt") == "0 lines, 0 words, 0 bytes\n"
+
+    # Commands work too, and a question that nobody answers changes nothing.
+    files = {"save.key": b"typed\x13", "quit.key": b"more\x11\x1b"}
+    with disk_with(image, files) as img, VM(img) as v:
+        assert "not saved" not in v.cmd("edit x.txt < save.key")
+        assert "changes to x.txt not saved" in v.cmd("edit x.txt < quit.key")
+        assert v.cmd("cat x.txt") == "typed"
+
+
+def test_killed(image):
+    """Ctrl-\\ always works, and leaves a normal console."""
+    with VM(image) as v:
+        for question in "", QUIT:
+            e = Editor(v, "hello.txt")
+            v.mark = len(v.out)
+            e.type("x", question, "\x1c")
+            v.expect("octo:/> ")
+            assert v.cmd("echo it\x7fs") == "is\n"
+            v.cmd("clear")          # don't take what is left for a new one
+        assert v.cmd("cat hello.txt") == "Hello from the OctoOS filesystem!\n"
+
+
+def test_little_output_per_key(image):
+    """At 115200 baud a key press must not redraw the screen."""
+    with VM(image) as v:
+        e = Editor(v, "lorem.txt")
+        e.type(DOWN * 5, END)
+        e.at(6, 53)
+
+        def cost(key, line, col):
+            before = len(v.out)
+            e.type(key)
+            e.at(line, col)
+            return len(v.out) - before
+
+        cost("a", 6, 54)                        # shows [modified]
+        assert cost("b", 6, 55) < 40
+        assert cost(LEFT, 6, 54) < 40
+        assert cost(DOWN, 7, 53) < 60
+        e.type(HOME)
+        assert cost("c", 7, 2) < 100            # the line moves over
+
+
+def model_keys(rng, text, count):
+    """Random keys and what they make of the text, by a simple model."""
+    keys, cur, kill, last = [], 0, b"", None
+    for _ in range(count):
+        start = text.rfind(b"\n", 0, cur) + 1
+        end = text.find(b"\n", cur)
+        end = len(text) if end < 0 else end
+        key = rng.choice([LEFT, RIGHT, HOME, END, DELETE, BACKSPACE, "\r",
+                          CUT, PASTE, "char", "char", "char", "word"])
+        if key == LEFT:
+            cur = max(cur - 1, 0)
+        elif key == RIGHT:
+            cur = min(cur + 1, len(text))
+        elif key == HOME:
+            cur = start
+        elif key == END:
+            cur = end
+        elif key == DELETE:
+            text = text[:cur] + text[cur + 1:]
+        elif key == BACKSPACE:
+            text = text[:max(cur - 1, 0)] + text[cur:]
+            cur = max(cur - 1, 0)
+        elif key == CUT:
+            if start < len(text):
+                old = kill if last == CUT else b""
+                kill = old + text[start:end + 1]
+                text = text[:start] + text[end + 1:]
+                cur = start
+        elif key == PASTE:
+            line = kill
+            if kill and cur < len(text) and not kill.endswith(b"\n"):
+                line += b"\n"
+            text = text[:cur] + line + text[cur:]
+            cur += len(line)
+        else:
+            if key == "char":
+                key = chr(rng.randrange(32, 127))
+            elif key == "word":
+                key = "word " * rng.randrange(1, 12)
+            typed = key.replace("\r", "\n").encode()
+            text = text[:cur] + typed + text[cur:]
+            cur += len(typed)
+        last = key
+        keys.append(key)
+    line = text.count(b"\n", 0, cur) + 1
+    return keys, text, line, cur - (text.rfind(b"\n", 0, cur) + 1) + 1
+
+
+def test_random_editing(image):
+    rng = random.Random(1)
+    with VM(image) as v:
+        original = "".join(
+            f"line {n} of a file big enough to span several clusters\n"
+            for n in range(1, 701)).encode()
+        keys, text, line, col = model_keys(rng, original, 300)
+        e = Editor(v, "lorem.txt")
+        e.type(*keys)
+        s = e.at(line, col)
+        e.same_on_serial()
+        e.redraw()                              # from scratch
+        assert e.at(line, col) == s
+        e.save()
+        e.quit()
+        v.poweroff()
+        assert v.disk_file("/LOREM.TXT") == text
+        assert v.fsck()[0]

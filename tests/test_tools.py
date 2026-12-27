@@ -4,7 +4,6 @@ import os
 import random
 import re
 import shutil
-import struct
 import subprocess
 import tempfile
 from contextlib import contextmanager
@@ -30,25 +29,19 @@ def vm_with(image, room=None, **files):
                             "::" + name.replace("_", ".").upper()],
                            check=True)
         if room is not None:
-            shrink(disk, room)
+            fill(disk, room)
         with VM(disk) as v:
             yield v
 
 
-def shrink(disk, room):
-    """Make the partition end `room` bytes after the last cluster in use.
-    Filling up a disk of the normal size takes too long."""
-    with open(disk, "r+b") as f:
-        f.seek(FAT_OFFSET + 11)
-        size, per_cluster, reserved, fats, root, _, _, fat = \
-            struct.unpack("<HBHBHHBH", f.read(13))
-        f.seek(FAT_OFFSET + reserved * size)
-        table = struct.unpack(f"<{fat * size // 2}H", f.read(fat * size))
-        last = max(i for i, entry in enumerate(table) if entry)
-        sectors = reserved + fats * fat + root * 32 // size + \
-            (last - 1) * per_cluster + room // size
-        f.seek(446 + 12)        # the size in the partition table
-        f.write(struct.pack("<I", sectors))
+def fill(disk, room):
+    """Leave about `room` bytes free, with one big file."""
+    part = f"{disk}@@{FAT_OFFSET}"
+    out = subprocess.run(["mdir", "-i", part, "::"], check=True,
+                         capture_output=True, text=True).stdout
+    free = int(out.splitlines()[-2].replace("bytes free", "").replace(" ", ""))
+    subprocess.run(["mcopy", "-i", part, "-", "::FILLER.BIN"], check=True,
+                   input=bytes(free - room))
 
 
 def lorem(numbers):
@@ -73,7 +66,7 @@ def test_usage(image):
             assert v.cmd("cat out.txt") == "", line
         for line in ("wc gone", "head gone", "sort gone", "more gone",
                      "grep x gone"):
-            assert v.cmd(line) == "no such file: /gone\nexit code 1\n", line
+            assert v.cmd(line) == "no such file or directory: /gone\nexit code 1\n", line
 
 
 def test_empty_input(image):
@@ -128,7 +121,7 @@ def test_grep(image):
         # Quotes don't make one pattern of two words; it says what does.
         assert r"grep two\ words" in v.cmd('grep "brown fox" t.txt')
         assert v.cmd('cat t.txt | grep "brown fox"') == \
-            'no such file: /fox\n' \
+            'no such file or directory: /fox\n' \
             'grep: if fox belongs to the pattern, type "\\ " for the ' \
             'space before it\nexit code 1\n'
 
@@ -315,7 +308,7 @@ def test_cp(image):
             assert v.cmd("cp larger " + target) == \
                 "cp: larger is too large to copy (over 1 MiB)\nexit code 1\n"
         assert v.cmd("cp gone x") == \
-            "no such file: /gone\ncp: cannot read gone\nexit code 1\n"
+            "no such file or directory: /gone\ncp: cannot read gone\nexit code 1\n"
         assert v.cmd("cp data bin") == \
             "/bin is a directory\ncp: cannot write bin\nexit code 1\n"
         assert v.cmd("cp data data") == "20000 bytes copied\n"
@@ -328,7 +321,7 @@ def test_cp(image):
         assert v.cmd(f"cp {deep} back.txt") == "34 bytes copied\n"
         long = "a" * 110
         assert v.cmd(f"cp {long} b") == \
-            f"cp: cannot read {long}\nexit code 1\n"
+            f"file name too long\ncp: cannot read {long}\nexit code 1\n"
         v.poweroff()
         assert v.disk_file("/COPY") == v.disk_file("/DATA") == data
         assert v.disk_file("/KEEP.TXT") == v.disk_file("/HELLO.TXT")
@@ -342,16 +335,17 @@ def test_disk_full(image):
     with vm_with(image, room=5000, mb=megabyte) as v:
         assert v.cmd("cp hello.txt copy") == "34 bytes copied\n"
         # As much as a file can hold, but not this disk.
-        assert v.cmd("cp mb copy2") == ("disk full or write error\n"
+        full = "disk full or write error: /{} not saved\n"
+        assert v.cmd("cp mb copy2") == (full.format("copy2") +
                                         "cp: cannot save copy2\n"
                                         "exit code 1\n")
         v.cmd("cp hello.txt copy3")     # takes the last cluster
         for line in ("sort mb > x", "head -n 999 mb > x", "wc copy > x"):
             assert v.cmd(line) == \
-                "disk full or write error\nexit code 1\n", line
+                full.format("x") + "exit code 1\n", line
         # Too much for a file: the program notices before the disk does.
         assert v.cmd("grep -n 0 mb > x") == \
-            "grep: write error\ndisk full or write error\nexit code 1\n"
+            "grep: write error\n/x not saved: too big\nexit code 1\n"
         v.poweroff()
         assert v.disk_file("/COPY") == v.disk_file("/HELLO.TXT")
         assert v.disk_file("/COPY2") is None

@@ -26,6 +26,7 @@ struct file {
     uint32_t size;                      /* valid bytes in buf */
     uint32_t cap;                       /* allocated bytes in buf */
     uint32_t pos;                       /* read cursor */
+    int append;
     const char *no_save;                /* why not to save it, or 0 */
     char path[PATH_MAX];
 };
@@ -80,15 +81,11 @@ struct file *file_open(const char *path, int mode)
         goto fail;
 
     /* Refuse a bad path now, not when the data is lost at close. */
-    int exists = 0;
-    if (mode != O_RDONLY && (exists = fat_check_write(f->path)) < 0)
+    if (mode != O_RDONLY && fat_check_write(f->path) < 0)
         goto fail;
-    if (mode == O_RDONLY || (mode == O_APPEND && exists)) {
-        f->buf = fat_read_file(f->path, &f->size);
-        if (!f->buf)
-            goto fail;
-        f->cap = f->size;
-    }
+    if (mode == O_RDONLY && !(f->buf = fat_read_file(f->path, &f->size)))
+        goto fail;
+    f->append = mode == O_APPEND;
     return f;
 
 fail:
@@ -119,6 +116,34 @@ struct file *file_ref(struct file *f)
     return f;
 }
 
+/* Add the collected data to the end of the file. The old contents are read
+ * only now, because others may have added to them in the meantime. */
+static int append(struct file *f)
+{
+    int exists = fat_check_write(f->path);
+    if (exists <= 0)
+        return exists < 0 ? -1 : fat_write_file(f->path, f->buf, f->size);
+    if (!f->size)
+        return 0;
+
+    int rc = -1;
+    uint32_t old_size;
+    uint8_t *old = fat_read_file(f->path, &old_size), *all = 0;
+    if (old && old_size <= FILE_MAX - f->size)
+        all = kmalloc(old_size + f->size);
+    if (all) {
+        memcpy(all, old, old_size);
+        memcpy(all + old_size, f->buf, f->size);
+        rc = fat_write_file(f->path, all, old_size + f->size);
+    } else {
+        kprintf("%s not saved: %s\n", f->path,
+                old ? "too big" : "can't add to it");
+    }
+    kfree(all);
+    kfree(old);
+    return rc;
+}
+
 int file_close(struct file *f)
 {
     if (--f->refs > 0 || f->type == F_CONSOLE)
@@ -128,10 +153,11 @@ int file_close(struct file *f)
     struct pipe *p = f->pipe;
     if (f->type == F_WRITE && f->no_save) {
         /* Better the old file than the first part of the new one. */
-        kprintf("%s not saved: %s\n", f->path, f->no_save);
+        if (*f->no_save)
+            kprintf("%s not saved: %s\n", f->path, f->no_save);
         rc = -1;
     } else if (f->type == F_WRITE) {
-        rc = fat_write_file(f->path, f->buf, f->size);
+        rc = f->append ? append(f) : fat_write_file(f->path, f->buf, f->size);
     }
     if (p) {
         if (f->type == F_PIPE_RD)
@@ -147,9 +173,9 @@ int file_close(struct file *f)
     return rc;
 }
 
-void file_discard(struct file *f)
+void file_discard(struct file *f, const char *why)
 {
-    f->no_save = "program stopped";
+    f->no_save = why;
 }
 
 /* Sleep until the pipe changes. -1 if the task was killed meanwhile. */

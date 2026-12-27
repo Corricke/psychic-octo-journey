@@ -244,10 +244,10 @@ void task_exit(int code)
         /* What a stopped program was writing is incomplete. Its standard
          * output is still worth having, though. */
         if (t->killed && i > 2)
-            file_discard(f);
+            file_discard(f, "program stopped");
         file_close(f);
     }
-    console_release(t->pid);
+    console_release(t);
 
     __asm__ volatile ("cli");
     t->exit_code = code;

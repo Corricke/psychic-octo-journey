@@ -46,6 +46,7 @@ struct task {
     int pid;
     int job;                    /* pid of the pipeline's first process */
     int exit_code;
+    int raw;                    /* reads the console key by key */
     volatile enum task_kill killed;     /* set: exits, not back to ring 3 */
     struct file *fds[TASK_FDS]; /* 0 stdin, 1 stdout, 2 console */
     char name[16];
