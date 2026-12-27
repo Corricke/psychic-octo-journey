@@ -1,11 +1,13 @@
 #include "heap.h"
 #include "e820.h"
 #include "console.h"
+#include "paging.h"
 
 /*
- * First-fit kernel heap over the largest usable E820 region at or above
- * 1 MiB (everything below 1 MiB is the kernel image, stacks, BIOS and
- * MMIO areas). Blocks carry a header and form a singly linked list;
+ * First-fit kernel heap at the start of the largest usable E820 region
+ * above 1 MiB (everything below 1 MiB is the kernel image, stacks, BIOS
+ * and MMIO areas). Programs get the rest of the region, so on a small
+ * machine the heap takes no more than half. Blocks carry a header and form a singly linked list;
  * adjacent free blocks are coalesced on free.
  */
 
@@ -21,19 +23,23 @@ struct block {
 
 static struct block *heap_head;
 static uint32_t heap_total;
+static uint32_t rest_start, rest_end;
 
 void heap_init(void)
 {
-    uint64_t best_base = 0, best_len = 0;
+    uint32_t best_base = 0, best_len = 0;
     uint32_t n = E820_COUNT;
 
     for (uint32_t i = 0; i < n && i < 64; i++) {
         volatile struct e820_entry *e = &E820_MAP[i];
-        if (e->type != E820_USABLE || e->base < HEAP_MIN_BASE)
-            continue;
-        if (e->length > best_len) {
-            best_base = e->base;
-            best_len = e->length;
+        uint64_t start = e->base, end = e->base + e->length;
+        if (start < HEAP_MIN_BASE)
+            start = HEAP_MIN_BASE;
+        if (end > KERNEL_MAP_TOP)
+            end = KERNEL_MAP_TOP;
+        if (e->type == E820_USABLE && start < end && end - start > best_len) {
+            best_base = (uint32_t)start;
+            best_len = (uint32_t)(end - start);
         }
     }
 
@@ -41,19 +47,28 @@ void heap_init(void)
         console_puts("heap: no usable memory above 1 MiB\n");
         return;
     }
-    if (best_len > HEAP_MAX_SIZE)
-        best_len = HEAP_MAX_SIZE;
+    rest_end = best_base + best_len;
+    best_base = ALIGN_UP(best_base);
+    heap_total = (best_len / 2) & ~7u;
+    if (heap_total > HEAP_MAX_SIZE)
+        heap_total = HEAP_MAX_SIZE;
+    rest_start = best_base + heap_total;
 
-    heap_head = (struct block *)(uint32_t)best_base;
-    heap_total = (uint32_t)best_len;
+    heap_head = (struct block *)best_base;
     heap_head->size = heap_total - sizeof(struct block);
     heap_head->free = 1;
     heap_head->next = 0;
 }
 
+void heap_get_rest(uint32_t *start, uint32_t *end)
+{
+    *start = rest_start;
+    *end = rest_end;
+}
+
 void *kmalloc(size_t size)
 {
-    if (!heap_head || size == 0)
+    if (!heap_head || size == 0 || size > heap_total)
         return 0;
     size = ALIGN_UP(size);
 

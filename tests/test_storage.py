@@ -1,0 +1,177 @@
+"""The filesystem must never lose or damage data, whatever goes wrong."""
+
+import struct
+
+from octo import VM
+
+def layout(v):
+    """(offset of the first FAT, of the root directory, of cluster 2,
+    bytes per cluster) in the partition, from its boot sector."""
+    with open(v.img, "rb") as f:
+        f.seek(2048 * 512)
+        b = f.read(512)
+    spc, reserved, fats, entries = struct.unpack_from("<BHBH", b, 13)
+    fat_size, = struct.unpack_from("<H", b, 22)
+    root = (reserved + fats * fat_size) * 512
+    return reserved * 512, root, root + entries * 32, spc * 512
+
+
+def dirent_offset(v, name83):
+    """Offset of a root directory entry in the partition."""
+    _, root, data, _ = layout(v)
+    with open(v.img, "rb") as f:
+        f.seek(2048 * 512 + root)
+        return root + f.read(data - root).index(name83)
+
+
+def check(v):
+    v.poweroff()
+    clean, report = v.fsck()
+    assert clean, report
+
+
+def fill(v, leave):
+    """Fill the disk until only about `leave` bytes are free."""
+    out = v.mtools("mdir", "::").decode()
+    free = int(out.splitlines()[-2].replace("bytes free", "").replace(" ", ""))
+    v.put("/FILLER.BIN", bytes(free - leave))
+
+
+def test_failed_overwrite_keeps_the_old_file(image):
+    def setup(v):
+        v.put("/KEEP.TXT", b"precious\n")
+        fill(v, 20000)
+
+    with VM(image, setup=setup) as v:
+        assert "disk full" in v.cmd("cat lorem.txt > keep.txt")
+        assert v.cmd("cat keep.txt") == "precious\n"
+        assert "disk full" in v.cmd("run bin/cp.elf lorem.txt new.txt")
+        assert "NEW.TXT" not in v.cmd("ls")
+        assert v.cmd("write keep.txt fits") == "ok\n"
+        check(v)
+        assert v.disk_file("/KEEP.TXT") == b"fits\n"
+
+
+def test_too_big_a_write_keeps_the_old_file(image):
+    big = bytes(range(256)) * 4096          # exactly 1 MiB, the limit
+
+    def setup(v):
+        v.put("/BIG.BIN", big)
+        v.put("/BIGGER.BIN", big + b"!")
+        v.put("/KEEP.TXT", b"precious\n")
+
+    with VM(image, setup=setup) as v:
+        assert "1048576 bytes copied" in v.cmd("run bin/cp.elf big.bin b2.bin")
+        v.cmd("run bin/cp.elf bigger.bin keep.txt")
+        assert v.cmd("cat keep.txt") == "precious\n"
+        check(v)
+        assert v.disk_file("/B2.BIN") == big
+
+
+def test_directories_grow(image):
+    with VM(image) as v:
+        v.cmd("mkdir many")
+        v.cmd("cd many")
+        for i in range(0, 100, 10):
+            v.mark = len(v.out)
+            for k in range(i, i + 10):
+                v.send(f"write f{k} number {k}\r")
+            for _ in range(10):
+                v.expect("ok\r\n")
+        assert v.cmd("ls").count("\n") == 102
+        assert v.cmd("cat f99") == "number 99\n"
+        for i in range(100):
+            v.cmd(f"rm f{i}")
+        v.cmd("cd ..")
+        assert v.cmd("rm many") == ""
+        check(v)
+
+
+def test_names_and_paths(image):
+    with VM(image) as v:
+        for bad in (".hidden", "a+b", "waytoolong.txt", "a.b.c", "a.long",
+                    "//", "x/y"):
+            assert "bad path" in v.cmd(f"write {bad} text"), bad
+        v.cmd("mkdir sub")
+        assert v.cmd("write //sub//a.txt one") == "ok\n"
+        assert v.cmd("cat /sub/../sub/./a.txt") == "one\n"
+        assert v.cmd("cat //sub/a.txt") == "one\n"
+        assert "no such directory" in v.cmd("ls nowhere")
+        assert "not a directory" in v.cmd("cd hello.txt")
+        assert "is a directory" in v.cmd("cat sub")
+        assert "not empty" in v.cmd("rm sub")
+        v.cmd("cd sub")
+        v.cmd("rm a.txt")
+        assert "current directory" in v.cmd("rm /sub")
+        for path in (".", "..", "/", "../.", "/sub/.."):
+            assert "cannot remove" in v.cmd("rm " + path), path
+        assert v.cmd("cd ../sub/.././sub") == ""
+        assert v.cmd("write here.txt x") == "ok\n"
+        assert v.cmd("cat /sub/here.txt") == "x\n"
+        check(v)
+
+
+def test_very_deep_directories(image):
+    with VM(image) as v:
+        for _ in range(14):                 # 14 * 9 = 126 characters
+            v.cmd("mkdir deepdir8")
+            assert v.cmd("cd deepdir8") == ""
+        assert v.cmd("write leaf.txt far down") == "ok\n"
+        assert v.cmd("wc leaf.txt") == "1 lines, 2 words, 9 bytes\n"
+        v.cmd("mkdir deepdir8")
+        assert "path too long" in v.cmd("cd deepdir8")
+        assert v.cmd("cat leaf.txt") == "far down\n"
+        check(v)
+
+
+def test_files_from_other_systems(image):
+    """Long names, read-only files and volume labels."""
+    def setup(v):
+        v.put("/A long file name.text", b"long\n")
+        v.put("/LOCKED.TXT", b"locked\n")
+        v.mtools("mattrib", "+r", "::/LOCKED.TXT")
+
+    with VM(image, setup=setup) as v:
+        assert "ALONGF~1.TEX" in v.cmd("ls")
+        assert v.cmd("rm alongf~1.tex") == ""
+        assert "read-only" in v.cmd("rm locked.txt")
+        assert "read-only" in v.cmd("write locked.txt no")
+        assert "read-only" in v.cmd("echo no > locked.txt")
+        assert v.cmd("cat locked.txt") == "locked\n"
+        check(v)            # orphaned long-name entries would show here
+
+
+def test_damaged_files_do_no_harm(image):
+    """Directory entries and chains with impossible values."""
+    def setup(v):
+        v.put("/BADSTART.TXT", b"x" * 5000)
+        v.put("/BADSIZE.TXT", b"x" * 5000)
+        v.put("/LOOP.TXT", b"x" * 5000)
+        v.poke(dirent_offset(v, b"BADSTARTTXT") + 26, b"\xf0\xff")
+        v.poke(dirent_offset(v, b"BADSIZE TXT") + 28, b"\xff\xff\xff\xff")
+        at = dirent_offset(v, b"LOOP    TXT")
+        with open(v.img, "rb") as f:
+            f.seek(2048 * 512 + at + 26)
+            first = f.read(2)
+        v.poke(layout(v)[0] + 2 * struct.unpack("<H", first)[0], first)
+        v.poke(at + 28, struct.pack("<I", 100000))
+
+    with VM(image, setup=setup) as v:
+        before = v.cmd("heap")
+        assert "read error" in v.cmd("cat badstart.txt")
+        assert "out of memory" in v.cmd("cat badsize.txt")
+        v.cmd("cat loop.txt", 20)
+        for name in ("badstart.txt", "badsize.txt", "loop.txt"):
+            assert v.cmd("rm " + name) == ""
+        assert v.cmd("heap") == before
+        assert v.cmd("cat hello.txt") == "Hello from the OctoOS filesystem!\n"
+        v.poweroff()
+        assert v.disk_file("/LOREM.TXT").count(b"\n") == 700
+
+
+def test_shutdown_saves_open_files(image):
+    with VM(image) as v:
+        v.cmd("run bin/ticker.elf > log.txt &")
+        v.cmd("echo x")
+        check(v)
+        assert v.disk_file("/LOG.TXT") is not None

@@ -68,11 +68,13 @@ int elf_load(uint32_t pgdir, const void *image, uint32_t size,
         eh->e_ident[5] != 1 ||      /* little-endian */
         eh->e_type != 2 ||          /* ET_EXEC */
         eh->e_machine != 3)         /* EM_386 */
-        return -1;
+        return ELF_INVALID;
 
+    /* The file can hold anything: compare without sums that might wrap. */
+    uint32_t table = (uint32_t)eh->e_phnum * eh->e_phentsize;
     if (eh->e_phentsize < sizeof(struct elf32_phdr) || eh->e_phnum == 0 ||
-        eh->e_phoff + (uint32_t)eh->e_phnum * eh->e_phentsize > size)
-        return -1;
+        table > size || eh->e_phoff > size - table)
+        return ELF_INVALID;
 
     *end = USER_BASE;
     for (int i = 0; i < eh->e_phnum; i++) {
@@ -80,20 +82,19 @@ int elf_load(uint32_t pgdir, const void *image, uint32_t size,
             (img + eh->e_phoff + (uint32_t)i * eh->e_phentsize);
         if (ph->p_type != PT_LOAD)
             continue;
-        if (ph->p_filesz > ph->p_memsz ||
-            ph->p_offset + ph->p_filesz > size ||
-            ph->p_vaddr < USER_BASE ||
-            ph->p_vaddr + ph->p_memsz < ph->p_vaddr ||
-            ph->p_vaddr + ph->p_memsz > USER_HEAP_TOP)
-            return -1;
+        if (ph->p_filesz > ph->p_memsz || ph->p_filesz > size ||
+            ph->p_offset > size - ph->p_filesz ||
+            ph->p_vaddr < USER_BASE || ph->p_vaddr > USER_HEAP_TOP ||
+            ph->p_memsz > USER_HEAP_TOP - ph->p_vaddr)
+            return ELF_INVALID;
         if (load_segment(pgdir, img, ph) < 0)
-            return -1;
+            return ELF_NO_MEMORY;
         if (ph->p_vaddr + ph->p_memsz > *end)
             *end = ph->p_vaddr + ph->p_memsz;
     }
 
     if (eh->e_entry < USER_BASE || eh->e_entry >= USER_HEAP_TOP)
-        return -1;
+        return ELF_INVALID;
     *entry = eh->e_entry;
     return 0;
 }

@@ -1,5 +1,6 @@
 #include "ata.h"
 #include "io.h"
+#include "timer.h"
 
 #define ATA_DATA    0x1F0
 #define ATA_ERROR   0x1F1
@@ -11,6 +12,11 @@
 #define ATA_STATUS  0x1F7
 #define ATA_CMD     0x1F7
 #define ATA_CTRL    0x3F6
+
+#define CTRL_NIEN 0x02          /* no interrupts */
+#define CTRL_SRST 0x04          /* reset */
+
+#define TIMEOUT (10 * TIMER_HZ)
 
 #define ST_ERR  0x01
 #define ST_DRQ  0x08
@@ -25,60 +31,67 @@
 static char model[41];
 static uint32_t total_sectors;
 
-static inline uint16_t inw(uint16_t port)
+/* Give the drive 400 ns to update its status after being addressed. */
+static void ata_settle(void)
 {
-    uint16_t val;
-    __asm__ volatile ("inw %1, %0" : "=a"(val) : "Nd"(port));
-    return val;
+    for (int i = 0; i < 4; i++)
+        inb(ATA_CTRL);
 }
 
-static inline void out16(uint16_t port, uint16_t val)
+/*
+ * Wait until the drive is idle and, if want is ST_DRQ, ready to transfer
+ * data. By the clock, because a disk that has to spin up or a busy host
+ * can take seconds; so interrupts must be on. A drive that still doesn't
+ * answer is reset, or it might complete this command during the next.
+ */
+static int ata_wait(uint8_t want)
 {
-    __asm__ volatile ("outw %0, %1" : : "a"(val), "Nd"(port));
-}
-
-static int ata_wait_ready(void)
-{
-    for (uint32_t i = 0; i < 1000000; i++) {
+    uint32_t start = timer_ticks();
+    while (timer_ticks() - start < TIMEOUT) {
         uint8_t st = inb(ATA_STATUS);
         if (st & ST_BSY)
             continue;
         if (st & (ST_ERR | ST_DF))
             return -1;
-        return 0;
-    }
-    return -1;
-}
-
-/* Wait for BSY to clear, then for DRQ (or an error). 0 on success. */
-static int ata_wait_drq(void)
-{
-    for (uint32_t i = 0; i < 1000000; i++) {
-        uint8_t st = inb(ATA_STATUS);
-        if (st & ST_BSY)
-            continue;
-        if (st & (ST_ERR | ST_DF))
-            return -1;
-        if (st & ST_DRQ)
+        if ((st & want) == want)
             return 0;
     }
+    outb(ATA_CTRL, CTRL_NIEN | CTRL_SRST);
+    ata_settle();
+    outb(ATA_CTRL, CTRL_NIEN);
     return -1;
+}
+
+/* Wait for the previous command to be over, whatever became of it. */
+static int ata_select(uint8_t drive)
+{
+    uint32_t start = timer_ticks();
+    while (inb(ATA_STATUS) & (ST_BSY | ST_DRQ))
+        if (timer_ticks() - start >= TIMEOUT)
+            return -1;
+    outb(ATA_DRIVE, drive);
+    ata_settle();
+    return 0;
 }
 
 int ata_init(void)
 {
-    outb(ATA_CTRL, 0x02);       /* nIEN: we poll, no IRQ14 */
-
+    outb(ATA_CTRL, CTRL_NIEN);  /* we poll, no IRQ14 */
     outb(ATA_DRIVE, 0xA0);      /* select master */
+    ata_settle();
+
+    uint8_t st = inb(ATA_STATUS);
+    if (st == 0 || st == 0xFF)  /* no drive, or no controller */
+        return -1;
+    if (ata_select(0xA0) < 0)
+        return -1;
     outb(ATA_COUNT, 0);
     outb(ATA_LBA0, 0);
     outb(ATA_LBA1, 0);
     outb(ATA_LBA2, 0);
     outb(ATA_CMD, CMD_IDENTIFY);
-
-    if (inb(ATA_STATUS) == 0)   /* no drive */
-        return -1;
-    if (ata_wait_drq() < 0)
+    ata_settle();
+    if (inb(ATA_STATUS) == 0 || ata_wait(ST_DRQ) < 0)
         return -1;
 
     uint16_t id[256];
@@ -98,25 +111,30 @@ int ata_init(void)
     return 0;
 }
 
+/* Start a one-sector transfer and wait until the drive wants the data. */
+static int ata_start(uint8_t cmd, uint32_t lba)
+{
+    if (lba >= (1u << 28) ||
+        ata_select((uint8_t)(0xE0 | ((lba >> 24) & 0x0F))) < 0)
+        return -1;
+    outb(ATA_COUNT, 1);
+    outb(ATA_LBA0, (uint8_t)lba);
+    outb(ATA_LBA1, (uint8_t)(lba >> 8));
+    outb(ATA_LBA2, (uint8_t)(lba >> 16));
+    outb(ATA_CMD, cmd);
+    ata_settle();
+    return ata_wait(ST_DRQ);
+}
+
 int ata_read(uint32_t lba, uint32_t count, void *buf)
 {
     uint16_t *out = buf;
 
     while (count--) {
-        if (lba >= (1u << 28))
-            return -1;
-        outb(ATA_DRIVE, (uint8_t)(0xE0 | ((lba >> 24) & 0x0F)));
-        outb(ATA_COUNT, 1);
-        outb(ATA_LBA0, (uint8_t)lba);
-        outb(ATA_LBA1, (uint8_t)(lba >> 8));
-        outb(ATA_LBA2, (uint8_t)(lba >> 16));
-        outb(ATA_CMD, CMD_READ);
-
-        if (ata_wait_drq() < 0)
+        if (ata_start(CMD_READ, lba++) < 0)
             return -1;
         for (int i = 0; i < 256; i++)
             *out++ = inw(ATA_DATA);
-        lba++;
     }
     return 0;
 }
@@ -126,25 +144,17 @@ int ata_write(uint32_t lba, uint32_t count, const void *buf)
     const uint16_t *in = buf;
 
     while (count--) {
-        if (lba >= (1u << 28))
-            return -1;
-        outb(ATA_DRIVE, (uint8_t)(0xE0 | ((lba >> 24) & 0x0F)));
-        outb(ATA_COUNT, 1);
-        outb(ATA_LBA0, (uint8_t)lba);
-        outb(ATA_LBA1, (uint8_t)(lba >> 8));
-        outb(ATA_LBA2, (uint8_t)(lba >> 16));
-        outb(ATA_CMD, CMD_WRITE);
-
-        if (ata_wait_drq() < 0)
+        if (ata_start(CMD_WRITE, lba++) < 0)
             return -1;
         for (int i = 0; i < 256; i++)
-            out16(ATA_DATA, *in++);
-        if (ata_wait_ready() < 0)
+            outw(ATA_DATA, *in++);
+        ata_settle();
+        if (ata_wait(0) < 0)
             return -1;
-        lba++;
     }
     outb(ATA_CMD, CMD_FLUSH);
-    return ata_wait_ready();
+    ata_settle();
+    return ata_wait(0);
 }
 
 const char *ata_model(void)

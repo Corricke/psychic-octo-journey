@@ -10,6 +10,10 @@ int main(const char *args)
     case 'c': __asm__ volatile ("cli"); break;          /* privileged */
     case 'd': __asm__ volatile ("div %0" : : "r"(0) : "eax", "edx"); break;
     case 'u': __asm__ volatile ("ud2"); break;          /* bad opcode */
+    case 'p':                                           /* port I/O */
+        __asm__ volatile ("inb %%dx, %%al" : : "d"(0x1F7) : "eax");
+        break;
+    case 'f': __asm__ volatile ("fldz"); break;         /* FPU */
     case 's':                                           /* stack overflow */
         for (volatile char *p = (char *)&args; ; p -= 512)
             *p = 1;

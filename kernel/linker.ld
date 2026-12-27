@@ -14,3 +14,6 @@ SECTIONS
     .bss (NOLOAD) : { *(.bss*) *(COMMON) }
     __bss_end = .;
 }
+
+/* The boot stack grows down from 0x90000. */
+ASSERT(__bss_end <= 0x80000, "kernel too big for its memory")

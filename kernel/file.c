@@ -26,6 +26,7 @@ struct file {
     uint32_t size;                      /* valid bytes in buf */
     uint32_t cap;                       /* allocated bytes in buf */
     uint32_t pos;                       /* read cursor */
+    int failed;                         /* a write was refused */
     char path[PATH_MAX];
 };
 
@@ -56,17 +57,13 @@ static struct file *file_new(enum file_type type)
  * right place even if the shell has cd'd elsewhere meanwhile. */
 static int abs_path(const char *path, char *out)
 {
-    uint32_t n = 0;
-    if (path[0] != '/') {
-        const char *cwd = fat_cwd();
-        n = strlen(cwd);
-        memcpy(out, cwd, n);
-        if (n > 1)
-            out[n++] = '/';
-    }
-    uint32_t len = strlen(path);
-    if (n + len + 1 > PATH_MAX)
+    const char *cwd = path[0] == '/' ? "" : fat_cwd();
+    uint32_t n = strlen(cwd), len = strlen(path);
+    if (n + 1 + len + 1 > PATH_MAX)
         return -1;
+    memcpy(out, cwd, n);
+    if (n > 1)
+        out[n++] = '/';
     memcpy(out + n, path, len + 1);
     return 0;
 }
@@ -129,8 +126,13 @@ int file_close(struct file *f)
 
     int rc = 0;
     struct pipe *p = f->pipe;
-    if (f->type == F_WRITE)
+    if (f->type == F_WRITE && f->failed) {
+        /* Better the old file than the first part of the new one. */
+        kprintf("%s not saved: too big\n", f->path);
+        rc = -1;
+    } else if (f->type == F_WRITE) {
         rc = fat_write_file(f->path, f->buf, f->size);
+    }
     if (p) {
         if (f->type == F_PIPE_RD)
             p->readers--;
@@ -233,14 +235,23 @@ int file_write(struct file *f, const void *src, uint32_t n)
 {
     switch (f->type) {
     case F_CONSOLE:
-        for (uint32_t i = 0; i < n; i++)
+        for (uint32_t i = 0; i < n; i++) {
+            /* Slow enough to let others run, and to notice Ctrl-C. */
+            if (i % 256 == 255) {
+                task_yield();
+                if (task_current()->killed)
+                    return -1;
+            }
             console_putc(((const char *)src)[i]);
+        }
         return (int)n;
     case F_PIPE_WR:
         return pipe_write(f->pipe, src, n);
     case F_WRITE:
-        if (file_grow(f, n) < 0)
+        if (f->failed || file_grow(f, n) < 0) {
+            f->failed = 1;
             return -1;
+        }
         memcpy(f->buf + f->size, src, n);
         f->size += n;
         return (int)n;

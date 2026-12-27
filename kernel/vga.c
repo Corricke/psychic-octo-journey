@@ -3,7 +3,8 @@
 #include "string.h"
 
 static volatile uint16_t *const vmem = (uint16_t *)0xB8000;
-static int cur_row, cur_col;
+static int cur_row, cur_col;    /* cur_col is VGA_COLS after a full line; the
+                                 * wrap waits for the next character */
 static uint8_t base_attr = 0x07;        /* light grey on black */
 static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
 
@@ -14,7 +15,8 @@ static int param[MAX_PARAMS], nparam, private;
 
 static void move_cursor(void)
 {
-    uint16_t pos = (uint16_t)(cur_row * VGA_COLS + cur_col);
+    int col = cur_col < VGA_COLS ? cur_col : VGA_COLS - 1;
+    uint16_t pos = (uint16_t)(cur_row * VGA_COLS + col);
     outb(0x3D4, 0x0E);
     outb(0x3D5, (uint8_t)(pos >> 8));
     outb(0x3D4, 0x0F);
@@ -80,6 +82,7 @@ static void set_graphics(void)
 /* The subset of ANSI control sequences that OctoOS programs use. */
 static void control(char final)
 {
+    cur_col = clamp(cur_col, VGA_COLS - 1);
     int pos = cur_row * VGA_COLS + cur_col;
     int n = param[0] ? param[0] : 1;
 
@@ -179,15 +182,16 @@ void vga_putc(char c)
         cur_col = (cur_col + 8) & ~7;
         break;
     default:
+        if (cur_col >= VGA_COLS) {
+            cur_col = 0;
+            if (++cur_row >= VGA_ROWS)
+                scroll();
+        }
         vmem[cur_row * VGA_COLS + cur_col] = (uint16_t)(attr << 8) | (uint8_t)c;
         cur_col++;
         break;
     }
 
-    if (cur_col >= VGA_COLS) {
-        cur_col = 0;
-        cur_row++;
-    }
     if (cur_row >= VGA_ROWS)
         scroll();
     move_cursor();
@@ -195,5 +199,10 @@ void vga_putc(char c)
 
 void vga_init(void)
 {
+    /* Bit 7 of the attribute means a bright background, not blinking. */
+    inb(0x3DA);                 /* next write to 0x3C0 is an index */
+    outb(0x3C0, 0x10 | 0x20);
+    uint8_t mode = inb(0x3C1);
+    outb(0x3C0, mode & (uint8_t)~0x08);
     vga_clear();
 }

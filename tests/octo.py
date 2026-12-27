@@ -23,13 +23,19 @@ class Timeout(AssertionError):
 
 
 class VM:
-    def __init__(self, image, args=()):
+    def __init__(self, image, args=(), setup=None, wait=True,
+                 drive="-drive format=raw,file={}", serial="stdio"):
+        """setup(vm) runs before the first boot, to prepare the disk.
+        wait=False returns without waiting for a prompt on the serial port."""
         self.dir = tempfile.mkdtemp(prefix="octo-")
         self.img = os.path.join(self.dir, "disk.img")
         shutil.copyfile(image, self.img)
-        self.args = list(args)
+        self.args = [*drive.format(self.img).split(), "-serial", serial,
+                     "-display", "none", "-no-reboot", *args]
         self.proc = None
-        self.start()
+        if setup:
+            setup(self)
+        self.start(wait)
 
     # ---- lifecycle ---------------------------------------------------
 
@@ -41,9 +47,7 @@ class VM:
         if os.path.exists(mon):
             os.unlink(mon)
         self.proc = subprocess.Popen(
-            [QEMU, "-drive", f"format=raw,file={self.img}", "-display", "none",
-             "-serial", "stdio", "-monitor", f"unix:{mon},server,nowait",
-             "-no-reboot", *self.args],
+            [QEMU, "-monitor", f"unix:{mon},server,nowait", *self.args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT)
         threading.Thread(target=self._pump, args=(self.proc, self.out),
@@ -137,6 +141,7 @@ class VM:
     def monitor(self, command):
         """Run a QEMU monitor command and return its output."""
         if not self.mon:
+            self.wait_for(lambda: os.path.exists(self.mon_path))
             self.mon = socket.socket(socket.AF_UNIX)
             self.mon.settimeout(10)
             self.mon.connect(self.mon_path)
@@ -178,6 +183,22 @@ class VM:
         r = subprocess.run(["fsck.fat", "-n", part], capture_output=True,
                            text=True)
         return r.returncode == 0, r.stdout + r.stderr
+
+    def mtools(self, tool, *args, data=None):
+        """Run an mtools command on the partition. Only while it's off."""
+        r = subprocess.run([tool, "-i", f"{self.img}@@{FAT_OFFSET}", *args],
+                           input=data, capture_output=True)
+        assert r.returncode == 0, (tool, args, r.stderr)
+        return r.stdout
+
+    def put(self, path, data):
+        self.mtools("mcopy", "-o", "-", "::" + path, data=data)
+
+    def poke(self, offset, data):
+        """Overwrite raw bytes of the partition. Only while it's off."""
+        with open(self.img, "r+b") as f:
+            f.seek(FAT_OFFSET + offset)
+            f.write(data)
 
     def disk_file(self, path):
         """A file's contents as read by mtools, or None."""

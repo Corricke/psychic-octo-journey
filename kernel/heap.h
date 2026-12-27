@@ -4,7 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Find the largest usable memory region above 1 MiB that the kernel can
+ * reach, and claim the first part of it for the heap. */
 void heap_init(void);
+/* What is left of the region, for the frame allocator. */
+void heap_get_rest(uint32_t *start, uint32_t *end);
+
 void *kmalloc(size_t size);
 void kfree(void *ptr);
 

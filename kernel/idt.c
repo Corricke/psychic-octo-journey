@@ -83,8 +83,14 @@ static void dispatch(struct regs *r)
                     task_current()->pid, r->eip);
             task_exit(-1);      /* does not return */
         }
+        uint32_t cr2;
+        __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
         kprintf("\nPANIC: exception %u (%s), err=%x, eip=%p\n",
                 r->int_no, exception_names[r->int_no], r->err_code, r->eip);
+        kprintf("eax=%p ebx=%p ecx=%p edx=%p\nesi=%p edi=%p ebp=%p esp=%p\n"
+                "cr2=%p eflags=%p task='%s'\n",
+                r->eax, r->ebx, r->ecx, r->edx, r->esi, r->edi, r->ebp,
+                (uint32_t)&r->user_esp, cr2, r->eflags, task_current()->name);
         for (;;)
             __asm__ volatile ("cli; hlt");
     }
@@ -103,8 +109,7 @@ static void dispatch(struct regs *r)
         keyboard_irq();
         break;
     case 36:
-        while (serial_data_ready())
-            console_input(serial_read());
+        serial_irq();
         break;
     default:
         break;
@@ -143,5 +148,10 @@ void idt_init(void)
     idtp.limit = sizeof(idt) - 1;
     idtp.base = (uint32_t)idt;
     __asm__ volatile ("lidt %0" : : "m"(idtp));
+
+    /* A key pressed during boot would sit in the controller, and its next
+     * interrupt only comes after somebody reads it. */
+    for (int i = 0; i < 16 && (inb(0x64) & 0x01); i++)
+        inb(0x60);
     __asm__ volatile ("sti");
 }

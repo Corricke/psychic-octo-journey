@@ -4,12 +4,18 @@
 
 #define COM1 0x3F8
 
+static int present;
+
 void serial_init(void)
 {
+    /* Without a UART the port reads as all ones, forever. */
+    if (inb(COM1 + 5) == 0xFF)
+        return;
+    present = 1;
+
     /* Anything that arrived before init would be discarded by the FIFO
      * reset below -- hand it to the console buffer first. */
-    while (inb(COM1 + 5) & 0x01)
-        console_input((char)inb(COM1));
+    serial_irq();
 
     outb(COM1 + 1, 0x00);       /* disable interrupts during setup */
     outb(COM1 + 3, 0x80);       /* DLAB on */
@@ -23,6 +29,8 @@ void serial_init(void)
 
 void serial_putc(char c)
 {
+    if (!present)
+        return;
     if (c == '\n')
         serial_putc('\r');
     while (!(inb(COM1 + 5) & 0x20))
@@ -30,12 +38,13 @@ void serial_putc(char c)
     outb(COM1, (uint8_t)c);
 }
 
-int serial_data_ready(void)
+void serial_irq(void)
 {
-    return inb(COM1 + 5) & 0x01;
-}
-
-char serial_read(void)
-{
-    return (char)inb(COM1);
+    static char last;
+    while (present && (inb(COM1 + 5) & 0x01)) {
+        char c = (char)inb(COM1);
+        if (c != '\n' || last != '\r')  /* CR LF is one Enter */
+            console_input(c);
+        last = c;
+    }
 }

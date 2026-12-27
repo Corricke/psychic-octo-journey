@@ -8,7 +8,10 @@
 [bits 16]
 
 KERNEL_LBA     equ 1            ; kernel starts in the sector after us
-KERNEL_CHUNKS  equ 2            ; 2 x 64 sectors = 64 KiB (Makefile: 128)
+KERNEL_CHUNKS  equ KERNEL_SECTORS / 64  ; set by the Makefile
+%if KERNEL_SECTORS % 64
+%error KERNEL_SECTORS must be a multiple of 64
+%endif
 KERNEL_SEG     equ 0x1000       ; physical 0x10000
 E820_COUNT     equ 0x0500       ; u32 entry count
 E820_MAP       equ 0x0504       ; 24-byte entries follow
@@ -124,7 +127,7 @@ times 446 - ($ - $$) db 0
     db 0xFF, 0xFF, 0xFF         ; CHS start (unused)
     db 0x06                     ; type: FAT16
     db 0xFF, 0xFF, 0xFF         ; CHS end (unused)
-    dd 2048                     ; start LBA (1 MiB; sectors 1-64 are kernel)
+    dd 2048                     ; start LBA (1 MiB); the kernel is below
     dd 30720                    ; sector count (15 MiB)
 times 510 - ($ - $$) db 0
 dw 0xAA55

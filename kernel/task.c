@@ -52,6 +52,11 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
                     const char *args, struct file *in, struct file *out,
                     int job)
 {
+    if (strlen(args) >= TASK_ARGS) {
+        console_puts("arguments too long\n");
+        return -1;
+    }
+
     int slot = -1;
     for (int i = 0; i < MAX_TASKS; i++) {
         if (tasks[i].state == TASK_FREE) {
@@ -70,9 +75,11 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
         return -1;
     }
     uint32_t entry, end;
-    if (elf_load(pgdir, image, size, &entry, &end) < 0) {
+    int rc = elf_load(pgdir, image, size, &entry, &end);
+    if (rc < 0) {
         paging_destroy_user(pgdir);
-        console_puts("not a valid executable\n");
+        console_puts(rc == ELF_NO_MEMORY ? "out of memory\n"
+                                         : "not a valid executable\n");
         return -1;
     }
     uint8_t *kstack = kmalloc(KSTACK_SIZE);
@@ -120,12 +127,7 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
         n++;
     }
     t->name[n] = '\0';
-    n = 0;
-    while (args[n] && n < TASK_ARGS - 1) {
-        t->args[n] = args[n];
-        n++;
-    }
-    t->args[n] = '\0';
+    memcpy(t->args, args, strlen(args) + 1);
     t->state = TASK_READY;
     return t->pid;
 }
@@ -171,6 +173,14 @@ void schedule(void)
     if (to->cr3 != prev->cr3)
         __asm__ volatile ("mov %0, %%cr3" : : "r"(to->cr3) : "memory");
     ctx_switch(&prev->esp, to->esp);
+}
+
+void task_yield(void)
+{
+    uint32_t flags = irq_save();
+    if (task_resched)
+        schedule();
+    irq_restore(flags);
 }
 
 int task_sleep(const volatile void *chan)

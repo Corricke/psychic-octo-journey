@@ -13,16 +13,20 @@ octo:/> write docs/note.txt saved to disk for real
 ok
 octo:/> cat docs/note.txt
 saved to disk for real
-octo:/> run bin/wc.elf docs/note.txt
+octo:/> wc docs/note.txt
 1 lines, 5 words, 23 bytes
-octo:/> run bin/cp.elf docs/note.txt note2.txt
-23 bytes copied
-octo:/> run bin/ticker.elf &
-[3] bin/ticker.elf
+octo:/> ls | wc
+5 lines, 11 words, 90 bytes
+octo:/> ls > files.txt
+octo:/> ticker &
+[4] ticker
 octo:/> [tick]ps
 pid  state    name
 1    ready    shell *
-3    ready    bin/ticker.elf
+4    ready    ticker
+free frames: 16376 (65504 KiB)
+octo:/> kill 4
+[4] ticker killed
 ```
 
 ## Design
@@ -40,7 +44,7 @@ partition table points at a FAT16 partition starting at LBA 2048.
 
 ```
 LBA 0          boot sector + MBR partition table
-LBA 1-128      kernel (flat binary, max 64 KiB)
+LBA 1-192      kernel (flat binary, max 96 KiB)
 LBA 2048-      FAT16 partition (15 MiB) with the filesystem
 ```
 
@@ -49,44 +53,71 @@ small assembly entry stub that zeroes `.bss`. The kernel runs
 identity-mapped in ring 0; user programs run paged in ring 3.
 
 - **Interrupts**: full IDT, the 8259 PICs remapped to vectors 32–47, CPU
-  exceptions panic with a register dump. The PIT runs at 100 Hz for
-  timekeeping, and input is fully interrupt-driven — the CPU `hlt`s when
-  idle.
-- **Console**: output is mirrored to VGA text mode (`0xB8000`, with
-  scrolling and hardware cursor) and the COM1 UART at 115200 8N1. Input
-  from the PS/2 keyboard (IRQ 1, scancode set 1, shift/caps handling) and
-  serial RX (IRQ 4) feeds one shared ring buffer, so the machine is equally
-  usable from a monitor+keyboard or a serial terminal.
-- **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing
-  over the largest usable E820 region above 1 MiB (capped at 8 MiB).
+  exceptions in the kernel panic with a register dump. The PIT runs at
+  100 Hz for timekeeping, and input is fully interrupt-driven — the CPU
+  `hlt`s when idle.
+- **Console**: output is mirrored to VGA text mode (`0xB8000`) and the COM1
+  UART at 115200 8N1, and both understand the common ANSI escapes. Input
+  from the PS/2 keyboard and serial RX feeds one shared ring buffer, with
+  special keys as the escape sequences a terminal sends, so the machine is
+  equally usable from a monitor+keyboard or a serial terminal. Programs
+  read whole lines, or single keys in raw mode.
+- **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
+  start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
+  half the region). Processes get the rest, up to 64 MiB.
 - **Storage**: polled PIO driver for the primary-master ATA drive
   (IDENTIFY, LBA28 read/write + cache flush), and a FAT16 driver on top
   that parses the MBR partition table and the BPB. Full path and
   subdirectory support with a current working directory, plus write
   operations: create/overwrite files, delete, and mkdir (both FAT copies
-  kept in sync). Changes persist across reboots. No long file names —
-  8.3 only.
+  kept in sync). New contents are written before the old ones are given
+  up, so a failed or interrupted save leaves the old file. No long file
+  names — 8.3 only.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets
-  its own page directory with a 4 MiB user window at `0x40000000`.
+  its own page directory with a 4 MiB user window at `0x40000000`: image
+  and heap from the bottom, a 16 KiB stack at the top.
 - **Processes**: ring-3 user processes loaded from ELF executables on
-  the filesystem (PT_LOAD segments, proper .bss zeroing via p_memsz),
-  preemptively scheduled round-robin from the timer interrupt. Each task
-  has its own kernel stack; the TSS switches stacks on ring transitions.
-  A faulting user process is killed and reaped — the kernel keeps
-  running. The kernel itself is not preemptible: a timeslice that ends
+  the filesystem, preemptively scheduled round-robin from the timer
+  interrupt. Each task has its own kernel stack; the TSS switches stacks
+  on ring transitions. A process that faults is killed and reaped — the
+  kernel keeps running. There is no floating point: using the FPU counts
+  as a fault. The kernel itself is not preemptible: a timeslice that ends
   during a syscall takes effect on the way back to ring 3, so the
-  filesystem, disk and allocator code needs no locks.
-- **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield, plus
-  file I/O (open/close/read/write, with fds 0/1/2 wired to the console)
-  and getargs for the command-line tail. User wrappers live in
-  `user/syscall.h`. Pointers from user programs are checked against the
-  process's page tables before use; a bad one makes the call return -1.
-  The shell runs programs in the foreground or, with a
-  trailing `&`, in the background.
-- **Shell**: line editor with backspace and arrow-key history (PS/2
-  extended scancodes and ANSI escape sequences both map to the same
-  in-band key codes), then a simple first-word-dispatches command loop.
+  filesystem, disk and allocator code needs no locks. Waiting tasks sleep
+  until an interrupt or another task wakes them.
+- **Files and pipes**: each process has a table of up to 16 descriptors: 0
+  input, 1 output, 2 the console. Behind one is the console, a file or a
+  pipe. Files are read into memory when opened, and written to disk when
+  closed (up to 1 MiB).
+- **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
+  open/close/read/write, getargs for the command-line tail, sbrk, and
+  conmode for raw console input. User wrappers live in `user/syscall.h`.
+  Pointers from user programs are checked against the process's page
+  tables before use; a bad one makes the call return -1.
+- **Shell**: line editor with history, a parser for pipes and redirection,
+  and a table of built-in commands.
+
+## Using the shell
+
+Anything that is not a built-in command runs a program: `wc` is
+`/BIN/WC.ELF`, and a path such as `docs/mine.elf` runs that file.
+
+| syntax | meaning |
+|---|---|
+| `a \| b` | feed the output of `a` to `b` (up to 6 commands; only the first can be a built-in) |
+| `a < file` | read input from a file |
+| `a > file`, `a >> file` | write output to a file, or add it to the end |
+| `'a \| b'`, `"a > b"` | quotes at the start of a word keep it as it is |
+| `a &` | run a program in the background |
+
+| key | |
+|---|---|
+| Ctrl-C | stop the running program, or abandon the line being typed |
+| Ctrl-\\ | stop a program that uses Ctrl-C for itself |
+| Ctrl-D | end of input, for programs that read the console |
+| ←/→, Home/End, Delete, Ctrl-U | edit the line |
+| ↑/↓ | history |
 
 | command | description |
 |---|---|
@@ -96,18 +127,20 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 | `clear` | clear the screen |
 | `ls [path]` | list a directory |
 | `cat <file>` | print a file |
-| `write <file> <text>` | write text to a file |
+| `write <file> <text>` | write the rest of the line, exactly as typed, to a file |
 | `rm <path>` | remove a file or empty directory |
 | `mkdir <dir>` | create a directory |
 | `cd <dir>` | change directory |
-| `run <file> [args] [&]` | run a user program, optionally in the background |
-| `ps` | list tasks and free frames |
-| `history` | show command history (also: up/down arrows) |
+| `run <file> [args]` | run a program even if a built-in has the same name |
+| `ps` | list processes and free frames |
+| `kill <pid>` | stop a process |
+| `fg [pid]` | bring a background program to the front, where it can read the console |
+| `history` | show command history |
 | `mem` | print the BIOS E820 memory map |
 | `heap` | kernel heap statistics |
 | `disk` | ATA drive model and capacity |
 | `uptime` | time since boot (PIT ticks) |
-| `peek <hex> [len]` | hex dump of physical memory |
+| `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB) |
 | `color <fg> <bg>` | set VGA text color |
 | `reboot` | reset via the 8042 controller |
 | `shutdown` | ACPI-style power off on QEMU/Bochs/VirtualBox |
@@ -128,11 +161,17 @@ make run        # QEMU, serial console on stdio (headless)
 make run-vga    # QEMU with the VGA window, serial mirrored to stdio
 ```
 
-On real hardware: write `os.img` to a USB stick or disk
-(`dd if=os.img of=/dev/sdX`) and boot it on a machine with legacy
-BIOS / CSM boot enabled. It needs a BIOS (not pure UEFI), INT 13h
-extensions (any machine from this millennium), and a VGA-compatible text
-mode or a serial port.
+Both boot `disk.img`, a copy of `os.img` that keeps the files you save in
+OctoOS. Rebuilding updates only the kernel and the programs in `/BIN` on it.
+Delete it to start afresh.
+
+On real hardware: write `os.img` to a disk (`dd if=os.img of=/dev/sdX`) and
+boot it on a machine with legacy BIOS / CSM boot enabled. It needs a BIOS
+(not pure UEFI), INT 13h extensions (any machine from this millennium), and
+a VGA-compatible text mode or a serial port. The filesystem and programs
+are only there if the disk is the primary master on an IDE controller, or a
+SATA disk in IDE compatibility mode; from a USB stick you get the shell and
+its built-in commands.
 
 ## Testing
 
@@ -152,7 +191,10 @@ User programs are static ELF executables linked at `0x40000000` (see
 `user/user.ld`), started through `user/crt0.c` (which fetches the
 command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
-`int 0x80`. The build copies them into `/BIN` on the filesystem image:
+`int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
+reading lines. To add a program, write `user/name.c` and add its name to
+`USER_PROGS` in the Makefile. The build copies them into `/BIN` on the
+filesystem image:
 
 | program | demo |
 |---|---|
@@ -172,14 +214,14 @@ kernel/gdt.c       GDT with ring-3 segments + TSS
 kernel/isr.asm     interrupt stubs (exceptions, IRQs, int 0x80)
 kernel/idt.c       IDT, PIC remap, dispatch, user-fault kill
 kernel/ctx.asm     context switch + ring-3 entry trampoline
-kernel/task.c      task table, spawn/exit/reap, round-robin scheduler
+kernel/task.c      task table, spawn/exit/kill/reap, sleep/wakeup, scheduler
 kernel/elf.c       ELF32 executable loader
 kernel/syscall.c   int 0x80 syscall handlers
-kernel/file.c      per-process file descriptors over FAT16
+kernel/file.c      open files: console, FAT16 files, pipes
 kernel/frame.c     physical 4 KiB frame allocator
 kernel/paging.c    kernel identity map + per-process address spaces
 kernel/heap.c      kmalloc/kfree over usable E820 memory
-kernel/vga.c       VGA text mode driver
+kernel/vga.c       VGA text mode driver with ANSI escapes
 kernel/serial.c    COM1 UART driver
 kernel/console.c   VGA+serial mux, input ring buffer, kprintf
 kernel/keyboard.c  PS/2 keyboard (scancode set 1)
@@ -191,6 +233,7 @@ kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
 user/syscall.h     user-mode syscall wrappers
 user/crt0.c        user program entry (fetches args, calls main)
+user/lib.c         malloc, printf, strings, line reading
 user/*.c           demo programs (hello, ticker, greet, cp, wc)
 tests/octo.py      drives a QEMU machine: serial, keys, screen, disk
 tests/run.py       test runner

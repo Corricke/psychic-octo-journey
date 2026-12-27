@@ -5,6 +5,9 @@
 
 #define PAGE_SIZE 4096u
 
+/* Physical memory the kernel maps, one to one, and so can use at all. */
+#define KERNEL_MAP_TOP (256u * 1024 * 1024)
+
 /* User virtual layout: one 4 MiB page-table window. Code/data grow up
  * from USER_BASE, the stack sits at the top of the window. */
 #define USER_BASE      0x40000000u

@@ -1,15 +1,16 @@
 #include "paging.h"
 #include "frame.h"
 #include "string.h"
+#include "console.h"
 
 /*
- * The kernel runs identity-mapped: the first 256 MiB are covered with
+ * The kernel runs identity-mapped: KERNEL_MAP_TOP bytes are covered with
  * 4 MiB PSE pages, supervisor-only. User processes get a copy of those
  * mappings plus one 4 KiB page table mapping their 4 MiB window at
  * USER_BASE (code/data from the bottom, stack at the top).
  */
 
-#define IDENTITY_PDES 64        /* 64 * 4 MiB = 256 MiB */
+#define IDENTITY_PDES (KERNEL_MAP_TOP >> 22)
 #define USER_PDE      (USER_BASE >> 22)
 
 static uint32_t kdir;           /* physical (== virtual, identity) */
@@ -17,6 +18,11 @@ static uint32_t kdir;           /* physical (== virtual, identity) */
 void paging_init(void)
 {
     kdir = frame_alloc();
+    if (!kdir) {
+        console_puts("PANIC: not enough memory\n");
+        for (;;)
+            __asm__ volatile ("cli; hlt");
+    }
     uint32_t *dir = (uint32_t *)kdir;
     for (uint32_t i = 0; i < IDENTITY_PDES; i++)
         dir[i] = (i << 22) | PDE_PS | PTE_W | PTE_P;
@@ -31,6 +37,9 @@ void paging_init(void)
     uint32_t cr0;
     __asm__ volatile ("mov %%cr0, %0" : "=r"(cr0));
     cr0 |= 0x80000000;          /* PG */
+    /* EM: programs that use the FPU are killed. Its registers aren't
+     * switched between tasks, so they would get each other's numbers. */
+    cr0 |= 0x00000004;
     __asm__ volatile ("mov %0, %%cr0" : : "r"(cr0) : "memory");
 }
 
@@ -41,8 +50,7 @@ uint32_t kernel_pgdir(void)
 
 int paging_kernel_ok(uint32_t addr, uint32_t len)
 {
-    uint32_t top = IDENTITY_PDES << 22;
-    return addr <= top && len <= top - addr;
+    return addr <= KERNEL_MAP_TOP && len <= KERNEL_MAP_TOP - addr;
 }
 
 static void free_user_pages(uint32_t pgdir)

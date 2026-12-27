@@ -65,10 +65,13 @@ ISR_NOERR 128                   ; syscall
 
 ; Ring 3 controls DS, ES and the direction flag, and the C code relies on
 ; all three, so set them here and give the interrupted code its own back.
+; FS and GS are saved because the next task to run may change them.
 isr_common:
     pusha
     push ds
     push es
+    push fs
+    push gs
     mov eax, 0x10
     mov ds, eax
     mov es, eax
@@ -76,6 +79,8 @@ isr_common:
     push esp                    ; struct regs *
     call isr_handler
     add esp, 4
+    pop gs
+    pop fs
     pop es
     pop ds
     popa

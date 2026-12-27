@@ -5,11 +5,11 @@
 #include "io.h"
 #include "task.h"
 
-#define INBUF_SIZE 256
+#define INBUF_SIZE 4096         /* room for a good-sized paste */
 #define KEY_QUIT   CTRL('\\')
 
 static volatile char inbuf[INBUF_SIZE];
-static volatile uint8_t in_head, in_tail;
+static volatile uint32_t in_head, in_tail;      /* running totals */
 
 static volatile int fg_job;
 static volatile int raw_pid;    /* task that set raw mode, 0 if cooked */
@@ -44,11 +44,10 @@ void console_input(char c)
         return;
     }
 
-    uint8_t next = (uint8_t)(in_head + 1);
-    if (next == in_tail)
+    if (in_head - in_tail == INBUF_SIZE)
         return;                 /* buffer full, drop */
-    inbuf[in_head] = c;
-    in_head = next;
+    inbuf[in_head % INBUF_SIZE] = c;
+    in_head++;
     task_wakeup(inbuf);
 }
 
@@ -70,7 +69,7 @@ int console_getc(void)
     for (;;) {
         int mine = task_current()->job == fg_job;
         if (mine && in_head != in_tail) {
-            c = (uint8_t)inbuf[in_tail];
+            c = (uint8_t)inbuf[in_tail % INBUF_SIZE];
             in_tail++;
             break;
         }
@@ -91,10 +90,10 @@ static int edit_line(void)
         int c = console_getc();
         if (c < 0)
             return -1;
-        if (esc) {              /* no cursor movement here: skip keys */
-            esc = esc == 1 ? (c == '[' ? 2 : 0) : (c < '@' ? 2 : 0);
-        } else if (c == 27) {
+        if (c == 27) {          /* no cursor movement here: skip keys */
             esc = 1;
+        } else if (esc && c >= ' ') {
+            esc = (esc == 1 && c == '[') || (esc == 2 && c < '@') ? 2 : 0;
         } else if (c == '\r' || c == '\n') {
             line[line_len++] = '\n';
             console_putc('\n');
@@ -125,7 +124,7 @@ int console_read(char *dst, uint32_t n)
             return -1;
         dst[got++] = (char)c;
         while (got < n && in_tail != in_head) {
-            dst[got++] = inbuf[in_tail];
+            dst[got++] = inbuf[in_tail % INBUF_SIZE];
             in_tail++;
         }
         return (int)got;
@@ -159,9 +158,9 @@ int console_interrupted(void)
 {
     int hit = 0;
     uint32_t flags = irq_save();
-    for (uint8_t i = in_tail; i != in_head; i++) {
-        if (inbuf[i] == CTRL('c')) {
-            in_tail = (uint8_t)(i + 1);
+    for (uint32_t i = in_tail; i != in_head; i++) {
+        if (inbuf[i % INBUF_SIZE] == CTRL('c')) {
+            in_tail = i + 1;
             hit = 1;
         }
     }

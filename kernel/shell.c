@@ -40,6 +40,7 @@ static void hist_push(const char *line)
 struct edit {
     char *text;
     int len, cur;
+    int too_long;               /* something typed didn't fit */
 };
 
 static void repeat(char c, int n)
@@ -73,8 +74,10 @@ static void delete_back(struct edit *e, int n)
 
 static void insert(struct edit *e, char c)
 {
-    if (e->len == LINE_MAX - 1)
+    if (e->len == LINE_MAX - 1) {
+        e->too_long = 1;
         return;
+    }
     memmove(e->text + e->cur + 1, e->text + e->cur,
             (uint32_t)(e->len - e->cur));
     e->text[e->cur] = c;
@@ -88,6 +91,7 @@ static void replace(struct edit *e, const char *text)
 {
     move_to(e, e->len);
     delete_back(e, e->len);
+    e->too_long = 0;
     while (*text)
         insert(e, *text++);
 }
@@ -103,11 +107,14 @@ static int read_key(void)
         return c;
     c = console_getc();
     if (c != '[' && c != 'O')
-        return KEY_OTHER;
+        return c;               /* that was just the Esc key */
 
     int param = 0;
-    while ((c = console_getc()) < '@')
+    while ((c = console_getc()) < '@') {
+        if (c < ' ')
+            return c;           /* cut short: Enter must still work */
         param = (c >= '0' && c <= '9') ? param * 10 + (c - '0') : 0;
+    }
     switch (c) {
     case 'A': return KEY_UP;
     case 'B': return KEY_DOWN;
@@ -124,8 +131,9 @@ static int read_key(void)
 
 static void read_line(char *buf)
 {
-    struct edit e = { buf, 0, 0 };
-    int browse = hist_len;      /* hist_len: not in the history */
+    struct edit e = { buf, 0, 0, 0 };
+    int browse = hist_len;      /* hist_len: the line being typed, */
+    static char draft[LINE_MAX];        /* kept here while browsing */
 
     for (;;) {
         int c = read_key();
@@ -134,8 +142,12 @@ static void read_line(char *buf)
         case KEY_DOWN:
             if (c == KEY_UP ? browse == 0 : browse == hist_len)
                 break;
+            if (browse == hist_len) {
+                memcpy(draft, buf, (uint32_t)e.len);
+                draft[e.len] = '\0';
+            }
             browse += c == KEY_UP ? -1 : 1;
-            replace(&e, browse < hist_len ? history[browse] : "");
+            replace(&e, browse < hist_len ? history[browse] : draft);
             break;
         case KEY_LEFT:
             if (e.cur > 0)
@@ -177,14 +189,16 @@ static void read_line(char *buf)
             move_to(&e, e.len);
             console_putc('\n');
             buf[e.len] = '\0';
-            if (e.len > 0)
+            if (e.too_long) {   /* half a command could do damage */
+                kprintf("line too long (at most %d characters)\n",
+                        LINE_MAX - 1);
+                buf[0] = '\0';
+            } else if (e.len > 0)
                 hist_push(buf);
             return;
         default:
-            if (c >= ' ' && c <= '~') {
+            if (c >= ' ' && c <= '~')
                 insert(&e, (char)c);
-                browse = hist_len;
-            }
         }
     }
 }
@@ -245,6 +259,8 @@ static int parse_hex(const char *s, uint32_t *out)
             d = (uint32_t)(c - 'A' + 10);
         else
             return -1;
+        if (v >> 28)
+            return -1;          /* more than 32 bits */
         v = (v << 4) | d;
     }
     *out = v;
@@ -259,7 +275,10 @@ static int parse_dec(const char *s, uint32_t *out)
     for (; *s; s++) {
         if (*s < '0' || *s > '9')
             return -1;
-        v = v * 10 + (uint32_t)(*s - '0');
+        uint32_t d = (uint32_t)(*s - '0');
+        if (v > (0xFFFFFFFF - d) / 10)
+            return -1;
+        v = v * 10 + d;
     }
     *out = v;
     return 0;
@@ -568,10 +587,22 @@ static void cmd_color(char *args)
     console_puts("color set\n");
 }
 
+/* End all programs, so that the files they are writing get saved. */
+static void stop_programs(void)
+{
+    struct task *tasks = task_table();
+    for (int i = 0; i < MAX_TASKS; i++)
+        task_kill(&tasks[i], KILL_USER);
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].pgdir)
+            task_wait(&tasks[i]);
+}
+
 static void cmd_reboot(char *args)
 {
     (void)args;
     console_puts("rebooting...\n");
+    stop_programs();
     /* Pulse the CPU reset line via the 8042 keyboard controller. */
     while (inb(0x64) & 0x02)
         ;
@@ -584,6 +615,7 @@ static void cmd_shutdown(char *args)
 {
     (void)args;
     console_puts("shutting down...\n");
+    stop_programs();
     outw(0x604, 0x2000);        /* QEMU */
     outw(0xB004, 0x2000);       /* Bochs and older QEMU */
     outw(0x4004, 0x3400);       /* VirtualBox */

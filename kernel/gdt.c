@@ -22,9 +22,13 @@ struct gdt_ptr {
 struct tss {
     uint32_t prev, esp0;
     uint16_t ss0, pad0;
-    uint32_t unused[23];
+    uint32_t unused[22];
     uint16_t trap, iomap;
 } __attribute__((packed));
+
+/* If iomap isn't exactly where the CPU looks for it, ring 3 may end up
+ * with direct access to the I/O ports. */
+_Static_assert(sizeof(struct tss) == 104, "TSS layout");
 
 static struct gdt_entry gdt[6];
 static struct gdt_ptr gdtp;
@@ -57,7 +61,7 @@ void gdt_init(void)
     memset(&tss, 0, sizeof(tss));
     tss.ss0 = SEL_KDATA;
     tss.esp0 = 0x90000;
-    tss.iomap = sizeof(tss);
+    tss.iomap = sizeof(tss);    /* past the end: no ports for ring 3 */
     gdt_set(5, (uint32_t)&tss, sizeof(tss) - 1, 0x89, 0x00);
 
     gdtp.limit = sizeof(gdt) - 1;

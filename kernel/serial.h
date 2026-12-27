@@ -1,11 +1,10 @@
 #ifndef SERIAL_H
 #define SERIAL_H
 
-#include <stdint.h>
+/* COM1. Without one, output goes nowhere and there is no input. */
 
 void serial_init(void);
 void serial_putc(char c);
-int serial_data_ready(void);
-char serial_read(void);
+void serial_irq(void);          /* pass received bytes to the console */
 
 #endif

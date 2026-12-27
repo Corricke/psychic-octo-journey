@@ -2,10 +2,13 @@
 #
 # Produces os.img, a 16 MiB disk:
 #   LBA 0          boot sector (with MBR partition table)
-#   LBA 1-128      kernel (KERNEL_SECTORS, must match boot/boot.asm)
+#   LBA 1-192      kernel (KERNEL_SECTORS)
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
+#
+# "make run" boots disk.img, a copy that keeps the files saved in it: only
+# the kernel and the programs in /BIN are brought up to date.
 
-KERNEL_SECTORS := 128
+KERNEL_SECTORS := 192
 FAT_SECTORS    := 30720
 FAT_START      := 2048
 
@@ -16,7 +19,7 @@ QEMU    := qemu-system-i386
 
 CFLAGS  := -m32 -ffreestanding -fno-pie -fno-stack-protector -fno-builtin \
            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
-           --param min-pagesize=0 \
+           --param min-pagesize=0 -fno-asynchronous-unwind-tables \
            -Wall -Wextra -O2 -g -MMD
 LDFLAGS := -m elf_i386 -T kernel/linker.ld --oformat binary -nostdlib
 
@@ -35,7 +38,8 @@ USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
 TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
 TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 
-.PHONY: all run run-vga test clean
+.PHONY: all disk run run-vga test clean
+.DELETE_ON_ERROR:
 .SECONDARY:
 
 all: os.img
@@ -54,7 +58,9 @@ define disk_image
 	mv $@.tmp $@
 endef
 
+# An os.img from before there was a disk.img may hold somebody's files.
 os.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat.img
+	@if [ -e $@ ] && [ ! -e disk.img ]; then cp $@ disk.img; fi
 	$(call disk_image,$(BUILD)/fat.img)
 
 $(BUILD)/test.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat-test.img
@@ -68,7 +74,7 @@ $(BUILD)/fat-test.img: $(BUILD)/fat.img $(TEST_BINS)
 	mv $@.tmp $@
 
 # FAT16 filesystem populated with starter files and user programs.
-$(BUILD)/fat.img: README.md $(USER_BINS) | $(BUILD)
+$(BUILD)/fat.img: README.md $(USER_BINS) Makefile | $(BUILD)
 	truncate -s $$(( $(FAT_SECTORS) * 512 )) $@.tmp
 	mkfs.fat -F 16 -n OCTOOS $@.tmp > /dev/null
 	echo "Hello from the OctoOS filesystem!" > $(BUILD)/hello.txt
@@ -78,9 +84,7 @@ $(BUILD)/fat.img: README.md $(USER_BINS) | $(BUILD)
 	mcopy -i $@.tmp $(BUILD)/hello.txt ::HELLO.TXT
 	mcopy -i $@.tmp $(BUILD)/lorem.txt ::LOREM.TXT
 	mmd -i $@.tmp ::BIN
-	for p in $(USER_PROGS); do \
-	    mcopy -i $@.tmp $(BUILD)/user/$$p.elf ::BIN/ ; \
-	done
+	mcopy -i $@.tmp $(USER_BINS) ::BIN/
 	mv $@.tmp $@
 
 # User programs: static ELF executables linked at USER_BASE.
@@ -101,8 +105,8 @@ $(BUILD)/test/%.o: tests/user/%.c | $(BUILD)
 $(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
 
-$(BUILD)/boot.bin: boot/boot.asm | $(BUILD)
-	$(NASM) -f bin $< -o $@
+$(BUILD)/boot.bin: boot/boot.asm Makefile | $(BUILD)
+	$(NASM) -f bin -DKERNEL_SECTORS=$(KERNEL_SECTORS) $< -o $@
 
 $(BUILD)/kernel.bin: $(OBJS) kernel/linker.ld
 	$(LD) $(LDFLAGS) $(OBJS) -o $@
@@ -116,17 +120,28 @@ $(BUILD)/%.o: kernel/%.asm | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-run: os.img
-	$(QEMU) -drive format=raw,file=os.img -display none -serial stdio
+disk: os.img
+	@if [ -e disk.img ]; then \
+	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
+	        status=none && \
+	    { mmd -D s -i disk.img@@1M ::BIN 2>/dev/null || true; } && \
+	    mcopy -D o -i disk.img@@1M $(USER_BINS) ::BIN/ ; \
+	else \
+	    cp os.img disk.img ; \
+	fi
 
-run-vga: os.img
-	$(QEMU) -drive format=raw,file=os.img -serial stdio
+run: disk
+	$(QEMU) -drive format=raw,file=disk.img -display none -serial stdio
+
+run-vga: disk
+	$(QEMU) -drive format=raw,file=disk.img -serial stdio
 
 # Boot the test image in QEMU and check behaviour from the outside.
 # One test: make test T=name
 test: $(BUILD)/test.img
 	python3 tests/run.py $(BUILD)/test.img $(T)
 
+# Leaves disk.img alone; delete that yourself to start afresh.
 clean:
 	rm -rf $(BUILD) os.img
 

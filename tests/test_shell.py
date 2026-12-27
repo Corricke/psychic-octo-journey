@@ -99,8 +99,9 @@ def test_line_editing(image):
         assert v.cmd("echo abc" + left * 2 + delete + right + "\x7fd")\
             == "ad\n"
         assert v.cmd(up + up).endswith("xyz\n")
-        assert v.cmd("junk" + up + down + "echo ok").endswith("ok\n")
+        assert v.cmd("echo " + up + down + "ok").endswith("ok\n")
         assert v.cmd("\x1b[15~\x1b[1;5C" + "echo keys").endswith("keys\n")
+        assert v.cmd("echo cut\x1b[1;").endswith("cut\n")
 
 
 def test_line_editing_across_the_screen_edge(image):

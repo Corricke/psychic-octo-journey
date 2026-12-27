@@ -75,6 +75,7 @@ void schedule(void);            /* call with interrupts disabled */
 
 /* Set to switch tasks at the next return to ring 3. */
 extern volatile int task_resched;
+void task_yield(void);          /* switch now if that is set */
 
 /* Sleep until task_wakeup(chan). Call with interrupts disabled and the
  * condition checked, then check it again on return: wakeups are shared by

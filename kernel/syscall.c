@@ -107,7 +107,7 @@ int syscall_dispatch(struct regs *r)
     case SYS_GETC:
         return sys_getc();
     case SYS_PUTS: {
-        int len = user_strnlen(r->ebx, 4096);
+        int len = user_strnlen(r->ebx, USER_STACK_TOP - USER_BASE);
         if (len < 0)
             return -1;
         return write_out((const void *)r->ebx, (uint32_t)len) == len ? 0 : -1;
