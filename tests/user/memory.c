@@ -77,8 +77,22 @@ int main(const char *args)
         }
         free(block[i]);
     }
-    if (total < 3000000 || n == N || !malloc(3000000)) {
+    void *most = malloc(3000000);
+    if (total < 3000000 || n == N || !most) {
         printf("memory: only got %u bytes\n", total);
+        return 1;
+    }
+    free(most);
+
+    /* A failed realloc must not keep the free space behind the block. */
+    char *small = malloc(8), *hole = malloc(200000);
+    if (!malloc(8))
+        return 1;
+    while (malloc(100000))
+        ;
+    free(hole);
+    if (realloc(small, 300000) || !malloc(200000)) {
+        puts("memory: a failed realloc took space\n");
         return 1;
     }
     puts("memory: ok\n");

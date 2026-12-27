@@ -637,7 +637,7 @@ static void cmd_color(char *args)
     console_puts("color set\n");
 }
 
-/* End all programs, so that the files they are writing get saved. */
+/* End all programs, so that their redirected output gets saved. */
 static void stop_programs(void)
 {
     struct task *tasks = task_table();
@@ -875,7 +875,8 @@ static int parse(char *line, struct pipeline *p)
     }
 }
 
-/* Decide what a stage runs. A plain name means /BIN/<name>.ELF. */
+/* Decide what a stage runs. A plain name means /BIN/<name>.ELF. That comes
+ * before a file here, or "sort x > sort" would be the last sort. */
 static int look_up(struct stage *s)
 {
     int run = strcmp(s->name, "run") == 0;      /* "run x" insists on a file */
@@ -890,20 +891,25 @@ static int look_up(struct stage *s)
         return 0;
     }
 
+    int found, failed = 0;
     uint32_t len = strlen(s->name);
-    if (len < PATH_ARG) {
-        memcpy(s->path, s->name, len + 1);
-        if (fat_is_file(s->path))
-            return 0;
-    }
     if (len <= 8 && !strchr(s->name, '/') && !strchr(s->name, '.')) {
         memcpy(s->path, "/BIN/", 5);
         memcpy(s->path + 5, s->name, len);
         memcpy(s->path + 5 + len, ".ELF", 5);
-        if (fat_is_file(s->path))
+        if ((found = fat_is_file(s->path)) > 0)
             return 0;
+        failed = found < 0;
     }
-    if (run)
+    if (len < PATH_ARG) {
+        memcpy(s->path, s->name, len + 1);
+        if ((found = fat_is_file(s->path)) > 0)
+            return 0;
+        failed |= found < 0;
+    }
+    if (failed)
+        kprintf("read error: %s\n", s->name);
+    else if (run)
         kprintf("no such file: %s\n", s->name);
     else
         kprintf("unknown command: %s (try 'help')\n", s->name);

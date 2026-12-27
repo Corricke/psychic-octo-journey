@@ -54,6 +54,17 @@ def test_programs_run_by_name(image):
         assert v.cmd("hello.elf") == "Hello from ring 3!\n"
 
 
+def test_files_named_like_programs(image):
+    with VM(image) as v:
+        assert v.cmd("ls | wc > wc") == ""
+        assert v.cmd("wc hello.txt") == "1 lines, 5 words, 34 bytes\n"
+        assert v.cmd("run wc hello.txt") == "1 lines, 5 words, 34 bytes\n"
+        assert v.cmd("./wc hello.txt") == "not a valid executable\n"
+        assert v.cmd("cp bin/hello.elf mine") == \
+            v.cmd("cp bin/hello.elf mine")
+        assert v.cmd("mine") == "Hello from ring 3!\n"
+
+
 def test_ctrl_c_stops_the_foreground_program(image):
     with VM(image) as v:
         for program in ("test/spin.elf", "greet"):  # busy, and asleep
@@ -223,6 +234,71 @@ def test_lines_that_must_not_run(image):
                if line.startswith("number")]
         assert len(ran) > 100
         assert all(re.fullmatch(r"number \d+ end", line) for line in ran)
+
+
+def test_several_holes_in_the_input(image):
+    """Every line that lost a part must be refused, not only the first."""
+    lines = [f"echo number {i} end\r" for i in range(800)]
+    with VM(image) as v:
+        v.mark = len(v.out)
+        v.send("ticker\r" + "".join(lines[:100]) + "ticker\r" +
+               "".join(lines[100:400]))
+        v.expect("ticker done", 20)
+        v.expect("[tick]")
+        v.send("".join(lines[400:]))
+        v.expect("some input was lost: not run", 20)
+        time.sleep(0.5)
+        v.send("\r")                        # ends the line of the second one
+        v.expect("some input was lost: not run")
+        assert v.cmd("echo fine") == "fine\n"
+        ran = [line for line in v.tail(100000).splitlines()
+               if line.startswith("number")]
+        assert len(ran) > 300
+        assert all(re.fullmatch(r"number \d+ end", line) for line in ran)
+
+
+def test_typing_on_after_stopping_a_program(image):
+    """What follows a Ctrl-C belongs to the shell, even if the program was
+    in the middle of reading when it came."""
+    with VM(image) as v:
+        for i in range(60):
+            line, key = (("greet", CTRL_C), ("wc", CTRL_C),
+                         ("test/raw.elf", "\x1c"))[i % 3]
+            v.send(line + "\r")
+            v.expect({"greet": "name? ", "wc": "wc\r\n"}.get(line, "raw: 0"))
+            v.send("B" * (60 + i % 29))
+            time.sleep(i % 5 / 2000)
+            v.send(f"{key}echo T{i}T\r")
+            v.expect(f"\nT{i}T\r\n")
+            v.expect("octo:/> ")
+
+
+def test_long_paste_into_a_program(image):
+    """Nothing is lost, even if the program is slow to start reading. And
+    Ctrl-C still stops one that never reads."""
+    text = "".join(f"line {i} of the paste\n" for i in range(1000))
+    with VM(image) as v:
+        v.send("sort > a.txt\r" + text + "\x04")
+        v.expect("octo:/> ", 20)
+
+        for _ in range(10):
+            v.cmd("test/spin.elf &")
+        v.send("sort > b.txt\r")
+        time.sleep(2)                       # it has been waiting for a while
+        v.send(text[:7000] + "\n\x04")
+        v.expect("octo:/> ", 40)
+
+        v.send("test/spin.elf\r")
+        v.expect("spinning")
+        v.send(text)
+        time.sleep(0.5)
+        v.send(CTRL_C)
+        v.expect("^C")
+        assert v.cmd("echo fine") == "fine\n"
+        v.poweroff()
+        for name, sent in (("/A.TXT", text), ("/B.TXT", text[:7000] + "\n")):
+            assert v.disk_file(name) == \
+                "".join(sorted(sent.splitlines(True))).encode(), name
 
 
 def test_paste_of_any_length(image):

@@ -494,8 +494,8 @@ def test_failed_saves_keep_the_text(image):
 
 
 def test_out_of_memory_while_saving(image):
-    """The kernel may have destroyed the old contents by the time it fails,
-    so even unchanged text must not be left without a question."""
+    """A save that failed must not be forgotten: even unchanged text is not
+    left without a question."""
     files = {"hold.bin": bytes(7 << 20), "t.txt": b"x\n" * (850 << 9)}
     with disk_with(image, files) as img, VM(img) as v:
         # A program that never reads its input keeps it in the kernel's 8

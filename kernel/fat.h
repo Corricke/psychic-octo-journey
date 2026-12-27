@@ -22,7 +22,7 @@ struct fat_entry {
  * at the end, or -1 with a message. Nothing else is remembered between
  * calls, so the caller may sleep while the directory changes. */
 int fat_list(const char *path, uint32_t *pos, struct fat_entry *e);
-int fat_is_file(const char *path);      /* quietly */
+int fat_is_file(const char *path);      /* quietly; -1 on a read error */
 /* Is there nothing at this path, in a directory that does exist? */
 int fat_is_missing(const char *path);
 void *fat_read_file(const char *path, uint32_t *size); /* kmalloc'd */

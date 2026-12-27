@@ -126,7 +126,10 @@ disk: os.img
 	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
 	        status=none && \
 	    { mmd -D s -i disk.img@@1M ::BIN 2>/dev/null || true; } && \
-	    mcopy -D o -i disk.img@@1M $(USER_BINS) ::BIN/ ; \
+	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::BIN/ || \
+	      echo "Not all programs in /BIN of disk.img could be updated." \
+	           "If it is full, remove something in OctoOS, shut down" \
+	           "and use 'make run' again." ; } ; \
 	else \
 	    cp os.img disk.img ; \
 	fi

@@ -104,6 +104,7 @@ static void dispatch(struct regs *r)
     switch (r->int_no) {
     case 32:
         timer_tick();
+        serial_irq();           /* for input that had to wait there */
         task_resched = 1;
         break;
     case 33:

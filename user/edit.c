@@ -705,7 +705,7 @@ static int write_file(const char *path)
         return 0;
     say(written < size ? "NOT SAVED: out of memory"
                        : "NOT SAVED: disk or directory full");
-    modified = 1;               /* what the file held before may be gone */
+    modified = 1;               /* so that quitting asks, whatever happened */
     return -1;
 }
 

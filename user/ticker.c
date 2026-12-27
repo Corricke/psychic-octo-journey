@@ -1,8 +1,7 @@
 #include "syscall.h"
 
 /* Prints a tick mark every half second, five times. Run it in the
- * background (`run ticker.bin &`) to watch it interleave with the
- * shell. */
+ * background (`ticker &`) to watch it interleave with the shell. */
 
 int main(const char *args)
 {

@@ -14,6 +14,7 @@ KERNEL_CHUNKS  equ KERNEL_SECTORS / 64  ; set by the Makefile
 %elif KERNEL_SECTORS > 896
 %error the kernel would be loaded over the stack at 0x90000
 %endif
+TRIES          equ 5            ; for each read
 KERNEL_SEG     equ 0x1000       ; physical 0x10000
 E820_COUNT     equ 0x0500       ; u32 entry count
 E820_MAP       equ 0x0504       ; 24-byte entries follow
@@ -29,16 +30,29 @@ start:
     mov [boot_drive], dl
 
     ; Load the kernel with extended reads, 64 sectors (32 KiB) per call
-    ; so each lands exactly inside one real-mode segment.
+    ; so each lands exactly inside one real-mode segment. USB sticks in
+    ; particular may fail now and then: reset the drive and try again.
     mov cx, KERNEL_CHUNKS
 .load:
-    push cx
+    mov di, TRIES
+.try:
+    pusha
     mov si, dap
+    mov word [dap + 2], 64      ; a failed read changes the count
     mov ah, 0x42
     mov dl, [boot_drive]
     int 0x13
-    pop cx
-    jc disk_error
+    popa                        ; leaves the carry flag alone
+    jnc .loaded
+    dec di
+    jz disk_error
+    pusha
+    mov ah, 0                   ; reset
+    mov dl, [boot_drive]
+    int 0x13
+    popa
+    jmp .try
+.loaded:
     add word [dap + 8], 64      ; next LBA
     add word [dap + 6], 0x800   ; next segment (32 KiB / 16)
     loop .load

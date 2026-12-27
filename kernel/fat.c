@@ -237,11 +237,14 @@ static uint16_t cluster_alloc(void)
 
 static void chain_free(uint16_t cluster)
 {
-    /* A chain that loops ends too: its start is free by then. */
+    /* Ends at any value that isn't a cluster. A chain that loops ends
+     * too: its start is free by then. */
     while (cluster_ok(cluster)) {
-        int next = next_cluster(cluster);
-        if (fat_set(cluster, CLUSTER_FREE) < 0 || next <= 0)
+        int next = fat_get(cluster);
+        if (next < 0 || fat_set(cluster, CLUSTER_FREE) < 0) {
+            console_puts("disk error: some space was not freed\n");
             return;
+        }
         cluster = (uint16_t)next;
     }
 }
@@ -383,6 +386,8 @@ static int to_83(const char *name, int len, uint8_t *out)
 static int name_ok(const uint8_t *name83)
 {
     int padding = 0;
+    if (name83[0] == ' ')
+        return 0;               /* nothing before the dot */
     for (int i = 0; i < 11; i++) {
         uint8_t c = name83[i];
         if (i == 8)
@@ -429,6 +434,7 @@ static int dir_find(uint16_t dir_cluster, const uint8_t *name83,
  * -1 and the reason in resolve_error.
  */
 static const char *resolve_error;
+static const char read_error[] = "read error";
 
 static int resolve(const char *path, struct dirent *out, struct loc *where,
                    uint8_t *last83)
@@ -437,7 +443,7 @@ static int resolve(const char *path, struct dirent *out, struct loc *where,
     memset(where, 0, sizeof(*where));
     out->attr = ATTR_DIR;
     out->cluster_lo = *path == '/' ? 0 : cwd_cluster;
-    resolve_error = "no such file or directory";
+    resolve_error = last83 ? "bad path" : "no such file or directory";
     while (*path == '/')
         path++;
 
@@ -462,7 +468,7 @@ static int resolve(const char *path, struct dirent *out, struct loc *where,
         }
         int found = dir_find(out->cluster_lo, name83, out, where);
         if (found < 0)
-            resolve_error = "read error";
+            resolve_error = read_error;
         if (found <= 0)
             return -1;
     }
@@ -526,8 +532,11 @@ int fat_is_file(const char *path)
 {
     struct dirent d;
     struct loc where;
-    return fs.mounted && resolve(path, &d, &where, 0) == 0 &&
-           !(d.attr & ATTR_DIR);
+    if (!fs.mounted)
+        return 0;
+    if (resolve(path, &d, &where, 0) < 0)
+        return resolve_error == read_error ? -1 : 0;
+    return !(d.attr & ATTR_DIR);
 }
 
 static int chain_read(uint16_t cluster, uint8_t *dst, uint32_t size)
@@ -682,7 +691,7 @@ static int find_target(const char *path, struct dirent *parent,
     if (!mounted())
         return -1;
     if (resolve(path, parent, where, name83) < 0 || name83[0] == '.') {
-        kprintf("bad path: %s\n", path);
+        kprintf("%s: %s\n", resolve_error, path);
         return -1;
     }
     int exists = dir_find(parent->cluster_lo, name83, d, where);

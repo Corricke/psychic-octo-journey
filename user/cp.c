@@ -23,9 +23,9 @@ int main(const char *args)
     }
 
     /*
-     * Read everything before opening DST, which loses its old contents
-     * even if nothing can be written. The data is all there is on the heap
-     * (malloc is not used), so each sbrk continues it in place.
+     * Read everything before opening DST, so that the kernel never holds
+     * two copies. The data is all there is on the heap (malloc is not
+     * used), so each sbrk continues it in place.
      */
     char *data = sbrk(0);
     unsigned size = 0, total = 0;
@@ -53,17 +53,12 @@ int main(const char *args)
         fdprintf(2, "cp: cannot write %s\n", dst);
         return 1;
     }
-    /* One call, which takes all or nothing: half a copy is worse than none,
-     * and whatever has been written is saved in the end. */
-    int failed = write(out, data, (int)total) != (int)total;
-    if (failed)
-        fdprintf(2, "cp: write error, %s is empty now\n", dst);
-    if (close(out) < 0) {       /* only this writes to the disk */
+    /* If either fails, the kernel says why and leaves DST as it was. */
+    int written = write(out, data, (int)total);
+    if (close(out) < 0 || written != (int)total) {
         fdprintf(2, "cp: cannot save %s\n", dst);
-        failed = 1;
-    }
-    if (failed)
         return 1;
+    }
     printf("%u bytes copied\n", total);
     return 0;
 }

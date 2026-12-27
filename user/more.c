@@ -104,15 +104,22 @@ static void pause(void)
         exit(0);
 }
 
-/* Put a character on the screen, keeping track of the rows. */
+/* Put a character on the screen, keeping track of the rows. After a full
+ * row the cursor waits at its end, and wraps with the next character. */
 static void show(char c)
 {
+    if (c != '\n' && col == COLS) {
+        col = 0;
+        rows_left--;
+    }
     if (!rows_left)
         pause();
     put(c);
-    if (c == '\n' || ++col == COLS) {
+    if (c == '\n') {
         col = 0;
         rows_left--;
+    } else {
+        col++;
     }
 }
 

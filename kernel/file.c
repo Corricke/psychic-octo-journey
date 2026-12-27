@@ -7,7 +7,7 @@
 #include "io.h"
 
 #define FILE_MAX   (1024u * 1024)       /* largest file a program can write */
-#define PATH_MAX   224                  /* cwd + '/' + an 80-byte path */
+#define PATH_MAX   256                  /* cwd + '/' + a whole command line */
 #define PIPE_SIZE  4096u
 
 enum file_type { F_CONSOLE, F_READ, F_WRITE, F_PIPE_RD, F_PIPE_WR };
@@ -129,7 +129,8 @@ static int append(struct file *f)
     int rc = -1;
     uint32_t old_size;
     uint8_t *old = fat_read_file(f->path, &old_size), *all = 0;
-    if (old && old_size <= FILE_MAX - f->size)
+    int fits = old && old_size <= FILE_MAX - f->size;
+    if (fits)
         all = kmalloc(old_size + f->size);
     if (all) {
         memcpy(all, old, old_size);
@@ -137,7 +138,7 @@ static int append(struct file *f)
         rc = fat_write_file(f->path, all, old_size + f->size);
     } else {
         kprintf("%s not saved: %s\n", f->path,
-                old ? "too big" : "can't add to it");
+                fits ? "out of memory" : old ? "too big" : "can't add to it");
     }
     kfree(all);
     kfree(old);
@@ -279,10 +280,11 @@ int file_write(struct file *f, const void *src, uint32_t n)
     case F_PIPE_WR:
         return pipe_write(f->pipe, src, n);
     case F_WRITE:
-        if (f->no_save || file_grow(f, n) < 0) {
-            f->no_save = "too big";
+        if (!f->no_save && file_grow(f, n) < 0)
+            f->no_save = n > FILE_MAX || f->size > FILE_MAX - n
+                ? "too big" : "out of memory";
+        if (f->no_save)
             return -1;
-        }
         memcpy(f->buf + f->size, src, n);
         f->size += n;
         return (int)n;

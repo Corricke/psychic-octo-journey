@@ -33,12 +33,13 @@ octo:/> kill 4
 
 **Boot** (`boot/boot.asm`, 512 bytes): the BIOS loads the boot sector at
 `0x7C00`. It reads the kernel from disk to `0x10000` using INT 13h
-extensions (LBA), queries the BIOS E820 memory map into low memory for the
-kernel to use later, enables the A20 line via the fast gate, loads a flat
-GDT, and far-jumps into 32-bit protected mode at the kernel entry point.
-Single stage — no second-stage loader; the kernel lives in the sectors
-right after the boot sector. The boot sector doubles as a real MBR: its
-partition table points at a FAT16 partition starting at LBA 2048.
+extensions (LBA), trying again if a read fails, queries the BIOS E820
+memory map into low memory for the kernel to use later, enables the A20
+line via the fast gate, loads a flat GDT, and far-jumps into 32-bit
+protected mode at the kernel entry point. Single stage — no second-stage
+loader; the kernel lives in the sectors right after the boot sector. The
+boot sector doubles as a real MBR: its partition table points at a FAT16
+partition starting at LBA 2048.
 
 **Disk layout** (16 MiB image):
 
@@ -61,7 +62,10 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   from the PS/2 keyboard and serial RX feeds one shared ring buffer, with
   special keys as the escape sequences a terminal sends, so the machine is
   equally usable from a monitor+keyboard or a serial terminal. Programs
-  read whole lines, or single keys in raw mode.
+  read whole lines, or single keys in raw mode. Up to 4 KiB of input can
+  wait to be read, and serial input beyond that waits in the UART. Only
+  when a program hasn't read for a second is more dropped, to look for a
+  Ctrl-C in it. The shell doesn't run a line that lost a part this way.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
   half the region). Processes get the rest, up to 64 MiB.

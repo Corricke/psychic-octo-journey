@@ -107,6 +107,8 @@ void *realloc(void *ptr, size_t size)
     if (new) {
         memcpy(new, ptr, old);
         free(ptr);
+    } else {
+        split(b, old);          /* give back what the merge took */
     }
     return new;
 }

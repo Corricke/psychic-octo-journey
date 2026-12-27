@@ -283,6 +283,23 @@ def test_more_on_the_screen(image):
         assert v.screen()[22:] == ["last", "next", "octo:/>"]
 
 
+def test_more_with_lines_as_wide_as_the_screen(image):
+    """A line of 80 characters takes one row, not two."""
+    text, rows = "", []
+    for i, width in enumerate([80] * 30 + [79, 80, 81, 159, 160, 161, 3] * 8):
+        line = f"{i:03}".ljust(width, "x")
+        text += line + "\n"
+        rows += [line[k:k + 80] for k in range(0, width, 80)]
+    with vm_with(image, t=text.encode()) as v:
+        v.send("more t\r")
+        for end in range(24, len(rows), 24):
+            v.expect(MORE)
+            assert v.screen() == rows[end - 24:end] + [MORE], end
+            v.send(" ")
+        v.expect("octo:/> ")
+        assert v.screen()[-3:-1] == rows[-2:]
+
+
 def test_more_in_the_background(image):
     with VM(image) as v:
         v.send("more lorem.txt &\r")
@@ -327,6 +344,25 @@ def test_cp(image):
         assert v.disk_file("/KEEP.TXT") == v.disk_file("/HELLO.TXT")
         assert v.disk_file("/NEW.TXT") is None
         assert v.disk_file("/BACK.TXT") == v.disk_file("/HELLO.TXT")
+        assert v.fsck()[0]
+
+
+def test_out_of_memory_in_the_kernel(image):
+    """A copy that doesn't fit there is not "too big", and what it would
+    have replaced stays."""
+    with vm_with(image, hold=bytes(7 << 20), data=b"x\n" * 350_000,
+                 half=b"x\n" * 200_000) as v:
+        v.cmd("test/spin.elf < hold &", 30)     # which it never reads
+        v.cmd("write keep.txt precious")
+        why = "/{} not saved: out of memory\n"
+        assert v.cmd("cp data keep.txt") == \
+            why.format("keep.txt") + "cp: cannot save keep.txt\nexit code 1\n"
+        assert why.format("half") in v.cmd("cat half >> half")
+        assert why.format("new") in v.cmd("cat data > new")
+        assert v.cmd("cat keep.txt") == "precious\n"
+        assert v.cmd("wc half") == "200000 lines, 200000 words, 400000 bytes\n"
+        v.poweroff()
+        assert v.disk_file("/NEW") is None
         assert v.fsck()[0]
 
 

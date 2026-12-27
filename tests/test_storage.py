@@ -94,6 +94,9 @@ def test_names_and_paths(image):
         for bad in (".hidden", "a+b", "waytoolong.txt", "a.b.c", "a.long",
                     "//", "x/y"):
             assert "bad path" in v.cmd(f"write {bad} text"), bad
+        for blank in ("' '", "' .txt'"):
+            assert "bad path" in v.cmd(f"echo text > {blank}"), blank
+            assert "bad path" in v.cmd(f"mkdir {blank}"), blank
         v.cmd("mkdir sub")
         assert v.cmd("write //sub//a.txt one") == "ok\n"
         assert v.cmd("cat /sub/../sub/./a.txt") == "one\n"
@@ -151,6 +154,8 @@ def test_very_deep_directories(image):
         v.cmd("mkdir deepdir8")
         assert "path too long" in v.cmd("cd deepdir8")
         assert v.cmd("cat leaf.txt") == "far down\n"
+        # A path as long as fits on the command line.
+        assert v.cmd("cat " + "./" * 57 + "leaf.txt") == "far down\n"
         check(v)
 
 
@@ -252,7 +257,61 @@ def test_big_directory(image):
             [".", ".."] + [f"F{i}" for i in range(400)]
 
 
-# ---- a disk that stops accepting writes at some point -----------------------
+# ---- a disk with errors -----------------------------------------------------
+
+FAULTY = ("-drive if=ide,format=raw,werror=report,"
+          "file.driver=blkdebug,file.config={dir}/rules,"
+          "file.image.filename={}")
+
+
+def test_a_read_error_is_called_one(image):
+    """One sector of a directory can't be read, once."""
+    def faulty(find):
+        def setup(v):
+            v.mtools("mmd", "::DOCS")
+            v.put("/DOCS/NOTE.TXT", b"old\n")
+            with open(v.dir + "/rules", "w") as f:
+                f.write(f'[inject-error]\nevent = "read_aio"\nonce = "on"\n'
+                        f'sector = "{2048 + find(v) // 512}"\nerrno = "5"\n')
+        return VM(image, setup=setup, drive=FAULTY)
+
+    def bin_directory(v):
+        _, _, data, cluster_size = layout(v)
+        with open(v.img, "rb") as f:
+            f.seek(2048 * 512 + dirent_offset(v, b"BIN        ") + 26)
+            cluster, = struct.unpack("<H", f.read(2))
+        return data + (cluster - 2) * cluster_size
+
+    root = lambda v: layout(v)[1]
+    for find, line, name in (
+            (root, "cat docs/note.txt", "/docs/note.txt"),
+            (root, "write docs/note.txt new", "docs/note.txt"),
+            (root, "mkdir docs/sub", "docs/sub"),
+            (root, "echo new >> docs/note.txt", "/docs/note.txt"),
+            (bin_directory, "wc hello.txt", "wc"),
+            (bin_directory, "run bin/wc.elf hello.txt", "bin/wc.elf")):
+        with faulty(find) as v:
+            assert v.cmd(line).startswith(f"read error: {name}\n"), line
+            assert "error" not in v.cmd(line), line
+            check(v)
+
+
+def test_failing_to_free_space_is_reported(image):
+    def setup(v):
+        v.put("/BIG.BIN", bytes(300_000))
+        with open(v.dir + "/rules", "w") as f:
+            f.write('[set-state]\nevent = "write_aio"\n'
+                    'state = "1"\nnew_state = "2"\n'
+                    '[inject-error]\nevent = "write_aio"\nonce = "on"\n'
+                    'state = "2"\nerrno = "5"\n')
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        assert v.cmd("rm big.bin") == \
+            "disk error: some space was not freed\n"
+        assert "no such file" in v.cmd("cat big.bin")
+        assert v.cmd("write new.txt fine") == "ok\n"
+        v.poweroff()
+        assert v.disk_file("/NEW.TXT") == b"fine\n"
 
 def break_off(image, setup, command, verify):
     """Run a command again and again, with the disk refusing the 1st write
@@ -274,10 +333,7 @@ def break_off(image, setup, command, verify):
                 f.write(f'[inject-error]\nevent = "write_aio"\n'
                         f'iotype = "write"\nstate = "{n}"\nerrno = "5"\n')
 
-        with VM(image, setup=write_rules,
-                drive="-drive if=ide,format=raw,werror=report,"
-                      "file.driver=blkdebug,file.config={dir}/rules,"
-                      "file.image.filename={}") as v:
+        with VM(image, setup=write_rules, drive=FAULTY) as v:
             succeeded = v.cmd(command) == ""
             v.poweroff()
             clean, report = v.fsck()

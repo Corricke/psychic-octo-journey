@@ -4,17 +4,19 @@
 #include "string.h"
 #include "io.h"
 #include "task.h"
+#include "timer.h"
 
 #define INBUF_SIZE 4096         /* room for a good-sized paste */
 #define KEY_QUIT   CTRL('\\')
 
-static volatile char inbuf[INBUF_SIZE];
-static volatile uint32_t in_head, in_tail;      /* running totals */
+#define GAP        0x100        /* in inbuf: input was lost before this key */
 
-/* Input that didn't fit was dropped just before position lost_at. */
-static volatile int lost;
-static volatile uint32_t lost_at;
-static int gap;                 /* the last key taken came after that */
+static volatile uint16_t inbuf[INBUF_SIZE];
+static volatile uint32_t in_head, in_tail;      /* running totals */
+static volatile uint32_t full_since;    /* when inbuf last became full */
+
+static volatile int lost;       /* input was lost since the last key in inbuf */
+static int gap;                 /* a key with GAP has been taken */
 
 static volatile int fg_job;
 
@@ -57,9 +59,11 @@ static int fg_raw(void)
 
 int console_room(void)
 {
-    /* With a program in front, keep looking at what comes in even if there
-     * is no room for it: it might be Ctrl-C. */
-    return fg_job || in_head - in_tail < INBUF_SIZE;
+    /* What there is no room for can wait. But if the program in front
+     * hasn't made any for a second, it may never do so: then keep looking
+     * at what comes in, as it might be Ctrl-C. */
+    return in_head - in_tail < INBUF_SIZE ||
+           (fg_job && timer_ticks() - full_since > TIMER_HZ);
 }
 
 void console_input(char c)
@@ -72,13 +76,14 @@ void console_input(char c)
     }
 
     if (in_head - in_tail == INBUF_SIZE) {
-        if (!lost)
-            lost_at = in_head;
         lost = 1;
         return;
     }
-    inbuf[in_head % INBUF_SIZE] = c;
+    inbuf[in_head % INBUF_SIZE] = (uint16_t)((uint8_t)c | (lost ? GAP : 0));
+    lost = 0;
     in_head++;
+    if (in_head - in_tail == INBUF_SIZE)
+        full_since = timer_ticks();
     task_wakeup(inbuf);
 }
 
@@ -86,14 +91,12 @@ void console_input(char c)
 
 static int take_key(void)
 {
-    int c = (uint8_t)inbuf[in_tail % INBUF_SIZE];
-    if (lost && in_tail == lost_at) {
-        lost = 0;
+    int c = inbuf[in_tail % INBUF_SIZE];
+    if (c & GAP)
         gap = 1;
-    }
     in_tail++;
     serial_irq();               /* now there is room for more */
-    return c;
+    return (uint8_t)c;
 }
 
 /* If a key is waiting, drop it and everything typed before it. */
@@ -101,13 +104,11 @@ static int take_until(char key)
 {
     int found = 0;
     for (uint32_t i = in_tail; i != in_head; i++) {
-        if (inbuf[i % INBUF_SIZE] == key) {
+        if ((char)inbuf[i % INBUF_SIZE] == key) {
             in_tail = i + 1;
             found = 1;
         }
     }
-    if (lost && (int)(lost_at - in_tail) < 0)
-        lost = 0;               /* that part is gone anyway */
     serial_irq();
     return found;
 }
@@ -178,7 +179,7 @@ static int wait_key(void)
 {
     for (;;) {
         int mine = task_current()->job == fg_job;
-        if (mine && in_head != in_tail)
+        if (mine && in_head != in_tail && !task_current()->killed)
             return 0;
         if (task_sleep(mine ? (const volatile void *)inbuf : &fg_job) < 0)
             return -1;
@@ -212,13 +213,15 @@ int console_read(char *dst, uint32_t n)
         if (wait_key() < 0)
             got = -1;
         else
-            while ((uint32_t)got < n && in_head != in_tail)
+            while ((uint32_t)got < n && in_head != in_tail && !t->killed)
                 dst[got++] = (char)take_key();
     } else {
         /* Whenever this task sleeps, another program of the job may finish
          * the line, or read it, or both. */
         while (!(line_done && t->job == fg_job)) {
-            if (t->job == fg_job && in_head != in_tail) {
+            /* Not if it has just been killed: what follows the Ctrl-C is
+             * for the shell. */
+            if (t->job == fg_job && in_head != in_tail && !t->killed) {
                 line_key(take_key());
                 if (line_done)
                     task_wakeup(inbuf);
