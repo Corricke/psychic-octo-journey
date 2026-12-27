@@ -20,6 +20,19 @@ static inline void outw(uint16_t port, uint16_t val)
     __asm__ volatile ("outw %0, %1" : : "a"(val), "Nd"(port));
 }
 
+/* Disable interrupts, returning the previous flags for irq_restore. */
+static inline uint32_t irq_save(void)
+{
+    uint32_t flags;
+    __asm__ volatile ("pushf; pop %0; cli" : "=r"(flags) : : "memory");
+    return flags;
+}
+
+static inline void irq_restore(uint32_t flags)
+{
+    __asm__ volatile ("push %0; popf" : : "r"(flags) : "memory", "cc");
+}
+
 static inline void io_wait(void)
 {
     outb(0x80, 0);

@@ -74,7 +74,7 @@ static const char *exception_names[32] = {
     "reserved", "hypervisor", "VMM communication", "security", "reserved",
 };
 
-void isr_handler(struct regs *r)
+static void dispatch(struct regs *r)
 {
     if (r->int_no < 32) {
         if ((r->cs & 3) == 3) {
@@ -97,9 +97,8 @@ void isr_handler(struct regs *r)
     switch (r->int_no) {
     case 32:
         timer_tick();
-        outb(0x20, 0x20);       /* EOI before a possible context switch */
-        sched_preempt();
-        return;
+        task_resched = 1;
+        break;
     case 33:
         keyboard_irq();
         break;
@@ -114,6 +113,17 @@ void isr_handler(struct regs *r)
     if (r->int_no >= 40)
         outb(0xA0, 0x20);
     outb(0x20, 0x20);
+}
+
+void isr_handler(struct regs *r)
+{
+    dispatch(r);
+
+    /* Only the way back to ring 3 is a preemption point: see task.h. */
+    __asm__ volatile ("cli");
+    if ((r->cs & 3) == 3 && task_resched) {
+        schedule();
+    }
 }
 
 void idt_init(void)

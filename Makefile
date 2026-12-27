@@ -2,7 +2,7 @@
 #
 # Produces os.img, a 16 MiB disk:
 #   LBA 0          boot sector (with MBR partition table)
-#   LBA 1-64       kernel (KERNEL_SECTORS, must match boot/boot.asm)
+#   LBA 1-128      kernel (KERNEL_SECTORS, must match boot/boot.asm)
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 
 KERNEL_SECTORS := 128
@@ -29,20 +29,41 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o $(C_OBJS)
 USER_PROGS := hello ticker greet cp wc
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
 
-.PHONY: all run run-vga clean
+# Programs that misbehave on purpose; only the test image gets them.
+TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
+TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
+
+.PHONY: all run run-vga test clean
+.SECONDARY:
 
 all: os.img
 
-os.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat.img
+# A disk image from the boot sector, the kernel and a filesystem ($1).
+define disk_image
 	@size=$$(stat -c%s $(BUILD)/kernel.bin); \
 	max=$$(( $(KERNEL_SECTORS) * 512 )); \
 	if [ $$size -gt $$max ]; then \
 	    echo "kernel.bin is $$size bytes, exceeds $$max (bump KERNEL_SECTORS)"; \
 	    exit 1; \
 	fi
-	cat $(BUILD)/boot.bin $(BUILD)/kernel.bin > $@
-	truncate -s $$(( $(FAT_START) * 512 )) $@
-	cat $(BUILD)/fat.img >> $@
+	cat $(BUILD)/boot.bin $(BUILD)/kernel.bin > $@.tmp
+	truncate -s $$(( $(FAT_START) * 512 )) $@.tmp
+	cat $1 >> $@.tmp
+	mv $@.tmp $@
+endef
+
+os.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat.img
+	$(call disk_image,$(BUILD)/fat.img)
+
+$(BUILD)/test.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat-test.img
+	$(call disk_image,$(BUILD)/fat-test.img)
+
+# The normal filesystem plus the test programs in /TEST.
+$(BUILD)/fat-test.img: $(BUILD)/fat.img $(TEST_BINS)
+	cp $< $@.tmp
+	mmd -i $@.tmp ::TEST
+	mcopy -i $@.tmp $(TEST_BINS) ::TEST/
+	mv $@.tmp $@
 
 # FAT16 filesystem populated with starter files and user programs.
 $(BUILD)/fat.img: README.md $(USER_BINS) | $(BUILD)
@@ -69,6 +90,14 @@ $(BUILD)/user/%.elf: $(BUILD)/user/crt0.o $(BUILD)/user/%.o user/user.ld
 	$(LD) -m elf_i386 -T user/user.ld -s -nostdlib --no-warn-rwx-segments \
 	    $(BUILD)/user/crt0.o $(BUILD)/user/$*.o -o $@
 
+$(BUILD)/test/%.o: tests/user/%.c | $(BUILD)
+	@mkdir -p $(BUILD)/test
+	$(CC) $(CFLAGS) -Iuser -c $< -o $@
+
+$(BUILD)/test/%.elf: $(BUILD)/user/crt0.o $(BUILD)/test/%.o user/user.ld
+	$(LD) -m elf_i386 -T user/user.ld -s -nostdlib --no-warn-rwx-segments \
+	    $(BUILD)/user/crt0.o $(BUILD)/test/$*.o -o $@
+
 $(BUILD)/boot.bin: boot/boot.asm | $(BUILD)
 	$(NASM) -f bin $< -o $@
 
@@ -90,7 +119,12 @@ run: os.img
 run-vga: os.img
 	$(QEMU) -drive format=raw,file=os.img -serial stdio
 
+# Boot the test image in QEMU and check behaviour from the outside.
+# One test: make test T=name
+test: $(BUILD)/test.img
+	python3 tests/run.py $(BUILD)/test.img $(T)
+
 clean:
 	rm -rf $(BUILD) os.img
 
--include $(BUILD)/*.d
+-include $(BUILD)/*.d $(BUILD)/user/*.d $(BUILD)/test/*.d

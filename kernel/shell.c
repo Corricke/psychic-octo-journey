@@ -301,8 +301,10 @@ static void cmd_run(char *args)
     }
 
     struct task *t = task_by_pid(pid);
-    while (*(volatile enum task_state *)&t->state != TASK_ZOMBIE)
-        __asm__ volatile ("sti; hlt");
+    uint32_t flags = irq_save();
+    while (t->state != TASK_ZOMBIE)
+        task_sleep(t);
+    irq_restore(flags);
     if (t->exit_code)
         kprintf("exit code %d\n", t->exit_code);
     task_reap(t);

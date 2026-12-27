@@ -74,11 +74,15 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   preemptively scheduled round-robin from the timer interrupt. Each task
   has its own kernel stack; the TSS switches stacks on ring transitions.
   A faulting user process is killed and reaped — the kernel keeps
-  running.
+  running. The kernel itself is not preemptible: a timeslice that ends
+  during a syscall takes effect on the way back to ring 3, so the
+  filesystem, disk and allocator code needs no locks.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield, plus
   file I/O (open/close/read/write, with fds 0/1/2 wired to the console)
   and getargs for the command-line tail. User wrappers live in
-  `user/syscall.h`. The shell runs programs in the foreground or, with a
+  `user/syscall.h`. Pointers from user programs are checked against the
+  process's page tables before use; a bad one makes the call return -1.
+  The shell runs programs in the foreground or, with a
   trailing `&`, in the background.
 - **Shell**: line editor with backspace and arrow-key history (PS/2
   extended scancodes and ANSI escape sequences both map to the same
@@ -130,6 +134,18 @@ BIOS / CSM boot enabled. It needs a BIOS (not pure UEFI), INT 13h
 extensions (any machine from this millennium), and a VGA-compatible text
 mode or a serial port.
 
+## Testing
+
+```sh
+make test           # everything
+make test T=robust  # only tests whose name contains "robust"
+```
+
+The tests (`tests/`, Python 3) boot a test image in headless QEMU, type at
+the shell over serial and the PS/2 keyboard, read the VGA screen, and check
+the disk afterwards with `fsck.fat` and `mtools`. The test image has extra
+programs in `/TEST` that misbehave on purpose; `os.img` does not.
+
 ## User programs
 
 User programs are static ELF executables linked at `0x40000000` (see
@@ -176,4 +192,8 @@ kernel/linker.ld   links the kernel as a flat binary at 0x10000
 user/syscall.h     user-mode syscall wrappers
 user/crt0.c        user program entry (fetches args, calls main)
 user/*.c           demo programs (hello, ticker, greet, cp, wc)
+tests/octo.py      drives a QEMU machine: serial, keys, screen, disk
+tests/run.py       test runner
+tests/test_*.py    the tests
+tests/user/*.c     programs that misbehave on purpose, for the tests
 ```

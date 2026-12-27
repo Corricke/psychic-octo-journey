@@ -3,6 +3,8 @@
 #include "vga.h"
 #include "serial.h"
 #include "string.h"
+#include "io.h"
+#include "task.h"
 
 #define INBUF_SIZE 256
 
@@ -17,12 +19,8 @@ void console_init(void)
 
 void console_putc(char c)
 {
-    /* Keep each character atomic across preemption. */
-    uint32_t flags;
-    __asm__ volatile ("pushf; pop %0; cli" : "=r"(flags));
     vga_putc(c);
     serial_putc(c);
-    __asm__ volatile ("push %0; popf" : : "r"(flags) : "memory", "cc");
 }
 
 void console_puts(const char *s)
@@ -38,6 +36,7 @@ void console_input(char c)
         return;                 /* buffer full, drop */
     inbuf[in_head] = c;
     in_head = next;
+    task_wakeup(inbuf);
 }
 
 int console_trygetc(void)
@@ -51,12 +50,12 @@ int console_trygetc(void)
 
 char console_getc(void)
 {
-    /* May be entered with interrupts off (syscall gate); make sure
-     * they're on while we wait or the hlt would never wake. */
+    uint32_t flags = irq_save();
     while (in_head == in_tail)
-        __asm__ volatile ("sti; hlt");
+        task_sleep(inbuf);
     char c = inbuf[in_tail];
     in_tail++;
+    irq_restore(flags);
     return c;
 }
 

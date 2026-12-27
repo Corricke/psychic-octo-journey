@@ -93,6 +93,23 @@ uint32_t paging_user_page(uint32_t pgdir, uint32_t vaddr)
     return pt[idx] & ~0xFFFu;
 }
 
+int paging_user_ok(uint32_t pgdir, uint32_t addr, uint32_t len)
+{
+    if (len == 0)
+        return 1;
+    if (addr < USER_BASE || addr >= USER_STACK_TOP ||
+        len > USER_STACK_TOP - addr)
+        return 0;
+
+    const uint32_t *pt =
+        (const uint32_t *)(((uint32_t *)pgdir)[USER_PDE] & ~0xFFFu);
+    uint32_t last = (addr + len - 1 - USER_BASE) / PAGE_SIZE;
+    for (uint32_t i = (addr - USER_BASE) / PAGE_SIZE; i <= last; i++)
+        if (!(pt[i] & PTE_P))
+            return 0;
+    return 1;
+}
+
 void paging_destroy_user(uint32_t pgdir)
 {
     free_user_pages(pgdir);

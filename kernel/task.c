@@ -16,6 +16,7 @@ extern void user_entry(void);
 static struct task tasks[MAX_TASKS];
 static int current;
 static int next_pid = 1;
+volatile int task_resched;
 
 void task_init(void)
 {
@@ -138,13 +139,20 @@ void task_reap(struct task *t)
 
 void schedule(void)
 {
-    int next = current;
-    for (int i = 1; i <= MAX_TASKS; i++) {
-        int cand = (current + i) % MAX_TASKS;
-        if (tasks[cand].state == TASK_READY) {
-            next = cand;
-            break;
+    int next = -1;
+    task_resched = 0;
+    while (next < 0) {
+        for (int i = 1; i <= MAX_TASKS; i++) {
+            int cand = (current + i) % MAX_TASKS;
+            if (tasks[cand].state == TASK_READY) {
+                next = cand;
+                break;
+            }
         }
+        /* Nobody can run: idle right here, on the current task's kernel
+         * stack, until an interrupt wakes someone up. */
+        if (next < 0)
+            __asm__ volatile ("sti; hlt; cli" : : : "memory");
     }
     if (next == current)
         return;
@@ -160,20 +168,32 @@ void schedule(void)
     ctx_switch(&prev->esp, to->esp);
 }
 
-void sched_preempt(void)
+void task_sleep(const volatile void *chan)
 {
+    struct task *t = &tasks[current];
+    t->chan = chan;
+    t->state = TASK_BLOCKED;
     schedule();
+    t->chan = 0;
+}
+
+void task_wakeup(const volatile void *chan)
+{
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state == TASK_BLOCKED && tasks[i].chan == chan) {
+            tasks[i].state = TASK_READY;
+            task_resched = 1;   /* don't make it wait out a timeslice */
+        }
 }
 
 void task_exit(int code)
 {
     struct task *t = &tasks[current];
-    t->exit_code = code;
     __asm__ volatile ("cli");
+    t->exit_code = code;
     t->state = TASK_ZOMBIE;
-    for (;;) {
-        schedule();
-        /* Unreachable unless scheduled by mistake; stay parked. */
-        __asm__ volatile ("sti; hlt; cli");
-    }
+    task_wakeup(t);             /* whoever is waiting for this task */
+    schedule();                 /* never picks a zombie again */
+    for (;;)
+        ;
 }

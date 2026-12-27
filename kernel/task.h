@@ -3,11 +3,24 @@
 
 #include <stdint.h>
 
+/*
+ * Scheduling rule: the kernel is not preemptible. A timeslice that ends
+ * inside the kernel takes effect on the way back to ring 3; until then a
+ * syscall (or the shell, which never leaves the kernel) keeps the CPU,
+ * unless it calls task_sleep or schedule. The FAT, ATA, heap, frame and task code therefore needs no
+ * locks, as long as nothing sleeps halfway through an update.
+ *
+ * Interrupt handlers still run at any time. They may only touch the tick
+ * counter, the console input buffer and task states; code sharing those
+ * with them disables interrupts around the access.
+ */
+
 #define MAX_TASKS 8
 
 enum task_state {
     TASK_FREE = 0,
     TASK_READY,
+    TASK_BLOCKED,               /* in task_sleep, waiting for a wakeup */
     TASK_ZOMBIE,
 };
 
@@ -15,6 +28,7 @@ struct task {
     uint32_t esp;               /* saved kernel stack pointer */
     uint32_t cr3;
     enum task_state state;
+    const volatile void *chan;  /* what a blocked task is waiting for */
     uint8_t *kstack;            /* kmalloc'd; 0 for the boot task */
     uint32_t pgdir;             /* user page dir to free; 0 for kernel */
     int pid;
@@ -36,6 +50,14 @@ void task_reap(struct task *t);
 void task_exit(int code);       /* current task; does not return */
 
 void schedule(void);            /* call with interrupts disabled */
-void sched_preempt(void);       /* called from the timer interrupt */
+
+/* Set to switch tasks at the next return to ring 3. */
+extern volatile int task_resched;
+
+/* Sleep until task_wakeup(chan). Call with interrupts disabled and the
+ * condition checked, then check it again on return: wakeups are shared by
+ * everyone waiting on the same chan. */
+void task_sleep(const volatile void *chan);
+void task_wakeup(const volatile void *chan);    /* safe in interrupts */
 
 #endif
