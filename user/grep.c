@@ -131,18 +131,22 @@ static int contains(const char *line, int len, const char *pattern)
     return 0;
 }
 
-/* next_word, but with "\ " and "\\" as described above. */
+/* next_word, but with "\ " and "\\" as described above. The shell cuts
+ * spaces at the end of a command, so there "\ " arrives as a mere "\". */
 static const char *next_arg(const char *args, char *word, int max)
 {
     int n = 0;
     while (*args == ' ')
         args++;
     while (*args && *args != ' ') {
-        if (*args == '\\' && (args[1] == ' ' || args[1] == '\\'))
-            args++;
+        char c = *args++;
+        if (c == '\\' && !*args)
+            c = ' ';
+        else if (c == '\\' && (*args == ' ' || *args == '\\'))
+            c = *args++;
         if (n + 1 == max)
             return 0;
-        word[n++] = *args++;
+        word[n++] = c;
     }
     word[n] = '\0';
     while (*args == ' ')

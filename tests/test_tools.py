@@ -110,6 +110,7 @@ def test_grep(image):
                 ("zebra", ""),              # and no "exit code 1"
                 (r"brown\ fox", "brown fox\n"),
                 (r"fo\ ", ""),
+                (r"brown\ ", "brown fox\n"),   # the shell cuts this space
                 (r"'s\ o'", "jumps over\n"),
                 (r"a\\b", 'a\\b "q" -x\n'),
                 (r"a\b", 'a\\b "q" -x\n'),
@@ -221,8 +222,8 @@ def test_out_of_memory(image):
                 ("sort many", "sort: out of memory, too many lines"),
                 ("sort huge", "sort: out of memory, the input is too large"),
                 ("grep -c x huge", "grep: out of memory, a line is too long"),
-                ("cp huge x", "cp: huge is too large to copy")):
-            assert v.cmd(line) == message + "\nexit code 1\n"
+                ("cp huge x", "cp: huge is too large to copy (over 1 MiB)")):
+            assert v.cmd(line, 30) == message + "\nexit code 1\n"
         assert "no such file" in v.cmd("cat x")
 
 
@@ -246,6 +247,11 @@ def test_more(image):
             v.send("q")
             v.expect("octo:/> ")
             assert v.cmd("ps").count("\n") == 3, source
+
+        # Keys typed ahead of the prompt count too, one by one.
+        v.send("more lorem.txt\r \x1b[6~\rq")
+        assert "line 73 of" in (text := v.expect("octo:/> "))
+        assert "line 74 of" not in text
 
         # The console is back to normal, and Ctrl-C works as well.
         shown("more lorem.txt\r", 24)
@@ -303,9 +309,11 @@ def test_cp(image):
     data = random.Random(1).randbytes(20_000)
     with vm_with(image, data=data, larger=megabyte + b"!") as v:
         assert v.cmd("cp data copy") == "20000 bytes copied\n"
-        assert v.cmd("cp larger cut") == \
-            "cp: larger is too large to copy (1048577 bytes), " \
-            "cut is empty\nexit code 1\n"
+        # It finds out in time to leave the destination alone.
+        v.cmd("cp hello.txt keep.txt")
+        for target in ("keep.txt", "new.txt"):
+            assert v.cmd("cp larger " + target) == \
+                "cp: larger is too large to copy (over 1 MiB)\nexit code 1\n"
         assert v.cmd("cp gone x") == \
             "no such file: /gone\ncp: cannot read gone\nexit code 1\n"
         assert v.cmd("cp data bin") == \
@@ -323,7 +331,8 @@ def test_cp(image):
             f"cp: cannot read {long}\nexit code 1\n"
         v.poweroff()
         assert v.disk_file("/COPY") == v.disk_file("/DATA") == data
-        assert v.disk_file("/CUT") == b""
+        assert v.disk_file("/KEEP.TXT") == v.disk_file("/HELLO.TXT")
+        assert v.disk_file("/NEW.TXT") is None
         assert v.disk_file("/BACK.TXT") == v.disk_file("/HELLO.TXT")
         assert v.fsck()[0]
 
@@ -336,7 +345,8 @@ def test_disk_full(image):
         assert v.cmd("cp mb copy2") == ("disk full or write error\n"
                                         "cp: cannot save copy2\n"
                                         "exit code 1\n")
-        for line in ("sort mb > x", "head -n 999 mb > x"):
+        v.cmd("cp hello.txt copy3")     # takes the last cluster
+        for line in ("sort mb > x", "head -n 999 mb > x", "wc copy > x"):
             assert v.cmd(line) == \
                 "disk full or write error\nexit code 1\n", line
         # Too much for a file: the program notices before the disk does.

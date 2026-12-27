@@ -36,5 +36,5 @@ int main(const char *args)
     }
 
     printf("%u lines, %u words, %u bytes\n", lines, words, bytes);
-    return 0;
+    return close(1) < 0;        /* the kernel has said why */
 }
