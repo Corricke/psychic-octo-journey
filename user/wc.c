@@ -1,17 +1,19 @@
-#include "syscall.h"
+#include "lib.h"
 
-/* wc <file>: count lines, words, and bytes. */
+/* wc [FILE]: count lines, words, and bytes. */
 
-static char buf[512];
+static char buf[4096];
 
 int main(const char *args)
 {
-    if (!*args) {
-        puts("usage: run bin/wc.elf <file>\n");
+    char path[128];
+    const char *rest = next_word(args, path, sizeof(path));
+    if (!rest || *rest || *path == '-') {
+        fdprintf(2, "usage: wc [FILE]\n");
         return 1;
     }
 
-    int fd = open(args, O_RDONLY);
+    int fd = *path ? open(path, O_RDONLY) : 0;
     if (fd < 0)
         return 1;
 
@@ -32,13 +34,7 @@ int main(const char *args)
             }
         }
     }
-    close(fd);
 
-    put_uint(lines);
-    puts(" lines, ");
-    put_uint(words);
-    puts(" words, ");
-    put_uint(bytes);
-    puts(" bytes\n");
-    return 0;
+    printf("%u lines, %u words, %u bytes\n", lines, words, bytes);
+    return close(1) < 0;        /* the kernel has said why */
 }
