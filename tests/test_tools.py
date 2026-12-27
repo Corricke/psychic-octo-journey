@@ -1,0 +1,361 @@
+"""The programs that work on text: grep, head, sort, more, wc, cp, greet."""
+
+import os
+import random
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+from contextlib import contextmanager
+
+from octo import FAT_OFFSET, VM
+
+CTRL_C, CTRL_D = "\x03", "\x04"
+MORE = "-- more -- (space: page, Enter: line, q: quit)"
+
+
+@contextmanager
+def vm_with(image, room=None, **files):
+    """A VM with extra files in the root directory: name_ext=contents.
+    With room, the disk has only about that many bytes free."""
+    with tempfile.TemporaryDirectory(prefix="octo-files-") as tmp:
+        disk = os.path.join(tmp, "disk")
+        shutil.copyfile(image, disk)
+        for name, data in files.items():
+            path = os.path.join(tmp, "data")
+            with open(path, "wb") as f:
+                f.write(data)
+            subprocess.run(["mcopy", "-i", f"{disk}@@{FAT_OFFSET}", path,
+                            "::" + name.replace("_", ".").upper()],
+                           check=True)
+        if room is not None:
+            shrink(disk, room)
+        with VM(disk) as v:
+            yield v
+
+
+def shrink(disk, room):
+    """Make the partition end `room` bytes after the last cluster in use.
+    Filling up a disk of the normal size takes too long."""
+    with open(disk, "r+b") as f:
+        f.seek(FAT_OFFSET + 11)
+        size, per_cluster, reserved, fats, root, _, _, fat = \
+            struct.unpack("<HBHBHHBH", f.read(13))
+        f.seek(FAT_OFFSET + reserved * size)
+        table = struct.unpack(f"<{fat * size // 2}H", f.read(fat * size))
+        last = max(i for i, entry in enumerate(table) if entry)
+        sectors = reserved + fats * fat + root * 32 // size + \
+            (last - 1) * per_cluster + room // size
+        f.seek(446 + 12)        # the size in the partition table
+        f.write(struct.pack("<I", sectors))
+
+
+def lorem(numbers):
+    return "".join(f"line {i} of a file big enough to span several clusters\n"
+                   for i in numbers)
+
+
+def test_usage(image):
+    """Unknown options and extra words: a usage line on the console, even
+    with redirected output, and exit code 1."""
+    with VM(image) as v:
+        for line in ("wc a b", "wc -l", "cp", "cp a", "cp a b c", "cp -r a b",
+                     "head -n", "head -n x", "head -n -1", "head -5",
+                     "head a b", "head -n 1 a b",
+                     "sort -x", "sort -", "sort -rx", "sort a b",
+                     "more a b", "more -5",
+                     "grep", "grep -x a", "grep -i", "grep a b c",
+                     "grep -ix a"):
+            out = v.cmd(line + " > out.txt")
+            assert out.startswith("usage: " + line.split()[0]), (line, out)
+            assert out.endswith("exit code 1\n"), (line, out)
+            assert v.cmd("cat out.txt") == "", line
+        for line in ("wc gone", "head gone", "sort gone", "more gone",
+                     "grep x gone"):
+            assert v.cmd(line) == "no such file: /gone\nexit code 1\n", line
+
+
+def test_empty_input(image):
+    with vm_with(image, empty=b"") as v:
+        for source in ("{} empty", "{} < empty", "cat empty | {}"):
+            for tool in ("head", "sort", "sort -rn", "more", "grep x",
+                         "grep -v x"):
+                assert v.cmd(source.format(tool)) == "", (source, tool)
+            assert v.cmd(source.format("wc")) == "0 lines, 0 words, 0 bytes\n"
+            assert v.cmd(source.format("grep -c x")) == "0\n"
+        assert v.cmd("cp empty empty2") == "0 bytes copied\n"
+        assert v.cmd("wc empty2") == "0 lines, 0 words, 0 bytes\n"
+
+
+def test_wc(image):
+    with VM(image) as v:
+        count = "700 lines, 7700 words, 38392 bytes\n"
+        for line in ("wc lorem.txt", "wc < lorem.txt", "cat lorem.txt | wc"):
+            assert v.cmd(line) == count
+        v.send("wc\rtwo words\rx\r" + CTRL_D)
+        v.expect("2 lines, 3 words, 12 bytes")
+
+
+def test_grep(image):
+    text = (b"The quick\r\nbrown fox\r\n\r\njumps over\nthe lazy dog\n"
+            b"a\\b \"q\" -x\nno newline")
+    with vm_with(image, t_txt=text) as v:
+        for args, want in (
+                ("the", "the lazy dog\n"),
+                ("-i THE", "The quick\nthe lazy dog\n"),
+                ("-in the", "1:The quick\n5:the lazy dog\n"),
+                ("-c o", "4\n"), ("-c -v o", "3\n"),
+                ("-n newline", "7:no newline\n"),
+                ("zebra", ""),              # and no "exit code 1"
+                (r"brown\ fox", "brown fox\n"),
+                (r"fo\ ", ""),
+                (r"'s\ o'", "jumps over\n"),
+                (r"a\\b", 'a\\b "q" -x\n'),
+                (r"a\b", 'a\\b "q" -x\n'),
+                ("-- -x", 'a\\b "q" -x\n'),
+                ("-", 'a\\b "q" -x\n'),
+                ("'\"q'", 'a\\b "q" -x\n')):
+            assert v.cmd(f"grep {args} t.txt") == want, args
+            assert v.cmd(f"cat t.txt | grep {args}") == want, args
+        assert v.cmd("grep the t.txt -c") == "1\n"
+
+        # The bytes of a line are left alone.
+        v.cmd("grep fox t.txt > fox.txt")
+        assert v.cmd("wc fox.txt") == "1 lines, 2 words, 11 bytes\n"
+
+        # Quotes don't make one pattern of two words; it says what does.
+        assert r"grep two\ words" in v.cmd('grep "brown fox" t.txt')
+        assert v.cmd('cat t.txt | grep "brown fox"') == \
+            'no such file: /fox\n' \
+            'grep: if fox belongs to the pattern, type "\\ " for the ' \
+            'space before it\nexit code 1\n'
+
+
+def test_head(image):
+    with vm_with(image, short=b"one\r\ntwo") as v:
+        assert v.cmd("head lorem.txt") == lorem(range(1, 11))
+        assert v.cmd("head -n 2 lorem.txt") == lorem([1, 2])
+        assert v.cmd("head lorem.txt -n 1") == lorem([1])
+        assert v.cmd("head -n 0 lorem.txt") == ""
+        assert v.cmd("head -n 0") == ""         # doesn't even ask for input
+        v.cmd("head -n 99999999999 lorem.txt > all.txt")
+        assert v.cmd("wc all.txt") == "700 lines, 7700 words, 38392 bytes\n"
+        v.cmd("head short > copy")
+        assert v.cmd("wc copy") == "1 lines, 2 words, 8 bytes\n"
+
+        # It ends as soon as it has enough, and so does what feeds it.
+        v.send("head -n 2\rone\rtwo\r")
+        v.expect("two\r\ntwo\r\nocto:/> ")
+        assert v.cmd("cat lorem.txt | head -n 1") == lorem([1])
+        assert v.cmd("sort -r lorem.txt | grep line | head -n 1") == \
+            lorem([99])
+        assert v.cmd("ps").count("\n") == 3     # header, shell, frames
+
+
+def test_sort(image):
+    rng = random.Random(1)
+    words = ["".join(rng.choices("abAB~ \xe9", k=rng.randrange(6)))
+             for _ in range(1500)]
+    numbers = [str(rng.randrange(-99, 99)) + rng.choice([" x", " y", "", "z"])
+               for _ in range(500)] + ["x", "", "-0", "007", "7"]
+    big = [str(rng.randrange(10 ** 30)) for _ in range(20)]
+
+    def join(lines, end="\n"):
+        return "".join(line + end for line in lines).encode("latin1")
+
+    def number(line):
+        m = re.match(r"-?\d+", line)
+        return int(m[0]) if m else 0
+
+    with vm_with(image, words=join(words), numbers=join(numbers),
+                 big=join(big), crlf=join(["b", "a\tx", "a", "ab"], "\r\n"),
+                 last=b"b\na") as v:
+        v.cmd("sort words > w1")
+        v.cmd("cat words | sort -r > w2")
+        v.cmd("sort -n numbers > n1")
+        v.cmd("sort -rn < numbers > n2")
+        v.cmd("sort big -n > b1")
+        v.cmd("sort crlf > c1")
+        assert v.cmd("sort last") == "a\nb\n"
+        v.cmd("sort last > last")               # its input is read before
+        assert v.cmd("cat last") == "a\nb\n"
+        v.send("sort\rb\ra\r" + CTRL_D)
+        v.expect("a\r\nb\r\nocto:/> ")
+        v.poweroff()
+        assert v.disk_file("/W1") == join(sorted(words))
+        assert v.disk_file("/W2") == join(sorted(words, reverse=True))
+        assert v.disk_file("/N1") == join(sorted(numbers, key=number))
+        assert v.disk_file("/N2") == join(sorted(numbers, key=number,
+                                                 reverse=True))
+        assert v.disk_file("/B1") == join(sorted(big, key=int))
+        assert v.disk_file("/C1") == b"a\r\na\tx\r\nab\r\nb\r\n"
+
+
+def test_long_lines(image):
+    line = b"x" * 9000 + b"needle" + b"y" * 9000 + b"\n"
+    with vm_with(image, long=b"z\n" + line + b"a") as v:
+        v.cmd("grep needle long > g")
+        v.cmd("sort long > s")
+        v.cmd("head -n 2 long > h")
+        v.poweroff()
+        assert v.disk_file("/G") == line
+        assert v.disk_file("/S") == b"a\n" + line + b"z\n"
+        assert v.disk_file("/H") == b"z\n" + line
+
+
+def test_large_input(image):
+    with vm_with(image, line=b"x" * 300_000 + b"needle\r\nz",
+                 same=b"same\n" * 60_000) as v:
+        for tool in ("grep needle", "head -n 1", "sort -r | grep x"):
+            assert v.cmd(f"cat line | {tool} | wc") == \
+                "1 lines, 1 words, 300008 bytes\n"
+        assert v.cmd("sort same | wc") == \
+            "60000 lines, 60000 words, 300000 bytes\n"
+
+
+def test_out_of_memory(image):
+    with vm_with(image, many=b"\n" * 500_000,
+                 huge=b"x" * 4_200_000) as v:
+        for line, message in (
+                ("sort many", "sort: out of memory, too many lines"),
+                ("sort huge", "sort: out of memory, the input is too large"),
+                ("grep -c x huge", "grep: out of memory, a line is too long"),
+                ("cp huge x", "cp: huge is too large to copy")):
+            assert v.cmd(line) == message + "\nexit code 1\n"
+        assert "no such file" in v.cmd("cat x")
+
+
+def test_more(image):
+    with VM(image) as v:
+        def shown(keys, last):
+            """Press keys; wait for the prompt after line `last`."""
+            v.send(keys)
+            text = v.expect(MORE)
+            assert f"line {last} of" in text, (keys, text)
+            assert f"line {last + 1} of" not in text, (keys, text)
+
+        for source in ("more lorem.txt", "more < lorem.txt",
+                       "cat lorem.txt | more", "grep line lorem.txt | more"):
+            shown(source + "\r", 24)
+            shown(" ", 48)
+            shown("\r", 49)
+            shown("?\x1b[A\x1b[B", 50)          # only the last one counts
+            shown("\x1b[6~", 74)
+            shown("\x1b ", 98)
+            v.send("q")
+            v.expect("octo:/> ")
+            assert v.cmd("ps").count("\n") == 3, source
+
+        # The console is back to normal, and Ctrl-C works as well.
+        shown("more lorem.txt\r", 24)
+        v.send(CTRL_C)
+        v.expect("octo:/> ")
+        v.send("greet\rBob\x7f\x7fen\r")
+        v.expect("Hello, Ben! Greetings from user space.\r\nocto:/> ")
+
+        # It ends by itself, without asking when there is nothing left.
+        assert v.cmd("head -n 24 lorem.txt | more") == lorem(range(1, 25))
+        shown("head -n 25 lorem.txt | more\r", 24)
+        v.send(" ")
+        assert "line 25 of" in v.expect("octo:/> ")
+
+        # Nothing to page through when it doesn't go to the screen.
+        assert v.cmd("more lorem.txt | wc") == \
+            "700 lines, 7700 words, 38392 bytes\n"
+        assert v.cmd("more lorem.txt > copy.txt") == ""
+        assert v.cmd("wc copy.txt") == "700 lines, 7700 words, 38392 bytes\n"
+
+
+def test_more_on_the_screen(image):
+    text = (b"top\n" + b"w" * 170 + b"\r\n" +       # 3 rows
+            b"\ttab\x1b[2J\n" + b"\n" * 18 + b"last\nnext\n")
+    with vm_with(image, t=text) as v:
+        v.send("more t\r")
+        v.expect(MORE)
+        screen = v.screen()
+        assert screen[0] == "top"
+        assert screen[1:4] == ["w" * 80, "w" * 80, "w" * 10]
+        assert screen[4] == "        tab^[[2J"
+        assert screen[23] == "last"
+        assert screen[24] == MORE
+        v.keys("down")
+        v.expect("octo:/> ")
+        assert v.screen()[22:] == ["last", "next", "octo:/>"]
+
+
+def test_more_in_the_background(image):
+    with VM(image) as v:
+        v.send("more lorem.txt &\r")
+        v.expect(MORE)
+        assert v.cmd("echo mine") == "mine\n"   # it doesn't take the keys
+        v.send("fg\r")
+        v.expect("\n")
+        v.send(" \r")                       # only the first one needs Enter
+        assert "line 48 of" in v.expect(MORE)
+        v.send("q")
+        v.expect("octo:/> ")
+        assert v.cmd("ps").count("\n") == 3
+
+
+def test_cp(image):
+    megabyte = bytes(range(256)) * 4096
+    data = random.Random(1).randbytes(20_000)
+    with vm_with(image, data=data, larger=megabyte + b"!") as v:
+        assert v.cmd("cp data copy") == "20000 bytes copied\n"
+        assert v.cmd("cp larger cut") == \
+            "cp: larger is too large to copy (1048577 bytes), " \
+            "cut is empty\nexit code 1\n"
+        assert v.cmd("cp gone x") == \
+            "no such file: /gone\ncp: cannot read gone\nexit code 1\n"
+        assert v.cmd("cp data bin") == \
+            "/bin is a directory\ncp: cannot write bin\nexit code 1\n"
+        assert v.cmd("cp data data") == "20000 bytes copied\n"
+
+        # Paths that used to be cut at 63 characters.
+        v.cmd("mkdir directry")
+        deep = "directry/../" * 5 + "directry/file.txt"
+        assert len(deep) > 63
+        assert v.cmd(f"cp hello.txt {deep}") == "34 bytes copied\n"
+        assert v.cmd(f"cp {deep} back.txt") == "34 bytes copied\n"
+        long = "a" * 110
+        assert v.cmd(f"cp {long} b") == \
+            f"cp: cannot read {long}\nexit code 1\n"
+        v.poweroff()
+        assert v.disk_file("/COPY") == v.disk_file("/DATA") == data
+        assert v.disk_file("/CUT") == b""
+        assert v.disk_file("/BACK.TXT") == v.disk_file("/HELLO.TXT")
+        assert v.fsck()[0]
+
+
+def test_disk_full(image):
+    megabyte = b"0123456789abcde\n" * 65536
+    with vm_with(image, room=5000, mb=megabyte) as v:
+        assert v.cmd("cp hello.txt copy") == "34 bytes copied\n"
+        # As much as a file can hold, but not this disk.
+        assert v.cmd("cp mb copy2") == ("disk full or write error\n"
+                                        "cp: cannot save copy2\n"
+                                        "exit code 1\n")
+        for line in ("sort mb > x", "head -n 999 mb > x"):
+            assert v.cmd(line) == \
+                "disk full or write error\nexit code 1\n", line
+        # Too much for a file: the program notices before the disk does.
+        assert v.cmd("grep -n 0 mb > x") == \
+            "grep: write error\ndisk full or write error\nexit code 1\n"
+        v.poweroff()
+        assert v.disk_file("/COPY") == v.disk_file("/HELLO.TXT")
+        assert v.disk_file("/COPY2") is None
+        assert v.disk_file("/X") is None
+        assert v.fsck()[0]
+
+
+def test_greet(image):
+    with vm_with(image, names=b"Ann\r\nBob\r\n") as v:
+        v.send("greet\rBob\x7f\x7f\x7fAda\r")
+        v.expect("Hello, Ada! Greetings from user space.")
+        v.send("greet\r\r")
+        v.expect("Hello, mystery guest!")
+        v.send("greet\r" + CTRL_D)
+        v.expect("name? \r\nNo name? Goodbye, then.\r\nocto:/> ")
+        assert "Hello, Ann!" in v.cmd("greet < names")
+        assert "Hello, hi!" in v.cmd("echo hi | greet")

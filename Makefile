@@ -28,7 +28,7 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o $(C_OBJS)
 
 # Every program links crt0 (startup) and lib (malloc, printf, strings).
 USER_RT    := $(BUILD)/user/crt0.o $(BUILD)/user/lib.o
-USER_PROGS := hello ticker greet cp wc
+USER_PROGS := hello ticker greet cp wc grep head sort more
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
 
 # Programs that misbehave on purpose; only the test image gets them.

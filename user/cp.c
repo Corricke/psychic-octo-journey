@@ -1,55 +1,64 @@
-#include "syscall.h"
+#include "lib.h"
 
-/* cp <src> <dst>: copy a file through the read/write syscalls. */
+/* cp SRC DST: copy a file. */
 
-static char buf[512];
+#define CHUNK 16384             /* how much memory to ask for at a time */
 
 int main(const char *args)
 {
-    /* Split "src dst" in place-ish: find the space. */
-    static char src[64];
-    int i = 0;
-    while (args[i] && args[i] != ' ' && i < 63) {
-        src[i] = args[i];
-        i++;
-    }
-    src[i] = '\0';
-    while (args[i] == ' ')
-        i++;
-    const char *dst = args + i;
-
-    if (!src[0] || !*dst) {
-        puts("usage: run bin/cp.elf <src> <dst>\n");
+    char src[128], dst[128];    /* an argument string is never longer */
+    const char *rest = next_word(args, src, sizeof(src));
+    if (rest)
+        rest = next_word(rest, dst, sizeof(dst));
+    if (!rest || *rest || !*dst || *src == '-' || *dst == '-') {
+        fdprintf(2, "usage: cp SRC DST\n");
         return 1;
     }
 
     int in = open(src, O_RDONLY);
-    if (in < 0)
-        return 1;
-    int out = open(dst, O_WRONLY);
-    if (out < 0) {
-        close(in);
-        puts("cannot open destination\n");
+    if (in < 0) {
+        fdprintf(2, "cp: cannot read %s\n", src);
         return 1;
     }
 
-    unsigned total = 0;
+    /*
+     * Read everything, then write it with one call that either takes it
+     * or fails: whatever has been written is saved in the end, and half a
+     * copy is worse than none. The data is all there is on the heap
+     * (malloc is not used), so each sbrk continues it in place.
+     */
+    char *data = sbrk(0);
+    unsigned size = 0, total = 0;
     int n;
-    while ((n = read(in, buf, sizeof(buf))) > 0) {
-        if (write(out, buf, n) != n) {
-            puts("write error\n");
-            close(in);
-            close(out);
-            return 1;
+    do {
+        if (total == size) {
+            if (sbrk(CHUNK) == (void *)-1) {
+                fdprintf(2, "cp: %s is too large to copy\n", src);
+                return 1;
+            }
+            size += CHUNK;
         }
-        total += (unsigned)n;
-    }
-    close(in);
-    if (close(out) < 0) {
-        puts("write error on close\n");
+        n = read(in, data + total, (int)(size - total));
+        if (n > 0)
+            total += (unsigned)n;
+    } while (n > 0);
+    close(in);                  /* frees the kernel's copy */
+
+    int out = open(dst, O_WRONLY);
+    if (out < 0) {
+        fdprintf(2, "cp: cannot write %s\n", dst);
         return 1;
     }
-    put_uint(total);
-    puts(" bytes copied\n");
+    int failed = write(out, data, (int)total) != (int)total;
+    if (failed)
+        fdprintf(2, "cp: %s is too large to copy (%u bytes), %s is empty\n",
+                 src, total, dst);
+    if (close(out) < 0) {       /* only this writes to the disk */
+        fdprintf(2, "cp: cannot save %s\n", dst);
+        failed = 1;
+    }
+    if (failed)
+        return 1;
+    printf("%u bytes copied\n", total);
     return 0;
 }

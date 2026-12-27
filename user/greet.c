@@ -1,32 +1,25 @@
-#include "syscall.h"
+#include "lib.h"
 
-/* Reads a line of input through the getc syscall and greets back. */
+/* Reads a line of input and greets back. */
 
 int main(const char *args)
 {
-    char name[64];
-    int n = 0;
-
     (void)args;
 
+    /* On the console, reading a line includes echo and backspace. */
+    struct reader in;
+    reader_init(&in, 0);
     puts("What is your name? ");
-    for (;;) {
-        int c = getc();
-        if (c < 0 || c == '\r' || c == '\n')
-            break;
-        if ((c == '\b' || c == 0x7F) && n > 0) {
-            n--;
-            puts("\b \b");
-            continue;
-        }
-        if (c >= ' ' && c <= '~' && n < 63) {
-            name[n++] = (char)c;
-            putc((char)c);
-        }
+    char *name = read_line(&in);
+    if (!name) {
+        puts("\nNo name? Goodbye, then.\n");
+        return 0;
     }
-    name[n] = '\0';
-    puts("\nHello, ");
-    puts(n ? name : "mystery guest");
-    puts("! Greetings from user space.\n");
+
+    size_t len = strlen(name);
+    if (len && name[len - 1] == '\r')
+        name[len - 1] = '\0';
+    printf("Hello, %s! Greetings from user space.\n",
+           *name ? name : "mystery guest");
     return 0;
 }
