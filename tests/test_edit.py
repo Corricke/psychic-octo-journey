@@ -210,13 +210,16 @@ def test_ps2_keyboard(image):
 
 def test_keys_cut_in_pieces(image):
     """A read may end in the middle of an escape sequence."""
+    def slowly(keys):
+        for byte in keys:
+            v.send(byte)
+            time.sleep(0.01)
+
     with VM(image) as v:
         e = Editor(v, "lorem.txt")
         e.type(DOWN * 9, END)
         e.at(10, 54)
-        for byte in UP + DOWN + CUT + DELETE + PGDN:
-            v.send(byte)
-            time.sleep(0.01)
+        slowly(UP + DOWN + CUT + DELETE + PGDN)
         e.at(32, 1)
         e.type(PGUP)
         assert e.at(10, 1)[9].startswith("ine 11 ")
@@ -225,7 +228,29 @@ def test_keys_cut_in_pieces(image):
         time.sleep(0.2)
         e.type("[Hl")
         assert e.at(10, 4)[9].startswith("[Hline 11 ")
+        # A question is not cancelled by the first byte of another key, and
+        # the rest of that key does nothing to the text.
+        e.type(FIND, "line")
+        e.says("Find: line")
+        slowly(LEFT + DELETE + "\x1b[15~" + " 20\r")
+        assert e.at(19, 1)[18].startswith("line 20 ")
+        e.type(QUIT)
+        e.says("Save the changes")
+        slowly(DELETE + "x" + ESC)
+        e.at(19, 1)
+        slowly("x" + UP)                        # Esc did not swallow these
+        assert e.at(18, 2)[18].startswith("xline 20 ")
         e.quit("n")
+
+
+def test_unknown_keys_type_nothing(image):
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        # F1 and F5 of a terminal, Ctrl-Right, Ctrl-Delete, Ctrl-B, NUL
+        e.type("a\x1bOP\x1b[15~\x1b[1;5C\x1b[3;5~\x02\x00b")
+        assert e.at(1, 3)[0] == "ab"
+        e.type("\x1bOH", "c")                   # some send Home like this
+        assert e.at(1, 2)[0] == "cab"
 
 
 def test_moving_and_scrolling(image):
@@ -359,7 +384,7 @@ def test_find(image):
         e = Editor(v, "lorem.txt")
         e.type(FIND)
         e.says("Find:")
-        e.type("LINE 60x", BACKSPACE, " \r")    # any case
+        e.type("LI\x00NE 60x", BACKSPACE, " \r")    # any case, no NUL
         assert e.at(60, 1)[11].startswith("line 60 ")   # in the middle
         e.type(FIND, "x\x15line 30\r", NEXT)
         e.at(301, 1)
@@ -395,15 +420,35 @@ def test_cut_and_paste(image):
         assert v.cmd("cat c.txt") == "a\nb\nc\nd\nb\nc\nc\n"
 
 
+def test_moving_the_last_line(image):
+    """A last line without a newline stays a line when it is moved up, and
+    does not get a newline from being cut and put back."""
+    files = {"lf.txt": b"a\nb\nc", "crlf.txt": b"a\r\nb\r\nc"}
+    with disk_with(image, files) as img, VM(img) as v:
+        for name in files:
+            e = Editor(v, name)
+            e.type(PGDN, CUT, PASTE)
+            assert e.at(3, 2)[:4] == ["a", "b", "c", ""]
+            e.type(CUT, UP, PASTE)
+            assert e.at(3, 1)[:4] == ["a", "c", "b", ""]
+            e.save()
+            e.type(PGDN, PASTE)                 # nothing follows
+            assert e.at(4, 2)[:5] == ["a", "c", "b", "c", ""]
+            e.quit("n")
+        v.poweroff()
+        assert v.disk_file("/LF.TXT") == b"a\nc\nb\n"
+        assert v.disk_file("/CRLF.TXT") == b"a\r\nc\r\nb\r\n"
+
+
 def test_failed_saves_keep_the_text(image):
     # The kernel can't even read a file larger than its memory.
     files = {"room.bin": bytes(8192), "huge.bin": b"huge" * (9 << 18),
              "big.txt": b"x\n" * (1 << 19)}
     with disk_with(image, files) as img, VM(img) as v:
         v.cmd("rm room.bin")        # finding room behind huge.bin is slow
-        e = Editor(v, "nodir/x.txt")
+        e = Editor(v, "nodir/" * 7 + "x.txt")
         e.type("precious", SAVE)
-        s = e.says("NOT SAVED")
+        s = e.says("NOT SAVED: can't write that file ")
         assert s[0] == "precious" and "[modified]" in s[STATUS]
         assert s[HELP].startswith(" ^S Save")
         e.same_on_serial()
@@ -438,6 +483,23 @@ def test_failed_saves_keep_the_text(image):
         assert v.disk_file("/HUGE.BIN") == files["huge.bin"]
 
 
+def test_out_of_memory_while_saving(image):
+    """The kernel may have destroyed the old contents by the time it fails,
+    so even unchanged text must not be left without a question."""
+    files = {"hold.bin": bytes(7 << 20), "t.txt": b"x\n" * (850 << 9)}
+    with disk_with(image, files) as img, VM(img) as v:
+        # A program that never reads its input keeps it in the kernel's 8
+        # MiB. What is left can load the text, but not collect a new file.
+        v.cmd("test/spin.elf < hold.bin &", 30)
+        e = Editor(v, "t.txt")
+        e.type(SAVE)
+        s = e.says("NOT SAVED", 30)
+        assert "[modified]" in s[STATUS]
+        e.type(QUIT)
+        e.says("Save the changes")
+        e.quit("n")
+
+
 def test_disk_full(image):
     room = int(re.sub(r"\D", "", re.search(
         r"(.*) bytes free", subprocess.run(
@@ -446,8 +508,10 @@ def test_disk_full(image):
     with disk_with(image, {"fill.bin": bytes(room)}) as img, VM(img) as v:
         e = Editor(v, "new.txt")
         e.type("precious", SAVE)
-        s = e.says("NOT SAVED: disk", 30)      # it looks everywhere first
-        assert s[0] == "precious" and "[modified]" in s[STATUS]
+        time.sleep(0.01)
+        e.type("!")                 # typed ahead, must not hide the message
+        s = e.wait(lambda s: s[0] == "precious!", 30)
+        assert "[modified]  NOT SAVED: disk" in s[STATUS], s[STATUS]
         e.same_on_serial()
         e.quit("n")
         v.poweroff()
@@ -490,6 +554,26 @@ def test_redirected(image):
         out = v.cmd("edit x.txt < keys.txt > out.txt")
         assert "end of input, changes to x.txt not saved" in out
         assert v.cmd("wc out.txt") == "0 lines, 0 words, 0 bytes\n"
+
+    # Commands work too, and a question that nobody answers changes nothing.
+    files = {"save.key": b"typed\x13", "quit.key": b"more\x11\x1b"}
+    with disk_with(image, files) as img, VM(img) as v:
+        assert "not saved" not in v.cmd("edit x.txt < save.key")
+        assert "changes to x.txt not saved" in v.cmd("edit x.txt < quit.key")
+        assert v.cmd("cat x.txt") == "typed"
+
+
+def test_killed(image):
+    """Ctrl-\\ always works, and leaves a normal console."""
+    with VM(image) as v:
+        for question in "", QUIT:
+            e = Editor(v, "hello.txt")
+            v.mark = len(v.out)
+            e.type("x", question, "\x1c")
+            v.expect("octo:/> ")
+            assert v.cmd("echo it\x7fs") == "is\n"
+            v.cmd("clear")          # don't take what is left for a new one
+        assert v.cmd("cat hello.txt") == "Hello from the OctoOS filesystem!\n"
 
 
 def test_little_output_per_key(image):
@@ -542,8 +626,11 @@ def model_keys(rng, text, count):
                 text = text[:start] + text[end + 1:]
                 cur = start
         elif key == PASTE:
-            text = text[:cur] + kill + text[cur:]
-            cur += len(kill)
+            line = kill
+            if kill and cur < len(text) and not kill.endswith(b"\n"):
+                line += b"\n"
+            text = text[:cur] + line + text[cur:]
+            cur += len(line)
         else:
             if key == "char":
                 key = chr(rng.randrange(32, 127))

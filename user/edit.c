@@ -85,8 +85,10 @@ static int reserve(int n)
         return 0;
     int want = size + n + GROW, tail = size - gap;
     char *bigger = realloc(buf, (size_t)want);
-    if (!bigger)
+    if (!bigger) {
+        say("Out of memory, nothing changed");
         return -1;
+    }
     memmove(bigger + want - tail, bigger + cap - tail, (size_t)tail);
     buf = bigger;
     cap = want;
@@ -184,12 +186,10 @@ static void touch(void)
     modified = 1;
 }
 
-static int insert(const char *s, int n)
+static void insert(const char *s, int n)
 {
-    if (reserve(n) < 0) {
-        say("Out of memory, nothing changed");
-        return -1;
-    }
+    if (reserve(n) < 0)
+        return;
     touch();
     memcpy(buf + gap, s, (size_t)n);
     gap += n;
@@ -197,7 +197,6 @@ static int insert(const char *s, int n)
     go_to(cur + n);
     if (is_crlf(cur - 1))       /* a stray CR got an LF behind it */
         go_to(cur - 1);
-    return 0;
 }
 
 static void erase(int n)
@@ -273,6 +272,18 @@ static void cut_line(int more)  /* more: add to the lines already cut */
     cut_len = old + n;
     go_to(line);
     erase(n);
+}
+
+/* The last line of a file may have been cut without a newline. It needs
+ * one when it is put in front of other text. */
+static void paste(void)
+{
+    int more = cur < size;
+    if (cut_len == 0 || reserve(cut_len + 2) < 0)
+        return;
+    insert(cut, cut_len);
+    if (more && cut[cut_len - 1] != '\n')
+        split_line();
 }
 
 /* ---- the screen --------------------------------------------------------- */
@@ -406,7 +417,7 @@ static int compose_status(int col)
 
     add_num(add(add_num(add(where, "Line "), line_no + 1), "  Col "), col + 1);
     int right = COLS - 1 - (int)strlen(where);
-    int room = right - 14 - (int)strlen(message);
+    int room = right - 15 - (int)strlen(message);
     int c = put_tail(1, name, room < 12 ? 12 : room);
     if (modified)
         c = put(c, " [modified]");
@@ -509,8 +520,12 @@ static void refresh(void)
 enum {
     KEY_UP = 256, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END,
     KEY_DELETE, KEY_PGUP, KEY_PGDN, KEY_ESC,
+    KEY_OTHER,                  /* one that we have no use for */
     KEY_NONE,                   /* no more input */
 };
+
+static int unread = -1;         /* a key for get_key to return once more */
+static int late;                /* the last key was first taken for Esc */
 
 /* One key, after bringing the screen up to date if we have to wait. */
 static int get_key(void)
@@ -519,6 +534,12 @@ static int get_key(void)
     static int in_len, in_pos;
     static int esc, param;      /* esc: 1 after ESC, 2 inside ESC [ ... */
 
+    if (unread >= 0) {
+        int key = unread;
+        unread = -1;
+        return key;
+    }
+    late = 0;
     for (;;) {
         if (in_pos == in_len) {
             refresh();
@@ -529,28 +550,32 @@ static int get_key(void)
                 in_len = 0;
                 return KEY_NONE;
             }
-            message[0] = '\0';
             /* A sequence may be cut in two by read(), but its bytes come
-             * at once: after a pause, the ESC was the Esc key. */
-            if (ticks() - before > 10)
+             * at once: after a pause, the ESC was the Esc key. And a key
+             * without a pause was typed before the message could be read,
+             * maybe during a long save that failed. */
+            if (ticks() - before > 10) {
                 esc = 0;
+                message[0] = '\0';
+            }
         }
 
         int c = in[in_pos++];
         if (c == 27) {
             esc = 1;
             /* Probably the Esc key. If it is an arrow key after all, the
-             * rest is still recognized, and this did no harm. */
+             * rest is still recognized, and comes back as a late key. */
             if (in_pos == in_len)
                 return KEY_ESC;
         } else if (esc == 1) {
             esc = 0;
-            if (c != '[') {
+            if (c != '[' && c != 'O') {     /* terminals send ESC O for F1 */
                 in_pos--;
                 return KEY_ESC;
             }
             esc = 2;
             param = 0;
+            late = in_pos == 1;
         } else if (esc == 2) {
             if (c >= '0' && c <= '9' && param < 100)
                 param = param * 10 + c - '0';
@@ -573,10 +598,16 @@ static int get_key(void)
                 case 6: return KEY_PGDN;
                 }
             }
+            return KEY_OTHER;
         } else {
             return c;
         }
     }
+}
+
+static int lower(int c)
+{
+    return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
 }
 
 static int is_text(int key)
@@ -584,14 +615,32 @@ static int is_text(int key)
     return key == '\t' || (key >= ' ' && key < 256 && key != 0x7F);
 }
 
+/* One key for a question on the status line, KEY_ESC to cancel it. The
+ * question goes away at once for Esc, but is back if that was only the
+ * beginning of another key. */
+static int get_reply(const char *question, const char *typed)
+{
+    int key;
+    do {
+        prompt = question;
+        answer = typed;
+        key = get_key();
+        prompt = answer = 0;
+        if (key != KEY_ESC)
+            return key == CTRL('c') || key == KEY_NONE ? KEY_ESC : key;
+        key = get_key();
+    } while (late);
+    unread = key;
+    return KEY_ESC;
+}
+
 /* Ask for a line of text, editing what is in s. Returns 0 if cancelled. */
 static int ask(const char *question, char *s, int max)
 {
     int len = (int)strlen(s), key;
-    prompt = question;
-    answer = s;
-    do {
-        key = get_key();
+    while ((key = get_reply(question, s)) != KEY_ESC) {
+        if (key == '\r' || key == '\n')
+            return 1;
         if ((key == '\b' || key == 0x7F) && len > 0)
             len--;
         else if (key == CTRL('u'))
@@ -599,25 +648,18 @@ static int ask(const char *question, char *s, int max)
         else if (is_text(key) && len < max - 1)
             s[len++] = (char)key;
         s[len] = '\0';
-    } while (key != '\r' && key != '\n' && key != KEY_ESC &&
-             key != CTRL('c') && key != KEY_NONE);
-    prompt = answer = 0;
-    return key == '\r' || key == '\n';
+    }
+    return 0;
 }
 
-/* Returns 'y' or 'n', or 0 if cancelled. */
+/* Returns 'y' or 'n', or KEY_ESC if cancelled. */
 static int ask_yes_no(const char *question)
 {
     int key;
-    prompt = question;
-    do {
-        key = get_key();
-        if (key == 'Y' || key == 'N')
-            key += 'y' - 'Y';
-    } while (key != 'y' && key != 'n' && key != KEY_ESC &&
-             key != CTRL('c') && key != KEY_NONE);
-    prompt = 0;
-    return key == 'y' || key == 'n' ? key : 0;
+    do
+        key = lower(get_reply(question, 0));
+    while (key != 'y' && key != 'n' && key != KEY_ESC);
+    return key;
 }
 
 /* ---- commands ----------------------------------------------------------- */
@@ -655,18 +697,14 @@ static int write_file(const char *path, int mode)
         say("NOT SAVED: can't write that file");
         return -1;
     }
-    int rest = size - gap;
-    int ok = write(fd, buf, gap) == gap &&
-             write(fd, buf + cap - rest, rest) == rest;
-    if (close(fd) < 0) {
-        say("NOT SAVED: disk or directory full");
-        return -1;
-    }
-    if (!ok) {
-        say("NOT SAVED COMPLETELY: out of memory");
-        return -1;
-    }
-    return 0;
+    move_gap(size);             /* one write needs the least memory there */
+    int written = write(fd, buf, size), closed = close(fd);
+    if (written == size && closed == 0)
+        return 0;
+    say(written < size ? "NOT SAVED: out of memory"
+                       : "NOT SAVED: disk or directory full");
+    modified = 1;               /* what the file held before may be gone */
+    return -1;
 }
 
 /* The kernel reports trouble right on the console. Let it do that at the
@@ -695,11 +733,12 @@ static int save(const char *path)
         int fd = open(path, O_RDONLY);
         if (fd >= 0) {
             close(fd);
-            if (ask_yes_no("That file already exists. Overwrite it? (y/n) ")
-                != 'y') {
+            int key = ask_yes_no("That file already exists. "
+                                 "Overwrite it? (y/n) ");
+            if (key == 'n')
                 say("Not saved");
+            if (key != 'y')
                 return -1;
-            }
             get_ready_to_save();
         } else {
             /* Probably there is no such file, but it could also be too
@@ -739,11 +778,6 @@ static int quit(void)
 }
 
 static char pattern[60];
-
-static int lower(int c)
-{
-    return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
-}
 
 static int matches(int pos)
 {
@@ -832,10 +866,7 @@ static int edit(void)
         case CTRL('k'):
             cut_line(last == CTRL('k'));
             break;
-        case CTRL('u'):
-            if (cut_len)
-                insert(cut, cut_len);
-            break;
+        case CTRL('u'): paste(); break;
         case CTRL('s'): save(name); break;
         case CTRL('o'): save_as(); break;
         case CTRL('f'): find(); break;
