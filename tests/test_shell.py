@@ -246,11 +246,14 @@ def test_several_holes_in_the_input(image):
         v.expect("ticker done", 20)
         v.expect("[tick]")
         v.send("".join(lines[400:]))
-        v.expect("some input was lost: not run", 20)
-        time.sleep(0.5)
-        v.send("\r")                        # ends the line of the second one
-        v.expect("some input was lost: not run")
+        size = 0
+        while size != len(v.out):           # until all of it has been dealt with
+            size = len(v.out)
+            time.sleep(1)
+        v.send("\r")                        # ends the line of the last one
+        v.wait_for(lambda: v.out.endswith(b"octo:/> "))
         assert v.cmd("echo fine") == "fine\n"
+        assert v.out.count(b"some input was lost: not run") >= 2
         ran = [line for line in v.tail(100000).splitlines()
                if line.startswith("number")]
         assert len(ran) > 300
