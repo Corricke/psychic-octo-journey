@@ -4,7 +4,6 @@
 /* fetch URL [FILE]: get something from a web server and print it, or save
  * it in a file. */
 
-#define SECOND    100           /* in ticks */
 #define PATIENCE  (30 * SECOND) /* without a single byte */
 #define LIMIT     (1024 * 1024) /* the kernel saves no larger file */
 #define CHUNK     65536         /* how much memory to ask for at a time */
@@ -54,11 +53,6 @@ static char *clean(char *s)
 }
 
 /* ---- addresses --------------------------------------------------------- */
-
-static char lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
 
 /* If s begins with this, in any case, what follows it, else 0. */
 static const char *after(const char *s, const char *start)
@@ -282,7 +276,8 @@ static void copy_chunks(void)
 static void ask(void)
 {
     static char request[PATH_LEN + 512];
-    char port[8] = "", *p = request;
+    char digits[8], *p = request;
+    const char *port = "";
     unsigned ip;
     int rc = net_lookup(url.host, &ip);
     if (rc == 0)
@@ -291,14 +286,9 @@ static void ask(void)
         fail(url.host, net_error(rc));
 
     if (url.port != 80) {
-        char digits[8];
-        int n = 0, i = 1;
-        for (unsigned v = url.port; v; v /= 10)
-            digits[n++] = (char)('0' + v % 10);
-        port[0] = ':';
-        while (n)
-            port[i++] = digits[--n];
-        port[i] = '\0';
+        char *s = uint_text(digits + sizeof(digits), url.port, 10);
+        *--s = ':';
+        port = s;
     }
     const char *const parts[] = {
         "GET ", url.path, " HTTP/1.1\r\nHost: ", url.host, port,

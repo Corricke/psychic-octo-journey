@@ -103,25 +103,4 @@ static inline int list_dir(const char *path, unsigned *pos,
     return _sys(29, (int)path, (int)pos, (int)e);
 }
 
-/* Small conveniences for demo programs. */
-static inline int str_len(const char *s)
-{
-    int n = 0;
-    while (s[n])
-        n++;
-    return n;
-}
-
-static inline void put_uint(unsigned v)
-{
-    char tmp[12];
-    int i = 0;
-    do {
-        tmp[i++] = (char)('0' + v % 10);
-        v /= 10;
-    } while (v);
-    while (i--)
-        putc(tmp[i]);
-}
-
 #endif

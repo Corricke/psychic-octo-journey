@@ -77,11 +77,6 @@ static unsigned get16(const unsigned char *p)
     return (unsigned)p[0] << 8 | p[1];
 }
 
-static char lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
-
 /* Write a name as DNS does, each part with its length before it. Returns
  * how long that is, 0 if it is no name. */
 static int put_name(unsigned char *p, const char *name)

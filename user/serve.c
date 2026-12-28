@@ -5,7 +5,6 @@
  * can't change any. It takes care of a few clients at the same time, so
  * that one that is slow or says nothing doesn't keep the others waiting. */
 
-#define SECOND     100          /* in ticks */
 #define CLIENTS    5            /* two descriptors each; there are 16 */
 #define PIECE      4096         /* CAN_WRITE promises room for that much */
 #define PATH_LEN   (255 * 3 + 1)        /* 255 characters, as the kernel */
@@ -40,12 +39,8 @@ static void add(const char *s)
 
 static void add_number(unsigned n)
 {
-    char digits[12], *p = digits + sizeof(digits);
-    *--p = '\0';
-    do
-        *--p = (char)('0' + n % 10);
-    while (n /= 10);
-    add(p);
+    char digits[12];
+    add(uint_text(digits + sizeof(digits), n, 10));
 }
 
 /* Text in a page: < and the like mean something there. */
@@ -73,11 +68,6 @@ static void add_path(const char *s)
         }
         add(c);
     }
-}
-
-static char lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
 }
 
 static int same(const char *a, const char *b)
