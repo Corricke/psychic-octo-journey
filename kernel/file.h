@@ -5,9 +5,9 @@
 
 /*
  * Open files: the console, a FAT file, one end of a pipe, or something on
- * the network. They are
- * reference counted, because a pipeline shares them between the shell and
- * several processes; each process holds its own table of them (task.h).
+ * the network. They are reference counted, because a pipeline shares them
+ * between the shell and several processes; each process holds its own table
+ * of them (task.h).
  *
  * A FAT file is read into memory when opened. Writes collect in memory
  * and reach the disk when the last reference is closed; appended data is

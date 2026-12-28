@@ -177,10 +177,11 @@ static void arp_input(const uint8_t *p, uint32_t len)
         return;
     }
     uint32_t op = get16(p + 6), from = get32(p + 14), to = get32(p + 24);
-    if (!net.ip || to != net.ip || !from || from == net.ip || (p[8] & 1))
+    if (!net.ip || to != net.ip || from == net.ip || (p[8] & 1))
         return;
 
-    struct neighbour *n = find_neighbour(from);
+    /* Somebody without an address may ask if ours is still free. */
+    struct neighbour *n = from ? find_neighbour(from) : 0;
     if (n && n->tries) {
         memcpy(n->mac, p + 8, 6);
         n->known = 1;

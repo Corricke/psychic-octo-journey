@@ -264,6 +264,11 @@ def test_arp(image):
         assert f[:6] == PEER_MAC and f[28:32] == ip(p.GUEST)
         assert len(p.frames) == n + 1
 
+        # Somebody without an address asks if ours is free. It isn't.
+        p.send(p.arp_reply("0.0.0.0", op=1))
+        f = p.wait(lambda f: f[12:14] == b"\x08\x06" and f, start=n + 1)
+        assert f[21] == 2 and f[28:32] == ip(p.GUEST)
+
 
 def test_answers_while_programs_compute(image):
     with machine(image) as (p, v):
