@@ -19,7 +19,7 @@
 
 int fat_mount(void);            /* 0 on success */
 
-struct fat_entry {
+struct fat_entry {              /* also in user/syscall.h: struct dir_entry */
     char name[256];
     int is_dir;
     uint32_t size;

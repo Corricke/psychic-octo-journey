@@ -19,7 +19,8 @@ enum { BLACK, RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN, WHITE, BRIGHT };
 #define ON(back) ((back) << 4)          /* BRIGHT + RED + ON(WHITE) */
 
 void draw_clear(void);
-/* These return the column after what they have drawn. */
+/* These return the column after what they have drawn. The text is ASCII, a
+ * byte for each column. Nobody checks that it fits into ROWS and COLS. */
 int draw(int row, int col, int color, const char *text);
 int draw_number(int row, int col, int color, unsigned v);
 /* The top row, and the bottom one. The score is kept for the high scores. */
