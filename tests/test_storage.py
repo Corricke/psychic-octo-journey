@@ -770,6 +770,7 @@ def test_a_directory_that_could_not_grow(image):
                 end = before[i:i + 2] == b"\xff\xff"
                 f.write(b"\xff\xff" if end else linked[i:i + 2])
         v.monitor(f'qemu-io ide0-hd0 "write -s {v.dir}/sector {fat} 512"')
+        v.expect("ops/sec)\n")          # its report goes to our console
         assert v.cmd("mv new.txt d") == ""
         v.poweroff()
         assert v.disk_file("/D/NEW.TXT") == b"text\n"
@@ -782,7 +783,7 @@ def test_a_drive_stuck_in_a_command(image):
         for port, value in ((0x1F6, 0xE0), (0x1F2, 1), (0x1F3, 0),
                             (0x1F4, 0), (0x1F5, 0), (0x1F7, 0x20)):
             v.monitor(f"o /b {port:#x} {value:#x}")
-        v.cmd("cat hello.txt", 30)
+        v.cmd("cat hello.txt", 120)     # 10 s, more on a busy computer
         assert v.cmd("cat hello.txt", 30).startswith("Hello")
 
 
@@ -831,6 +832,10 @@ def test_a_directory_that_is_not_there(image):
         for line in ("write docs/ x", "echo x > docs/", "echo x >> docs/",
                      "cp hello.txt docs/"):
             assert "there is no such directory" in v.cmd(line), line
+        # The editor doesn't start with what it could never save.
+        assert "no such file or directory" in v.cmd("edit docs/")
         assert "docs" not in v.cmd("ls")
         assert "is a directory" in v.cmd("write bin/ x")
         assert v.cmd("cat hello.txt/").startswith("Hello")
+        assert v.cmd("write hello.txt/ Bye") == "ok\n"
+        assert v.cmd("cat hello.txt") == "Bye\n"

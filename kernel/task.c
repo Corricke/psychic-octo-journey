@@ -123,6 +123,7 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
     t->fds[1] = t->out = file_ref(out);
     t->fds[2] = file_ref(file_console());
     memcpy(t->cwd, fat_cwd(), strlen(fat_cwd()) + 1);
+    fat_hold_cwd(&t->cwd_hold, "a running program works in it");
     int n = 0;
     while (name[n] && n < 15) {
         t->name[n] = name[n];
@@ -255,6 +256,7 @@ void task_exit(int code)
             file_discard(f, "program stopped");
         file_close(f);
     }
+    fat_release(&t->cwd_hold);
     console_release(t);
 
     __asm__ volatile ("cli");

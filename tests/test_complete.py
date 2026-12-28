@@ -393,6 +393,27 @@ def test_names_that_need_quotes(image):
         tabs(v, "echo > a write /h", "echo > a write /hello.txt ")
 
 
+def test_the_quote_after_the_cursor(image):
+    """It changes with the one before the name, however many Tabs it takes."""
+    with VM(image) as v:
+        for name in ("It's A.txt", "It's B.txt"):
+            assert v.cmd(f'write "{name}" text') == "ok\n"
+        for typed, after, first, more, name in (
+                ("'it", "'", '"It\'s ', "a", '"It\'s A.txt"'),
+                ("'it", "' x", '"It\'s ', "b", '"It\'s B.txt"'),
+                ('"it', '"', '"It\'s ', "a", '"It\'s A.txt"'),
+                ("'it", "", '"It\'s ', "a", '"It\'s A.txt"')):
+            types(v, "cat " + typed + after, "cat " + typed + after)
+            types(v, LEFT * len(after), "cat " + typed, after)
+            types(v, "\t", "cat " + first, after and first[0] + after[1:])
+            types(v, more, "cat " + first + more, after and first[0] + after[1:])
+            types(v, "\t", f"cat {name} ", after[2:])
+            if after[2:]:
+                abandon(v)
+            else:
+                assert v.cmd("") == "text\n"
+
+
 # ---- limits and trouble -----------------------------------------------------
 
 def test_lines_that_get_too_long(image):
@@ -753,6 +774,8 @@ class Model:
         if common == typed.lower():
             return before, after, [n + "/" * d for n, d in names]
         q, path, _ = self.quoted(where + names[0][0][:len(common)], quote)
+        if quote and after[:1] == quote:
+            after = q + after[1:]       # the other kind here, too
         return before[:start] + q + path, after, None
 
     @staticmethod

@@ -2,14 +2,16 @@
 #define TASK_H
 
 #include <stdint.h>
+#include "fat.h"
 #include "fpu.h"
 
 /*
  * Scheduling rule: the kernel is not preemptible. A timeslice that ends
  * inside the kernel takes effect on the way back to ring 3; until then a
  * syscall (or the shell, which never leaves the kernel) keeps the CPU,
- * unless it calls task_sleep or schedule. The FAT, ATA, heap, frame and task code therefore needs no
- * locks, as long as nothing sleeps halfway through an update.
+ * unless it calls task_sleep or schedule. The FAT, ATA, heap, frame and
+ * task code therefore needs no locks, as long as nothing sleeps halfway
+ * through an update.
  *
  * Interrupt handlers still run at any time. They may only touch the tick
  * counter, the console input buffer, the cursor and task states; code
@@ -56,6 +58,7 @@ struct task {
     struct file *fds[TASK_FDS]; /* 0 stdin, 1 stdout, 2 console */
     struct file *out;           /* the output it was started with, while open */
     char cwd[256];              /* the shell's when it was started */
+    struct fat_hold cwd_hold;
     char name[16];
     char args[TASK_ARGS];
     /* Floating-point registers, while another task runs. */

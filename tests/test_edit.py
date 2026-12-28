@@ -455,6 +455,7 @@ def test_what_cannot_be_edited(image):
     with disk_with(image, {"huge.bin": bytes(9 << 20)}) as img, \
             VM(img) as v:
         for name, why in (("nodir/x.txt", "no such file"),
+                          ("nodir/", "no such file"),
                           ("bin", "is a directory"),
                           ("huge.bin", "out of memory")):
             out = v.cmd("edit " + name)

@@ -28,6 +28,7 @@ struct file {
     int append;
     const char *no_save;                /* why not to save it, or 0 */
     char path[PATH_MAX];
+    struct fat_hold hold;               /* a file is written by its path */
 };
 
 static struct file console = { .type = F_CONSOLE, .refs = 1 };
@@ -83,7 +84,10 @@ struct file *file_open(const char *path, int mode)
     }
 
     /* Refuse a bad path now, not when the data is lost at close. */
-    if (mode != O_RDONLY && fat_check_write(f->path) < 0)
+    if (mode != O_RDONLY &&
+        (fat_check_write(f->path) < 0 ||
+         fat_hold_parent(&f->hold, f->path,
+                         "a file in it is still being written") < 0))
         goto fail;
     if (mode == O_RDONLY && !(f->buf = fat_read_file(f->path, &f->size)))
         goto fail;
@@ -162,6 +166,7 @@ int file_close(struct file *f)
     } else if (f->type == F_WRITE) {
         rc = f->append ? append(f) : fat_write_file(f->path, f->buf, f->size);
     }
+    fat_release(&f->hold);
     if (p) {
         if (f->type == F_PIPE_RD)
             p->readers--;

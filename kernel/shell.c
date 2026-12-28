@@ -1497,6 +1497,14 @@ static int complete(struct edit *e, int again)
                                  (text[i] == quote && e->text[end] == w.quote)))
                 end++;          /* that is there already */
     }
+    /* It can go on with the other kind of quotes. Then the one after the
+     * cursor changes too, and stays after it. */
+    int closing = found.count > 1 && quote != w.quote && w.quote &&
+                  end < e->len && e->text[end] == w.quote;
+    if (closing) {
+        text[len++] = quote;
+        end++;
+    }
 
     int room = LINE_MAX - 1 - (e->len - (end - w.start));
     if (len > room && text[len - 1] == ' ')
@@ -1504,6 +1512,7 @@ static int complete(struct edit *e, int again)
     if (len <= room) {
         move_to(e, end);
         change(e, end - w.start, text, len);
+        move_to(e, e->cur - closing);
     }
     return found.count > 1;
 }

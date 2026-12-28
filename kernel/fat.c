@@ -79,6 +79,7 @@ static struct {
 
 /* cluster 0 stands for the root directory throughout this driver */
 static uint16_t cwd_cluster;
+static struct fat_hold *holds;  /* on directories that have to stay */
 static char cwd_path[256] = "/";
 
 static uint8_t sector_buf[SECTOR_SIZE];
@@ -1033,7 +1034,7 @@ static int find_writable(const char *path, struct found *dir,
                 f->d.attr & ATTR_DIR ? "a directory" : "read-only");
         return -1;
     }
-    if (exists >= 0 && path[strlen(path) - 1] == '/') {
+    if (!exists && path[strlen(path) - 1] == '/') {
         kprintf("%s: there is no such directory\n", path);
         return -1;
     }
@@ -1057,7 +1058,8 @@ static int new_entry(uint16_t dir, struct dirent *d, struct dir_iter *pos)
 int fat_is_missing(const char *path)
 {
     struct found dir, f;
-    return fs.mounted && resolve(path, PARENT, &dir, 0) == 0 &&
+    return fs.mounted && path[strlen(path) - 1] != '/' &&
+           resolve(path, PARENT, &dir, 0) == 0 &&
            (dir.d.attr & ATTR_DIR) && name_ok(&wanted) &&
            dir_find(dir.d.cluster_lo, 0, &f) == 0;
 }
@@ -1136,6 +1138,9 @@ int fat_rm(const char *path)
             problem = "current directory";
         else if (empty <= 0)
             problem = empty < 0 ? "read error" : "directory not empty";
+        for (struct fat_hold *h = holds; h && !problem; h = h->next)
+            if (h->dir == f.d.cluster_lo)
+                problem = h->why;
     }
     if (problem) {
         kprintf("cannot remove %s: %s\n", path, problem);
@@ -1284,6 +1289,11 @@ static const char *move_problem(const struct found *src,
             return "damaged or unreadable directory";
         if (cwd_in_it)
             return "the current directory is in it";
+        for (struct fat_hold *h = holds; h; h = h->next) {
+            int in_it = is_inside(h->dir, src->d.cluster_lo);
+            if (in_it)
+                return in_it < 0 ? "damaged or unreadable directory" : h->why;
+        }
         if (into_itself)
             return "the new place is inside it";
         if (exists && !(dst->d.attr & ATTR_DIR))
@@ -1458,4 +1468,33 @@ int fat_cd(const char *path)
 const char *fat_cwd(void)
 {
     return cwd_path;
+}
+
+static void hold(struct fat_hold *h, uint16_t dir, const char *why)
+{
+    *h = (struct fat_hold){ dir, why, holds };
+    holds = h;
+}
+
+void fat_hold_cwd(struct fat_hold *h, const char *why)
+{
+    hold(h, cwd_cluster, why);
+}
+
+int fat_hold_parent(struct fat_hold *h, const char *path, const char *why)
+{
+    struct found dir;
+    if (!fs.mounted || resolve(path, PARENT, &dir, 0) < 0)
+        return -1;
+    hold(h, dir.d.cluster_lo, why);
+    return 0;
+}
+
+void fat_release(struct fat_hold *h)
+{
+    for (struct fat_hold **p = &holds; *p; p = &(*p)->next)
+        if (*p == h) {
+            *p = h->next;
+            return;
+        }
 }

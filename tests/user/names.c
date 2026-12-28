@@ -34,6 +34,7 @@ int main(const char *args)
 
     name[254] = '\0';
     check(open(name, O_RDONLY) == E_MISSING, "a shorter name is another one");
+    check(open("/new/", O_APPEND) == -1, "no name for a file");
     printf(bad ? "names: FAILED\n" : "names: ok\n");
     return bad;
 }

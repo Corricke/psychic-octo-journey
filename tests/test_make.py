@@ -7,7 +7,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from octo import FAT_OFFSET, VM
+from octo import FAT_OFFSET, QEMU, VM
 
 ROOT = Path(__file__).resolve().parent.parent
 IN_USE = "disk.img is in use: shut down that OctoOS first."
@@ -22,13 +22,16 @@ class Project:
         self.disk = v.img
         os.mkdir(self.dir)
         shutil.copy(ROOT / "Makefile", self.dir)
-        shutil.copytree(ROOT / "build/user", self.dir + "/build/user")
+        programs = self.dir + "/build/user"
+        os.makedirs(programs)
+        v.mtools("mcopy", "::bin/*", programs)
         shutil.copy(v.img, self.dir + "/os.img")
         os.symlink(v.img, self.dir + "/disk.img")
 
-    def make_disk(self):
+    def make_disk(self, options=""):
         """(whether it worked, what it said)"""
-        r = subprocess.run(["make", "-s", "-o", "os.img", "disk"],
+        r = subprocess.run(["make", "-s", "-o", "os.img",
+                            f"QEMU={QEMU} {options}", "disk"],
                            cwd=self.dir, capture_output=True, text=True,
                            env={k: x for k, x in os.environ.items()
                                 if not k.startswith("MAKE")})
@@ -50,8 +53,12 @@ def test_the_disk_of_a_running_system_is_left_alone(image):
         v.cmd("write note.txt mine")
         with open(v.img, "rb") as f:
             before = f.read()
-        ok, said = p.make_disk()
-        assert not ok and IN_USE in said, said
+        for options in "", "-nographic":
+            ok, said = p.make_disk(options)
+            assert not ok and IN_USE in said, said
+        # A QEMU that doesn't get as far as the disk can't tell.
+        ok, said = p.make_disk(f"-qmp unix:{v.dir}/none/qmp,server,nowait")
+        assert not ok and "qmp" in said, said
         with open(v.img, "rb") as f:
             assert f.read() == before
         assert "Hello, mine!" in v.cmd("greet < note.txt")

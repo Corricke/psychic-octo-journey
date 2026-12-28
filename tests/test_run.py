@@ -1,0 +1,32 @@
+"""The program that runs the tests."""
+
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from octo import QEMU
+
+
+def test_ctrl_c(image):
+    """After it no test starts another machine, even if the signal came
+    when it had none that could die from it. (Only run.py gets it here.)"""
+    with tempfile.TemporaryDirectory(prefix="octo-") as d:
+        log, qemu = Path(d, "log"), Path(d, "qemu")
+        log.touch()
+        qemu.write_text(f'#!/bin/sh\necho >> "{log}"\nexec {QEMU} "$@"\n')
+        qemu.chmod(0o755)
+        p = subprocess.Popen(
+            [sys.executable, Path(__file__).with_name("run.py"), image,
+             "basics.files_persist_across_reboot"], stdout=subprocess.PIPE,
+            text=True, env={**os.environ, "QEMU": str(qemu)})
+        while not log.read_text():
+            assert p.poll() is None, p.stdout.read()
+            time.sleep(0.01)
+        p.send_signal(signal.SIGINT)
+        said = p.communicate(timeout=60)[0]
+        assert p.returncode == 130 and "stopping" in said, said
+        assert log.read_text() == "\n"

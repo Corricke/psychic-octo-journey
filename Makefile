@@ -128,17 +128,22 @@ $(BUILD):
 
 # An OctoOS that is running from disk.img would not notice the changes and
 # ruin the filesystem. QEMU doesn't start (and with -S it doesn't run
-# anything) if another QEMU has the disk.
-IN_USE = echo quit | $(QEMU) -S -display none -monitor stdio \
-	     -drive format=raw,file=disk.img 2>&1 | grep -q '" lock'
+# anything) if another QEMU has the disk. If something else is wrong with
+# it, that says nothing about the disk, so better leave that alone too.
+TRY_DISK = echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
+	       -drive format=raw,file=disk.img 2>&1
 
 # mtools takes a FAT that uses the last cluster for damaged: SKIP_CHECK.
 disk: os.img
 	@if [ -e disk.img ]; then \
-	    if $(IN_USE); then \
-	        echo "disk.img is in use: shut down that OctoOS first." ; \
+	    said=$$($(TRY_DISK)) || { \
+	        case "$$said" in \
+	        *'" lock'*) echo "disk.img is in use:" \
+	                         "shut down that OctoOS first." ;; \
+	        *) echo "$$said" ;; \
+	        esac ; \
 	        exit 1 ; \
-	    fi ; \
+	    } ; \
 	    export MTOOLS_SKIP_CHECK=1 ; \
 	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
 	        status=none && \

@@ -104,10 +104,21 @@ static void pause(void)
         exit(0);
 }
 
-/* Put a character on the screen, keeping track of the rows. After a full
- * row the cursor waits at its end, and wraps with the next character. */
+/* Put a byte on the screen, keeping track of the rows. After a full row the
+ * cursor waits at its end, and wraps with the next character. One of several
+ * bytes, in UTF-8, takes one column, and there is no stop inside it. */
 static void show(char c)
 {
+    static int rest;            /* bytes of a character still to come */
+    unsigned char b = (unsigned char)c;
+
+    if (rest && (b & 0xC0) == 0x80) {
+        rest--;
+        put(c);
+        return;
+    }
+    rest = b < 0xC2 ? 0 : b < 0xE0 ? 1 : b < 0xF0 ? 2 : b < 0xF5 ? 3 : 0;
+
     if (c != '\n' && col == COLS) {
         col = 0;
         rows_left--;

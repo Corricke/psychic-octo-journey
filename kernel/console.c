@@ -23,13 +23,15 @@ static uint32_t last_input;     /* when the last key came */
 static volatile int fg_job;
 
 static int muted;
+static uint32_t printed;        /* characters, a running total */
 
 /* The line being typed for a program, or the rest of one still to be
  * read. It belongs to whoever is in the foreground and not to a reader,
  * as there can be several and each can be killed at any point. */
-static char line[256];
+static char line[1024];        /* fewer rows than the screen has */
 static uint32_t line_len, line_pos;
 static int line_done;
+static uint32_t shown;          /* its characters right before the cursor */
 static enum { TEXT, GOT_ESC, IN_CSI, SKIP_ONE } line_esc;
 
 void console_init(void)
@@ -42,6 +44,7 @@ void console_putc(char c)
 {
     if (muted)
         return;
+    printed++;
     vga_putc(c);
     serial_putc(c);
 }
@@ -108,6 +111,8 @@ static int take_key(void)
     int c = inbuf[in_tail % INBUF_SIZE];
     if (c & GAP)
         gap = 1;
+    if (in_head - in_tail == INBUF_SIZE)
+        last_input = timer_ticks();     /* waiting in the UART is no pause */
     in_tail++;
     serial_irq();               /* now there is room for more */
     return (uint8_t)c;
@@ -132,6 +137,7 @@ static void line_reset(void)
     line_len = line_pos = 0;
     line_done = 0;
     line_esc = TEXT;
+    shown = 0;
 }
 
 /* How many bytes at the end of the line are one character, in UTF-8. */
@@ -140,7 +146,7 @@ static uint32_t last_char(void)
     uint32_t n = 1;
     while (n < 4 && n < line_len && (line[line_len - n] & 0xC0) == 0x80)
         n++;
-    return (uint8_t)line[line_len - n] >= 0xC0 ? n : 1;
+    return n <= 1u + (uint32_t)utf8_rest((uint8_t)line[line_len - n]) ? n : 1;
 }
 
 /* Add a key to the line, with echo. Cursor keys and the like are skipped:
@@ -149,6 +155,9 @@ static uint32_t last_char(void)
  * what a full row does, and backspace doesn't get back over the edge. */
 static void line_key(int c)
 {
+    static uint32_t before;     /* what was printed up to the last echo */
+    if (printed != before)
+        shown = 0;              /* somebody else has moved the cursor */
     if (c == 27) {
         line_esc = GOT_ESC;
         return;
@@ -176,16 +185,28 @@ static void line_key(int c)
     } else if (c == '\b' || c == 0x7F) {
         if (line_len) {
             line_len -= last_char();
-            console_puts(vga_column() ? "\b \b" : "\x1b[A\x1b[79C\x1b[K");
+            if (vga_column())
+                console_puts("\b \b");
+            else if (shown)
+                console_puts("\x1b[A\x1b[79C\x1b[K");
+            if (shown)
+                shown--;
         }
     } else if (c >= ' ' || c == '\t') {
+        int col = vga_column();
         line[line_len++] = (char)c;
         console_putc(c == '\t' ? ' ' : (char)c);  /* one column to erase */
+        if (vga_column() != col)
+            shown++;
         if (vga_column() == VGA_COLS && !vga_partial())
             console_putc('\n');
-        if (line_len == sizeof(line))
-            line_done = 1;      /* the rest of it comes as the next piece */
+        /* The rest of it comes as the next piece. No character is cut in
+         * two, but what isn't UTF-8 may never come to its end. */
+        if (line_len == sizeof(line) ||
+            (line_len > sizeof(line) - 4 && !vga_partial()))
+            line_done = 1;
     }
+    before = printed;
 }
 
 void console_set_fg(int job)

@@ -26,7 +26,8 @@ struct fat_entry {
  * calls, so the caller may sleep while the directory changes. */
 int fat_list(const char *path, uint32_t *pos, struct fat_entry *e);
 int fat_is_file(const char *path);      /* quietly; -1 on a read error */
-/* Is there nothing at this path, in a directory that does exist? */
+/* Is there nothing at this path, in a directory that does exist, so that a
+ * file could be made there? */
 int fat_is_missing(const char *path);
 void *fat_read_file(const char *path, uint32_t *size); /* kmalloc'd */
 
@@ -42,5 +43,17 @@ int fat_rename(const char *from, const char *to);
 
 int fat_cd(const char *path);
 const char *fat_cwd(void);      /* e.g. "/", "/docs"; 255 characters at most */
+
+/* Whoever will come back to a directory by its path holds it meanwhile, so
+ * that it can't be moved or removed. `why` says that to the user. */
+struct fat_hold {
+    uint16_t dir;
+    const char *why;
+    struct fat_hold *next;
+};
+void fat_hold_cwd(struct fat_hold *h, const char *why);
+/* The directory that a file is in, or will be. -1 if there is none. */
+int fat_hold_parent(struct fat_hold *h, const char *path, const char *why);
+void fat_release(struct fat_hold *h);   /* fine if it doesn't hold any */
 
 #endif

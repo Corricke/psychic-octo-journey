@@ -68,6 +68,7 @@ def main():
                         annotate(jobs[job], error)
         except KeyboardInterrupt:       # the QEMUs have been told as well
             print("stopping", flush=True)
+            sys.modules["octo"].stopping = True
             pool.shutdown(cancel_futures=True)
             sys.exit(130)
     print(f"{len(tests) - failed}/{len(tests)} passed "

@@ -112,7 +112,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   closed (up to 1 MiB). A program that is stopped or crashes doesn't save
   the files it was still writing, but its redirected output is kept. It
   works in the directory where it was started, even if the shell has left
-  that in the meantime.
+  that in the meantime. Until it ends, that directory can't be moved or
+  removed, and neither can one with a file that is still being written.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, and
   conmode for raw console input. User wrappers live in `user/syscall.h`.

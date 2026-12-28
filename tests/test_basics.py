@@ -58,6 +58,34 @@ def test_background_program_stays_in_its_directory(image):
         assert v.cmd("cat copy.txt") == "other\n"
 
 
+def test_a_directory_in_use_stays(image):
+    """A program couldn't find it under another name."""
+    with VM(image) as v:
+        for line in ("mkdir a", "mkdir a/b", "mkdir other", "cd a/b",
+                     "/test/spin.elf &", "cd /"):
+            v.cmd(line)
+        for line in ("rm a/b", "mv a/b c", "mv a/b other", "mv a c",
+                     "mv A/B x"):
+            assert "a running program works in it" in v.cmd(line), line
+        assert v.cmd("mv other c") == ""
+        assert v.cmd("rm c") == ""
+        v.cmd("kill 2")
+        assert v.cmd("mv a/b c") == ""
+
+        # Nor could what it writes be saved there.
+        v.cmd("test/spin.elf > c/out.txt &")
+        for line in ("rm c", "mv c a", "mv c d"):
+            assert "still being written" in v.cmd(line), line
+        assert v.cmd("mv a d") == ""
+        v.cmd("kill 3")
+        assert "still being written" in v.cmd("mv c d > c/out.txt")
+        assert v.cmd("mv c d") == ""
+        assert "out.txt" in v.cmd("ls d/c")
+        assert v.cmd("rm d/c/out.txt") == v.cmd("rm d/c") == v.cmd("rm d") == ""
+        v.poweroff()
+        assert v.fsck()[0]
+
+
 def test_nothing_leaks(image):
     def usage(v):
         return v.cmd("ps").split("free frames")[1], v.cmd("heap")

@@ -11,7 +11,8 @@ from test_tools import vm_with
 
 REAL_CPU = any("kvm" in arg for arg in QEMU_ARGS)
 # The kernel saves the registers in another way if there is no fxsave.
-CPUS = {"SSE2": [], "SSE": ["-cpu", "pentium3"],
+# "max" is the real CPU under KVM. These win over a -cpu in QEMU_ARGS.
+CPUS = {"SSE2": ["-cpu", "max"], "SSE": ["-cpu", "pentium3"],
         "x87 only": ["-cpu", "pentium"]}
 NO_FPU = ["-cpu", "qemu32,-fpu,-mmx,-fxsr,-sse,-sse2,-sse3"]
 

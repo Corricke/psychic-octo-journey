@@ -199,7 +199,7 @@ def test_two_programs_reading_the_console(image):
     with VM(image) as v:
         v.send("test/lines.elf a | test/lines.elf b\r")
         v.expect("\n")
-        for text in ("one", "two", "x" * 255, "", "three"):
+        for text in ("one", "two", "x" * 255, "", "y" * 400, "three"):
             v.send(text + "\r")
             got = v.expect(f"[{text}]")             # whole, by either of them
             assert got.count("[") == 1, got
@@ -259,7 +259,8 @@ def test_several_holes_in_the_input(image):
         v.expect("ticker done", 20)
         v.expect("[tick]")
         v.send("".join(lines[400:]))
-        v.expect("ticker done", 60)         # from here on nothing gets lost
+        v.expect("ticker done", 60)
+        v.expect("octo:/> ", 60)            # from here on nothing gets lost
         v.send("\recho the end\r")          # the first ends a damaged line
         v.expect("\nthe end\r\n", 60)
         v.expect("octo:/> ")
@@ -322,6 +323,22 @@ def test_paste_of_any_length(image):
         v.send("".join(f"echo number {i} end\r" for i in range(700)))
         for i in range(700):
             v.expect(f"\nnumber {i} end\r\n")
+
+
+def test_tabs_in_a_long_paste(image):
+    """Without marks around it, and longer than what can wait to be read: a
+    command that takes a while doesn't make a tab a key."""
+    text = "\t".join("abcdefgh" * 12)
+    slow = "-drive format=raw,file={},throttling.iops-total=100"
+    with VM(image, drive=slow) as v:
+        # At the end of the slow one the input is in another place each time.
+        v.send("".join(f"echo {'x' * i} > x\r" + f"echo {text}\r" * 3
+                       for i in range(20)) + "echo end\r")
+        v.expect("\nend\r\n", 60)
+        got = [line for line in v.tail(10**7).splitlines()
+               if line.startswith("a b")]
+        # The echo of a command is in more than one row.
+        assert got == [text.replace("\t", " ")] * 60
 
 
 class Terminal:
@@ -505,6 +522,41 @@ def test_backspace_in_a_program(image):
         greet("K\u00e4se\x7f\x7f\x7fuchen", "Kuchen", ask + "Kuchen")
         greet("\u00fc" * 61 + "\x7f\x7f" + "\u00e9", "\u00fc" * 59 + "\u00e9",
               ask + "\u00fc" * 59 + "\u00e9")
+        # What isn't UTF-8 goes as it is shown, too.
+        for typed, left in ((b"n\xc3\xa4\xa4\x7f", b"n\xc3\xa4"),
+                            (b"n\xc3\xa4\xa4\x7f\x7f", b"n"),
+                            (b"n\xe2\x82\xac\x80\x7f", b"n\xe2\x82\xac"),
+                            (b"n\xe2\x82\x7f", b"n"),
+                            (b"n\xff\xa4\x7f", b"n\xff")):
+            v.send("greet\r")
+            v.expect("name? ")
+            v.send(typed + b"\r")
+            answer = v.expect("! Greetings").encode("latin1")
+            assert b"\nHello, " + left + b"! " in answer, (typed, answer)
+            v.expect("octo:/> ")
+
+
+def test_backspace_after_output_in_the_background(image):
+    """It doesn't get into a row that something else was written in."""
+    with VM(image) as v:
+        v.send("ticker &\r")
+        v.expect("octo:/> ")
+        v.send("greet\r")
+        v.expect("name? ")
+        v.send("Anna")
+        v.expect("ticker done\r\n")
+        begin = v.mark
+        v.send("\x7f\x7fe" + "x" * 80 + "\x7f" * 81 + "\x7fdy")
+        for width in (80, 132):
+            def rows():
+                t = Terminal(width)
+                t.feed("ticker done\r\n" + v.out[begin:].decode("latin1"))
+                return [r.rstrip() for r in t.rows if r.strip()]
+            v.wait_for(lambda: rows() == ["ticker done", "dy"], 5)
+        v.wait_for(lambda: [r for r in v.screen() if r][-2:] ==
+                   ["ticker done", "dy"], 5)
+        v.send("\r")
+        v.expect("Hello, Ady! ")
 
 
 def test_long_lines_for_a_program(image):
@@ -517,6 +569,23 @@ def test_long_lines_for_a_program(image):
             v.send(text + "\rsecond\r\x04")
             v.expect("octo:/> ")
             assert v.cmd("cat a.txt") == text + "\nsecond\n", n
+        # Backspace works on all of it, and a character stays in one piece.
+        for n in (*range(252, 258), *range(1019, 1026)):
+            v.mark = len(v.out)
+            v.send("sort > a.txt\r")
+            v.expect("\n")
+            v.send(b"a" * n + "\u20ac".encode() + b"\x7fEND\r\x04")
+            v.expect("octo:/> ")
+            got = v.cmd("cat a.txt").encode("latin1").decode()
+            # Once the limit has been reached, it was too late.
+            assert got == "a" * n + "END\n" or \
+                n >= 1018 and got == "a" * n + "\u20acEND\n", n
+        # Something that never becomes a character.
+        v.send("sort > a.txt\r")
+        v.expect("\n")
+        v.send(b"\xf0" * 3000 + b"\r\x04")
+        v.expect("octo:/> ")
+        assert v.cmd("wc a.txt") == "1 lines, 1 words, 3001 bytes\n"
         v.send("calc\r")
         v.expect("> ")
         v.send("+".join("1" * 150) + "\r")

@@ -301,6 +301,25 @@ def test_more_with_lines_as_wide_as_the_screen(image):
         assert v.screen()[-3:-1] == rows[-2:]
 
 
+def test_more_with_letters_of_several_bytes(image):
+    """They take one column each, and it never stops inside one."""
+    text, rows = "", []
+    for i, width in enumerate([79, 80, 81, 159, 160, 161, 3] * 10):
+        line = f"{i:03}".ljust(width, "\u00e4\u00f6\u00fc"[i % 3])
+        text += line + "\n"
+        rows += [line[k:k + 80] for k in range(0, width, 80)]
+    text += "K\u00e4se\t7\nK\u00f6ttbullar\t1\n"
+    rows += ["K\u00e4se    7", "K\u00f6ttbullar      1"]
+    with vm_with(image, t=text.encode()) as v:
+        v.send("more t\r")
+        for end in range(24, len(rows), 24):
+            v.expect(MORE)
+            assert v.screen() == rows[end - 24:end] + [MORE], end
+            v.send(" ")
+        v.expect("octo:/> ")
+        assert v.screen()[-3:-1] == rows[-2:]
+
+
 def test_more_in_the_background(image):
     with VM(image) as v:
         v.send("more lorem.txt &\r")

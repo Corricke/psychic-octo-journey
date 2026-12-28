@@ -189,6 +189,11 @@ static int escape(char c)
     return 0;
 }
 
+int utf8_rest(uint8_t c)
+{
+    return c < 0xC2 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : c < 0xF5 ? 3 : 0;
+}
+
 /* Text is in UTF-8: a character of several bytes gets one cell. Returns 1
  * if c was the rest of one. */
 static int utf8(uint8_t c)
@@ -202,7 +207,7 @@ static int utf8(uint8_t c)
         }
         return 1;
     }
-    utf8_left = c < 0xC2 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : c < 0xF5 ? 3 : 0;
+    utf8_left = utf8_rest(c);
     utf8_code = c & (0x3Fu >> utf8_left);
     return 0;
 }

@@ -17,6 +17,7 @@ QEMU = os.environ.get("QEMU", "qemu-system-i386")
 QEMU_ARGS = os.environ.get("QEMU_ARGS", "").split()     # -accel kvm
 FAT_OFFSET = 2048 * 512         # must match FAT_START in the Makefile
 UTF8 = {**os.environ, "LC_ALL": "C.UTF-8"}      # for the names in mtools
+stopping = False                # after Ctrl-C: no test starts another VM
 LINE_LEN = 255                  # the longest command line
 # The shell wraps a long one, as it does with the command.
 PROMPT = re.compile(rb"octo:(?:[^\r\n>]|\r\n)*>(?:\r\n)? ")
@@ -50,6 +51,8 @@ class VM:
 
     def start(self, wait=True):
         """Power on (again), keeping whatever is on the disk."""
+        if stopping:
+            raise InterruptedError("the tests are being stopped")
         self.out = bytearray()
         self.mark = 0           # everything before this has been consumed
         mon = os.path.join(self.dir, "mon")
