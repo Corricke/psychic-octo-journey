@@ -2,7 +2,8 @@
 """Run the OctoOS boot tests: tests/run.py <image> [name-substring]
 
 The environment can name another QEMU, and more arguments for it in
-QEMU_ARGS: "-accel kvm -cpu host" tests on the real CPU.
+QEMU_ARGS: "-accel kvm -cpu host" tests on the real CPU. TEST_JOBS is how
+many tests run at the same time, normally one per processor.
 
 Tests are the test_* functions in tests/test_*.py. Each takes the image
 path, boots its own virtual machines from it, and fails by raising.
@@ -52,7 +53,8 @@ def main():
             return traceback.format_exc(), time.time() - t0
 
     start, failed = time.time(), 0
-    with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+    with ThreadPoolExecutor(int(os.environ.get("TEST_JOBS") or
+                                os.cpu_count() or 2)) as pool:
         jobs = {pool.submit(run, fn): name for name, fn in tests}
         for job in as_completed(jobs):
             error, took = job.result()
