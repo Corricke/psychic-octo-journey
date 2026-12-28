@@ -7,7 +7,7 @@
 #include "io.h"
 
 #define FILE_MAX   (1024u * 1024)       /* largest file a program can write */
-#define PATH_MAX   256                  /* cwd + '/' + a whole command line */
+#define PATH_MAX   512                  /* cwd + '/' + a whole command line */
 #define PIPE_SIZE  4096u
 
 enum file_type { F_CONSOLE, F_READ, F_WRITE, F_PIPE_RD, F_PIPE_WR };
@@ -77,8 +77,10 @@ struct file *file_open(const char *path, int mode)
     struct file *f = file_new(mode == O_RDONLY ? F_READ : F_WRITE);
     if (!f)
         return 0;
-    if (abs_path(path, f->path) < 0)
+    if (abs_path(path, f->path) < 0) {
+        console_puts("path too long\n");
         goto fail;
+    }
 
     /* Refuse a bad path now, not when the data is lost at close. */
     if (mode != O_RDONLY && fat_check_write(f->path) < 0)

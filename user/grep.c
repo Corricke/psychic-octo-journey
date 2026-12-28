@@ -4,9 +4,8 @@
  * grep [-i] [-v] [-n] [-c] PATTERN [FILE]: print the lines that contain
  * PATTERN, which is plain text.
  *
- * Programs get their arguments as one string, from which the shell has
- * removed the quotes. A space that belongs to the pattern must therefore
- * be marked for grep itself: "\ " is a space and "\\" a backslash.
+ * A pattern with spaces needs quotes, or "\ " for each space; then "\\" is
+ * a backslash.
  *
  * Finding nothing is not an error: the shell would report the exit code.
  */
@@ -32,8 +31,8 @@ static int usage(void)
         "usage: grep [-i] [-v] [-n] [-c] PATTERN [FILE]\n"
         "  -i ignore case   -v lines without PATTERN   -n line numbers\n"
         "  -c only count    -- end of options\n"
-        "Quotes do not keep a PATTERN with spaces together. Write \"\\ \" for\n"
-        "a space, and \"\\\\\" for a backslash: grep two\\ words notes.txt\n");
+        "Put a PATTERN with spaces in quotes, or write \"\\ \" for a space\n"
+        "and \"\\\\\" for a backslash: grep 'two words' notes.txt\n");
     return 1;
 }
 
@@ -142,8 +141,11 @@ static const char *next_arg(const char *args, char *word, int max)
         char c = *args++;
         if (c == '\\' && !*args)
             c = ' ';
-        else if (c == '\\' && (*args == ' ' || *args == '\\'))
+        else if (c == '\\' && (*args == ' ' || *args == QUOTED_SPACE ||
+                                *args == '\\'))
             c = *args++;
+        if (c == QUOTED_SPACE)
+            c = ' ';
         if (n + 1 == max)
             return 0;
         word[n++] = c;
@@ -171,7 +173,7 @@ static int set_options(const char *s)
 
 int main(const char *args)
 {
-    char word[128], pattern[128] = "", path[128] = "";
+    char word[ARGS_MAX], pattern[ARGS_MAX] = "", path[ARGS_MAX] = "";
     int options = 1;            /* until "--" */
 
     while (*args) {
@@ -199,8 +201,8 @@ int main(const char *args)
         /* With input from a pipe or a file (which can't be written to),
          * this was hardly meant to be a file name. */
         if (write(0, "", 0) < 0)
-            fdprintf(2, "grep: if %s belongs to the pattern, type \"\\ \" "
-                        "for the space before it\n", path);
+            fdprintf(2, "grep: if %s belongs to the pattern, put that in "
+                        "quotes\n", path);
         return 1;
     }
 

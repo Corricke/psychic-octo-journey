@@ -2,7 +2,7 @@
 
 int main(const char *args);
 
-static char argbuf[128];
+static char argbuf[ARGS_MAX];
 
 void _start(void)
 {

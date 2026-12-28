@@ -17,7 +17,11 @@
 
 #define MAX_TASKS 16
 #define TASK_FDS  16
-#define TASK_ARGS 128           /* as long as a shell line */
+#define TASK_ARGS 256           /* as long as a shell line */
+
+/* What a space inside quotes becomes in a program's arguments, where other
+ * spaces separate words. Can't be typed, so it means nothing else. */
+#define QUOTED_SPACE '\x1F'
 
 struct file;
 

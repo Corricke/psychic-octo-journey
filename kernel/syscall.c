@@ -8,7 +8,7 @@
 #include "frame.h"
 #include "string.h"
 
-#define PATH_ARG_MAX 80
+#define PATH_ARG_MAX 255
 
 /* User programs may pass any pointer at all. Touching a bad one here
  * would be a kernel page fault, so nothing is read or written through a

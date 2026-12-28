@@ -7,7 +7,7 @@
 
 int main(const char *args)
 {
-    char src[128], dst[128];    /* an argument string is never longer */
+    char src[ARGS_MAX], dst[ARGS_MAX];
     const char *rest = next_word(args, src, sizeof(src));
     if (rest)
         rest = next_word(rest, dst, sizeof(dst));

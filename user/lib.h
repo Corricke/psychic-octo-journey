@@ -28,8 +28,9 @@ void fdprintf(int fd, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
 
 /* Copy the first word of args into word (max bytes with the NUL) and
- * return what follows it and any spaces. An empty word means there was
- * none; the result is null if the word doesn't fit. */
+ * return what follows it and any spaces. Quotes on the command line keep a
+ * word with spaces together. An empty word means there was none; the
+ * result is null if the word doesn't fit. */
 const char *next_word(const char *args, char *word, size_t max);
 
 /* Buffered reading from a descriptor. */
