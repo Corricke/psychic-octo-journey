@@ -105,6 +105,8 @@ def test_grep(image):
                 (r"fo\ ", ""),
                 (r"brown\ ", "brown fox\n"),   # the shell cuts this space
                 (r"'s\ o'", "jumps over\n"),
+                ("'s o'", "jumps over\n"), ("'brown '", "brown fox\n"),
+                ("-c '  '", "0\n"),
                 (r"a\\b", 'a\\b "q" -x\n'),
                 (r"a\b", 'a\\b "q" -x\n'),
                 ("-- -x", 'a\\b "q" -x\n'),
@@ -118,12 +120,11 @@ def test_grep(image):
         v.cmd("grep fox t.txt > fox.txt")
         assert v.cmd("wc fox.txt") == "1 lines, 2 words, 11 bytes\n"
 
-        # Quotes don't make one pattern of two words; it says what does.
-        assert r"grep two\ words" in v.cmd('grep "brown fox" t.txt')
-        assert v.cmd('cat t.txt | grep "brown fox"') == \
+        # Without quotes the second word would be the file.
+        assert v.cmd('cat t.txt | grep brown fox') == \
             'no such file or directory: /fox\n' \
-            'grep: if fox belongs to the pattern, type "\\ " for the ' \
-            'space before it\nexit code 1\n'
+            'grep: if fox belongs to the pattern, put that in quotes\n' \
+            'exit code 1\n'
 
 
 def test_head(image):
@@ -336,9 +337,6 @@ def test_cp(image):
         assert len(deep) > 63
         assert v.cmd(f"cp hello.txt {deep}") == "34 bytes copied\n"
         assert v.cmd(f"cp {deep} back.txt") == "34 bytes copied\n"
-        long = "a" * 110
-        assert v.cmd(f"cp {long} b") == \
-            f"file name too long\ncp: cannot read {long}\nexit code 1\n"
         v.poweroff()
         assert v.disk_file("/COPY") == v.disk_file("/DATA") == data
         assert v.disk_file("/KEEP.TXT") == v.disk_file("/HELLO.TXT")

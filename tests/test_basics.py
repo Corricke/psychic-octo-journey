@@ -15,7 +15,7 @@ def test_files_persist_across_reboot(image):
         assert v.cmd("cat note2.txt") == "saved to disk for real\n"
         for path in ("note2.txt", "docs/note.txt", "docs"):
             assert v.cmd("rm " + path) == ""
-        assert "DOCS" not in v.cmd("ls")
+        assert "docs" not in v.cmd("ls")
         v.poweroff()
         clean, report = v.fsck()
         assert clean, report

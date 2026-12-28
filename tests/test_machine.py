@@ -24,7 +24,7 @@ def test_no_serial_port(image):
     with VM(image, serial="none", wait=False) as v:
         v.wait_for(lambda: "octo:/>" in v.screen())
         v.keys(*"ls", "ret")
-        v.wait_for(lambda: any("HELLO.TXT" in line for line in v.screen()))
+        v.wait_for(lambda: any("hello.txt" in line for line in v.screen()))
 
 
 def test_booting_from_usb_without_a_disk(image):
@@ -89,7 +89,7 @@ def test_big_paste(image):
         for i in range(100):
             v.expect(f"\nline {i} of a long paste\r\n")
         v.expect(PROMPT)
-        assert "line too long" in v.cmd("echo " + "x" * 200)
+        assert "line too long" in v.cmd("echo " + "x" * 300)
 
 
 def test_other_input_is_not_taken_for_keys(image):

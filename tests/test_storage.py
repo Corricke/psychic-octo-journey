@@ -48,7 +48,7 @@ def test_failed_overwrite_keeps_the_old_file(image):
         assert "disk full" in v.cmd("cat lorem.txt > keep.txt")
         assert v.cmd("cat keep.txt") == "precious\n"
         assert "disk full" in v.cmd("run bin/cp.elf lorem.txt new.txt")
-        assert "NEW.TXT" not in v.cmd("ls")
+        assert "new.txt" not in v.cmd("ls")
         assert v.cmd("write keep.txt fits") == "ok\n"
         check(v)
         assert v.disk_file("/KEEP.TXT") == b"fits\n"
@@ -91,12 +91,13 @@ def test_directories_grow(image):
 
 def test_names_and_paths(image):
     with VM(image) as v:
-        for bad in (".hidden", "a+b", "waytoolong.txt", "a.b.c", "a.long",
-                    "//", "x/y"):
+        for bad in ("//", "x/y", "...", "dot.", "a*b", "a:b", "a?b", "a\\b",
+                    "a|b", "a<b", "a>b", 'a"b'):
             assert "bad path" in v.cmd(f"write {bad} text"), bad
-        for blank in ("' '", "' .txt'"):
-            assert "bad path" in v.cmd(f"echo text > {blank}"), blank
-            assert "bad path" in v.cmd(f"mkdir {blank}"), blank
+        for bad in ("' '", "'space '", "'a. '", "'a|b'", "'a<b'"):
+            assert "bad path" in v.cmd(f"echo text > {bad}"), bad
+            assert "bad path" in v.cmd(f"mkdir {bad}"), bad
+        assert v.cmd("ls").count("\n") == 5         # and none were made
         v.cmd("mkdir sub")
         assert v.cmd("write //sub//a.txt one") == "ok\n"
         assert v.cmd("cat /sub/../sub/./a.txt") == "one\n"
@@ -125,7 +126,6 @@ def test_names_only_other_systems_make(image):
         assert "O D+D.T X  4 bytes" in v.cmd("ls")
         assert v.cmd("cat 'o d+d.t x'") == "odd\n"
         assert v.cmd("rm 'o d+d.t x'") == ""
-        assert "bad path" in v.cmd("echo x > 'o d.txt'")
         check(v)
 
 
@@ -146,7 +146,7 @@ def test_stopped_programs_leave_old_files_alone(image):
 
 def test_very_deep_directories(image):
     with VM(image) as v:
-        for _ in range(14):                 # 14 * 9 = 126 characters
+        for _ in range(28):                 # 28 * 9 = 252 characters
             v.cmd("mkdir deepdir8")
             assert v.cmd("cd deepdir8") == ""
         assert v.cmd("write leaf.txt far down") == "ok\n"
@@ -155,7 +155,7 @@ def test_very_deep_directories(image):
         assert "path too long" in v.cmd("cd deepdir8")
         assert v.cmd("cat leaf.txt") == "far down\n"
         # A path as long as fits on the command line.
-        assert v.cmd("cat " + "./" * 57 + "leaf.txt") == "far down\n"
+        assert v.cmd("cat " + "./" * 121 + "leaf.txt") == "far down\n"
         check(v)
 
 
@@ -167,7 +167,7 @@ def test_files_from_other_systems(image):
         v.mtools("mattrib", "+r", "::/LOCKED.TXT")
 
     with VM(image, setup=setup) as v:
-        assert "ALONGF~1.TEX" in v.cmd("ls")
+        assert "A long file name.text  5 bytes" in v.cmd("ls")
         assert v.cmd("rm alongf~1.tex") == ""
         assert "read-only" in v.cmd("rm locked.txt")
         assert "read-only" in v.cmd("write locked.txt no")
@@ -275,12 +275,14 @@ def test_a_read_error_is_called_one(image):
                         f'sector = "{2048 + find(v) // 512}"\nerrno = "5"\n')
         return VM(image, setup=setup, drive=FAULTY)
 
-    def bin_directory(v):
-        _, _, data, cluster_size = layout(v)
-        with open(v.img, "rb") as f:
-            f.seek(2048 * 512 + dirent_offset(v, b"BIN        ") + 26)
-            cluster, = struct.unpack("<H", f.read(2))
-        return data + (cluster - 2) * cluster_size
+    def inside(name83):
+        def find(v):
+            _, _, data, cluster_size = layout(v)
+            with open(v.img, "rb") as f:
+                f.seek(2048 * 512 + dirent_offset(v, name83) + 26)
+                cluster, = struct.unpack("<H", f.read(2))
+            return data + (cluster - 2) * cluster_size
+        return find
 
     root = lambda v: layout(v)[1]
     for find, line, name in (
@@ -288,8 +290,12 @@ def test_a_read_error_is_called_one(image):
             (root, "write docs/note.txt new", "docs/note.txt"),
             (root, "mkdir docs/sub", "docs/sub"),
             (root, "echo new >> docs/note.txt", "/docs/note.txt"),
-            (bin_directory, "wc hello.txt", "wc"),
-            (bin_directory, "run bin/wc.elf hello.txt", "bin/wc.elf")):
+            (root, "mv docs/note.txt x", "docs/note.txt"),
+            (inside(b"DOCS       "), "mv hello.txt docs/note.txt",
+             "docs/note.txt"),
+            (inside(b"BIN        "), "wc hello.txt", "wc"),
+            (inside(b"BIN        "), "run bin/wc.elf hello.txt",
+             "bin/wc.elf")):
         with faulty(find) as v:
             assert v.cmd(line).startswith(f"read error: {name}\n"), line
             assert "error" not in v.cmd(line), line
@@ -313,16 +319,19 @@ def test_failing_to_free_space_is_reported(image):
         v.poweroff()
         assert v.disk_file("/NEW.TXT") == b"fine\n"
 
-def break_off(image, setup, command, verify):
+def break_off(image, setup, command, verify, also=r"", once=False):
     """Run a command again and again, with the disk refusing the 1st write
     and all later ones, then the 2nd, and so on until it goes through.
     Whatever is on the disk then must pass verify(vm, succeeded, n), and
-    fsck may find nothing worse than what fat.c promises."""
+    fsck may find nothing worse than what fat.c promises, and lines that
+    match `also`. With `once`, only the nth write fails."""
+    once = 'once = "on"\n' if once else ""
     harmless = re.compile(
         r"fsck\.fat .*|Reclaimed \d+ unused clusters? .*|"
         r"FATs differ but appear to be intact\.|  Using first FAT\.|"
-        r"Orphaned long file name part .*|Leaving filesystem unchanged\.|"
-        r".* files, .* clusters|\s*")
+        r"Orphaned long file name part .*|  Auto-deleting\.|"
+        r"Leaving filesystem unchanged\.|"
+        r".* files, .* clusters|\s*|" + also)
     for n in range(1, 60):
         def write_rules(v):
             setup(v)
@@ -331,7 +340,8 @@ def break_off(image, setup, command, verify):
                     f.write(f'[set-state]\nevent = "write_aio"\n'
                             f'state = "{i}"\nnew_state = "{i + 1}"\n')
                 f.write(f'[inject-error]\nevent = "write_aio"\n'
-                        f'iotype = "write"\nstate = "{n}"\nerrno = "5"\n')
+                        f'iotype = "write"\nstate = "{n}"\nerrno = "5"\n'
+                        + once)
 
         with VM(image, setup=write_rules, drive=FAULTY) as v:
             succeeded = v.cmd(command) == ""
@@ -341,8 +351,8 @@ def break_off(image, setup, command, verify):
                 assert harmless.fullmatch(line), (n, report)
             verify(v, succeeded, n)
         if succeeded and clean:
-            assert n > 4, "nothing was tested"
-            return
+            assert n > 1, "nothing was tested"
+            return n
     raise AssertionError("never finished")
 
 
@@ -353,8 +363,9 @@ def test_broken_off_overwrite(image):
         assert v.disk_file("/KEEP.TXT") == (new if done else old) or \
             v.disk_file("/KEEP.TXT") == new, n
 
-    break_off(image, lambda v: (v.put("/KEEP.TXT", old), v.put("/NEW", new)),
-              "cat new > keep.txt", verify)
+    assert break_off(
+        image, lambda v: (v.put("/KEEP.TXT", old), v.put("/NEW", new)),
+        "cat new > keep.txt", verify) > 4
 
 
 def test_broken_off_rm(image):
@@ -362,23 +373,144 @@ def test_broken_off_rm(image):
         assert v.disk_file("/ALONGF~1.TXT") in \
             ([None] if done else [None, b"x" * 5000]), n
 
-    break_off(image, lambda v: v.put("/A long file name.txt", b"x" * 5000),
-              "rm alongf~1.txt", verify)
+    assert break_off(
+        image, lambda v: v.put("/A long file name.txt", b"x" * 5000),
+        "rm alongf~1.txt", verify) > 4
+
+
+def directory(v, name, count):
+    """Make a directory with files F0, F1... that contain their names. A
+    sector has 16 entries, a cluster 64, and "." and ".." take two."""
+    v.mtools("mmd", "::/" + name)
+    names = [f"F{i}" for i in range(count)]
+    for file in names:
+        with open(f"{v.dir}/{file}", "w") as f:
+            f.write(file)
+    v.mtools("mcopy", *(f"{v.dir}/{file}" for file in names), "::/" + name)
 
 
 def test_broken_off_mkdir(image):
     """In a directory that is full, so that it has to grow as well."""
-    def setup(v):
-        v.mtools("mmd", "::/D")
-        names = [f"F{i}" for i in range(62)]
-        for name in names:
-            with open(f"{v.dir}/{name}", "w") as f:
-                f.write(name)
-        v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
-
     def verify(v, done, n):
         assert v.disk_file("/D/F61") == b"F61", n
         listing = v.mtools("mdir", "-b", "::/D").decode()
-        assert not done or "/D/SUB/" in listing, n
+        assert not done or "/D/sub/" in listing, n
 
-    break_off(image, setup, "mkdir d/sub", verify)
+    assert break_off(image, lambda v: directory(v, "D", 62), "mkdir d/sub",
+                     verify) > 4
+
+
+def test_broken_off_long_name(image):
+    """A new file whose name spreads over a sector border, or a cluster
+    border, for which the directory has to grow."""
+    name = "a name that is long enough to need several entries.text"
+    for files in (11, 59):              # so three free slots are left
+        for once in (False, True):
+            def verify(v, done, n):
+                listing = v.mtools("mdir", "-b", "::/D").decode()
+                assert listing.count("\n") == files + done, (n, listing)
+                assert (f"/D/{name}\n" in listing) == done, (n, listing)
+                assert v.disk_file(f"/D/F{files - 1}") is not None, n
+                assert v.disk_file("/D/" + name) == \
+                    (b"text\n" if done else None), n
+
+            assert break_off(image, lambda v: directory(v, "D", files),
+                             f"echo text > 'd/{name}'", verify, once=once) > 4
+
+
+# What fsck says about a file with two names, about a directory with the
+# wrong "..", and about a file whose long name is half the old, half the new.
+TWO_NAMES = (r"/.*  and|/.*|  share clusters\.|  Truncating .* to 0 bytes\.|"
+             r"  File size is \d+ bytes, cluster chain length is 0 bytes\.")
+WRONG_PARENT = r"/.*|  Invalid '\.\.' entry in the second slot\. Fixing\."
+MIXED_NAME = (r"A new long file name starts within an old one\.|"
+              r".*[Cc]hecksum .*|  \(Short name .*|"
+              r"  Not auto-correcting this\.")
+
+
+def broken_off_mv(image, setup, old, new, data, *, file="", replaced=None,
+                  also=r"", target=None, short=None):
+    """mv old new, which is a file or, with `file`, a directory with that
+    file in it. target is what to type if new isn't. The file may also end
+    up with only the short name `short`."""
+    command = f"mv '{old}' '{target or new}'"
+    old, new = f"/{old}{file}", f"/{new}{file}"
+
+    def cut(v, done, n):
+        """The file is there, and doing it again puts everything right."""
+        at_old, at_new = v.disk_file(old), v.disk_file(new)
+        if done:
+            assert (at_old, at_new) == (None, data), n
+            return
+        again = command
+        if short and at_old is None:
+            at_old = v.disk_file("/" + short)
+            again = f"mv {short} '{new}'"
+        assert data in (at_old, at_new), (n, at_old, at_new)
+        assert at_new in (None, replaced, data), (n, at_new)
+        with open(v.dir + "/rules", "w"):
+            pass                            # a disk without errors again
+        v.start()
+        if at_old is not None:
+            assert v.cmd(again) == "", n
+        v.poweroff()
+        assert (v.disk_file(old), v.disk_file(new)) == (None, data), n
+        _, report = v.fsck()
+        assert "share" not in report and "Invalid" not in report, (n, report)
+
+    def undone(v, done, n):
+        """An error that goes away leaves nothing half done."""
+        done |= b"some space was not freed" in v.out
+        want = (None, data) if done else (data, replaced)
+        assert (v.disk_file(old), v.disk_file(new)) == want, n
+
+    break_off(image, setup, command, cut, also)
+    break_off(image, setup, command, undone, MIXED_NAME, once=True)
+
+
+def test_broken_off_mv_in_place(image):
+    """Within a directory where the new name fits in the old one's place,
+    here with the border of two sectors in it."""
+    old = "the old name of this file, quite long.text"
+    new = "the new name of this file, long.text"
+    for name in (new, "short.txt"):
+        broken_off_mv(image, lambda v: (directory(v, "D", 12),
+                                        v.put("/D/" + old, b"data" * 999)),
+                      "D/" + old, "D/" + name, b"data" * 999,
+                      also=MIXED_NAME, short="D/THEOLD~1.TEX")
+
+
+def test_broken_off_mv_to_a_longer_name(image):
+    """The new name needs room elsewhere: in the same sector, which takes
+    one write, in another one, or in both."""
+    new = "a name that is much longer than the old one.text"
+    for files, also in ((3, r""), (20, TWO_NAMES), (11, TWO_NAMES)):
+        broken_off_mv(image, lambda v: directory(v, "D", files),
+                      "D/F2", "D/" + new, b"F2", also=also)
+
+
+def test_broken_off_mv_to_another_directory(image):
+    name = "a file with a long name.text"
+    broken_off_mv(image, lambda v: (directory(v, "D", 12),
+                                    v.put("/" + name, b"data" * 999)),
+                  name, "D/" + name, b"data" * 999, target="D",
+                  also=TWO_NAMES)
+
+
+def test_broken_off_mv_over_a_file(image):
+    broken_off_mv(image, lambda v: (directory(v, "D", 20),
+                                    v.put("/Another file.text", b"new" * 999)),
+                  "Another file.text", "D/F7", b"new" * 999, replaced=b"F7",
+                  also=TWO_NAMES)
+    broken_off_mv(image, lambda v: directory(v, "D", 20), "D/F7", "D/F3",
+                  b"F7", replaced=b"F3")            # in one sector
+
+
+def test_broken_off_mv_of_a_directory(image):
+    def setup(v):
+        directory(v, "D", 20)
+        directory(v, "The other directory", 3)
+
+    broken_off_mv(image, setup, "The other directory",
+                  "D/The other directory", b"F2", file="/F2", target="D",
+                  also=TWO_NAMES + "|" + WRONG_PARENT)

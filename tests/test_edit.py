@@ -534,7 +534,6 @@ def test_too_big_to_edit(image):
     with disk_with(image, files) as img, VM(img) as v:
         assert "over.txt: larger than 1 MiB" in v.cmd("edit over.txt")
         assert "usage: edit" in v.cmd("edit") + v.cmd("edit a b")
-        assert "usage: edit" in v.cmd("edit " + "x" * 100)
         v.send("edit hello.txt &\r")
         v.expect("can't run in the background")
 
