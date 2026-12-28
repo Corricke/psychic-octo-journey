@@ -20,7 +20,8 @@ octo:/> ls | wc
 octo:/> ls > files.txt
 octo:/> ticker &
 [4] ticker
-octo:/> [tick]ps
+octo:/> [tick]
+octo:/> ps
 pid  state    name
 1    ready    shell *
 4    blocked  ticker
@@ -78,10 +79,17 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   special keys as the escape sequences a terminal sends, so the machine is
   equally usable from a monitor+keyboard or a serial terminal. Programs
   read whole lines, or single keys in raw mode, and can draw on a second
-  screen, so that the first one comes back afterwards. Up to 4 KiB of input can
-  wait to be read, and serial input beyond that waits in the UART. Only
-  when a program hasn't read for a second is more dropped, to look for a
-  Ctrl-C in it. The shell doesn't run a line that lost a part this way.
+  screen, so that the first one comes back afterwards. While a program reads
+  single keys, the screen is its own: what others print is held back, the
+  last 4 KiB of it as plain text, and shown afterwards. Only a crash is also
+  announced at once, in the last row.
+- **Waiting input**: up to 4 KiB can wait to be read. When that is nearly
+  full, and while the BIOS works, the serial port switches RTS off, so that a
+  terminal program with hardware flow control waits. For any other only the
+  16 bytes of the UART are left. When a program hasn't read for a second, not
+  counting the time that a slow disk took, or for ten seconds in any case,
+  what doesn't fit is dropped, to look for a Ctrl-C in it. The shell doesn't
+  run a line that lost a part this way.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
   half the region). Processes get the rest, up to 64 MiB.
@@ -102,16 +110,18 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   have both its names, and the same `mv` again puts that right, or only its
   short one.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
-  write and read them. Their case is kept but makes no difference, for `Ä`,
-  `Σ` or `Ж` as little as for ASCII. (Linux may see two files there. Then
-  each is found by its exact name.) Every
-  file also has a short name like `LONGNA~1.TXT` and can be found by it. A
-  name can't contain `"*/:<>?\|` or end in a dot or a space. If it has
-  characters that can't be typed here (see below) or more than 240 bytes, too
-  many for a command line, it is kept, but the file is listed by its short
-  one. In that, bytes outside ASCII are taken for code page 850, as mtools
-  does, and `:1f` stands for one that can't be shown.
-- **Clock**: files get the date and time of the mainboard's clock.
+  write and read them. Their case is kept but makes no difference, for `Ä`, `Σ`
+  or `Ж` as little as for ASCII. (Linux may see two files there. Then each is
+  found by its exact name.) Every file also has a short name like
+  `LONGNA~1.TXT` and can be found by it. A name can't contain `"*/:<>?\|` or
+  end in a dot or a space, and a new one can't have characters that can't be
+  typed here (see below). If one from another system has such characters, or
+  more than 240 bytes, too many for a command line, it is kept, but the file is
+  listed by its short one. In that, bytes outside ASCII are taken for code page
+  850, as mtools does, and `:1f` stands for one that can't be shown.
+- **Clock**: files get the date and time of the mainboard's clock. With
+  `make run` that is your local time; a QEMU started by hand needs
+  `-rtc base=localtime` for it.
 - **Sound**: a program in the foreground can sound the PC speaker, one tone
   at a time. It falls silent when the program ends.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
@@ -185,6 +195,7 @@ ASCII take two or three.
 | Ctrl-D | end of input, for programs that read the console |
 | ←/→, Home/End, Delete, Ctrl-U | edit the line |
 | ↑/↓ | history |
+| Ctrl-L | show the prompt and the line again; the next key does that by itself if a program in the background has printed something |
 | Tab | complete the name of a command, file or directory; if there are several, press it again to see them |
 
 Tab adds quotes to a name that needs them. A tab in pasted text counts as a
@@ -208,14 +219,14 @@ letter printed on the key. A serial terminal has a layout of its own.
 | `help` | list commands |
 | `about` | about OctoOS |
 | `echo <text>` | print text |
-| `clear` | clear the screen |
+| `clear` | clear the screen, and bring back its usual colours and the cursor |
 | `ls [-l] [path]` | list a directory; with `-l` also when each file was changed |
 | `cat <file>` | print a file |
 | `write <file> <text>` | write the rest of the line, with any quotes and `\|` or `>` in it, to a file |
 | `rm <path>` | remove a file or empty directory |
 | `mv <from> <to>` | rename a file or directory, or move it into the directory `<to>`; a file of that name is replaced |
 | `mkdir <dir>` | create a directory |
-| `cd <dir>` | change directory |
+| `cd [dir]` | change directory; without one to `/` |
 | `run <file> [args]` | run a program even if a built-in has the same name |
 | `do <file>` | run the lines of a text file as commands |
 | `ps` | list processes and free frames |
@@ -225,9 +236,9 @@ letter printed on the key. A serial terminal has a layout of its own.
 | `mem` | print the BIOS E820 memory map |
 | `heap` | kernel heap statistics |
 | `disk` | the disk's model, or its number if the BIOS is used, and its capacity |
-| `date` | date and time, from the CMOS clock |
+| `date` | date and time, from the mainboard's clock |
 | `uptime` | time since boot (PIT ticks) |
-| `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB) |
+| `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB), at most 4096 bytes |
 | `color <fg> <bg>` | set VGA text color |
 | `keys [layout]` | show or change the keyboard layout: `us`, `us-intl`, `uk`, `de`, `ch`, `fr`, `es`, `it` |
 | `reboot` | reset via the 8042 controller |
@@ -236,11 +247,12 @@ letter printed on the key. A serial terminal has a layout of its own.
 ### Scripts
 
 `do <file>` runs the lines of a text file as if they had been typed, but
-without showing them. Empty lines and comments do nothing. Programs that
-read the console read the keyboard and not the script, and a `cd` still
-counts when the script is over. A script can run others, up to 8 inside each
-other. There are no variables, conditions or loops, and `do` itself can't be
-used with `|`, `>` or `&`; the lines of the script can.
+without showing them. Empty lines and comments do nothing. Programs that read
+the console read the keyboard and not the script, and a `cd` still counts when
+the script is over. A script can run others, up to 8 inside each other. There
+are no variables, conditions or loops, and `do` itself can't be used with `|`,
+`>` or `&`; the lines of the script can. Running a text file by its name only
+says how to do it.
 
 A line with a mistake ends the script, and those that it was run from, with
 the number of the line: an unknown command, a syntax error, missing or wrong
@@ -275,7 +287,8 @@ make run-web    # like run, and a browser can look at the files
 ```
 
 Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`, or
-press Ctrl-] and then x.
+press Ctrl-] and then x. The editor, `more` and the games need a terminal of
+at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it.
@@ -284,7 +297,8 @@ Delete it to start afresh. Only one OctoOS at a time can run from it.
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
 round nobody can reach OctoOS, except with `make run-web`: then type `serve`,
-and a browser on the same computer shows the files at http://127.0.0.1:8080/.
+and a browser on the same computer shows the files at http://127.0.0.1:8080/,
+as it says when it starts.
 If QEMU says that it could not set up a "host forwarding rule", another
 program has that port: `make run-web WEB_PORT=9000` takes another one.
 
@@ -327,13 +341,14 @@ What to know:
 - Don't pull out the stick while OctoOS runs. Everything is written when a
   command ends, but the BIOS can't tell a stick to empty its own memory. So
   use `shutdown`, wait until its light is still, and only then pull it out or
-  switch the PC off (`shutdown` can't on most real ones). If the power fails
+  switch the PC off (`shutdown` can't on most real ones, and says so after a
+  second). If the power fails
   while something is being written, a file can be lost, unlike on an IDE
   disk.
 - While the disk is busy, a serial line at full speed can lose input, unless
   the terminal program uses hardware flow control (RTS/CTS).
 - A stick that is write-protected can only be read. OctoOS says so when it
-  starts.
+  starts, and whenever something is to be saved.
 - Disks with sectors of 4096 bytes don't work: "disk read error".
 - The network needs one of the two kinds of card that OctoOS knows (see
   above). Those are old; most PCs of the last 15 years have others, and no
@@ -371,7 +386,12 @@ command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
 `int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
 reading lines, and `next_word` to split the arguments, which knows about
-quoted words.
+quoted words. `user/inet.h` has the network, and `user/game.h` the screen,
+keys, sound and high scores for games; `hello.c`, `fetch.c` and `snake.c` are
+examples. From `conmode(1)` until `conmode(0)` or its end a program in the
+foreground reads single keys and has the screen to itself. It should put the
+screen in order before `conmode(0)`, since what others have printed follows
+then.
 
 Programs can use `float`, `double` and `long double`. They are compiled for
 the x87 FPU, not for SSE, so they run on old machines too. `printf` knows
@@ -421,17 +441,29 @@ significant digits, and whole numbers up to 2^53 all of them.
 stays. `fetch http://example.com/ | grep title` looks for something in it. A
 file can have 1 MiB at most, and so can a download that is saved. There is no
 encryption, so addresses with `https://` don't work, and that includes most
-sites today. Only IPv4 is known, and only addresses given out by DHCP.
+sites today. Only IPv4 is known, and only addresses given out by DHCP. In the
+background `fetch` doesn't show how far it is.
 
 `serve` can't change any file, but shows all of them to everybody who can
-reach the machine. It takes care of five visitors at a time. In QEMU, `ping`
-may only get answers from 10.0.2.2, which is the computer that QEMU runs on.
+reach the machine. Ctrl-C stops it, or `kill` with its number if it was
+started with `serve &`. It takes care of five visitors at a time, and others
+wait for their turn. A file that is being sent takes up memory of the kernel
+until the visitor has all of it, for 5 minutes at most. So files of more than
+64 KiB share 3 MiB, a bigger one is sent alone, and whoever comes later waits.
+Who takes nothing for 20 seconds has to go if others need the memory or the
+place. On a computer with less than 16 MB, many visitors can still leave too
+little for other commands until they are gone. A file whose name doesn't tell
+its type, such as `/startup`, is shown as text if it begins like one.
+
+In QEMU, `ping` may only get answers from 10.0.2.2, which is the computer that
+QEMU runs on.
 
 The editor shows its keys on the bottom line: Ctrl-S saves, Ctrl-O saves
 under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
 lines and Ctrl-U pastes them. Tabs, line endings, bytes that aren't UTF-8 and
 characters it can't display are kept as they are; the latter two are shown as
-a `?` in reverse. It edits files up to 1 MiB.
+a `?` in reverse. It edits files up to 1 MiB. Ctrl-L draws the screen again,
+and what was there before is back when the editor ends.
 
 Ctrl-Z undoes and Ctrl-Y redoes, one action at a time: a run of typed
 characters, an Enter, a run of Backspaces, Deletes or Ctrl-Ks, one Ctrl-U,
@@ -440,14 +472,14 @@ run. A new edit takes the place of what was undone. The editor remembers up
 to 2000 actions and 1 MiB of erased text; beyond that it forgets the oldest,
 and all of them if the text needs the memory.
 
-The games are played with the arrow keys or W, A, S and D, on the screen or
-in a terminal of at least 80x24 characters. P pauses, M switches the sound on
-and off, Q pressed twice or Ctrl-C quits, and Ctrl-L draws the screen again
-if a program in the background has written on it. `-l 5` begins at level 5 of
-10, `-q` without sound, and `-s 7` gives the same game every time. With `-t`
-nothing moves without a key, for slow connections and for thinking. The five
-best scores are in `/snake.hi` and `/blocks.hi`; those of games with `-t`
-don't count. Remove the file to begin again.
+The games are played with the arrow keys or W, A, S and D, on the screen or in
+a terminal. P pauses, M switches the sound on and off, Q pressed twice or
+Ctrl-C quits, and Ctrl-L draws the screen again if the terminal has lost it.
+What programs in the background print meanwhile is shown after the game. `-l 5`
+begins at level 5 of 10, `-q` without sound, and `-s 7` gives the same game
+every time. With `-t` nothing moves without a key, for slow connections and for
+thinking. The five best scores are in `/snake.hi` and `/blocks.hi`; those of
+games with `-t` don't count. Remove the file to begin again.
 
 The sound comes from the PC speaker. QEMU plays it only if it is told where,
 with `pa`, `pipewire`, `alsa` or whatever `qemu-system-i386 -audiodev help`
