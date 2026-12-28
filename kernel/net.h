@@ -126,7 +126,6 @@ uint32_t ip_next_hop(uint32_t dst);     /* itself, or the gateway, or 0 */
 void ip_doubt(uint32_t dst);    /* no answers: ask for its MAC again */
 
 int net_link(void);
-int net_wait(const void *chan); /* sleep; -1 if the task was killed */
 void net_wake(const void *sock);        /* it can be read or written now */
 
 /* Our address isn't ours any longer: end everything that uses it. */

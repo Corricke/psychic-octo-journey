@@ -9,6 +9,7 @@ import time
 from netpeer import Peer, checksum
 from octo import PROMPT, VM, utf8
 from test_fetch import page, web
+from test_net import echo_reply
 from test_storage import check
 from test_usb import EHCI, SLOW, XHCI
 
@@ -124,6 +125,27 @@ def test_waiting_for_a_connection_as_for_a_key(image):
                 if after is not None:
                     v.expect("read 2: 68 69 " if after else "read 0: ")
                 v.expect(PROMPT)
+
+
+def test_the_network_while_the_shell_waits_after_a_tab(image):
+    """For 30 ms, as it could be part of a paste. Others have their turns
+    meanwhile, so a ping is answered at once."""
+    with Peer() as p, VM(image, args=p.args, fds=p.fds) as v:
+        v.cmd("net", 30)
+        for _ in range(5):              # on a busy computer it takes longer
+            took = []
+            for i in range(9):
+                v.send("hel\t")
+                v.expect("hel")
+                start, before = len(p.frames), time.time()
+                p.ping_guest(77, i)
+                echo_reply(p, i, start)
+                took.append(time.time() - before)
+                v.send("\x15")          # Ctrl-U
+                v.expect("   \b\b\b")
+            if sorted(took)[4] < 0.01:
+                break
+        assert sorted(took)[4] < 0.01, took
 
 
 def test_an_answer_that_comes_while_the_disk_is_busy(image):

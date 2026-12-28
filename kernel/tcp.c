@@ -815,7 +815,7 @@ static int tcp_read(void *sock, uint8_t *dst, uint32_t n)
             return 0;
         if (c->state == DEAD)
             return c->error;
-        if (net_wait(c) < 0)
+        if (task_sleep(c) < 0)
             return NET_FAILED;
     }
     n = min(n, rcv_end(c) - c->rd);
@@ -835,7 +835,7 @@ static int tcp_write(void *sock, const uint8_t *src, uint32_t n)
             return c->error;
         uint32_t room = OUT_SIZE - (c->snd_end - c->snd_una);
         if (!room) {
-            if (net_wait(c) < 0)
+            if (task_sleep(c) < 0)
                 return NET_FAILED;
             continue;
         }
@@ -912,7 +912,7 @@ int tcp_connect(uint32_t ip, uint32_t port, struct file **f)
     open_conn(c, SYN_SENT);
 
     while (rc == 0 && (c->state == SYN_SENT || c->state == SYN_RCVD))
-        rc = net_wait(c);
+        rc = task_sleep(c);
     if (rc == 0 && c->state != DEAD)
         return 0;
     if (rc == 0)

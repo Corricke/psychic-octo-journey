@@ -231,17 +231,19 @@ int task_sleep_until(const volatile void *chan, uint32_t since,
                      uint32_t limit)
 {
     struct task *t = &tasks[current];
-    if (t->killed)
-        return -1;
-    if (time_is_up(since, limit))
-        return 1;
-    t->chan = chan;
-    t->since = since;
-    t->limit = limit;
-    t->state = TASK_BLOCKED;
-    schedule();
-    t->chan = 0;
-    return t->killed ? -1 : 0;
+    uint32_t flags = irq_save();
+    int rc = t->killed ? -1 : time_is_up(since, limit);
+    if (!rc) {
+        t->chan = chan;
+        t->since = since;
+        t->limit = limit;
+        t->state = TASK_BLOCKED;
+        schedule();
+        t->chan = 0;
+        rc = t->killed ? -1 : 0;
+    }
+    irq_restore(flags);
+    return rc;
 }
 
 int task_sleep(const volatile void *chan)
@@ -289,10 +291,8 @@ int task_kill_job(int job)
 
 void task_wait(struct task *t)
 {
-    uint32_t flags = irq_save();
     while (t->state != TASK_ZOMBIE)
         task_sleep(t);
-    irq_restore(flags);
 }
 
 void task_exit(int code)

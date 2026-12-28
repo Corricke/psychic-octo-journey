@@ -116,11 +116,10 @@ static int sys_sbrk(uint32_t n)
 
 static int sys_sleep(uint32_t n)
 {
-    uint32_t start = timer_ticks(), flags = irq_save();
+    uint32_t start = timer_ticks();
     int r;
     while ((r = task_sleep_until(0, start, n)) == 0)
         ;
-    irq_restore(flags);
     return r < 0 ? -1 : 0;
 }
 

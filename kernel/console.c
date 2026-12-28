@@ -286,10 +286,10 @@ int console_pause(void)
 
 int console_waiting(uint32_t ticks)
 {
-    uint32_t start = timer_ticks();
-    while (in_head == in_tail && timer_ticks() - start < ticks)
-        __asm__ volatile ("hlt");
-    return in_head != in_tail;
+    uint32_t flags = irq_save();
+    int r = wait_input(0, ticks);
+    irq_restore(flags);
+    return r;
 }
 
 int console_read(char *dst, uint32_t n)

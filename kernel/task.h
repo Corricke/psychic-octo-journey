@@ -98,10 +98,12 @@ void schedule(void);            /* call with interrupts disabled */
 extern volatile int task_resched;
 void task_yield(void);          /* switch now if that is set */
 
-/* Sleep until task_wakeup(chan). Call with interrupts disabled and the
- * condition checked, then check it again on return: wakeups are shared by
- * everyone waiting on the same chan. Returns -1 if the task was killed,
- * and the caller must then give up and return. */
+/* Sleep until task_wakeup(chan), and then check the condition again: wakeups
+ * are shared by everyone waiting on the same chan. If an interrupt can change
+ * the condition, as for the console, have interrupts disabled from before
+ * checking it, or the wakeup could come before the sleep. Those of other
+ * tasks can't. Returns -1 if the task was killed, and the caller must then
+ * give up and return. */
 int task_sleep(const volatile void *chan);
 void task_wakeup(const volatile void *chan);    /* safe in interrupts */
 
