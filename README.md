@@ -77,7 +77,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   copies kept in sync). New contents are written before the old ones are
   given up, so a save that fails, or is cut off by a power loss, leaves the
   old file. A file that was being moved or renamed when the power failed may
-  have both its names; the same `mv` again puts that right.
+  have both its names, and the same `mv` again puts that right, or only its
+  short one.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
   write and read them. Their case is kept but makes no difference. Every
   file also has a short name like `LONGNA~1.TXT` and can be found by it. A

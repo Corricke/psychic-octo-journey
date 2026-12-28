@@ -926,7 +926,7 @@ static void set_time(struct dirent *d, int is_new)
     }
 }
 
-/* ---- write side --------------------------------------------------------- */
+/* ---- writing, removing, making directories ------------------------------- */
 
 /* Find where a file or directory is, or would go: in dir, called `wanted`.
  * Returns whether it exists (filling *f if so), or -1 with a message. */
