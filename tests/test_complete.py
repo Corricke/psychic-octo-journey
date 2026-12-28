@@ -690,10 +690,14 @@ class Model:
         """How a list is laid out on the screen."""
         width = max(map(len, names)) + 2
         n = max(1, 80 // width)
-        most = 16 // ((width + 77) // 80) * n
-        rows = ["".join(name.ljust(width) for name in names[i:i + n]).rstrip()
-                for i in range(0, min(most, len(names)), n)]
-        return rows + [f"and {len(names) - most} more"] * (len(names) > most)
+        rows, height = [], 0
+        for i in range(0, len(names), n):
+            height += (len(names[i]) + 79) // 80
+            if height > 16:
+                return rows + [f"and {len(names) - i} more"]
+            rows.append("".join(name.ljust(width)
+                                for name in names[i:i + n]).rstrip())
+        return rows
 
 
 def test_random_lines(image):

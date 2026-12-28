@@ -1313,19 +1313,20 @@ static void show_choices(struct edit *e)
 {
     int width = found.longest + 2;
     int per_row = width <= VGA_COLS ? VGA_COLS / width : 1;
-    int rows_each = (found.longest + VGA_COLS - 1) / VGA_COLS;
-    int shown = LIST_ROWS / rows_each * per_row;
-    int cur = e->cur;
+    int cur = e->cur, shown = 0, rows = 0;
     const char *s = found.list;
 
-    if (shown > found.listed)
-        shown = found.listed;
     end_line(e);
-    for (int i = 1; i <= shown; i++) {
+    while (shown < found.listed) {
         int n = (int)strlen(s);
+        if (shown % per_row == 0) {
+            rows += (n + VGA_COLS - 1) / VGA_COLS;
+            if (rows > LIST_ROWS)
+                break;
+        }
         console_puts(s);
         s += n + 1;
-        if (i % per_row == 0 || i == shown)
+        if (++shown % per_row == 0 || shown == found.listed)
             console_putc('\n');
         else
             for (; n < width; n++)
