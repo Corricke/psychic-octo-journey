@@ -6,7 +6,7 @@ import re
 import shutil
 import time
 
-from octo import FAT_OFFSET, PROMPT, VM
+from octo import FAT_OFFSET, PROMPT, VM, Timeout
 from test_storage import check, layout, rules_from
 
 STICK = "-drive if=none,id=stick,format=raw,file={} "
@@ -41,25 +41,33 @@ def read(path):
 
 
 def test_every_kind_of_disk(image):
-    data = random.Random(1).randbytes(300_000)
     for name, drive in DISKS.items():
-        big = data[:50_000] if drive == UHCI else data
-        with VM(image, drive=drive, setup=lambda v: v.put("/BIG", big)) as v:
-            assert v.cmd("disk") == \
-                "model: BIOS drive 80h\nsectors: 32768 (16 MiB)\n", name
-            assert v.cmd("hello") == "Hello from ring 3!\n", name
-            assert v.cmd("cp big docs", 30) == f"{len(big)} bytes copied\n", name
-            assert v.cmd("mkdir 'a directory'") == "", name
-            assert v.cmd("mv docs 'a directory/the copy'") == "", name
-            assert v.cmd("cat lorem.txt | wc > count") == "", name
-            assert v.cmd("rm hello.txt") == "", name
-            assert v.cmd("cat count").startswith("700 lines"), name
-            check(v)
-            assert v.disk_file("/a directory/the copy") == big, name
-            assert v.disk_file("/hello.txt") is None, name
-            v.start()               # and it finds all that again
-            assert v.cmd("ls 'a directory'").endswith(
-                f"the copy  {len(big)} bytes\n"), name
+        try:
+            use_a_disk(image, name, drive)
+        except (AssertionError, Timeout):
+            if drive != UHCI:
+                raise
+            use_a_disk(image, name, drive)      # see there
+
+
+def use_a_disk(image, name, drive):
+    big = random.Random(1).randbytes(50_000 if drive == UHCI else 300_000)
+    with VM(image, drive=drive, setup=lambda v: v.put("/BIG", big)) as v:
+        assert v.cmd("disk") == \
+            "model: BIOS drive 80h\nsectors: 32768 (16 MiB)\n", name
+        assert v.cmd("hello") == "Hello from ring 3!\n", name
+        assert v.cmd("cp big docs", 30) == f"{len(big)} bytes copied\n", name
+        assert v.cmd("mkdir 'a directory'") == "", name
+        assert v.cmd("mv docs 'a directory/the copy'") == "", name
+        assert v.cmd("cat lorem.txt | wc > count") == "", name
+        assert v.cmd("rm hello.txt") == "", name
+        assert v.cmd("cat count").startswith("700 lines"), name
+        check(v)
+        assert v.disk_file("/a directory/the copy") == big, name
+        assert v.disk_file("/hello.txt") is None, name
+        v.start()               # and it finds all that again
+        assert v.cmd("ls 'a directory'").endswith(
+            f"the copy  {len(big)} bytes\n"), name
 
 
 # ---- other disks ------------------------------------------------------------

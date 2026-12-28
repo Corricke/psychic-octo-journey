@@ -153,6 +153,16 @@ class VM:
         text = text[:text.rindex("octo:")]
         return text.split("\n", self._echo_lines(prompts[-1], line))[-1]
 
+    def spin(self):
+        """Start a program that only computes, in the background, and wait
+        until it has said so. Returns its number."""
+        start = len(self.out)
+        self.send("test/spin.elf &\r")
+        self.wait_for(lambda: b"spinning\r\n" in self.out[start:] and
+                      PROMPT.search(self.out, start), 30)
+        self.mark = len(self.out)
+        return re.search(rb"\n\[(\d+)\]", self.out[start:])[1].decode()
+
     @staticmethod
     def _echo_lines(prompt, line):
         """How many newlines the echo of a command contains: the shell

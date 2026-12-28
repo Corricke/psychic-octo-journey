@@ -43,7 +43,7 @@ def test_sleeping_programs_take_no_time(image):
             v.cmd("sleep 1000 &")
         assert "blocked" in v.cmd("ps")
         assert others_took(v, 10) <= 10
-        v.cmd("test/spin.elf &")            # this one does
+        v.spin()                            # this one does
         assert others_took(v, 10) >= 40
 
 

@@ -273,8 +273,8 @@ def test_arp(image):
 def test_answers_while_programs_compute(image):
     with machine(image) as (p, v):
         v.cmd("net", 30)
-        v.cmd("test/spin.elf &")
-        v.cmd("test/spin.elf &")
+        v.spin()
+        v.spin()
         for seq, size in enumerate((0, 1, 33, 1472)):
             data = bytes(random.randrange(256) for _ in range(size))
             n = len(p.frames)
@@ -815,7 +815,7 @@ def test_what_gets_lost_is_sent_again(image):
     """Also when the program doesn't care any more, and others compute."""
     with machine(image) as (p, v):
         v.cmd("net", 30)
-        v.cmd("test/spin.elf &")
+        v.spin()
         t = start(p, v, "w5000 x")
         v.expect("computing")
         assert len(t.data(1460)) == 1460
@@ -1096,7 +1096,7 @@ def flood(image, card):
     nothing else, while one in OctoOS computes."""
     with machine(image, card=card) as (p, v):
         v.cmd("net", 30)
-        v.cmd("test/spin.elf &")
+        v.spin()
         # Large, and its checksum is only found to be wrong at the end.
         frame = p.ipv4(1, bytes([8, 0]) + bytes(1478))
         senders = []

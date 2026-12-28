@@ -217,7 +217,7 @@ def test_stopping_a_script_of_short_programs(image):
     with with_files(image, short="hello\n" * 5000) as v:
         pid = re.search(r"\[(\d+)\]", v.cmd("sleep 1000 &"))[1]
         for _ in range(3):
-            v.cmd("test/spin.elf &")
+            v.spin()
         v.cmd("kill " + pid)            # so hello runs right before these
         for _ in range(5):
             v.mark = len(v.out)
