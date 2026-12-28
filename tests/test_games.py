@@ -7,6 +7,7 @@ import struct
 import time
 
 from octo import PROMPT, VM
+from test_storage import FAULTY
 
 CTRL_C, KILL, CTRL_L = "\x03", "\x1c", "\x0c"
 UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
@@ -158,8 +159,9 @@ class Game:
         return int(re.search(name + r" +(\d+)", "\n".join(self.screen()))[1])
 
     def quit(self, *keys):
-        """Quit from a menu, or with other keys. The screen must be as it was,
-        with a line more. Returns that."""
+        """Quit from a menu, or with other keys: Ctrl-C if time matters, as the
+        game may be over by now. The screen must be as it was, with a line
+        more. Returns that."""
         for key in keys or ("q",):
             self.v.send(key)
         said = self.v.expect(PROMPT)
@@ -210,7 +212,7 @@ class Snake:
     def place_food(self):
         free = [(x, y) for y in range(self.H) for x in range(self.W)
                 if (x, y) not in self.body]
-        self.food = free[self.chance(len(free))]
+        self.food = free[self.chance(len(free))] if free else None
 
     def step(self, way=None):
         if way and way != (-self.way[0], -self.way[1]):
@@ -316,6 +318,32 @@ def test_a_long_game_of_snake(image):
         assert "no such file" in v.cmd("cat snake.hi")
 
 
+def test_winning_snake(image):
+    """It grows until there is no room left."""
+    def onward(x, y):
+        """A way that comes through every cell: up and down, and back along
+        the top."""
+        if y == 0 and x < Snake.W - 1:
+            return 1, 0
+        if x % 2:                           # downwards
+            return (0, 1) if y < Snake.H - 1 else (-1, 0)
+        return (0, -1) if y > 1 or x == 0 else (-1, 0)
+
+    model, keys = Snake(3), []
+    while len(model.body) < Snake.W * Snake.H:
+        way = onward(*model.body[-1])
+        model.step(way)
+        assert model.alive
+        keys.append("wasd"[[(0, -1), (-1, 0), (0, 1), (1, 0)].index(way)])
+    with VM(image) as v:
+        g = Game(v, "snake -s 3 -t")
+        v.send("".join(keys))
+        g.says("THE FIELD IS FULL: YOU HAVE WON", 60)
+        assert g.number("Score") == model.score
+        g.same_on_vga()
+        assert g.quit() == f"snake: {model.score} points"
+
+
 def test_the_same_number_gives_the_same_game(image):
     with VM(image) as v:
         g = Game(v, "snake -s 123456789 -t")
@@ -362,7 +390,7 @@ def test_every_turn_of_the_snake_counts(image):
             v.wait_for(done)
             assert path[:len(want)] == want, (keys, path)
             assert set(path[len(want):]) == {want[-1]}, (keys, path)
-            g.quit("qq")
+            g.quit(CTRL_C)
 
         up, down, right, left = (0, -1), (0, 1), (1, 0), (-1, 0)
         turns(["wa"], [up, left])           # a U-turn takes two steps
@@ -470,7 +498,7 @@ def test_high_scores_that_cannot_be_saved(image):
         g.same_on_vga()                     # no trace of the kernel's message
         v.send("n")
         g.wait(lambda s: "GAME OVER" not in "".join(s))
-        text = g.quit("qq")
+        text = g.quit(CTRL_C)
         assert "the scores could not be saved in /snake.hi" in \
             text.replace("\n", ""), text
 
@@ -492,6 +520,20 @@ def test_high_scores_that_cannot_be_saved(image):
                                     fill(v))) as v:
         play(v)
         assert v.cmd("wc snake.hi") == "9000 lines, 9000 words, 18000 bytes\n"
+
+    # One that can't be read this time. What is in it isn't lost.
+    old = b"5000\n4000\n3000\n"
+
+    def unreadable(v):
+        v.put("/SNAKE.HI", old)
+        with open(v.img, "rb") as f:
+            sector = f.read().index(old) // 512
+        with open(v.dir + "/rules", "w") as f:
+            f.write('[inject-error]\nevent = "read_aio"\nonce = "on"\n'
+                    f'sector = "{sector}"\nerrno = "5"\n')
+    with VM(image, setup=unreadable, drive=FAULTY) as v:
+        play(v)
+        assert v.cmd("cat snake.hi") == old.decode()
 
 
 # ---- blocks -----------------------------------------------------------------
@@ -653,7 +695,7 @@ def test_blocks_in_real_time(image):
             return max(rows) if rows else -1
         for row in 3, 5, 7:
             g.wait(lambda s: lowest() >= row)
-        g.quit("qq")
+        g.quit(CTRL_C)
 
         g = Game(v, "blocks -s 5 -l 5")
         keys = ""
@@ -717,6 +759,11 @@ def test_every_way_out(image):
                 assert v.cmd("echo fine") == "fine\n"
                 attr = g.vga()[4][0][1]
                 assert attr == (YELLOW, True, BLUE), attr
+        # What is typed behind the end of a game isn't lost.
+        g = Game(v, "snake -t")
+        v.send("wqqecho mine\r")
+        v.expect("points\r\n")
+        assert "\nmine\n" in v.expect(re.compile(rb"mine\r\n[^\n]*> "))
 
 
 def test_drawing_again(image):
@@ -798,7 +845,7 @@ def test_little_is_sent(image):
         while steps < 10:
             steps += len(path_of(g))
         assert (g.fed - begin) / steps < 100
-        g.quit("qq")
+        g.quit(CTRL_C)
 
         # One piece all the way down, with the picture around it.
         begin = len(v.out)

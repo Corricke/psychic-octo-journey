@@ -260,24 +260,16 @@ static int decode(unsigned char c)
 
 int game_key(unsigned due)
 {
-    static unsigned char in[32];
-    static int in_len, in_pos;
-
     for (;;) {
-        if (due && (int)(ticks() - due) >= 0)
+        unsigned char c;
+        int r = wait(due, 1), key;
+        if (r == 0)
             return KEY_TIME;
-        while (in_pos < in_len) {
-            int key = decode(in[in_pos++]);
-            if (key)
-                return key;
-        }
-        int r = wait(due, 1);
-        if (r > 0) {
-            in_pos = 0;
-            in_len = read(0, in, sizeof(in));
-        }
-        if (r < 0 || in_len < 0)
+        /* Only one: what comes after the end of the game isn't for it. */
+        if (r < 0 || read(0, &c, 1) != 1)
             return KEY_QUIT;
+        if ((key = decode(c)))
+            return key;
     }
 }
 
@@ -306,6 +298,7 @@ unsigned game_random(unsigned n)
 
 static char path[32];
 static unsigned best[KEPT];
+static int unreadable;          /* the file, so better leave it alone */
 static int not_saved;           /* the last attempt has failed */
 
 static unsigned score;          /* of this game, as last drawn */
@@ -330,6 +323,7 @@ static void load_scores(void)
 {
     static char text[512];
     int fd = open(path, O_RDONLY), n;
+    unreadable = fd < 0 && fd != E_MISSING;
     if (fd < 0)
         return;
     n = read(fd, text, sizeof(text));
@@ -384,7 +378,7 @@ static void record(void)
     set_color(TEXT);
     move_to(0, 0);
     flush();
-    not_saved = save_scores() < 0;
+    not_saved = unreadable || save_scores() < 0;
     garbled = not_saved;
 }
 
