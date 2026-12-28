@@ -6,6 +6,7 @@
 #include "timer.h"
 #include "string.h"
 #include "io.h"
+#include "keyboard.h"
 #include "e820.h"
 #include "heap.h"
 #include "ata.h"
@@ -861,6 +862,24 @@ static void cmd_color(char *args)
     console_puts("color set\n");
 }
 
+static void cmd_keys(char *args)
+{
+    const char *name, *country;
+    int used;
+    if (*args && keyboard_set(args) < 0) {
+        kprintf("no such keyboard layout: %s (see 'keys')\n", args);
+        return;
+    }
+    for (int i = 0; (name = keyboard_layout(i, &country, &used)); i++) {
+        if (*args && !used)
+            continue;           /* say only what it is now */
+        outf("%s%s", *args ? "" : used ? "* " : "  ", name);
+        for (uint32_t n = strlen(name); n < 9; n++)
+            outf(" ");
+        outf("%s\n", country);
+    }
+}
+
 /* End all programs, so that their redirected output gets saved. */
 static void stop_programs(void)
 {
@@ -934,6 +953,8 @@ static const struct command {
     { "peek",     cmd_peek,     1, "<hex> [len]",
       "hex dump of physical memory" },
     { "color",    cmd_color,    1, "<fg> <bg>",      "set text color (0-15)" },
+    { "keys",     cmd_keys,     0, "[layout]",
+      "show or change the keyboard layout" },
     { "reboot",   cmd_reboot,   0, "",               "reboot the machine" },
     { "shutdown", cmd_shutdown, 0, "",
       "power off (QEMU/Bochs/VirtualBox)" },

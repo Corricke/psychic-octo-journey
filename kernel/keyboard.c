@@ -2,37 +2,211 @@
 #include "keyboard.h"
 #include "io.h"
 #include "console.h"
+#include "string.h"
+#include "utf8.h"
 
 /* PS/2 keyboard, scancode set 1. Translated characters are pushed into
  * the console input buffer; special keys become escape sequences. */
 
-/* The numeric keypad always types digits; Num Lock is ignored. */
-#define KEYPAD \
-    [0x47] = '7', '8', '9', '-', '4', '5', '6', '+', '1', '2', '3', '0', '.',
+/* ---- layouts ------------------------------------------------------------- */
 
-static const char map_lower[128] = {
-    0, 27, '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '\b',
-    '\t', 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\n',
-    0, 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', '\'', '`',
-    0, '\\', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', 0,
-    '*', 0, ' ', KEYPAD
+/*
+ * A dead key does nothing until the next one: ´ and then e make é, and
+ * with the space bar it is ´ itself. In the layouts, these stand for them.
+ */
+#define ACUTE      "\1"
+#define GRAVE      "\2"
+#define CIRCUMFLEX "\3"
+#define TILDE      "\4"
+#define DIAERESIS  "\5"
+#define QUOTE      "\6"         /* ' as an acute and " as a diaeresis: */
+#define QUOTES     "\7"         /* the American international layout */
+
+static const struct accent {
+    const char *alone;
+    const char *with;           /* small letters, before and after */
+} accents[] = {
+    { 0, 0 },
+    { "´", "aáeéiíoóuúyýcćlĺnńrŕsśzź" },
+    { "`", "aàeèiìoòuùnǹ" },
+    { "^", "aâeêiîoôuûcĉgĝhĥjĵsŝwŵyŷ" },
+    { "~", "aãnñoõiĩuũ" },
+    { "¨", "aäeëiïoöuüyÿ" },
+    { "'", "aáeéiíoóuúyýcç" },
+    { "\"", "aäeëiïoöuüyÿ" },
 };
 
-static const char map_upper[128] = {
-    0, 27, '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', '\b',
-    '\t', 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '{', '}', '\n',
-    0, 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':', '"', '~',
-    0, '|', 'Z', 'X', 'C', 'V', 'B', 'N', 'M', '<', '>', '?', 0,
-    '*', 0, ' ', KEYPAD
+/*
+ * What is on the keys, row by row: the one with the digits, from the key
+ * left of the 1 on, and the three below it. The third ends with the key
+ * next to Enter (which on American keyboards is above it), and the fourth
+ * begins with the one between Shift and Z that these don't have. AltGr has
+ * pairs: the key without Shift, and what AltGr makes of it. Windows has a
+ * few more dead keys there, but at a prompt ~ and ` are needed as they are.
+ */
+struct layout {
+    const char *name, *country;
+    const char *normal, *shift, *altgr, *altgr_shift;
 };
+
+static const struct layout layouts[] = {
+    { "us", "USA",
+      "`1234567890-="           "qwertyuiop[]"
+      "asdfghjkl;'\\"           "\\zxcvbnm,./",
+      "~!@#$%^&*()_+"           "QWERTYUIOP{}"
+      "ASDFGHJKL:\"|"           "|ZXCVBNM<>?",
+      "", "" },
+    { "us-intl", "USA, international, with dead keys",
+      GRAVE "1234567890-="      "qwertyuiop[]"
+      "asdfghjkl;" QUOTE "\\"   "\\zxcvbnm,./",
+      TILDE "!@#$%" CIRCUMFLEX "&*()_+"         "QWERTYUIOP{}"
+      "ASDFGHJKL:" QUOTES "|"   "|ZXCVBNM<>?",
+      "1¡2²3³4¤5€6¼7½8¾9‘0’-¥=×qäwåeér®tþyüuúiíoópö[«]»"
+      "aásßdðlø;¶" QUOTE "´\\¬zæc©nñmµ,ç/¿",
+      "1¹4£=÷s§;°" QUOTE "¨\\¦c¢" },
+    { "uk", "United Kingdom",
+      "`1234567890-="           "qwertyuiop[]"
+      "asdfghjkl;'#"            "\\zxcvbnm,./",
+      "¬!\"£$%^&*()_+"          "QWERTYUIOP{}"
+      "ASDFGHJKL:@~"            "|ZXCVBNM<>?",
+      "`¦4€aáeéiíoóuú", "" },
+    { "de", "Germany, Austria",
+      CIRCUMFLEX "1234567890ß" ACUTE            "qwertzuiopü+"
+      "asdfghjklöä#"            "<yxcvbnm,.-",
+      "°!\"§$%&/()=?" GRAVE     "QWERTZUIOPÜ*"
+      "ASDFGHJKLÖÄ'"            ">YXCVBNM;:_",
+      "2²3³7{8[9]0}ß\\q@e€+~<|mµ", "" },
+    { "ch", "Switzerland (German)",
+      "§1234567890'" CIRCUMFLEX "qwertzuiopü" DIAERESIS
+      "asdfghjklöä$"            "<yxcvbnm,.-",
+      "°+\"*ç%&/()=?" GRAVE     "QWERTZUIOPè!"
+      "ASDFGHJKLéà£"            ">YXCVBNM;:_",
+      "1¦2@3#6¬7|8¢'" ACUTE CIRCUMFLEX TILDE "e€ü[" DIAERESIS "]ä{$}<\\",
+      "" },
+    { "fr", "France",
+      "²&é\"'(-è_çà)="          "azertyuiop" CIRCUMFLEX "$"
+      "qsdfghjklmù*"            "<wxcvbn,;:!",
+      " 1234567890°+"           "AZERTYUIOP" DIAERESIS "£"
+      "QSDFGHJKLM%µ"            ">WXCVBN?./§",
+      "é~\"#'{([-|è`_\\ç^à@)]=}e€$¤", "" },
+    { "es", "Spain",
+      "º1234567890'¡"           "qwertyuiop" GRAVE "+"
+      "asdfghjklñ" ACUTE "ç"    "<zxcvbnm,.-",
+      "ª!\"·$%&/()=?¿"          "QWERTYUIOP" CIRCUMFLEX "*"
+      "ASDFGHJKLÑ" DIAERESIS "Ç"                ">ZXCVBNM;:_",
+      "º\\1|2@3#4~6¬e€" GRAVE "[+]" ACUTE "{ç}", "" },
+    { "it", "Italy",
+      "\\1234567890'ì"          "qwertyuiopè+"
+      "asdfghjklòàù"            "<zxcvbnm,.-",
+      "|!\"£$%&/()=?^"          "QWERTYUIOPé*"
+      "ASDFGHJKLç°§"            ">ZXCVBNM;:_",
+      "'`ì~e€è[+]ò@à#", "è{+}" },
+};
+
+#define NLAYOUTS (int)(sizeof(layouts) / sizeof(layouts[0]))
+
+static const struct layout *volatile layout = layouts;
+
+int keyboard_set(const char *name)
+{
+    for (int i = 0; i < NLAYOUTS; i++)
+        if (strcmp(layouts[i].name, name) == 0) {
+            layout = &layouts[i];
+            return 0;
+        }
+    return -1;
+}
+
+const char *keyboard_layout(int i, const char **country, int *used)
+{
+    if (i >= NLAYOUTS)
+        return 0;
+    *country = layouts[i].country;
+    *used = layout == &layouts[i];
+    return layouts[i].name;
+}
+
+/* Which key of a layout is this, counted from 0? -1 if it isn't there. */
+static int place(uint8_t sc)
+{
+    return sc == 0x29 ? 0 :
+           sc >= 0x02 && sc <= 0x0D ? sc - 0x02 + 1 :
+           sc >= 0x10 && sc <= 0x1B ? sc - 0x10 + 13 :
+           sc >= 0x1E && sc <= 0x28 ? sc - 0x1E + 25 :
+           sc == 0x2B ? 36 : sc == 0x56 ? 37 :
+           sc >= 0x2C && sc <= 0x35 ? sc - 0x2C + 38 : -1;
+}
+
+/* The next character in a string, 0 at its end. */
+static uint32_t take(const char **s)
+{
+    uint32_t c;
+    int n = utf8_get(*s, 4, &c);
+    if (!n || !c)
+        return 0;
+    *s += n;
+    return c;
+}
+
+static uint32_t nth(const char *s, int n)
+{
+    while (n-- > 0)
+        take(&s);
+    return take(&s);
+}
+
+/* In a string of pairs: what comes after c, or 0. */
+static uint32_t partner(const char *s, uint32_t c)
+{
+    uint32_t first;
+    while ((first = take(&s)) != 0) {
+        uint32_t second = take(&s);
+        if (first == c)
+            return second;
+    }
+    return 0;
+}
+
+/* ---- keys ------------------------------------------------------------------ */
 
 static int shift, ctrl, alt;    /* a bit for each of the two keys */
 static int caps, ext;
+static const struct accent *dead;       /* the dead key before this one, or 0 */
 
 static void send(const char *s)
 {
+    if (dead) {                 /* it didn't get a letter */
+        const char *accent = dead->alone;
+        dead = 0;
+        send(accent);
+    }
     while (*s)
         console_input(*s++);
+}
+
+/* A character of the layout, with the accent that waits for it. */
+static void send_char(uint32_t c)
+{
+    char text[5];
+    if (c < sizeof(accents) / sizeof(accents[0])) {
+        send("");
+        dead = &accents[c];
+        return;
+    }
+    if (dead) {
+        uint32_t small = utf8_small(c);
+        uint32_t both = c == ' ' ? (uint32_t)' ' : partner(dead->with, small);
+        if (both == ' ') {
+            send("");
+            return;
+        }
+        if (both) {
+            dead = 0;
+            c = c == small ? both : utf8_capital(both);
+        }
+    }
+    text[utf8_put(c, text)] = '\0';
+    send(text);
 }
 
 /* Scancodes after an E0 prefix: right Ctrl and Alt, and the grey keys. */
@@ -55,6 +229,56 @@ static void extended(uint8_t sc)
     case 0x49: send("\x1b[5~"); break;
     case 0x51: send("\x1b[6~"); break;
     }
+}
+
+/* The keys that are the same everywhere. The numeric keypad always types
+ * digits; Num Lock is ignored. */
+static char common(uint8_t sc)
+{
+    if (sc >= 0x47 && sc <= 0x53)
+        return "789-456+1230."[sc - 0x47];
+    return sc == 0x01 ? 27 : sc == 0x0E ? '\b' : sc == 0x0F ? '\t' :
+           sc == 0x1C ? '\n' : sc == 0x37 ? '*' : sc == 0x39 ? ' ' : 0;
+}
+
+/* A key of the layout. */
+static void layout_key(uint8_t sc)
+{
+    const struct layout *l = layout;
+    int n = place(sc);
+    if (n < 0)
+        return;
+    uint32_t c = nth(l->normal, n);
+
+    /* Ctrl and Alt together are AltGr, too: some computers that pass their
+     * keys on to a virtual machine send them for it. */
+    if (alt) {
+        if (!(alt & 2) && !ctrl)
+            return;
+        uint32_t big = shift ? partner(l->altgr_shift, c) : 0;
+        c = partner(l->altgr, c);
+        if (big || !c)
+            c = big;
+        else if (shift)
+            c = utf8_capital(c);
+    } else if (ctrl) {
+        /* Ctrl-4 is Ctrl-\ in terminals as well. Many layouts have no key
+         * for that. */
+        if (sc == 0x05)
+            c = '\\';
+        if ((c >= 'a' && c <= 'z') || c == '\\')
+            send((const char[]){ (char)CTRL(c), 0 });
+        return;
+    } else if (shift) {
+        c = nth(l->shift, n);
+        if (c == ' ')           /* nothing there */
+            return;
+    }
+    if (!c)
+        return;
+    if (caps)                   /* a small letter, or for Shift a capital */
+        c = utf8_small(c) != c ? utf8_small(c) : utf8_capital(c);
+    send_char(c);
 }
 
 void keyboard_irq(void)
@@ -85,18 +309,9 @@ void keyboard_irq(void)
     if (sc & 0x80)              /* other key release */
         return;
 
-    char c = shift ? map_upper[sc] : map_lower[sc];
-    if (!c || alt)
-        return;
-    if (ctrl) {
-        c = map_lower[sc];
-        if ((c >= 'a' && c <= 'z') || c == '\\')
-            console_input(CTRL(c));
-        return;
-    }
-    if (caps && !shift && c >= 'a' && c <= 'z')
-        c = (char)(c - 'a' + 'A');
-    else if (caps && shift && c >= 'A' && c <= 'Z')
-        c = (char)(c - 'A' + 'a');
-    console_input(c);
+    char c = common(sc);
+    if (!c)
+        layout_key(sc);
+    else if (alt & 2 || !(alt || ctrl)) /* AltGr is often let go late */
+        send_char((uint8_t)c);
 }
