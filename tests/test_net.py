@@ -580,6 +580,46 @@ def test_the_same_ports_again(image):
         assert max(steps) > 2 ** 31, others     # these are unrelated
 
 
+def test_numbers_have_a_secret(image):
+    """Two starts, and the same ports. Without a secret only the time would be
+    another one, and everybody could compute the numbers."""
+    def numbers():
+        with machine(image) as (p, v):
+            v.send("test/tcp.elf listen 7 c\r")
+            v.expect("listening", 30)
+            return [first_numbers(p, 40001 + i)[0] for i in range(8)]
+
+    steps = [seq_diff(b, a) for a, b in zip(numbers(), numbers())]
+    # That is 8 seconds.
+    assert any(abs(seq_diff(s, steps[0])) > 2 ** 27 for s in steps), steps
+
+
+def test_the_card_says_when_a_packet_comes(image):
+    """The network's task looks by itself in every tick, too. But if that were
+    all, each packet would be handled at the same point between two ticks.
+    TCP's first numbers tell the time: 16 for each microsecond."""
+    r = random.Random(7)
+    for card in "e1000", "rtl8139":
+        with machine(image, card=card) as (p, v):
+            v.send("test/tcp.elf listen 7 c\r")
+            v.expect("listening", 30)
+            found = []
+            for _ in range(40):
+                time.sleep(r.random() * 0.01)
+                found += first_numbers(p, 40001)
+            points = [(n - found[0]) % 2 ** 32 // 16 % 10000 for n in found]
+            assert sum(2500 < us < 7500 for us in points) > 5, (card, points)
+
+
+def test_waiting_ends_when_something_comes(image):
+    """And not only when the time is over, which here is half a minute."""
+    with machine(image) as (p, v):
+        t = start(p, v, "p3000")
+        time.sleep(0.3)
+        t.send(ACK, b"hi")
+        v.expect("ready", 15)
+
+
 def test_data_in_any_order(image):
     """Early, late, double, overlapping, and with things that can't be."""
     data = bytes(random.Random(5).randbytes(20000))
@@ -975,6 +1015,26 @@ def test_listening(image):
         for t in callers[0], callers[2]:
             t.expect(ACK | FIN)
             t.send(ACK | FIN)
+
+        # We end one, and they use the same port again for the next.
+        v.send("test/tcp.elf listen 7 c n w3 c\r")
+        v.expect("listening")
+        t = p.connect(7)
+        t.send(SYN)
+        t.handshake()
+        t.expect(ACK | FIN)
+        t.send(ACK | FIN)
+        t.expect(ACK, ack=t.seq)
+        t.send(SYN, seq=t.seq - 1000)           # that is from before
+        t.expect(ACK, ack=t.seq)
+        t.seq += 1000
+        t.send(SYN)
+        t.expect(SYN | ACK, ack=t.seq)
+        t.send(ACK)
+        assert t.data(3) == b"\0\1\2"
+        t.expect(ACK | FIN)
+        t.send(ACK | FIN)
+        v.expect(PROMPT)
         nothing_leaked(v, before)
 
 
