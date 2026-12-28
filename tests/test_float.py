@@ -85,7 +85,8 @@ def test_floating_point_errors_kill_only_the_program(image):
 def test_no_fpu(image):
     """Only programs that need it notice."""
     with VM(image, args=NO_FPU) as v:
-        assert "device not available" in v.cmd("test/crash.elf f")
+        for line in ("test/crash.elf f", "calc 1+1"):
+            assert "device not available" in v.cmd(line), line
         assert v.cmd("wc lorem.txt") == "700 lines, 7700 words, 38392 bytes\n"
         assert v.cmd("ls | sort | head -n 1").startswith("BIN")
         assert v.cmd("echo alive") == "alive\n"

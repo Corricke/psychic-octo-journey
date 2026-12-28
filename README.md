@@ -235,8 +235,17 @@ filesystem image:
 | `SORT.ELF` | `sort [-r] [-n] [file]`: sort lines |
 | `MORE.ELF` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |
 | `EDIT.ELF` | `edit <file>`: full-screen text editor |
+| `CALC.ELF` | `calc [expression]`: calculator, such as `calc 2*(3+4.5)^2` |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
+
+Without an expression, `calc` calculates each line of its input: type
+`calc` and then one expression after the other, or let it read a file with
+`calc < sums.txt`. An empty line or Ctrl-D ends it, and `help` shows what it
+knows: `+ - * / % ^` (`-2^2` is -4), functions such as `sqrt(2)`, `ln` and
+`log` (base 10), angles in radians, `pi` and `e`, `ans` for the last result,
+names (`x = 3`), and numbers such as `1e-3` and `0x1f`. Results have 15
+significant digits, and whole numbers up to 2^53 all of them.
 
 The editor shows its keys on the bottom line: Ctrl-S saves, Ctrl-O saves
 under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
