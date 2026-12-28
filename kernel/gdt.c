@@ -30,7 +30,7 @@ struct tss {
  * with direct access to the I/O ports. */
 _Static_assert(sizeof(struct tss) == 104, "TSS layout");
 
-static struct gdt_entry gdt[6];
+static struct gdt_entry gdt[8];
 static struct gdt_ptr gdtp;
 static struct tss tss;
 
@@ -63,6 +63,9 @@ void gdt_init(void)
     tss.esp0 = 0x90000;
     tss.iomap = sizeof(tss);    /* past the end: no ports for ring 3 */
     gdt_set(5, (uint32_t)&tss, sizeof(tss) - 1, 0x89, 0x00);
+
+    gdt_set(6, 0, 0xFFFF, 0x9A, 0x00);      /* 16-bit code: realmode.asm */
+    gdt_set(7, 0, 0xFFFF, 0x92, 0x00);      /* 16-bit data */
 
     gdtp.limit = sizeof(gdt) - 1;
     gdtp.base = (uint32_t)gdt;

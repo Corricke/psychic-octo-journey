@@ -58,3 +58,11 @@ void serial_irq(void)
         last = c;
     }
 }
+
+/* A real line doesn't wait: what doesn't fit into the UART is lost. But a
+ * terminal program with hardware flow control stops without RTS. */
+void serial_hold(int on)
+{
+    if (present)
+        outb(COM1 + 4, on ? 0x09 : 0x0B);
+}

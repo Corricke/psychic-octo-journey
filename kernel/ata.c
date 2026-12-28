@@ -119,6 +119,13 @@ int ata_init(void)
     return 0;
 }
 
+void ata_release(void)
+{
+    outb(ATA_CTRL, 0);          /* with interrupts, as the BIOS had it */
+    ata_settle();
+    inb(ATA_STATUS);            /* and none waiting */
+}
+
 #define MAX_COUNT 256           /* sectors in one command, sent as a 0 */
 
 /* Start a transfer and wait until the drive is ready for the first sector. */

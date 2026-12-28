@@ -1,6 +1,6 @@
 #include "fat.h"
 #include "fatname.h"
-#include "ata.h"
+#include "disk.h"
 #include "heap.h"
 #include "console.h"
 #include "string.h"
@@ -27,6 +27,9 @@
  * at each of these steps: disk_sync says so for data and the FAT, and
  * dir_write for every sector of a directory. If a write to a directory
  * fails and others still work, the ones before it are undone.
+ *
+ * The BIOS can't pass that on to a drive. So on a USB stick a power cut, but
+ * not an error, can do worse if the stick changes the order.
  */
 
 #define SECTOR_SIZE 512
@@ -99,12 +102,12 @@ static struct name wanted;      /* to look for, or to give to a file */
 static int data_write(uint32_t lba, uint32_t count, const void *buf)
 {
     dir_buf_lba = NO_SECTOR;
-    return ata_write(lba, count, buf);
+    return disk_write(lba, count, buf);
 }
 
 static int dir_write(uint32_t lba, const void *buf)
 {
-    return data_write(lba, 1, buf) < 0 ? -1 : ata_flush();
+    return data_write(lba, 1, buf) < 0 ? -1 : disk_flush();
 }
 
 static uint16_t rd16(const uint8_t *p)
@@ -120,7 +123,7 @@ static uint32_t rd32(const uint8_t *p)
 
 int fat_mount(void)
 {
-    if (ata_read(0, 1, sector_buf) < 0)
+    if (disk_read(0, 1, sector_buf) < 0)
         return -1;
     if (rd16(sector_buf + 510) != 0xAA55)
         return -1;
@@ -138,7 +141,7 @@ int fat_mount(void)
     if (!part_lba)
         return -1;
 
-    if (ata_read(part_lba, 1, sector_buf) < 0)
+    if (disk_read(part_lba, 1, sector_buf) < 0)
         return -1;
     uint32_t bytes_per_sector = rd16(sector_buf + 11);
     uint32_t spc              = sector_buf[13];
@@ -207,8 +210,8 @@ static uint32_t cluster_lba(uint16_t cluster)
 static int fat_store(void)
 {
     for (uint32_t f = 0; fat_buf_changed && f < fs.num_fats; f++)
-        if (ata_write(fs.fat_lba + f * fs.fat_sectors + fat_buf_sector, 1,
-                      fat_buf) < 0)
+        if (disk_write(fs.fat_lba + f * fs.fat_sectors + fat_buf_sector, 1,
+                       fat_buf) < 0)
             return -1;
     fat_buf_changed = 0;
     return 0;
@@ -217,7 +220,7 @@ static int fat_store(void)
 /* Have everything on the disk that was written so far. */
 static int disk_sync(void)
 {
-    return fat_store() < 0 ? -1 : ata_flush();
+    return fat_store() < 0 ? -1 : disk_flush();
 }
 
 /* After an error: forget changes to the FAT that can't be written. What was
@@ -237,7 +240,7 @@ static int fat_load(uint16_t cluster)
     if (fat_store() < 0)
         return -1;
     fat_buf_sector = NO_SECTOR;
-    if (ata_read(fs.fat_lba + sector, 1, fat_buf) < 0)
+    if (disk_read(fs.fat_lba + sector, 1, fat_buf) < 0)
         return -1;
     fat_buf_sector = sector;
     return 0;
@@ -359,7 +362,7 @@ static int dir_next(struct dir_iter *it, struct dirent *d, struct loc *where)
     where->off = it->entry * 32;
     if (where->lba != dir_buf_lba) {
         dir_buf_lba = NO_SECTOR;
-        if (ata_read(where->lba, 1, dir_buf) < 0)
+        if (disk_read(where->lba, 1, dir_buf) < 0)
             return -1;
         dir_buf_lba = where->lba;
     }
@@ -636,10 +639,10 @@ static int chain_read(uint16_t cluster, uint8_t *dst, uint32_t size)
         uint32_t lba = cluster_lba(cluster);
         uint32_t n = chain_piece(cluster, size, &cluster);
         uint32_t whole = n / SECTOR_SIZE, rest = n % SECTOR_SIZE;
-        if (!n || ata_read(lba, whole, dst) < 0)
+        if (!n || disk_read(lba, whole, dst) < 0)
             return -1;
         if (rest) {
-            if (ata_read(lba + whole, 1, sector_buf) < 0)
+            if (disk_read(lba + whole, 1, sector_buf) < 0)
                 return -1;
             memcpy(dst + whole * SECTOR_SIZE, sector_buf, rest);
         }
@@ -759,7 +762,7 @@ static int nsaved;
 /* Write sector_buf as one step of a change. */
 static int change(uint32_t lba)
 {
-    if (nsaved == MAX_SAVED || ata_read(lba, 1, saved[nsaved].data) < 0)
+    if (nsaved == MAX_SAVED || disk_read(lba, 1, saved[nsaved].data) < 0)
         return -1;
     saved[nsaved++].lba = lba;
     return dir_write(lba, sector_buf);
@@ -778,8 +781,8 @@ static int undo(void)
         /* The write that failed may not have changed anything. But what is
          * read here can come from the drive's memory: it counts only once
          * the drive has written it. */
-        if (ata_read(lba, 1, sector_buf) < 0 ||
-            memcmp(sector_buf, data, SECTOR_SIZE) != 0 || ata_flush() < 0)
+        if (disk_read(lba, 1, sector_buf) < 0 ||
+            memcmp(sector_buf, data, SECTOR_SIZE) != 0 || disk_flush() < 0)
             return -1;
     }
     return 0;
@@ -788,7 +791,7 @@ static int undo(void)
 /* Rewrite an entry outside of any such change. */
 static int loc_update(const struct loc *l, const struct dirent *d)
 {
-    if (ata_read(l->lba, 1, sector_buf) < 0)
+    if (disk_read(l->lba, 1, sector_buf) < 0)
         return -1;
     memcpy(sector_buf + l->off, d, sizeof(*d));
     return dir_write(l->lba, sector_buf);
@@ -885,7 +888,7 @@ static void delete_here(const struct found *f)
 /* The same on the disk, unless that is done already. */
 static int delete_entry(const struct found *f)
 {
-    if (ata_read(f->at.lba, 1, sector_buf) < 0)
+    if (disk_read(f->at.lba, 1, sector_buf) < 0)
         return -1;
     if (sector_buf[f->at.off] == DELETED)
         return 0;
@@ -906,7 +909,7 @@ static int tidy(struct dir_iter it, int n)
             continue;
         if (l.lba != lba) {
             if ((lba && dir_write(lba, sector_buf) < 0) ||
-                ata_read(l.lba, 1, sector_buf) < 0)
+                disk_read(l.lba, 1, sector_buf) < 0)
                 goto fail;
             lba = l.lba;
         }
@@ -936,7 +939,7 @@ static int put_entry(struct dir_iter it, int parts, const struct dirent *d,
         if (l.lba != lba) {
             if (lba && change(lba) < 0)
                 return -1;
-            if (ata_read(l.lba, 1, sector_buf) < 0)
+            if (disk_read(l.lba, 1, sector_buf) < 0)
                 return -1;
             int last = l.off / 32 + (uint32_t)i < ENTRIES_PER_SECTOR;
             if (old && last && old->at.lba == l.lba)
@@ -1240,7 +1243,7 @@ static int set_parent(uint16_t dir, uint16_t parent)
 {
     struct dirent d;
     struct loc l;
-    if (find_parent(dir, &d, &l) < 0 || ata_read(l.lba, 1, sector_buf) < 0)
+    if (find_parent(dir, &d, &l) < 0 || disk_read(l.lba, 1, sector_buf) < 0)
         return -1;
     d.cluster_lo = parent;
     memcpy(sector_buf + l.off, &d, sizeof(d));

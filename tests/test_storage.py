@@ -312,14 +312,21 @@ def test_a_read_error_is_called_one(image):
             check(v)
 
 
+def rules_from(event, n, error):
+    """Rules for blkdebug: errors from the nth event of a kind on. The
+    boot sector's own write, which marks the disk, doesn't count."""
+    n += event == "write_aio"
+    return "".join(f'[set-state]\nevent = "{event}"\n'
+                   f'state = "{i}"\nnew_state = "{i + 1}"\n'
+                   for i in range(1, n)) + \
+        f'[inject-error]\nevent = "{event}"\nstate = "{n}"\n' + error
+
+
 def test_failing_to_free_space_is_reported(image):
     def setup(v):
         v.put("/BIG.BIN", bytes(300_000))
         with open(v.dir + "/rules", "w") as f:
-            f.write('[set-state]\nevent = "write_aio"\n'
-                    'state = "1"\nnew_state = "2"\n'
-                    '[inject-error]\nevent = "write_aio"\nonce = "on"\n'
-                    'state = "2"\nerrno = "5"\n')
+            f.write(rules_from("write_aio", 2, 'once = "on"\nerrno = "5"\n'))
 
     with VM(image, setup=setup, drive=FAULTY) as v:
         assert v.cmd("rm big.bin") == \
@@ -339,8 +346,8 @@ def test_a_disk_that_refuses_to_write(image):
         v.put("/LATE.TXT", late)            # of the FAT
         shutil.copyfile(v.img, v.dir + "/before")
         with open(v.dir + "/rules", "w") as f:
-            f.write('[inject-error]\nevent = "write_aio"\n'
-                    'iotype = "write"\nerrno = "5"\n')
+            f.write(rules_from("write_aio", 1,
+                               'iotype = "write"\nerrno = "5"\n'))
 
     with VM(image, setup=setup, drive=FAULTY) as v:
         for line in ("write new.txt x", "rm big.bin", "mkdir d",
@@ -351,6 +358,8 @@ def test_a_disk_that_refuses_to_write(image):
             assert v.cmd("wc big.bin").endswith("600000 bytes\n"), line
         v.poweroff()
         with open(v.dir + "/before", "rb") as f, open(v.img, "rb") as g:
+            f.seek(FAT_OFFSET)
+            g.seek(FAT_OFFSET)
             assert f.read() == g.read()
 
 
@@ -383,12 +392,8 @@ def break_off(image, setup, command, verify, also=r"", once=False,
         def write_rules(v):
             setup(v)
             with open(v.dir + "/rules", "w") as f:
-                for i in range(1, n):
-                    f.write(f'[set-state]\nevent = "{event}"\n'
-                            f'state = "{i}"\nnew_state = "{i + 1}"\n')
-                f.write(f'[inject-error]\nevent = "{event}"\n'
-                        f'iotype = "{what}"\nstate = "{n}"\nerrno = "5"\n'
-                        + once)
+                f.write(rules_from(event, n, f'iotype = "{what}"\n'
+                                             f'errno = "5"\n' + once))
 
         with VM(image, setup=write_rules, drive=FAULTY) as v:
             succeeded = v.cmd(command) == ""
@@ -735,11 +740,8 @@ def test_errors_and_then_a_power_cut(image):
                 with open(v.dir + "/log", "w") as f:
                     f.truncate(1 << 24)
                 with open(v.dir + "/rules", "w") as f:
-                    for i in range(1, n):
-                        f.write(f'[set-state]\nevent = "flush_to_disk"\n'
-                                f'state = "{i}"\nnew_state = "{i + 1}"\n')
-                    f.write(f'[inject-error]\nevent = "flush_to_disk"\n'
-                            f'iotype = "flush"\nstate = "{n}"\nerrno = "5"\n')
+                    f.write(rules_from("flush_to_disk", n,
+                                       'iotype = "flush"\nerrno = "5"\n'))
 
             with VM(image, setup=setup, drive=drive) as v:
                 v.cmd(command)
@@ -769,11 +771,8 @@ def test_a_directory_that_could_not_grow(image):
         directory(v, "D", 62)
         v.put("/NEW.TXT", b"text\n")
         with open(v.dir + "/rules", "w") as f:
-            f.write('[set-state]\nevent = "flush_to_disk"\n'
-                    'state = "1"\nnew_state = "2"\n'
-                    '[inject-error]\nevent = "flush_to_disk"\n'
-                    'iotype = "flush"\nonce = "on"\nstate = "2"\n'
-                    'errno = "5"\n')
+            f.write(rules_from("flush_to_disk", 2, 'iotype = "flush"\n'
+                               'once = "on"\nerrno = "5"\n'))
 
     with VM(image, setup=setup, drive=FAULTY) as v:
         fat = FAT_OFFSET + layout(v)[0]
@@ -814,10 +813,7 @@ def test_mv_to_another_case_that_failed_says_so(image):
         directory(v, "D", 13)
         v.put("/D/File.Txt", b"x")
         with open(v.dir + "/rules", "w") as f:
-            f.write('[set-state]\nevent = "write_aio"\n'
-                    'state = "1"\nnew_state = "2"\n'
-                    '[inject-error]\nevent = "write_aio"\nonce = "on"\n'
-                    'state = "2"\nerrno = "5"\n')
+            f.write(rules_from("write_aio", 2, 'once = "on"\nerrno = "5"\n'))
 
     with VM(image, setup=setup, drive=FAULTY) as v:
         said = v.cmd("mv d/File.Txt d/file.txt")

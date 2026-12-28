@@ -33,9 +33,10 @@ octo:/> kill 4
 
 **Boot** (`boot/boot.asm`, 512 bytes): the BIOS loads the boot sector at
 `0x7C00`. It reads the kernel from disk to `0x10000` using INT 13h
-extensions (LBA), trying again if a read fails, queries the BIOS E820
-memory map into low memory for the kernel to use later, enables the A20
-line via the fast gate, loads a flat GDT, and far-jumps into 32-bit
+extensions (LBA), trying again if a read fails, and marks the disk that it
+came from, so that the kernel can tell it from all others. It queries the
+BIOS E820 memory map into low memory for the kernel to use later, enables
+the A20 line via the fast gate, loads a flat GDT, and far-jumps into 32-bit
 protected mode at the kernel entry point. Single stage — no second-stage
 loader; the kernel lives in the sectors right after the boot sector. The
 boot sector doubles as a real MBR: its partition table points at a FAT16
@@ -46,6 +47,7 @@ partition starting at LBA 2048.
 ```
 LBA 0          boot sector + MBR partition table
 LBA 1-192      kernel (flat binary, max 96 KiB)
+LBA 2047       the mark: the boot sector writes itself here at every boot
 LBA 2048-      FAT16 partition (15 MiB) with the filesystem
 ```
 
@@ -73,9 +75,15 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
   half the region). Processes get the rest, up to 64 MiB.
-- **Storage**: polled PIO driver for the primary-master ATA drive
-  (IDENTIFY, LBA28 read/write + cache flush), and a FAT16 driver on top
-  that parses the MBR partition table and the BPB. Full path and
+- **Storage**: only the disk that OctoOS was started from is ever used. If
+  it is the primary master ATA drive, that has a driver (polled PIO,
+  LBA28 read/write + cache flush). For any other, such as a USB stick, the
+  kernel goes back to real mode for a moment and has the BIOS do it (INT
+  13h, 32 KiB at a time); meanwhile the BIOS has the timer and its
+  interrupts as it left them, and keys wait in the keyboard. Before every
+  write, and after an error or a pause, it makes sure that it's still the
+  same disk. On top is a FAT16
+  driver that parses the MBR partition table and the BPB. Full path and
   subdirectory support with a current working directory, plus write
   operations: create/overwrite files, delete, move and mkdir (both FAT
   copies kept in sync). New contents are written before the old ones are
@@ -193,7 +201,7 @@ letter printed on the key. A serial terminal has a layout of its own.
 | `history` | show command history |
 | `mem` | print the BIOS E820 memory map |
 | `heap` | kernel heap statistics |
-| `disk` | ATA drive model and capacity |
+| `disk` | the disk's model, or its number if the BIOS is used, and its capacity |
 | `date` | date and time, from the CMOS clock |
 | `uptime` | time since boot (PIT ticks) |
 | `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB) |
@@ -247,13 +255,43 @@ Both boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it.
 Delete it to start afresh. Only one OctoOS at a time can run from it.
 
-On real hardware: write `os.img` to a disk (`dd if=os.img of=/dev/sdX`) and
-boot it on a machine with legacy BIOS / CSM boot enabled. It needs a Pentium
-or anything after it, a BIOS (not pure UEFI), INT 13h extensions (any
-machine from this millennium), and a VGA-compatible text mode or a serial
-port. The filesystem and programs are only there if the disk is the primary
-master on an IDE controller, or a SATA disk in IDE compatibility mode; from
-a USB stick you get the shell and its built-in commands.
+### On a real PC
+
+Write `os.img` to a USB stick, which erases it. Make sure that it is the
+right device (`lsblk` lists them), and not a partition of it:
+
+```sh
+sudo dd if=os.img of=/dev/sdX bs=1M conv=fsync
+```
+
+Then start the PC from it. The files you save are kept on the stick, and no
+other disk is touched. The PC needs
+
+- a Pentium or anything after it;
+- a BIOS, or a UEFI with "CSM" or "legacy boot" turned on and Secure Boot
+  off; many newer PCs don't have that any more;
+- a graphics card with VGA text mode, or a serial port;
+- a keyboard on PS/2, or on USB if the BIOS makes that look like PS/2 (often
+  called "USB legacy support").
+
+A hard disk or SSD works as well, IDE, SATA or whatever the BIOS can start
+from.
+
+So far nobody has tried this on a real PC, only in QEMU: with USB 1.1, 2.0
+and 3.0, SATA, virtio and IDE, and with a BIOS that was made to behave oddly.
+What to know:
+
+- Don't pull out the stick while OctoOS runs. Everything is written when a
+  command ends, but the BIOS can't tell a stick to empty its own memory. So
+  use `shutdown`, wait until its light is still, and only then pull it out or
+  switch the PC off (`shutdown` can't on most real ones). If the power fails
+  while something is being written, a file can be lost, unlike on an IDE
+  disk.
+- While the disk is busy, a serial line at full speed can lose input, unless
+  the terminal program uses hardware flow control (RTS/CTS).
+- A stick that is write-protected can only be read. OctoOS says so when it
+  starts.
+- Disks with sectors of 4096 bytes don't work: "disk read error".
 
 ## Testing
 
@@ -266,6 +304,8 @@ The tests (`tests/`, Python 3) boot a test image in headless QEMU, type at
 the shell over serial and the PS/2 keyboard, read the VGA screen, and check
 the disk afterwards with `fsck.fat` and `mtools`. The test image has extra
 programs in `/test` that misbehave on purpose; `os.img` does not.
+
+`tests/boot/oddbios.asm` gives the BIOS habits that real ones may have.
 
 GitHub runs them for every push (`.github/workflows/test.yml`), once with
 QEMU emulating the processor and once with KVM, on a real one. For the
@@ -371,7 +411,11 @@ kernel/console.c   VGA+serial mux, input ring buffer, kprintf
 kernel/keyboard.c  PS/2 keyboard (scancode set 1) and its layouts
 kernel/timer.c     PIT at 100 Hz, and the PC speaker on it
 kernel/rtc.c       date and time from the CMOS clock
+kernel/disk.c      finds the disk OctoOS was started from, picks its driver
 kernel/ata.c       ATA PIO driver (primary master, LBA28 read/write)
+kernel/biosdisk.c  driver for all other disks, through the BIOS
+kernel/bios.c      lends the BIOS timer, interrupts and FPU for a call
+kernel/realmode.asm  to real mode and back
 kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/move/mkdir
 kernel/fatname.c   long and short file names, as they are on the disk
 kernel/utf8.c      characters: UTF-8, their case, which can be typed
@@ -390,4 +434,5 @@ tests/octo.py      drives a QEMU machine: serial, keys, screen, disk
 tests/run.py       test runner
 tests/test_*.py    the tests
 tests/user/*.c     programs that misbehave on purpose, for the tests
+tests/boot/*.asm   a BIOS that misbehaves
 ```

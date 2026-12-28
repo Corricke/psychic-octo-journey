@@ -14,4 +14,15 @@ uint32_t timer_ticks(void);
 #define TONE_MAX 20000
 void timer_tone(uint32_t hz);   /* until the next call; 0 for silence */
 
+/* While the BIOS runs, it has the timer, at the rate that it expects. The
+ * time it took is added to the ticks afterwards. Call timer_measure once
+ * before, and the others with interrupts disabled. */
+void timer_measure(void);
+void timer_lend(void);
+void timer_take_back(void);
+
+/* When did the input come that is there now? What is found right after the
+ * BIOS has had the machine can be as old as the beginning of that. */
+uint32_t timer_arrival(void);
+
 #endif

@@ -97,7 +97,7 @@ void console_input(char c)
         lost = 1;
         return;
     }
-    int pause = timer_ticks() - last_input > PASTE_TICKS;
+    int pause = (int32_t)(timer_arrival() - last_input) > PASTE_TICKS;
     last_input = timer_ticks();
     inbuf[in_head % INBUF_SIZE] = (uint16_t)((uint8_t)c | (lost ? GAP : 0) |
                                              (pause ? PAUSE : 0));

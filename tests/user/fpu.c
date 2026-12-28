@@ -108,6 +108,8 @@ static int hold(int n)
         case 2:
             write(1, "", 0);
             getargs((char *)&is, 100);
+            /* The BIOS may use them, too, if it does this. */
+            close(open("/fpu.txt", O_WRONLY));
         }
         __asm__ volatile ("fnsave %0" : "=m"(is));
         if (has_sse)

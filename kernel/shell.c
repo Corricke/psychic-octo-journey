@@ -9,7 +9,7 @@
 #include "keyboard.h"
 #include "e820.h"
 #include "heap.h"
-#include "ata.h"
+#include "disk.h"
 #include "fat.h"
 #include "rtc.h"
 #include "file.h"
@@ -928,12 +928,12 @@ static void cmd_heap(char *args)
 static void cmd_disk(char *args)
 {
     (void)args;
-    if (!ata_sectors()) {
+    if (!disk_sectors()) {
         console_puts("no drive detected\n");
         return;
     }
-    outf("model: %s\n", ata_model());
-    outf("sectors: %u (%u MiB)\n", ata_sectors(), ata_sectors() / 2048);
+    outf("model: %s\n", disk_model());
+    outf("sectors: %u (%u MiB)\n", disk_sectors(), disk_sectors() / 2048);
 }
 
 static void cmd_uptime(char *args)
@@ -1083,7 +1083,7 @@ static const struct command {
     { "history",  cmd_history,  0, "",               "show command history" },
     { "mem",      cmd_mem,      0, "",               "BIOS E820 memory map" },
     { "heap",     cmd_heap,     0, "",               "kernel heap statistics" },
-    { "disk",     cmd_disk,     0, "",               "ATA drive information" },
+    { "disk",     cmd_disk,     0, "",               "disk model and size" },
     { "date",     cmd_date,     0, "",               "date and time" },
     { "uptime",   cmd_uptime,   0, "",               "time since boot" },
     { "peek",     cmd_peek,     1, "<hex> [len]",
