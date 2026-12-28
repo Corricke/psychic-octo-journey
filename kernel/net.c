@@ -37,6 +37,27 @@ int net_wait(const void *chan)
     return rc;
 }
 
+static const char work;         /* what the network task waits for */
+static int seen_all;            /* it has seen all packets there were */
+
+/* While a program writes to the disk, nobody else runs. After that the time
+ * to wait for something can be over, though it has come long ago: only the
+ * network task hasn't seen it yet. Let it look before saying so. -1 if the
+ * program was killed. */
+static int catch_up(void)
+{
+    uint32_t flags = irq_save();
+    int rc = 0;
+    seen_all = !nic;
+    /* If there are always more, it's a flood, and no reason to wait. */
+    for (int i = 0; i < 1024 / BATCH && !seen_all && !rc; i++) {
+        task_wakeup(&work);
+        rc = task_sleep(&seen_all);
+    }
+    irq_restore(flags);
+    return rc;
+}
+
 void net_wake(const void *sock)
 {
     task_wakeup(sock);
@@ -47,6 +68,7 @@ int net_poll(uint32_t want, uint32_t ticks)
 {
     struct task *t = task_current();
     uint32_t start = timer_ticks();
+    int late = 0;
     if (want >> 31)
         return NET_FAILED;      /* that bit is for errors */
     for (;;) {
@@ -58,13 +80,19 @@ int net_poll(uint32_t want, uint32_t ticks)
             if (bits)
                 ready |= (bits & file_ready(t->fds[fd])) << fd;
         }
-        if (ready)
+        if (ready || late)
             return (int)ready;
         uint32_t flags = irq_save();
         int rc = task_sleep_until(&any_socket, start, ticks);
         irq_restore(flags);
-        if (rc)
-            return rc < 0 ? NET_FAILED : 0;
+        if (rc > 0 && want) {
+            late = 1;
+            rc = catch_up();
+        } else if (rc > 0) {
+            return 0;
+        }
+        if (rc < 0)
+            return NET_FAILED;
     }
 }
 
@@ -372,6 +400,8 @@ int net_ping(uint32_t ip, uint32_t ticks)
     rc = 0;
     while (!g->done && !rc)
         rc = task_sleep_until(g, start, ticks);
+    if (rc > 0)
+        rc = catch_up();
     irq_restore(flags);
     if (rc < 0)
         g->result = NET_FAILED;
@@ -654,8 +684,6 @@ static void eth_input(const uint8_t *frame, uint32_t len)
 
 /* ---- the task ---------------------------------------------------------- */
 
-static const char work;         /* its address is what the task waits for */
-
 static void net_irq(void)
 {
     static uint32_t since;
@@ -699,6 +727,8 @@ static void net_task(void)
         /* After a whole batch there are probably more packets. Let others
          * run before those, or a flood of them would stop everything. */
         uint32_t flags = irq_save();
+        seen_all = n < BATCH;
+        task_wakeup(&seen_all);
         if (n == BATCH) {
             schedule();
         } else {

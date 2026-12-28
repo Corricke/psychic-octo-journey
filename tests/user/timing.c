@@ -1,4 +1,5 @@
 #include "lib.h"
+#include "inet.h"
 
 /*
  * The system calls that have to do with time:
@@ -6,6 +7,7 @@
  *   k N       wait up to N ticks for input, then show what there is
  *   r N       the same with the console in raw mode
  *   c N       the same after closing the input
+ *   n N PORT  the same with a connection to 10.0.2.2 in place of the console
  *   t HZ N    make a tone for N ticks, and leave it on
  *   f HZ      make a tone and crash
  *   b HZ N    make a tone, read all input, and stay for N ticks
@@ -36,6 +38,14 @@ int main(const char *args)
         break;
     case 'c':
         close(0);
+        /* fall through */
+    case 'n':
+        if (how == 'n') {
+            net_start();
+            close(0);
+            net_connect(0x0A000202, number(&args)); /* it becomes fd 0 */
+            start = ticks();
+        }
         /* fall through */
     case 'r':
         conmode(how == 'r');

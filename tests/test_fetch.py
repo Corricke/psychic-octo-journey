@@ -14,7 +14,7 @@ from octo import VM, PROMPT
 
 
 @contextmanager
-def web(image, pages, args=()):
+def web(image, pages, args=(), **options):
     """A machine and a server that answers GET <path> with the bytes in
     pages, or lets a function there have the connection."""
     asked = []
@@ -44,7 +44,7 @@ def web(image, pages, args=()):
     with Server(("127.0.0.1", 0), Handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            with VM(image, args=["-nic", "user", *args]) as v:
+            with VM(image, args=["-nic", "user", *args], **options) as v:
                 v.url = f"http://10.0.2.2:{server.server_address[1]}"
                 v.asked = asked
                 yield v

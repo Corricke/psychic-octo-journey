@@ -632,7 +632,7 @@ static void print_hex_digits(uint32_t v, int digits)
 static void cmd_about(char *args)
 {
     (void)args;
-    outf("OctoOS 0.3 -- a tiny command-line OS for x86\n"
+    outf("OctoOS 0.4 -- a tiny command-line OS for x86\n"
          "Boot sector -> 32-bit protected mode -> flat C kernel.\n"
          "Console on VGA text mode and COM1 serial.\n");
 }

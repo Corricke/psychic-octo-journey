@@ -82,7 +82,7 @@ int main(const char *args)
             break;
         unsigned past = ticks() - start;
         if (i < count - 1 && past < SECOND)
-            net_wait(0, SECOND - past);
+            sleep(SECOND - past);
     }
     printf("%d of %d answered", replies, count);
     if (replies) {

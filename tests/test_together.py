@@ -1,0 +1,153 @@
+"""Parts of OctoOS that know nothing of each other, at the same time."""
+
+import random
+import re
+import socket
+import struct
+import time
+
+from netpeer import Peer, checksum
+from octo import PROMPT, VM, utf8
+from test_fetch import page, web
+from test_storage import check
+from test_usb import EHCI, UHCI, XHCI
+
+BIG = random.Random(4).randbytes(700_000)
+CARDS = "e1000", "rtl8139"
+
+
+def slowly(data):
+    def answer(handler):
+        handler.wfile.write(page(b"", f"Content-Length: {len(data)}",
+                                 length=False))
+        for i in range(0, len(data), 7000):
+            handler.wfile.write(data[i:i + 7000])
+            time.sleep(0.005)
+    return answer
+
+
+def test_network_and_usb_stick(image):
+    """The BIOS has the machine again and again, for as long as it takes to
+    read or write some sectors. It knows nothing of the network card, which
+    may even use the same interrupt."""
+    def setup(v):
+        v.put("/COPY", BIG)
+
+    for drive, card in zip((UHCI, EHCI, XHCI), CARDS * 2):
+        with web(image, {"/big": slowly(BIG)}, args=["-nic", "none"],
+                 setup=setup, drive=drive + " -device " + card +
+                 ",netdev=n -netdev user,id=n") as v:
+            assert "BIOS drive" in v.cmd("disk")
+            for i in range(3):
+                v.cmd(f"fetch {v.url}/big got{i} > said{i} &")
+            for _ in range(2):
+                out = v.cmd("cp copy again", 60)
+                assert "700000 bytes copied\n" in out, out
+                # One can get lost, if the card has no more room for it.
+                out = v.cmd("ping 10.0.2.2 -n 3", 60)
+                assert re.search("[123] of 3 answered", out), out
+            for i in range(3):
+                while v.cmd(f"cat said{i}", 60) != "700000 bytes saved\n":
+                    time.sleep(0.2)
+            check(v)
+            for i in range(3):
+                assert v.disk_file(f"/got{i}") == BIG, (drive, i)
+            assert v.disk_file("/again") == BIG, drive
+
+
+def test_a_script_that_uses_everything(image):
+    text = "Grüße aus dem Netz: Größe 5 €\n"
+    startup = """\
+keys de
+ping 10.0.2.2 -n 1 | grep -i answered > da.txt
+fetch {url}/%C3%9C "Grüße vom Ü.txt"
+cat "GRÜßE VOM ü.txt" | grep -i GRÖß
+sleep 0.2
+fetch {url}/gone "Grüße vom Ü.txt"
+echo done
+"""
+    pages = {"/%C3%9C": page(text.encode())}
+    for drive in "-drive format=raw,file={}", XHCI:
+        with web(image, pages, drive=drive) as v:
+            v.poweroff()
+            v.put("/startup", startup.format(url=v.url).encode())
+            v.start(wait=False)
+            out = v.expect("done\r\n", 60) + v.expect(PROMPT)
+            assert utf8(text) in out, out
+            assert "404" in out, out
+            assert v.cmd("cat da.txt").startswith("1 of 1 answered"), out
+            v.keys("minus")                 # which is a sharp s in German
+            v.expect(utf8("ß"))
+            v.keys("backspace")
+            assert v.cmd(utf8("cat 'grüße vom ü.txt'")) == utf8(text)
+            check(v)
+
+
+def test_stopping_a_script_that_waits_for_the_network(image):
+    def never(handler):
+        handler.rfile.read(1)
+
+    with web(image, {"/never": never}) as v:
+        v.poweroff()
+        v.put("/wait", f"echo a\nfetch {v.url}/never\necho b\n".encode())
+        v.start()
+        for _ in range(3):
+            v.send("do wait\r")
+            v.expect("a\r\n")
+            time.sleep(1.5)             # the first use takes about a second
+            v.send("\x03")
+            v.expect("wait: stopped at line 2")
+            v.expect(PROMPT)
+            assert "fetch" not in v.cmd("ps")
+
+
+def test_waiting_for_a_connection_as_for_a_key(image):
+    """A socket can be a program's input, too."""
+    with socket.create_server(("127.0.0.1", 0)) as server, \
+            web(image, {}) as v:
+        port = server.getsockname()[1]
+        server.settimeout(30)
+        for ticks, after, want in ((0, None, "waitkey 0 after"),
+                                   (30, None, "waitkey 0 after 3"),
+                                   (2000, b"hi", "waitkey 1 after"),
+                                   ("-", b"hi", "waitkey 1 after"),
+                                   (2000, b"", "waitkey 1 after")):
+            v.send(f"test/timing.elf n {ticks} {port}\r")
+            other, _ = server.accept()
+            with other:
+                v.expect("waiting")
+                time.sleep(0.2)
+                if after:
+                    other.sendall(after)
+                elif after == b"":
+                    other.shutdown(socket.SHUT_WR)
+                v.expect(want)
+                if after is not None:
+                    v.expect("read 2: 68 69 " if after else "read 0: ")
+                v.expect(PROMPT)
+
+
+def test_an_answer_that_comes_while_the_disk_is_busy(image):
+    """Nobody can run then. If the time to wait is over afterwards, it still
+    counts that the answer was there before."""
+    def is_ping(frame):
+        return frame[12:14] == b"\x08\x00" and frame[23] == 1 and frame
+
+    big = BIG + BIG[:340_000]
+    with Peer(ping=False) as p, \
+            VM(image, args=p.args, fds=p.fds, drive=UHCI,
+               setup=lambda v: v.put("/BIG", big)) as v:
+        v.cmd("net", 30)
+        for _ in range(3):
+            start = len(p.frames)
+            v.cmd("ping 10.9.0.1 -n 1 > said &")
+            question = p.wait(is_ping, start=start)
+            v.send("cp big again\r")
+            time.sleep(1.5)
+            data = b"\0\0\0\0" + question[38:]
+            p.send(p.ipv4(1, data[:2] + struct.pack(">H", checksum(data)) +
+                          data[4:]))
+            v.expect("1040000 bytes copied", 60)
+            v.expect(PROMPT)
+            out = v.cmd("cat said")
+            assert "1 of 1 answered" in out, out
