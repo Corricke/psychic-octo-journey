@@ -242,6 +242,8 @@ What to know:
   disk.
 - While the disk is busy, a serial line at full speed can lose input, unless
   the terminal program uses hardware flow control (RTS/CTS).
+- A stick that is write-protected can only be read. OctoOS says so when it
+  starts.
 - Disks with sectors of 4096 bytes don't work: "disk read error".
 
 ## Testing
