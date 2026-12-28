@@ -15,7 +15,7 @@
 
 static volatile uint16_t inbuf[INBUF_SIZE];
 static volatile uint32_t in_head, in_tail;      /* running totals */
-static volatile uint32_t full_since;    /* when inbuf last became full */
+static volatile uint32_t full_since;    /* and no key taken: in timer_own() */
 
 static volatile int lost;       /* input was lost since the last key in inbuf */
 static int gap;                 /* a key with GAP has been taken */
@@ -73,13 +73,22 @@ static int fg_raw(void)
     return 0;
 }
 
+/* Is there so little room left that the serial port asks for a pause? */
+static int nearly_full(void)
+{
+    return in_head - in_tail > INBUF_SIZE - SPARE_ROOM;
+}
+
 int console_room(void)
 {
     /* What there is no room for can wait. But if the program in front
      * hasn't made any for a second, it may never do so: then keep looking
-     * at what comes in, as it might be Ctrl-C. */
-    return in_head - in_tail < INBUF_SIZE ||
-           (fg_job && timer_ticks() - full_since > TIMER_HZ);
+     * at what comes in, as it might be Ctrl-C. The time that a slow disk
+     * took doesn't count: nobody can run then. */
+    if (nearly_full() && fg_job &&
+        (int32_t)(timer_own() - full_since) > TIMER_HZ)
+        return INBUF_SIZE;
+    return (int)(INBUF_SIZE - (in_head - in_tail));
 }
 
 void console_input(char c)
@@ -102,9 +111,9 @@ void console_input(char c)
     inbuf[in_head % INBUF_SIZE] = (uint16_t)((uint8_t)c | (lost ? GAP : 0) |
                                              (pause ? PAUSE : 0));
     lost = 0;
+    if (!nearly_full())
+        full_since = timer_own();
     in_head++;
-    if (in_head - in_tail == INBUF_SIZE)
-        full_since = timer_ticks();
     task_wakeup(inbuf);
 }
 
@@ -117,6 +126,7 @@ static int take_key(void)
         gap = 1;
     if (in_head - in_tail == INBUF_SIZE)
         last_input = timer_ticks();     /* waiting in the UART is no pause */
+    full_since = timer_own();
     in_tail++;
     serial_irq();               /* now there is room for more */
     return (uint8_t)c;

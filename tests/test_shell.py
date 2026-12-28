@@ -304,13 +304,15 @@ def test_long_paste_into_a_program(image):
         v.send(text[:7000] + "\n\x04")
         v.expect("octo:/> ", 40)
 
-        v.send("test/spin.elf\r")
-        v.expect("spinning")
-        v.send(text)
-        time.sleep(0.5)
-        v.send(CTRL_C)
-        v.expect("^C")
-        v.expect("octo:/> ")
+        for line, says in (("test/spin.elf", "spinning"),
+                           ("test/timing.elf p", "\n100\r\n")):
+            v.send(line + "\r")
+            v.expect(says)
+            v.send(text)
+            time.sleep(0.5)
+            v.send(CTRL_C)
+            v.expect("^C")
+            v.expect("octo:/> ")
         assert v.cmd("echo fine") == "fine\n"
         v.poweroff()
         for name, sent in (("/A.TXT", text), ("/B.TXT", text[:7000] + "\n")):

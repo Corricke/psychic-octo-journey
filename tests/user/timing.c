@@ -11,6 +11,9 @@
  *   t HZ N    make a tone for N ticks, and leave it on
  *   f HZ      make a tone and crash
  *   b HZ N    make a tone, read all input, and stay for N ticks
+ *   w N       write a file of N KiB, which can take a while, and only then
+ *             read the console, up to Ctrl-D
+ *   p         print without end
  *   o N       watch the clock: how much of N ticks do others take?
  */
 
@@ -28,7 +31,7 @@ static unsigned number(const char **s)
 
 int main(const char *args)
 {
-    char how = *args++, buf[64];
+    char how = *args++, buf[1024];
     unsigned n = number(&args), start = ticks();
 
     switch (how) {
@@ -80,6 +83,25 @@ int main(const char *args)
         sleep(100);
         *(volatile int *)0 = 1;
         break;
+    case 'w': {
+        int fd = open("/written", O_WRONLY), got = 0, sum = 0;
+        conmode(1);
+        while (n--)
+            write(fd, buf, sizeof(buf));
+        fdprintf(2, "waiting\n");
+        sleep(20);              /* time to paste something */
+        close(fd);              /* now it goes to the disk */
+        fdprintf(2, "written\n");
+        while (read(0, buf, 1) == 1 && buf[0] != 4) {
+            sum = (sum * 31 + (unsigned char)buf[0]) & 0xFFFFFF;
+            got++;
+        }
+        printf("%d bytes, sum %d, all\n", got, sum);
+        break;
+    }
+    case 'p':
+        for (;;)
+            printf("%u\n", n++);
     case 'o': {
         /* A tick is ours if we can read it many times. (Once is possible
          * even if another program got it: the call before may be late.) */

@@ -35,7 +35,8 @@ typedef void (*emit_fn)(char c, void *arg);
 void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap);
 
 void console_input(char c);     /* called from IRQ handlers */
-int console_room(void);         /* does it want more input right now? */
+int console_room(void);         /* how many bytes does it want right now? */
+#define SPARE_ROOM 64           /* if it is less than that, ask to wait */
 
 /*
  * Input belongs to the foreground job (0 is the shell). Any other task

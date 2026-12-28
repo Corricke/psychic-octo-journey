@@ -6,6 +6,8 @@
 #define BIOS_DIV 0x10000        /* 18.2 Hz, as a BIOS has it */
 
 static volatile uint32_t ticks;
+static volatile uint32_t waited;        /* of these, waiting for a disk */
+static volatile int waiting_now;
 
 static void pit_start(uint32_t divisor)
 {
@@ -22,6 +24,13 @@ void timer_init(void)
 void timer_tick(void)
 {
     ticks++;
+    if (waiting_now)
+        waited++;
+}
+
+void timer_disk_waits(int on)
+{
+    waiting_now = on;
 }
 
 uint32_t timer_ticks(void)
@@ -54,6 +63,7 @@ static uint32_t per_tick;       /* CPU clocks in a tick, 0 until measured */
 static uint64_t uncounted;      /* CPU clocks that are not in ticks yet */
 static uint64_t lent_at;
 static uint32_t lent_from, lent_until;  /* the last time, in ticks */
+static uint64_t lent_time;      /* CPU clocks that the BIOS had in all */
 
 /* n / d for a quotient of 32 bits, or all ones if it has more. */
 static uint32_t div64(uint64_t n, uint32_t d, uint32_t *rest)
@@ -176,7 +186,10 @@ void timer_take_back(void)
     pit_start(DIVISOR);
     uint32_t rest, n = div64(uncounted + lent, per_tick, &rest);
     uncounted = rest;
-    if (!n || n == 0xFFFFFFFF)  /* that is if the clock was changed */
+    if (n == 0xFFFFFFFF)        /* somebody has changed the clock */
+        return;
+    lent_time += lent;
+    if (!n)
         return;
     lent_until = ticks + n;
     ticks += n - 1;
@@ -185,6 +198,13 @@ void timer_take_back(void)
      * disk busy, since the PIT starts anew every time. */
     if (!tick_waiting())
         __asm__ volatile ("int $32" : : : "memory");
+}
+
+uint32_t timer_own(void)
+{
+    uint32_t rest;
+    uint32_t lent = per_tick ? div64(lent_time, per_tick, &rest) : 0;
+    return ticks - waited - lent;
 }
 
 uint32_t timer_arrival(void)
