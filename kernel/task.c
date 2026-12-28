@@ -8,6 +8,7 @@
 #include "fat.h"
 #include "string.h"
 #include "console.h"
+#include "timer.h"
 #include "io.h"
 
 #define KSTACK_SIZE 8192
@@ -192,16 +193,39 @@ void task_yield(void)
     irq_restore(flags);
 }
 
-int task_sleep(const volatile void *chan)
+static int time_is_up(uint32_t since, uint32_t limit)
+{
+    return limit != FOREVER && timer_ticks() - since >= limit;
+}
+
+int task_sleep_until(const volatile void *chan, uint32_t since,
+                     uint32_t limit)
 {
     struct task *t = &tasks[current];
     if (t->killed)
         return -1;
+    if (time_is_up(since, limit))
+        return 1;
     t->chan = chan;
+    t->since = since;
+    t->limit = limit;
     t->state = TASK_BLOCKED;
     schedule();
     t->chan = 0;
     return t->killed ? -1 : 0;
+}
+
+int task_sleep(const volatile void *chan)
+{
+    return task_sleep_until(chan, 0, FOREVER);
+}
+
+void task_tick(void)
+{
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state == TASK_BLOCKED &&
+            time_is_up(tasks[i].since, tasks[i].limit))
+            tasks[i].state = TASK_READY;
 }
 
 void task_wakeup(const volatile void *chan)

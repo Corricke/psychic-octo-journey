@@ -17,6 +17,9 @@
 #define SYS_GETARGS 11
 #define SYS_SBRK    12
 #define SYS_CONMODE 13
+#define SYS_SLEEP   14
+#define SYS_WAITKEY 15
+#define SYS_TONE    16
 
 /* Failed calls return -1, except that opening a file that isn't there
  * returns this: */

@@ -63,9 +63,16 @@ int console_pause(void);
  * 0 for end of input after Ctrl-D; in raw mode, whatever has arrived. */
 int console_read(char *dst, uint32_t n);
 
+/* Would that return at once, or does it come to that within so many ticks?
+ * -1 if the task has been killed. */
+int console_ready(uint32_t ticks);
+
 /* Raw mode for the calling task, which must be in the foreground: for
  * full-screen programs. Returns 0 on success. */
 int console_set_raw(int on);
+/* A tone for the calling task, which must be in the foreground, until it
+ * asks for another one or for silence (0 Hz). Returns 0 on success. */
+int console_tone(uint32_t hz);
 void console_release(struct task *t);   /* it is about to exit */
 
 /* For the shell's own long-running commands: has Ctrl-C been typed? If so,

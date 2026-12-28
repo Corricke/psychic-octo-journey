@@ -47,6 +47,7 @@ struct task {
     uint32_t cr3;
     enum task_state state;
     const volatile void *chan;  /* what a blocked task is waiting for */
+    uint32_t since, limit;      /* and for how many ticks from when on */
     uint8_t *kstack;            /* kmalloc'd; 0 for the boot task */
     uint32_t pgdir;             /* user page dir to free; 0 for kernel */
     uint32_t brk;               /* end of the program's heap */
@@ -97,5 +98,12 @@ void task_yield(void);          /* switch now if that is set */
  * and the caller must then give up and return. */
 int task_sleep(const volatile void *chan);
 void task_wakeup(const volatile void *chan);    /* safe in interrupts */
+
+/* The same, but for no longer than `limit` ticks after `since`. Returns 1
+ * at once when these are over. No wakeup is for chan 0. */
+#define FOREVER 0xFFFFFFFF
+int task_sleep_until(const volatile void *chan, uint32_t since,
+                     uint32_t limit);
+void task_tick(void);           /* from the timer interrupt */
 
 #endif

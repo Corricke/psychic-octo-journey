@@ -71,6 +71,21 @@ static inline void *sbrk(unsigned n) { return (void *)_sys(12, (int)n, 0, 0); }
  * Ctrl-C is an ordinary key. */
 static inline int conmode(int raw)  { return _sys(13, raw, 0, 0); }
 
+/* Sleep until ticks() has gone up by n. There are 100 in a second. */
+static inline void sleep(unsigned n) { _sys(14, (int)n, 0, 0); }
+
+/* Is there input on fd 0 that read() returns at once, or does some come
+ * within n ticks? 1 if so, and at the end of the input; 0 if not; -1 if fd 0
+ * is closed. waitkey(0) just looks, waitkey(FOREVER) takes its time. Unless
+ * the console is in raw mode, read() returns whole lines. */
+#define FOREVER 0xFFFFFFFFu
+static inline int waitkey(unsigned n) { return _sys(15, (int)n, 0, 0); }
+
+/* A tone on the PC speaker, from 20 to 20000 Hz, that lasts until the next
+ * one. 0 is silence, and so is the end of the program. Returns -1 if the
+ * program runs in the background, where it can't make any. */
+static inline int tone(unsigned hz) { return _sys(16, (int)hz, 0, 0); }
+
 /* Small conveniences for demo programs. */
 static inline int str_len(const char *s)
 {

@@ -7,6 +7,7 @@
 #include "fat.h"
 #include "frame.h"
 #include "string.h"
+#include "io.h"
 
 #define PATH_ARG_MAX 255
 
@@ -111,6 +112,16 @@ static int sys_sbrk(uint32_t n)
     return (int)old;
 }
 
+static int sys_sleep(uint32_t n)
+{
+    uint32_t start = timer_ticks(), flags = irq_save();
+    int r;
+    while ((r = task_sleep_until(0, start, n)) == 0)
+        ;
+    irq_restore(flags);
+    return r < 0 ? -1 : 0;
+}
+
 int syscall_dispatch(struct regs *r)
 {
     /* The gate arrives with interrupts off. Turn them on so that serial
@@ -170,6 +181,14 @@ int syscall_dispatch(struct regs *r)
         return sys_sbrk(r->ebx);
     case SYS_CONMODE:
         return console_set_raw(r->ebx != 0);
+    case SYS_SLEEP:
+        return sys_sleep(r->ebx);
+    case SYS_WAITKEY: {
+        struct file *f = fd_get(0);
+        return f ? file_wait(f, r->ebx) : -1;
+    }
+    case SYS_TONE:
+        return console_tone(r->ebx);
     default:
         return -1;
     }

@@ -7,9 +7,7 @@ int main(const char *args)
 {
     (void)args;
     for (int i = 0; i < 5; i++) {
-        unsigned t0 = ticks();
-        while (ticks() - t0 < 50)
-            yield();
+        sleep(50);
         puts("[tick]");
     }
     puts("\nticker done\n");
