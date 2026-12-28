@@ -317,6 +317,21 @@ static void ask(void)
     head = 0;
 }
 
+/* The number after Content-Length: and nothing else. More than 4 GB count
+ * as that many. */
+static unsigned parse_length(const char *s)
+{
+    unsigned n = 0;
+    while (*s == ' ' || *s == '\t')
+        s++;
+    const char *start = s;
+    for (; *s >= '0' && *s <= '9'; s++)
+        n = n < 400000000 ? n * 10 + (unsigned)(*s - '0') : 0u - 16;
+    if (s == start || (*s && *s != ' ' && *s != '\t'))
+        fail(url.host, "its answer makes no sense");
+    return n;
+}
+
 /* Read the head of the answer. Returns 1 if we have to go on elsewhere,
  * else 0, and in *length how much data follows: -1 for all there is, -2
  * for chunks. */
@@ -357,13 +372,7 @@ static int read_head(unsigned *length)
                         *length = 0u - 2;
             } else if ((s = after(line, "content-length:")) &&
                        *length != 0u - 2) {
-                while (*s == ' ' || *s == '\t')
-                    s++;
-                unsigned v = 0;
-                for (; *s >= '0' && *s <= '9'; s++)
-                    if (v < 0x10000000)
-                        v = v * 10 + (unsigned)(*s - '0');
-                *length = v;
+                *length = parse_length(s);
             }
         }
         if (n < 0)
