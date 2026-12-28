@@ -6,7 +6,7 @@ import re
 import struct
 import time
 
-from octo import FAT_OFFSET, PROMPT, VM
+from octo import FAT_OFFSET, PROMPT, VM, utf8
 from test_shell import Terminal
 from test_storage import FAULTY, dirent_offset, layout
 
@@ -20,17 +20,17 @@ def line(v):
     what a serial terminal shows."""
     prompt = PROMPT.search(v.out, v.out.rindex(b"octo:"))
     t = Terminal(80)
-    t.feed(v.out[prompt.start():].decode("latin1"))
+    t.feed(v.out[prompt.start():].decode("utf-8", "replace"))
     text = "".join(row.ljust(80) for row in t.rows)
     cur = t.row * 80 + t.col
-    return text[len(prompt[0]):cur], text[cur:].rstrip()
+    return text[len(prompt[0].decode()):cur], text[cur:].rstrip()
 
 
 def types(v, keys, before, after=""):
     """Type something, and wait until the line is as it should be. A Tab
     that changes nothing must not show anything either."""
     old, want, shown = line(v), (before, after), len(v.out)
-    v.send(keys)
+    v.send(keys.encode())
     try:
         v.wait_for(lambda: line(v) == want, 40)
         if keys == "\t" and want == old:
@@ -209,6 +209,57 @@ def test_text_after_the_cursor_is_kept(image):
         assert "1 lines" in v.cmd("")
 
 
+def test_names_with_other_letters(image):
+    names = ["\u00c4rger \u00fcber \u00d6l.txt", "\u00e4rgere.txt", "\u0416\u0443\u043a",
+             "\u0436\u0443\u043a\u0438", "123456789\u20ac", "123456789\u20a4",
+             "\u65e5\u672c.txt"]
+
+    def setup(v):
+        for name in names:
+            v.put("/" + name, name.encode())
+        v.mtools("mmd", "::/\u00c9t\u00e9")
+        v.mtools("mcopy", "::/bin/hello.elf", v.dir + "/hello")
+        v.mtools("mcopy", v.dir + "/hello", "::/bin/\u00c4HM.elf")
+
+    with VM(image, setup=setup) as v:
+        tabs(v, "cat \u00e4", "cat \u00c4rger")
+        types(v, "cat \u00c4RGER\u0020", "cat \u00c4RGER ")
+        abandon(v)
+        types(v, "cat '\u00e4RGER ", "cat '\u00e4RGER ")
+        types(v, "\t", "cat '\u00c4rger \u00fcber \u00d6l.txt' ")
+        assert v.cmd("") == utf8(names[0])
+        types(v, "cat \u0416", "cat \u0416")
+        types(v, "\t", "cat \u0416\u0443\u043a")
+        assert choices(v) == ["\u0416\u0443\u043a   \u0436\u0443\u043a\u0438"]
+        types(v, "\u0418\t", "cat \u0436\u0443\u043a\u0438 ")
+        assert v.cmd("") == utf8(names[3])
+        # These two have even their first two bytes in common.
+        types(v, "echo 1", "echo 1")
+        types(v, "\t", "echo 123456789")
+        rows = choices(v)
+        assert rows == ["123456789\u20ac  123456789\u20a4"], rows
+        types(v, "\u20a4\t", "echo 123456789\u20a4 ")
+        assert v.cmd("") == utf8("123456789\u20a4\n")
+        tabs(v, "cd \u00e9T", "cd \u00c9t\u00e9/")
+        tabs(v, "cat _", "cat __.TXT ")
+        # A program's name, and in the middle of a line.
+        types(v, "\u00e4h \u00f6\u00f6" + LEFT * 3, "\u00e4h", " \u00f6\u00f6")
+        types(v, "\t", "\u00e4hm ", "\u00f6\u00f6")
+        assert v.cmd("") == "Hello from ring 3!\n"
+        # A name goes on the line in one piece, or not at all.
+        name = "123456789\u20a4"
+        v.cmd(utf8("rm 123456789\u20ac"))
+        for more, added in ((0, name + " "), (1, name), (2, name[:-1])):
+            start = "echo " + "x" * (236 + more) + " "
+            assert len((start + name + " ").encode()) == 255 + more
+            types(v, start + name[:-1], start + name[:-1])
+            types(v, "\t", start + added)
+            v.send(name[-1].encode())               # nor by typing it
+            time.sleep(QUIET)
+            assert line(v) == (start + added, "")
+            assert "line too long" in v.cmd("")
+
+
 def test_the_choices(image):
     with VM(image) as v:
         for name in ("DOCS", "DOCS/SUB"):
@@ -287,6 +338,24 @@ def test_very_many_choices(image):
         assert [r for r in v.screen() if r][-1] == "octo:/> cat d/F0000299.TXT"
 
 
+def test_very_many_choices_with_letters(image):
+    """As many as in ASCII, though they are twice as long."""
+    names = [f"\u0444\u0430\u0439\u043b \u0441 \u0434\u043b\u0438\u043d\u043d\u044b\u043c \u0438\u043c\u0435\u043d\u0435\u043c {i:02}" for i in range(60)]
+
+    def setup(v):
+        v.mtools("mmd", "::/D")
+        for name in names:
+            open(f"{v.dir}/{name}", "w").close()
+        v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
+
+    with VM(image, setup=setup) as v:
+        types(v, "cat d/", "cat d/")
+        types(v, "\t", "cat 'd/" + names[0][:-2])
+        rows = choices(v)
+        assert rows == ["  ".join(names[i:i + 3]) for i in range(0, 48, 3)] + \
+            ["and 12 more"], rows
+
+
 def test_typing_on_during_a_search(image):
     """The line is completed first, and never run as it was before."""
     with VM(image, setup=many_files) as v:
@@ -324,7 +393,7 @@ def test_names_that_need_quotes(image):
             """The completed line must mean exactly that name."""
             types(v, f"{command} {typed}", f"{command} {typed}")
             types(v, "\t", f"{command} {name} ")
-            assert v.cmd("") == contents + "\n", name
+            assert v.cmd("") == utf8(contents) + "\n", name
 
         runs("echo", "it", '"IT\'S A"', "IT'S A")
         runs("echo", "y", "'Y&Z'", "Y&Z")
@@ -349,8 +418,8 @@ def test_names_that_need_quotes(image):
         # What can't be typed has another name here.
         runs("echo", "u", "U:2fV", "U:2fV")
         assert v.cmd("cat u:2fv") == "Q7"
-        runs("echo", "w", "W:8e", "W:8e")
-        assert v.cmd("cat w:8e") == "Q8"
+        runs("echo", "w", "W\u00c4", "W\u00c4")
+        assert v.cmd(utf8("cat w\u00e4")) == "Q8"
         # A name that can't be put in quotes is not offered.
         tabs(v, "echo s", "echo s")
 
@@ -826,8 +895,15 @@ def random_lines(image, seed):
                      "abc & def's.b.c", "x" * 90, "x" * 89 + "y"):
             v.put(f"{dirs[-1]}/{name}", b"x")
             v.put(f"/{name}", b"x")
+        # mtools leaves out the long name of some, with an E for a euro.
+        for name in ("\u00c4b\u00df\u20ac", "\u00e4B\u00df 2", "a\u0416\u0436", "A\u0436\u0416b",
+                     "b\u20ac\u20ac" * 25, "b \u20acB"):
+            v.put("/" + name, b"x")
+            v.put(f"{dirs[-1]}/{name}", b"x")
+        v.mtools("mmd", "::/a\u00e9 dir", "::/a\u00e9 dir/\u00c9\u20ac")
+        v.put("/a\u00e9 dir/a\u00c9", b"x")
         for name in ("AB", "ABBA", "CAT", "ab abba & Company", "abbaabbaabba",
-                     "a.b", "C 'n b"):
+                     "a.b", "C 'n b", "a\u00c4b", "a\u00e4C"):
             v.put(f"/bin/{name}.elf", b"x")
         rename(v, patches)
 
@@ -835,7 +911,8 @@ def random_lines(image, seed):
         tree, todo = {}, ["/"]
         while todo:
             path = todo.pop()
-            out = v.cmd(f'ls "{path}"' if "'" in path else f"ls '{path}'")
+            out = v.cmd(utf8(f'ls "{path}"' if "'" in path else
+                             f"ls '{path}'")).encode("latin1").decode()
             tree[path.upper()] = [
                 (m[1], m[2] == "<DIR>") for m in
                 re.finditer(r"^(.*?)  (<DIR>|\d+ bytes)$", out, re.M)]
@@ -866,8 +943,8 @@ def random_lines(image, seed):
         for _ in range(60):
             if rng.random() < 0.1:
                 cwd = rng.choice(sorted(tree))
-                assert v.cmd(f'cd "{cwd}"' if "'" in cwd
-                             else f"cd '{cwd}'") == ""
+                assert v.cmd(utf8(f'cd "{cwd}"' if "'" in cwd
+                                  else f"cd '{cwd}'")) == ""
             before = rng.choice((
                 *["echo "] * 5, "echo  a ", "echo 'a b' ", "echo 'a|b' ",
                 "echo x > ", "echo 'a b'>>", "wc <", "cat a | wc ", "> x ",
@@ -882,12 +959,13 @@ def random_lines(image, seed):
                                 word[:i] + quote + word[i:])
             if before.endswith(("| ", "|", "run ")) or not before:
                 word = rng.choice((word, rng.choice(
-                    ("", "a", "AB", "h", "he", "c", "ca", "run", "r", "E"))))
+                    ("", "a", "AB", "h", "he", "c", "ca", "run", "r", "E",
+                     "a\u00e4", "A\u00c4"))))
             before += word
             after = rng.choice((*[""] * 7, " x", "/", "' ", "| wc", "b"))
             if len(before + after) > 130:
                 continue
-            v.send(before + after)
+            v.send((before + after).encode())
             types(v, LEFT * len(after), before, after.rstrip())
 
             complete = several = False
@@ -918,7 +996,7 @@ def random_lines(image, seed):
                 seen["ran"] += 1
                 words = [m[0] for m in Model.WORD.finditer(before) if m[0]]
                 want = " ".join(map(Model.value, words[1:]))
-                got = v.cmd("")
+                got = v.cmd("").encode("latin1").decode()
                 assert got == want + "\n", (before, got, want)
             else:
                 abandon(v)

@@ -18,13 +18,18 @@ QEMU_ARGS = os.environ.get("QEMU_ARGS", "").split()     # -accel kvm
 FAT_OFFSET = 2048 * 512         # must match FAT_START in the Makefile
 UTF8 = {**os.environ, "LC_ALL": "C.UTF-8"}      # for the names in mtools
 stopping = False                # after Ctrl-C: no test starts another VM
-LINE_LEN = 255                  # the longest command line
+LINE_LEN = 255                  # the longest command line, in bytes
 # The shell wraps a long one, as it does with the command.
 PROMPT = re.compile(rb"octo:(?:[^\r\n>]|\r\n)*>(?:\r\n)? ")
 
 
 class Timeout(AssertionError):
     pass
+
+
+def utf8(text):
+    """Text as send() and cmd() take and return it, a character per byte."""
+    return text.encode().decode("latin1")
 
 
 class VM:
@@ -153,8 +158,8 @@ class VM:
         """How many newlines the echo of a command contains: the shell
         starts a new one whenever it reaches the edge of the screen, and
         one at the end, even if that is at the edge."""
-        start = len(prompt.replace(b"\r\n", b""))
-        end = start + min(len(line), LINE_LEN)
+        start = len(prompt.replace(b"\r\n", b"").decode())
+        end = start + sum(not "\x80" <= c < "\xc0" for c in line[:LINE_LEN])
         return (start % 80 == 0) + end // 80 - start // 80 + 1
 
     # ---- keyboard and screen -------------------------------------------

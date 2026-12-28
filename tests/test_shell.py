@@ -4,9 +4,10 @@ import random
 import re
 import time
 
-from octo import VM
+from octo import VM, utf8
 
 CTRL_C = "\x03"
+FONT = bytes(range(32, 255)).decode("cp437")    # what the VGA screen can show
 
 
 def test_redirection(image):
@@ -377,19 +378,29 @@ class Terminal:
 
 
 def test_editing_long_lines_on_any_screen(image):
+    random_edits(image, 3, "abcdefgh ")
+
+
+def test_editing_long_lines_with_letters_of_several_bytes(image):
+    random_edits(image, 5, "abc \u00e4\u00df\u00e9\u03c0\u0416\u0151\u221e"
+                           "\u20ac\u1ebf\u2588")
+
+
+def random_edits(image, seed, letters):
     """Random edits of lines that wrap, starting at any column: the VGA
-    screen and serial terminals of 80 and more columns show the same."""
+    screen and serial terminals of 80 and more columns show the same, and
+    that is what the command gets."""
     def setup(v):
         v.put("/NONL.TXT", b"0123456789")
         for name in ("Z-UNIQUE.TXT", "Y1.TXT", "Y2.TXT"):
             v.put("/" + name, b"")
 
-    rng = random.Random(3)
+    rng = random.Random(seed)
     with VM(image, setup=setup) as v:
         # What is shown, with dots for what comes before the line.
         def rows(width):
             t = Terminal(width)
-            t.feed("." * indent + v.out[begin:].decode("latin1"))
+            t.feed("." * indent + v.out[begin:].decode("utf-8", "replace"))
             return [r.rstrip() for r in t.rows if r.strip()]
 
         def wanted(text):
@@ -409,11 +420,14 @@ def test_editing_long_lines_on_any_screen(image):
             v.send(text)
             for _ in range(60):
                 kind = rng.randrange(8)
-                if kind < 2 and len(text) < 243:
-                    new = "".join(rng.choices("abcdefgh ", k=rng.randint(1, 12)))
+                room = 254 - len(text.encode())     # and one for the mark
+                if kind < 2:
+                    new = "".join(rng.choices(letters, k=rng.randint(1, 12)))
+                    if len(new.encode()) > room:
+                        continue
                     text = text[:cur] + new + text[cur:]
                     cur += len(new)
-                    v.send(new)
+                    v.send(new.encode())
                 elif kind == 2 and cur > 5:
                     text, cur = text[:cur - 1] + text[cur:], cur - 1
                     v.send("\x7f")
@@ -428,7 +442,10 @@ def test_editing_long_lines_on_any_screen(image):
                 elif kind == 5 and rng.random() < 0.3:
                     cur = len(text)
                     v.send("\x1b[F")
-                elif kind == 6 and len(text) < 228:
+                elif kind == 5 and cur < len(text):
+                    text = text[:cur] + text[cur + 1:]
+                    v.send("\x1b[3~")
+                elif kind == 6 and room > 26:
                     # Tab, which takes a space that is there already.
                     v.send(" z\t")
                     new = " Z-UNIQUE.TXT "
@@ -453,10 +470,16 @@ def test_editing_long_lines_on_any_screen(image):
             def shown():
                 screen = [r for r in v.screen() if r][-len(want):]
                 screen[0] = "." * indent + screen[0][indent:]
-                return screen == rows(80) == rows(132) == want
+                return screen == ["".join(c if c in FONT else "?" for c in r)
+                                  for r in want] and \
+                    rows(80) == rows(132) == want
             v.wait_for(shown, 5)
-            v.send(CTRL_C)
-            v.expect("^C")
+            if round_ % 2:
+                v.send(CTRL_C)
+                v.expect("^C")
+            else:
+                v.send("\r")
+                v.expect("\n" + utf8(text[5:].strip()) + "\r\n")
             v.expect("octo:/> ")
 
 
@@ -609,18 +632,75 @@ def test_text_in_utf_8_on_the_screen(image):
         assert rows[first + 4].count("|") == 2
 
 
-def test_text_that_is_not_ascii(image):
-    """A line isn't run without the letters that can't be typed."""
+def test_characters_that_cannot_be_typed(image):
+    """A line isn't run without them, nor with something else instead."""
+    broken = "what was typed is not in UTF-8: not run\n"
+    other = "emoji and some other characters can't be typed here: not run\n"
     with VM(image) as v:
         assert v.cmd("write caf.txt precious") == "ok\n"
-        for name in ("caf\xc3\xa9.txt", "caf\xe9.txt", "caf\xb0.txt",
-                     "caf\xe2\x82\xac.txt"):
-            out = v.cmd("rm " + name)
-            assert out == "only ASCII can be typed here: not run\n", name
-            assert b"rm caf?.txt\x1b[?2004l\r\n" in v.out[-200:], name
+        for char, why in (
+                ("\xe9", broken),                       # Latin-1
+                ("\xb0", broken), ("\xff", broken),
+                ("\xc3", broken), ("\xe2\x82", broken), # cut short
+                ("\xf0\x9f\x98", broken),
+                ("\xe0\x81\x81", broken),              # an A in 3 bytes
+                ("\xed\xa0\x80", broken),              # half a pair
+                ("\xf4\x90\x80\x80", broken),          # beyond the last one
+                (utf8("\U0001f419"), other),           # emoji
+                (utf8("\u65e5"), other), (utf8("\uff21"), other),  # wide
+                (utf8("\u0301"), other),               # an accent alone
+                (utf8("\u0085"), other), (utf8("\u00ad"), other),
+                (utf8("\u200b"), other), (utf8("\u05d0"), other)):
+            assert v.cmd(f"rm caf{char}.txt") == why, char
+            assert b"rm caf?.txt\x1b[?2004l\r\n" in v.out[-200:], char
+            assert v.cmd("rm caf" + char) == why, char      # at the end
+            # Whoever takes it away has seen it.
+            assert v.cmd(f"echo f{char}x\x7f\x7fine") == "fine\n", char
         assert v.cmd("cat caf.txt") == "precious\n"
-        # Whoever takes it away has seen it.
-        assert v.cmd("echo f\xc3\xbc\x7fine").endswith("fine\n")
+        # Something else comes before the rest of the character.
+        assert v.cmd("echo ab\xc3\x1b[D\xa4") == broken
+        assert v.cmd("echo \xc3\xc3\xa4") == broken
+
+
+def test_letters_on_the_command_line(image):
+    """Each is one character, however many bytes it has."""
+    left, delete, up = "\x1b[D", "\x1b[3~", "\x1b[A"
+    with VM(image) as v:
+        def runs(typed, want):
+            assert v.cmd(utf8(typed)).endswith(utf8(want + "\n")), typed
+
+        runs("echo Gr\u00fc\u00dfe, \u041c\u0438\u0440 \u2013 5 \u20ac",
+             "Gr\u00fc\u00dfe, \u041c\u0438\u0440 \u2013 5 \u20ac")
+        runs("echo \u00e4\u20ac\u0436" + "\x7f" * 2 + "x", "\u00e4x")
+        runs("echo \u00e4\u20ac\u0436" + left * 2 + delete + "\u00f6",
+             "\u00e4\u00f6\u0436")
+        runs(up + "\u00df", "\u00e4\u00f6\u0436\u00df")
+        runs("echo '\u00e4  \u00f6' \"\u00fc\"", "\u00e4  \u00f6 \u00fc")
+        # The line is full at 255 bytes, and no character is cut.
+        for char, n in (("\u00e4", 125), ("\u20ac", 83), ("x", 250)):
+            runs("echo " + char * n, char * n)
+            assert v.cmd(utf8("echo " + char * (n + 1))) == \
+                "line too long: not run\n"
+        runs("echo x" + "\u20ac" * 90 + "\x7f" * 82 + "!", "x\u20ac!")
+        # The first parts of a name fit in the 15 bytes that ps has.
+        text = "abc\u0436\u0436\u0436\u0436\u0436\u0436\u0436"
+        v.cmd(utf8(f"cp test/spin.elf bin/{text}.elf"))
+        v.cmd(utf8(f"{text} &"))
+        assert v.cmd("ps").splitlines()[2].endswith(utf8("  " + text[:9]))
+
+
+def test_what_the_font_has(image):
+    signs = FONT[95:]                       # from 0x7F on, which isn't one
+    with VM(image, setup=lambda v: v.put(
+            "/SIGNS", (signs[1:] + "\n\u201ea\u201c \u2013 \u201cb\u201d "
+                       "\u2018c\u2019 \u2190\u2191\u2192\u2193\n")
+            .encode())) as v:
+        v.cmd("clear")
+        v.cmd("cat signs")
+        s = v.screen()
+        assert (s[1] + s[2]).replace(" ", "") == \
+            signs[1:].replace("\xa0", ""), s
+        assert s[3] == "\"a\" - \"b\" 'c' \x1b\x18\x1a\x19", s
 
 
 def test_quoted_names_that_begin_with_a_space(image):

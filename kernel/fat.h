@@ -7,14 +7,20 @@
 /*
  * FAT16 driver for the first FAT partition in the MBR. Supports
  * subdirectories and a current working directory; paths use '/' and may
- * be absolute or relative. A name has up to 255 characters. It keeps its
- * case, but is found in any, and by its short 8.3 form as well.
+ * be absolute or relative, and are in UTF-8. A name has up to 255
+ * characters. It keeps its case, but is found in any, and by its short 8.3
+ * form as well.
  */
+
+/* Room for 255 characters, as many as a name or the path of the current
+ * directory can have, of up to 3 bytes, and the NUL. No name that is shown
+ * here has characters of 4. */
+#define NAME_SIZE (255 * 3 + 1)
 
 int fat_mount(void);            /* 0 on success */
 
 struct fat_entry {
-    char name[256];
+    char name[NAME_SIZE];
     int is_dir;
     uint32_t size;
     struct datetime modified;   /* as on the disk, so maybe nonsense */
@@ -42,7 +48,7 @@ int fat_mkdir(const char *path);
 int fat_rename(const char *from, const char *to);
 
 int fat_cd(const char *path);
-const char *fat_cwd(void);      /* e.g. "/", "/docs"; 255 characters at most */
+const char *fat_cwd(void);      /* e.g. "/", "/docs"; in NAME_SIZE */
 
 /* Whoever will come back to a directory by its path holds it meanwhile, so
  * that it can't be moved or removed. `why` says that to the user. */

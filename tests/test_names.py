@@ -5,9 +5,10 @@ import re
 import struct
 import subprocess
 import time
+import unicodedata
 
-from octo import FAT_OFFSET, VM
-from test_shell import Terminal
+from octo import FAT_OFFSET, VM, utf8
+from test_shell import FONT, Terminal
 from test_storage import check, directory, dirent_offset, layout
 
 # Name and short name. Those that fit in 8.3 with one case in each half are
@@ -23,6 +24,14 @@ NAMES = [
     ("  two spaces first", "TWOSPA~1"), ("don't & #%@!~{}^`$", "DON'T&~1"),
     ("no.ext ension", "NO~1.EXT"), ("x" * 200, "XXXXXX~1"),
     ("+++", "___~1"),
+    ("na\u00efve.c", "NA_VE~1.C"), ("Gr\u00fc\u00dfe aus K\u00f6ln", "GR__EA~1"),
+    ("\u00c9.\u00e9t\u00e9", "_~1._T_"),
+    ("\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440.txt", "______~1.TXT"),
+    ("\u0393\u03b5\u03b9\u03b1 \u03c3\u03b1\u03c2.\u03b4", "______~1._"),
+    ("5 \u20ac \u2013 \u201cja\u201d \u2191\u221e\u2588", "5___JA~1"),
+    # In UTF-16, one byte of these is a sign that no name can have.
+    ("\u0100\u0122\u012a\u012f\u013a\u013c\u013e\u013f\u015c\u017c", "______~1"),
+    ("\u017e" * 100, "______~2"),
 ]
 
 
@@ -55,6 +64,15 @@ def short_names(v):
     return names
 
 
+def patch_name(v, old, new):
+    """Change what a long name begins with, up to 5 characters of it, in a
+    way that mtools wouldn't."""
+    with open(v.img, "r+b") as f:
+        data = f.read()
+        f.seek(data.rindex(old.encode("utf-16-le")))
+        f.write(new.encode("utf-16-le", "surrogatepass"))
+
+
 def new_filesystem(v, sectors, *args):
     """Replace the partition by an empty one, made with these arguments for
     mkfs.fat, and copy the programs in /bin to it."""
@@ -82,12 +100,12 @@ def test_names_made_here(image):
         v.cmd("cd /")
         for name, _ in NAMES:
             quote = '"' if "'" in name else "'"
-            assert v.cmd(f"write {quote}{name}{quote} in {name[:20]}") == \
-                "ok\n", name
+            assert v.cmd(utf8(f"write {quote}{name}{quote} in {name[:20]}")) \
+                == "ok\n", name
         shown = listing(v)
         for name, short in NAMES:
-            assert shown[name].endswith(" bytes"), name
-            want = f"in {name[:20]}\n"
+            assert shown[utf8(name)].endswith(" bytes"), name
+            want = utf8(f"in {name[:20]}\n")
             assert v.cmd("cat " + short.lower()) == want, name
         check(v)
         assert short_names(v)[-len(NAMES):] == [short for _, short in NAMES]
@@ -136,42 +154,92 @@ def test_names_from_other_systems(image):
 
 
 def test_names_that_cannot_be_typed(image):
-    """Letters outside ASCII, in long and in short names."""
-    foreign = ["\u65e5\u672c.txt", "na\u00efve.txt", "Caf\u00e9 au lait.text"]
+    """They are listed by the short name, and it does for everything."""
+    foreign = ["\u65e5\u672c.txt", "XY squid.txt", "Cafe\u0301.text",
+               "\u05e9\u05dc\u05d5\u05dd.txt", "half a pair.txt", "a bell.txt"]
+    short = ["__.TXT", "XYSQUI~1.TXT", "CAFE~1.TEX", "____.TXT",
+             "HALFAP~1.TXT", "ABELL~1.TXT"]
+
+    squid = "\U0001f419 sq"      # mtools can't write it: two times 16 bits
 
     def setup(v):
         for name in foreign:
             v.put("/" + name, name.encode())
-        v.put("/ODD.TXT", b"odd")
-        v.poke(dirent_offset(v, b"ODD     TXT"), b"\x05\x1f/")
+        patch_name(v, "half ", "hal\ud83d ")     # half of a pair in UTF-16
+        patch_name(v, "a bel", "a\7bel")
+        patch_name(v, "XY sq", squid)
 
     with VM(image, setup=setup) as v:
-        shown = listing(v)
-        # The second one has only a short name, with a byte D8 in it.
-        for name, i in (("__.TXT", 0), ("na:d8ve.txt", 1)):
-            assert name in shown, shown
-            assert v.cmd("cat " + name).encode("latin1") == \
-                foreign[i].encode()
-        assert v.cmd("cat :e5:1f:2f.txt") == "odd"
-        assert v.cmd("mv :e5:1f:2f.txt fine.txt") == ""
-
+        shown = list(listing(v))[-len(foreign):]
+        assert [name.upper() for name in shown] == short, shown
+        for name, text in zip(short, foreign):
+            assert v.cmd("cat " + name.lower()) == utf8(text), name
+        # A program can use the right one, if it has other means to know it.
+        assert v.cmd("test/names.elf squid") == foreign[1]
         # Moving them to another directory doesn't change them.
-        cafe = next(name for name in shown if name.startswith("CAF"))
         v.cmd("mkdir sub")
-        for name in ("__.txt", "na:d8ve.txt", cafe):
+        for name in short:
             assert v.cmd(f"mv {name} sub") == "", name
-        assert v.cmd("mv sub/na:d8ve.txt sub/naive.txt") == ""
+        assert v.cmd(utf8("mv sub/half* sub/x")) != ""
+        assert v.cmd(f"mv sub/{short[2]} sub/fine.txt") == ""
+        assert v.cmd(f"rm sub/{short[4]}") == ""
         # There, one that is the same but for its short name is replaced.
         v.poweroff()
         v.put("/" + foreign[0], b"newer")
         v.start()
-        assert v.cmd("mv __.txt sub") == ""
+        assert v.cmd(f"mv {short[0]} sub") == ""
         check(v)
         assert v.disk_file("/sub/" + foreign[0]) == b"newer"
-        assert v.disk_file("/sub/" + foreign[2]) == foreign[2].encode()
-        assert v.disk_file("/sub/naive.txt") == foreign[1].encode()
+        assert v.disk_file("/sub/xysqui~1.txt") == foreign[1].encode()
+        with open(v.img, "rb") as f:            # and once in what was deleted
+            assert f.read().count(squid.encode("utf-16-le")) == 2
+        assert v.disk_file("/sub/fine.txt") == foreign[2].encode()
+        assert v.disk_file("/sub/" + foreign[3]) == foreign[3].encode()
+        assert v.mtools("mdir", "-b", "::/sub").count(b"\n") == 5
+
+
+def test_letters_in_short_names(image):
+    """Some systems write them there, in code page 850 or 437."""
+    names = ["na\u00efve.txt", "\u00c4RGER.TXT", "\u00fc.\u00e9", "\u00f1"]
+
+    def setup(v):
+        for name in names:
+            v.put("/" + name, name.encode())
+        v.put("/ODD.TXT", b"odd")
+        v.put("/BOX", b"box")
+        # A control character and a slash can't be shown, nor what may be
+        # there or not (F0, a soft hyphen).
+        v.poke(dirent_offset(v, b"ODD     TXT"), b"\x05\x1f/\xf0")
+        v.poke(dirent_offset(v, b"BOX        "), b"\xb3\xb1 ")
+
+    with VM(image, setup=setup) as v:
+        entries = {e[:11] for e in raw_entries(v)}
+        assert {b"NA\xd8VE   TXT", b"\x8eRGER   TXT", b"\x9a       \x90  ",
+                b"\xa5          "} <= entries, entries   # no long names
+        assert set(map(utf8, [*names, "\u00d5:1f:2f:f0.TXT",
+                              "\u2502\u2592"])) <= set(listing(v))
+        for name in names:
+            for typed in (name, name.upper(), name.lower()):
+                assert v.cmd(utf8("cat " + typed)) == utf8(name)
+        assert v.cmd("cat :e5:1f:2f:f0.txt").startswith("no such file")
+        assert v.cmd(utf8("cat \u00f5:1f:2f:f0.txt")) == "odd"
+        assert v.cmd(utf8("mv \u00f5:1f:2f:f0.txt fine.txt")) == ""
+        assert v.cmd(utf8("rm \u2502\u2592")) == ""
+        # Written again it keeps its name, moved it does too.
+        assert v.cmd(utf8("write NA\u00cfVE.TXT new")) == "ok\n"
+        v.cmd("mkdir sub")
+        assert v.cmd(utf8("mv na\u00efve.txt sub")) == ""
+        # Another one is made as always.
+        assert v.cmd(utf8("mv \u00fc.\u00e9 \u00dc.\u00e9")) == ""
+        assert v.cmd(utf8("mv \u00f1 \u00f1a")) == ""
+        check(v)
         assert v.disk_file("/fine.txt") == b"odd"
-        assert v.mtools("mdir", "-b", "::/sub").count(b"\n") == 3
+        assert v.disk_file("/sub/na\u00efve.txt") == b"new\n"
+        assert v.disk_file("/\u00c4RGER.TXT") == names[1].encode()
+        assert v.disk_file("/\u00dc.\u00e9") == names[2].encode()
+        assert v.disk_file("/\u00f1a") == names[3].encode()
+        assert {b"_~1     _  ", b"_A~1       "} <= \
+            {e[:11] for e in raw_entries(v)}
 
 
 def test_any_case_will_do(image):
@@ -190,6 +258,116 @@ def test_any_case_will_do(image):
         assert v.cmd("ls /DOCS/../docs/.").count("\n") == 2
         assert "is a directory" in v.cmd("write /docs text")
         assert v.cmd("hello") == v.cmd("/BIN/Hello.ELF")
+        check(v)
+
+
+def test_any_case_of_other_letters(image):
+    """Of those from many countries, and what only looks like another case."""
+    same = [("\u00c4rger \u00d1\u00d8\u00de.txt", "\u00e4RGER \u00f1\u00f8\u00fe.TXT"),
+            ("\u0141\u00f3d\u017a \u0178\u0218", "\u0142\u00d3D\u0179 \u00ff\u0219"),
+            ("\u039f\u03b4\u03cc\u03c2 \u0386\u03cd", "\u03bf\u0394\u038c\u03c3 \u03ac\u038e"),
+            ("\u0401\u043b\u043a\u0430 \u0490\u0407", "\u0451\u041b\u041a\u0410 \u0491\u0457"),
+            ("\u01a0\u1ea0\u0110", "\u01a1\u1ea1\u0111")]
+    other = ["stra\u00dfe", "strasse", "stra\u1e9ee",     # sharp s, small, big
+             "i", "\u0131", "\u0130",                    # with a dot or not
+             "s", "\u017f", "\u00b5", "\u03bc",          # an old s, two mus
+             "k", "\u212a", "\u00e5", "\u212b", "\u03c9", "\u2126", "e", "\u00e9"]
+    with VM(image) as v:
+        for i, (one, two) in enumerate(same):
+            assert v.cmd(utf8(f"write '{one}' {i}")) == "ok\n", one
+            assert v.cmd(utf8(f"cat '{two}'")) == f"{i}\n", two
+            assert v.cmd(utf8(f"echo more >> '{two}'")) == "", two
+            assert "already exists" in v.cmd(utf8(f"mkdir '{two}'")), two
+        for i, name in enumerate(other):
+            assert v.cmd(utf8(f"write {name} {i}")) == "ok\n", name
+        for i, name in enumerate(other):
+            assert v.cmd(utf8(f"cat {name}")) == f"{i}\n", name
+        # A name can also just get another case.
+        for one, two in same:
+            assert v.cmd(utf8(f"mv '{one}' '{two}'")) == "", one
+        assert v.cmd(utf8("mv '\u00e4rger \u00f1\u00f8\u00fe.txt' '\u00c4'")) == ""
+        assert v.cmd(utf8("mv '\u00e4' 'bin'")) == ""
+        shown = list(listing(v))[5:]
+        assert sorted(shown) == \
+            sorted(map(utf8, other + [two for _, two in same[1:]])), shown
+        check(v)
+        assert v.disk_file("/bin/\u00c4") == b"0\nmore\n"
+        for i, (_, two) in enumerate(same[1:]):
+            assert v.disk_file("/" + two) == f"{i + 1}\nmore\n".encode()
+        listed = v.mtools("mdir", "-b", "::").decode().splitlines()
+        assert {"::/" + name for name in other} <= set(listed)
+        names = short_names(v)
+        assert len(set(names)) == len(names), names
+
+
+def test_the_tables_of_letters(image):
+    """Against what Python knows about them."""
+    def small(c):
+        """The small letter, if the two belong to nothing else. The sigma at
+        the end of a word is the one exception."""
+        other = c.lower()
+        return "\u03c3" if c == "\u03c2" else \
+            other if len(other) == 1 and other.upper() == c else c
+
+    with VM(image) as v:
+        width, *lines = v.cmd("test/letters.elf", 30).splitlines()
+        assert width == utf8("width [  \u00e4\u20ac]")
+        lines = [line.split() for line in lines]
+        got = {kind: {int(a, 16): int(b, 16) for k, a, b in lines
+                      if k == kind} for kind in ("small", "capital", "range")}
+        assert sum(map(len, got.values())) == len(lines), "it said bad"
+        plain = {c for a, b in got["range"].items() for c in range(a, b + 1)}
+        assert {*range(32, 127), *range(0xC0, 0x180), *range(0x391, 0x3A2),
+                *range(0x3A3, 0x3CF), *range(0x400, 0x460),
+                *range(0x1EA0, 0x1EFA), 0x2013, 0x20AC} <= plain
+        for c in plain:
+            char = chr(c)
+            # It takes exactly one column, and doesn't run from right to left.
+            assert unicodedata.category(char)[0] not in "MC" and \
+                unicodedata.category(char) not in ("Zl", "Zp") and \
+                unicodedata.east_asian_width(char) not in "WF" and \
+                unicodedata.bidirectional(char) not in ("R", "AL"), hex(c)
+            assert got["small"].get(c, c) == ord(small(char)), hex(c)
+        big = {b: a for a, b in got["small"].items() if a != 0x3C2}
+        assert got["capital"] == big
+        assert {*got["small"], *big} <= plain
+
+
+def test_files_that_only_linux_tells_apart(image):
+    """There, only the case of ASCII letters doesn't matter, if text is in
+    UTF-8. So there can be two files that are one here and for Windows. Each
+    is found by its own name, and none is taken for the other."""
+    pair = ["\u00c4 long name.txt", "\u00e4 long name.txt"]
+
+    def setup(v):
+        for name in ("Q long name.txt", "R long name.txt"):
+            v.put("/" + name, name[:1].encode())
+        for old, new in zip("QR", pair):
+            patch_name(v, old + " lon", new[0])
+
+    with VM(image, setup=setup) as v:
+        big, small = map(utf8, pair)
+        assert v.cmd(f"cat '{big}'") == "Q"
+        assert v.cmd(f"cat '{small}'") == "R"
+        assert v.cmd(f"cat '{small.upper()}'") != ""    # one of them
+        assert v.cmd(f"cat '{small.replace('long', 'LONG')}'") == "R"
+        assert v.cmd(f"write '{small}' new") == "ok\n"
+        assert v.cmd(f"cat '{big}'") == "Q"
+        # They can change places, and one can take that of the other.
+        assert v.cmd(f"mv '{small}' '{small}'") == ""
+        assert v.cmd(f"mv '{small}' x") == ""
+        assert v.cmd(f"mv '{big}' '{small}'") == ""
+        assert v.cmd(f"mv x 'bin/{big}'") == ""
+        assert v.cmd(f"mv '{small}' bin/other") == ""
+        v.poweroff()
+        setup(v)
+        v.start()
+        assert v.cmd(f"mv '{small}' '{big}'") == ""     # and replace it
+        assert [n for n in listing(v) if "long name" in n] == [big]
+        assert v.cmd(f"cat '{big}'") == "R"
+        assert v.cmd(f"cat 'bin/{small}'") == "new\n"
+        assert v.cmd("cat bin/other") == "Q"
+        assert v.cmd(f"rm '{small}'") == ""
         check(v)
 
 
@@ -588,22 +766,39 @@ def test_lines_as_long_as_they_get(image):
         assert v.cmd(f"write {name} x") == "ok\n"
         assert v.cmd("wc " + name) == "1 lines, 1 words, 2 bytes\n"
         said = v.cmd("test/names.elf")
-        assert said.startswith("file name too long\n"), said
+        assert said.startswith("name too long: /" + "n" * 256 + "\n"), said
         assert said.endswith("names: ok\n"), said
+        # What was made there can be listed, but not typed.
+        long = "\u20ac" * 254 + "\u2167"
+        assert utf8(long) + "  4 bytes\n" in v.cmd("ls")
+        assert v.cmd("cat ______~1") == "wide"
+        assert v.cmd("mv ______~1 Shorter") == ""
+        assert v.cmd("mv Shorter " + utf8("\u20ac" * 80)) == ""
         check(v)
         assert v.disk_file("/" + "n" * 255) == b"long"
+        assert v.disk_file("/" + "\u20ac" * 80) == b"wide"
         assert v.disk_file("/" + name) == b"x\n"
 
 
 def test_long_current_directory(image):
     """The prompt may take several rows. The line editor has to know where
     it ends, and the terminal must not wrap it by itself."""
-    part = "a directory with a long name, 40 chars.x"
+    long_directory(image, "a directory with a long name, 40 chars.x",
+                   "abcdefghij" * 24)
+
+
+def test_long_current_directory_with_letters(image):
+    """The same number of characters, though it has 700 bytes."""
+    long_directory(image, "\u041f\u0430\u043f\u043a\u0430 \u2013 \u1ea1\u1ebf\u1ec7 " + "\u20ac\u03c0\u2588" * 9 + "x",
+                   "\u00e4\u00f6\u00fc\u00dfe\u20ac" * 16)
+
+
+def long_directory(image, part, text):
     assert len(part) == 40
     with VM(image) as v:
         for _ in range(6):                      # 6 * 41 = 246
-            v.cmd(f"mkdir '{part}'")
-            assert v.cmd(f"cd '{part}'") == ""
+            v.cmd(utf8(f"mkdir '{part}'"))
+            assert v.cmd(utf8(f"cd '{part}'")) == ""
         v.cmd("mkdir 'a bit too long'")
         assert v.cmd("cd 'a bit too long'") == \
             "path too long: a bit too long\n"
@@ -613,19 +808,24 @@ def test_long_current_directory(image):
         assert v.cmd("wc leaf.txt") == "1 lines, 2 words, 9 bytes\n"
         v.cmd("clear")
         whole = "octo:" + f"/{part}" * 6 + "> "
-        typed = "echo " + "abcdefghij" * 24
-        v.send(typed + "\x01" + "\x1b[C" * 7 + "\x7f" * 2 + "XY\x05Z")
+        typed = "echo " + text
+        v.send((typed + "\x01" + "\x1b[C" * 7 + "\x7f" * 2 + "XY\x05Z")
+               .encode())
         typed = "echo XY" + typed[7:] + "Z"
         want = [(whole + typed)[i:i + 80].rstrip()
                 for i in range(0, len(whole + typed), 80)]
 
         def shown():
             wide = Terminal(132)
-            wide.feed(v.out[v.out.rindex(b"octo:"):].decode())
-            return v.screen()[:len(want)] == want == \
-                [row.rstrip() for row in wide.rows]
+            wide.feed(v.out[v.out.rindex(b"octo:"):].decode("utf-8",
+                                                            "replace"))
+            return [row.rstrip() for row in wide.rows] == want and \
+                v.screen()[:len(want)] == [
+                    "".join(c if c in FONT or c == " " else
+                            "-" if c == "\u2013" else "?" for c in row)
+                    for row in want]
         v.wait_for(shown)
-        assert v.cmd("").endswith("XY" + typed[7:] + "\n")
+        assert v.cmd("").endswith("XY" + utf8(typed[7:]) + "\n")
         check(v)
 
 

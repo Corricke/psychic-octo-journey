@@ -2,6 +2,7 @@
 #define FILE_H
 
 #include <stdint.h>
+#include "fat.h"
 
 /*
  * Open files: the console, a FAT file, or one end of a pipe. They are
@@ -17,7 +18,9 @@
 #define O_WRONLY 1              /* create or truncate */
 #define O_APPEND 2              /* create or add to the end */
 
-#define PATH_MAX   512          /* cwd + '/' + a whole command line */
+/* The current directory, '/' and a path from a program, which can be as long
+ * as a name gets: longer than a command line. */
+#define PATH_MAX   (2 * NAME_SIZE)
 
 struct file;
 

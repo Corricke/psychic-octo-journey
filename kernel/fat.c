@@ -4,6 +4,7 @@
 #include "heap.h"
 #include "console.h"
 #include "string.h"
+#include "utf8.h"
 
 /*
  * Changes are ordered so that stopping halfway, through a power cut or
@@ -80,7 +81,7 @@ static struct {
 /* cluster 0 stands for the root directory throughout this driver */
 static uint16_t cwd_cluster;
 static struct fat_hold *holds;  /* on directories that have to stay */
-static char cwd_path[256] = "/";
+static char cwd_path[NAME_SIZE] = "/";
 
 static uint8_t sector_buf[SECTOR_SIZE];
 
@@ -408,10 +409,31 @@ static int same_entry(const struct found *a, const struct found *b)
 }
 
 /*
+ * How well does the file that dir_next_file has just found fit `wanted`?
+ * SURELY: it is listed by that name. BY_CASE: only the case of letters
+ * outside ASCII differs, so there may be another file that fits better.
+ * BY_SHORT: that is its other, short name. 0 if it isn't meant.
+ */
+enum { BY_SHORT = 1, BY_CASE, SURELY };
+
+static int fits(const struct found *f)
+{
+    char text[SHORT_SHOWN];
+    int same = name_same(&wanted, &long_name);
+    if (!same) {
+        short_show(&f->d, text);
+        same = name_same_text(&wanted, text);
+        if (same && long_name.len)
+            return BY_SHORT;
+    }
+    return same == SAME ? SURELY : same == ALIKE ? BY_CASE : 0;
+}
+
+/*
  * Look up `wanted` in a directory, passing over the entry `except` if that
  * is given. Returns 1 if found, with long_name set, 0 if not, or -1 if the
- * directory can't be read. The name that a file is listed by comes before
- * the short names of others, whatever another system may have made of them.
+ * directory can't be read. Of several files the one that fits best counts,
+ * whatever names another system may have given them.
  */
 static int dir_find(uint16_t dir, const struct found *except,
                     struct found *f)
@@ -423,35 +445,31 @@ static int dir_find(uint16_t dir, const struct found *except,
         return 1;
     }
 
-    struct dir_iter it, second;
-    char text[SHORT_SHOWN];
-    int r, by_short = 0;
+    struct dir_iter it, again;
+    int r, best = 0;
     dir_begin(&it, dir);
     while ((r = dir_next_file(&it, f)) > 0) {
         if (except && same_entry(f, except))
             continue;
-        if (name_equal(&wanted, &long_name))
+        int how = fits(f);
+        if (how == SURELY)
             break;
-        short_show(&f->d, text);
-        if (!name_equal_text(&wanted, text))
-            continue;
-        if (!long_name.len)
-            break;
-        if (!by_short)
-            second = f->first;
-        by_short = 1;
+        if (how > best) {
+            best = how;
+            again = f->first;
+        }
     }
-    if (r == 0 && by_short)
-        r = dir_next_file(&second, f);
+    if (r == 0 && best)
+        r = dir_next_file(&again, f);
     f->dir = dir;
     return r;
 }
 
 /* Take the step to f, called `wanted`, in the text of a path: "" for the
- * root, or like "/docs". -1 if it gets too long for cwd_path. */
+ * root, or like "/docs". -1 if it gets longer than 255 characters. */
 static int add_step(char *shown, const struct found *f)
 {
-    char text[NAME_LEN + 1];
+    char text[NAME_SIZE];
     uint32_t n = strlen(shown);
 
     if (name_is_dots(&wanted)) {
@@ -462,7 +480,7 @@ static int add_step(char *shown, const struct found *f)
         return 0;
     }
     name_show(&long_name, &f->d, text);
-    if (n + 1 + strlen(text) + 1 > sizeof(cwd_path))
+    if (utf8_count(shown) + 1 + utf8_count(text) > NAME_LEN)
         return -1;
     shown[n] = '/';
     memcpy(shown + n + 1, text, strlen(text) + 1);
@@ -496,8 +514,10 @@ static int resolve(const char *path, enum whole whole, struct found *f,
         uint32_t len = 0;
         while (path[len] && path[len] != '/')
             len++;
-        if (name_set(&wanted, path, len) < 0) {
-            resolve_error = "name too long";
+        int bad = name_set(&wanted, path, len);
+        if (bad) {
+            resolve_error = bad == NAME_TOO_LONG ? "name too long"
+                                                 : "name is not in UTF-8";
             return -1;
         }
         path += len;
@@ -1384,10 +1404,13 @@ int fat_rename(const char *from, const char *to)
 
     /* If src only gets its name in another case, a second one like it can
      * be left from a mv that was cut short. Any other file that was found
-     * is one with this as its short name, on an odd disk: leave it alone. */
+     * is one with this as its short name, on an odd disk: leave it alone.
+     * But if it is what the new name means exactly, and src's old one was
+     * just like it but for the case, it is replaced as always. */
     int same_dir = src.dir == dir.d.cluster_lo;
-    int same_name = same_dir && name_equal(&wanted, &own);
-    if (exists > 0 && same_name && !same_file(&src, &dst))
+    int same_name = same_dir ? name_same(&wanted, &own) : 0;
+    if (exists > 0 && same_name && !same_file(&src, &dst) &&
+        (same_name == SAME || fits(&dst) != SURELY))
         exists = 0;
     if (!exists && !into && !name_ok(&wanted)) {
         kprintf("bad path: %s\n", to);
