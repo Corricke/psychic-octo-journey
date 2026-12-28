@@ -12,6 +12,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 from netpeer import ACK, FIN, RST, SYN, Peer
@@ -422,7 +423,7 @@ def test_somebody_hangs_up_before_his_turn(image):
 
 
 def test_make_run_web(image):
-    """The way it is meant to be used."""
+    """The way it is meant to be used, somewhere to the east."""
     with VM(image) as v:
         v.poweroff()
         with socket.socket() as s:      # to find a port that is free
@@ -433,8 +434,8 @@ def test_make_run_web(image):
              f"QEMU={QEMU} {' '.join(QEMU_ARGS)}", "run-web"],
             cwd=Project(v).dir, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, start_new_session=True,
-            env={k: x for k, x in os.environ.items()
-                 if not k.startswith("MAKE")})
+            env={**{k: x for k, x in os.environ.items()
+                    if not k.startswith("MAKE")}, "TZ": "XYZ-9"})
         # If something never comes, end it: then the reading below fails.
         too_long = threading.Timer(60, os.killpg, (p.pid, signal.SIGKILL))
         too_long.start()
@@ -448,10 +449,17 @@ def test_make_run_web(image):
                     assert part, out
                     out += part
 
+            read_to(b"at http://127.0.0.1:%d/" % v.port)
+            assert b"octo:/> " not in out
             read_to(b"octo:/> ")
-            p.stdin.write(b"serve\r")
+            p.stdin.write(b"date\rserve\r")
             p.stdin.flush()
             read_to(b"the files are at http://")
+            clock = re.search(rb"\n(\d+-\d+-\d+ \d+:\d+:\d+)", out)[1]
+            clock = datetime.strptime(clock.decode() + " +0900",
+                                      "%Y-%m-%d %H:%M:%S %z")
+            assert abs(clock - datetime.now(timezone.utc)) < \
+                timedelta(minutes=5)
             assert get(v, "/hello.txt")[2].startswith(b"Hello from")
             p.stdin.write(b"\x03shutdown\r")
             p.stdin.flush()

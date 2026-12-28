@@ -3,6 +3,7 @@
 # Produces os.img, a 16 MiB disk:
 #   LBA 0          boot sector (with MBR partition table)
 #   LBA 1-256      kernel (KERNEL_SECTORS)
+#   LBA 2047       empty; the boot sector marks the disk here at every start
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
@@ -175,18 +176,22 @@ disk: os.img
 # listens to itself: Ctrl-] followed by x quits.
 STDIO := -serial mon:stdio -echr 0x1d
 
+# FAT has local time, and so do the files that mcopy puts on the disk.
+RUN = $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime $(STDIO)
+
 run: disk
-	$(QEMU) -drive format=raw,file=disk.img -display none $(STDIO)
+	$(RUN) -display none
 
 run-vga: disk
-	$(QEMU) -drive format=raw,file=disk.img $(STDIO)
+	$(RUN)
 
 # With 'serve' running in OctoOS, a browser on this computer, and nobody
 # else, sees its files at http://127.0.0.1:8080/. Another port: WEB_PORT=n.
 WEB_PORT ?= 8080
 run-web: disk
-	$(QEMU) -drive format=raw,file=disk.img -display none $(STDIO) \
-	    -nic user,hostfwd=tcp:127.0.0.1:$(WEB_PORT)-:80
+	@echo "Type 'serve' in OctoOS. Then a browser on this computer finds" \
+	    "the files at http://127.0.0.1:$(WEB_PORT)/"
+	$(RUN) -display none -nic user,hostfwd=tcp:127.0.0.1:$(WEB_PORT)-:80
 
 # Boot the test image in QEMU and check behaviour from the outside.
 # One test: make test T=name
