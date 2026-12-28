@@ -279,12 +279,12 @@ def test_everything_at_once(image):
         v.cmd("run test/storm.elf &")
         v.cmd("run test/storm.elf &")
         for i in range(4):
-            assert v.cmd(f"cp big copy{i}", 60) == "500000 bytes copied\n"
-            v.cmd(f"write note{i} written meanwhile", 30)
+            assert v.cmd(f"cp big copy{i}", 120) == "500000 bytes copied\n"
+            v.cmd(f"write note{i} written meanwhile", 60)
             v.mark = len(v.out)
             v.keys(*"echo", "spc", *f"typed{i}", "ret")
             v.expect(f"\ntyped{i}\r\n", 30)
-        v.wait_for(lambda: v.out.count(b"storm: ") == 2, 90)
+        v.wait_for(lambda: v.out.count(b"storm: ") == 2, 240)
         assert b"FAILED" not in v.out
         v.expect(PROMPT, 30)
         after, took = uptime(v), time.time() - start
@@ -300,7 +300,8 @@ def test_everything_at_once(image):
 
 # ---- BIOSes that aren't as nice as QEMU's -----------------------------------
 
-TICKS, DEAF, FAIL, MESS, BIG, NO_INFO, GREEDY = 1, 2, 4, 8, 16, 32, 64
+TICKS, DEAF, FAIL, MESS, BIG, NO_INFO, GREEDY, RENUMBER = \
+    1, 2, 4, 8, 16, 32, 64, 128
 
 
 def odd_bios(image, odd):
@@ -338,6 +339,22 @@ def test_an_odd_bios(image):
                 (odd, after - before, took)
             check(v)
             assert v.disk_file("/copy.txt") == v.disk_file("/lorem.txt"), odd
+
+
+def test_a_bios_that_renumbers_its_drives(image):
+    """It could do so when a stick is gone, even between two writes that
+    follow each other at once. Then the number means somebody's hard disk."""
+    def setup(v):
+        odd_bios(image, RENUMBER)(v)
+        shutil.copyfile(image, v.dir + "/other")
+
+    drive = AHCI + (" -drive if=none,id=other,format=raw,file={dir}/other "
+                    "-device ide-hd,drive=other,bus=ahci.1,bootindex=2")
+    with VM(image, drive=drive, setup=setup) as v:
+        assert "this isn't the disk" in v.cmd("cp lorem.txt copy.txt")
+        assert "this isn't the disk" in v.cmd("write new.txt x")
+        v.poweroff()
+        assert read(v.dir + "/other") == read(image)
 
 
 def test_what_the_bios_says_about_the_disk(image):

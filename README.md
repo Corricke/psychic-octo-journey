@@ -78,8 +78,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   LBA28 read/write + cache flush). For any other, such as a USB stick, the
   kernel goes back to real mode for a moment and has the BIOS do it (INT
   13h, 32 KiB at a time); meanwhile the BIOS has the timer and its
-  interrupts as it left them, and keys wait in the keyboard. After an error
-  or a pause it makes sure that it's still the same disk. On top is a FAT16
+  interrupts as it left them, and keys wait in the keyboard. Before every
+  write, and after an error or a pause, it makes sure that it's still the
+  same disk. On top is a FAT16
   driver that parses the MBR partition table and the BPB. Full path and
   subdirectory support with a current working directory, plus write
   operations: create/overwrite files, delete, move and mkdir (both FAT

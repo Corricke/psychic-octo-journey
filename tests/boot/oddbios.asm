@@ -17,6 +17,7 @@ MESS        equ 0x08            ; change every register that a BIOS might
 BIG         equ 0x10            ; say that sectors have 4096 bytes
 NO_INFO     equ 0x20            ; not know AH=48h
 GREEDY      equ 0x40            ; keep 100 KB of memory for itself
+RENUMBER    equ 0x80            ; after 3 writes, drive 80h is the next one
 
 KERNEL      equ 0x7E00          ; the boot sector calls from below this
 
@@ -195,6 +196,17 @@ hook:
     cmp byte [bp - 3], 0x48     ; AH of the caller
     je .fail
 .known:
+    test al, RENUMBER
+    jz .same
+    cmp byte [writes], 3
+    jne .number
+    inc byte [bp - 12]          ; DL of the caller
+    jmp .same
+.number:
+    cmp byte [bp - 3], 0x43
+    jne .same
+    inc byte [writes]
+.same:
     pop es
     pop ds
     popad
@@ -262,5 +274,6 @@ masks:      dw 0
 result:     dw 0
 failed:     dw 0
 calls:      db 0
+writes:     db 0
 
 times 1024 - ($ - $$) db 0

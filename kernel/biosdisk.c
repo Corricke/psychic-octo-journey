@@ -77,9 +77,10 @@ static int command(uint16_t fn, uint32_t lba, uint32_t count)
 
 /*
  * A stick can be pulled out and another one put in. Some BIOSes then use
- * that under the same number, and may not even report an error. So after an
- * error, and after a pause in which somebody could have done that, nothing
- * goes on before the disk has shown the mark that it had at the start.
+ * that under the same number, or a hard disk moves up to it, and they may not
+ * even report an error. So after an error, and after a pause in which
+ * somebody could have done that, nothing goes on before the disk has shown
+ * the mark that it had at the start. And nothing is ever written without.
  */
 static uint8_t mark[SECTOR_SIZE];
 static int in_doubt;
@@ -88,9 +89,9 @@ static uint32_t last_use;
 #define PAUSE   (TIMER_HZ / 2)
 #define NO_DISK (-2)            /* or not the one it should be */
 
-static int check_disk(void)
+static int check_disk(int writing)
 {
-    if (!in_doubt && timer_ticks() - last_use < PAUSE)
+    if (!writing && !in_doubt && timer_ticks() - last_use < PAUSE)
         return 0;
     if (command(FN_READ, MARK_LBA, 1) < 0)
         return -1;
@@ -113,7 +114,7 @@ static int transfer(uint32_t lba, uint32_t count, const void *src)
     uint32_t start = timer_ticks();
 
     for (int left = TRIES; ; ) {
-        int r = check_disk();
+        int r = check_disk(src != 0);
         if (r == 0) {
             if (src)
                 memcpy(BUFFER, src, count * SECTOR_SIZE);
