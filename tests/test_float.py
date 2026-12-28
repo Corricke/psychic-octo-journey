@@ -47,7 +47,8 @@ def test_programs_keep_their_registers(image):
                         y = [(i * 1021 + 7) % 4096 for i in y]
                 want = f"sum {n}: {x} {' '.join(map(str, y))}\n"
                 assert want in out, (name, want, out)
-            assert "alive\n" in v.cmd("echo alive")
+            v.send("echo alive\r")
+            v.expect("\nalive\r\n")
 
 
 def test_new_programs_start_with_clean_registers(image):

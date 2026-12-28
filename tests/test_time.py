@@ -109,12 +109,14 @@ def test_waiting_in_the_background(image):
     """What is typed there is for the shell."""
     with VM(image) as v:
         v.cmd("test/timing.elf k 100 &")
-        assert v.cmd("echo mine").endswith("mine\n")
+        v.send("echo mine\r")
+        v.expect("\nmine\r\n")
         v.expect("waitkey 0 after 1")
 
         # Until it comes to the front
         v.cmd("test/timing.elf k - &")
-        assert v.cmd("echo mine").endswith("mine\n")
+        v.send("echo mine\r")
+        v.expect("\nmine\r\n")
         v.send("fg\r")
         v.expect("\n")
         v.send("yours\r")

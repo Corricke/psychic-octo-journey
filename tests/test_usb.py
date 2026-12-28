@@ -319,6 +319,9 @@ def test_everything_at_once(image):
             v.expect(f"\ntyped{i}\r\n", 30)
             v.expect(PROMPT, 30)
         v.wait_for(lambda: b"storm: finished\r\n" in v.out, 240)
+        v.send("echo and now\r")            # below what storm has said
+        v.expect("\nand now\r\n")
+        v.expect(PROMPT)
         after, took = uptime(v), time.time() - start
         # Ticks can get lost on a busy computer, but not many.
         assert took * 0.8 - 1 < after - before < took * 1.02 + 0.5, \

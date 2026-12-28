@@ -47,6 +47,52 @@ def speakers(image, *texts):
         yield v
 
 
+def test_the_line_is_shown_again_after_others_have_printed(image):
+    def rows():
+        return [row for row in v.screen() if row]
+
+    with speakers(image, b"GET / 200 OK\n", b"three\nrows, not ended",
+                  b"more\n", b"\x1b[?1049h\x1b[31mred\n") as v:
+        v.send("rm notse")
+        v.expect("rm notse")
+        v.speak(0)
+        v.send("\x7f\x7fes.txt")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> rm notseGET / 200 OK",
+                                          "octo:/> rm notes.txt"])
+        v.mark = len(v.out)
+        v.send("\x03")
+        v.expect(PROMPT)
+
+        # In the middle of a line that takes two rows.
+        text = "x" * 90
+        v.send("echo " + text + "\x1b[D" * 85)
+        v.wait_for(lambda: rows()[-1] == "x" * 23)
+        v.speak(1)
+        v.send("y")
+        line = "octo:/> echo xxxxxy" + "x" * 85
+        v.wait_for(lambda: rows()[-2:] == [line[:80], line[80:]])
+        v.mark = len(v.out)
+        v.send("\r")
+        v.expect("\nxxxxxy" + "x" * 85 + "\r\n")
+        v.expect(PROMPT)
+
+        # Without a key that changes something, there is Ctrl-L.
+        v.send("echo so")
+        v.expect("echo so")
+        v.speak(2)
+        v.send("\x0c")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> echo somore",
+                                          "octo:/> echo so"])
+        v.send("\x0c")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> echo so"] * 2)
+
+        # The line is on the first screen.
+        v.speak(3)
+        v.send("on")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> echo so",
+                                          "octo:/> echo soon"])
+
+
 def test_what_is_printed_while_a_program_has_the_screen(image):
     """It waits, whatever it is, and comes in full lines and characters. It
     is the end of it if it is a lot."""

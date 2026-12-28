@@ -108,7 +108,9 @@ def test_kill_and_fg(image):
 
         # A background program can't take the shell's input...
         v.cmd("greet &")
-        assert v.cmd("echo mine").endswith("mine\n")
+        v.send("echo mine\r")
+        v.expect("\nmine\r\n")
+        v.expect("octo:/> ")
         assert "blocked" in v.cmd("ps")
         # ...until it is brought to the front.
         v.send("fg\r")
@@ -246,7 +248,7 @@ def test_lines_that_must_not_run(image):
         long = "echo " + "x" * 300
         for line in (long, long + up + down):
             assert "line too long: not run" in v.cmd(line)
-        assert v.cmd(long + "\x7f" * 248).endswith("\nxx\n")
+        assert v.cmd(long + "\x7f" * 248).splitlines()[-1] == "xx"
 
         # Typed ahead of a slow program, more than there is room for. What
         # is left of the line with the hole must not be run.
@@ -704,7 +706,8 @@ def test_letters_on_the_command_line(image):
         v.cmd(utf8(f"cp test/spin.elf bin/{text}.elf"))
         v.send(utf8(f"{text} &\r"))
         v.expect("spinning\r\n")
-        assert v.cmd("ps").splitlines()[2].endswith(utf8("  " + text[:9]))
+        v.send("ps\r")
+        assert utf8("  " + text[:9] + "\n") in v.expect("free frames")
 
 
 def test_what_the_font_has(image):
