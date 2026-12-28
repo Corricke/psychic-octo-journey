@@ -621,6 +621,20 @@ def test_closing(image):
         t.send(ACK)                                     # it's forgotten
         t.expect(RST)
 
+        # A reset after their end doesn't take away what came before it.
+        t = start(p, v, "k r9 r9 w9")
+        t.send(ACK | FIN, b"all")
+        t.expect(ACK, ack=t.seq)
+        t.send(RST)
+        n = len(p.frames)
+        p.ping_guest(77, 1)             # so it has seen that before
+        echo_reply(p, 1, n)
+        v.send(" ")
+        v.expect("read 3: all")
+        v.expect("read 0: ")
+        v.expect("write: connection broken")
+        v.expect(PROMPT)
+
         # They leave when we do, but without a word about it.
         t = start(p, v, "c")
         fin = t.expect(ACK | FIN)
@@ -739,6 +753,18 @@ def test_windows(image):
         assert t.data(8000) == pattern(9000)[1000:]
         t.expect(ACK | FIN)
         t.send(ACK | FIN)
+        v.expect(PROMPT)
+
+        # What gets lost just before they have no room is sent again when
+        # they have, although there is nothing else to send.
+        t = start(p, v, "w2000 a")
+        assert len(t.expect(ACK).data) == 1460
+        lost = t.expect(ACK)
+        t.ack = lost.seq
+        t.send(ACK, win=0)
+        t.send(ACK)
+        assert t.expect(ACK, seq=t.ack).data == lost.data
+        t.send(RST | ACK)
         v.expect(PROMPT)
 
 

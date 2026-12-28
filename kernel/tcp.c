@@ -513,7 +513,7 @@ static void ack_input(struct conn *c, const struct segment *s)
 
     if (before(c->snd_wl1, s->seq) ||
         (c->snd_wl1 == s->seq && !before(s->ack, c->snd_wl2))) {
-        if (!c->snd_wnd && s->wnd)
+        if (!c->snd_wnd && s->wnd && c->snd_una == c->snd_nxt)
             c->timer = 0;       /* it was for asking */
         c->snd_wnd = s->wnd;
         c->snd_wl1 = s->seq;
@@ -797,10 +797,10 @@ static int tcp_read(void *sock, uint8_t *dst, uint32_t n)
     if (!n)
         return 0;
     while (c->rd == rcv_end(c)) {
+        if (c->fin_done)        /* all is there, whatever came after it */
+            return 0;
         if (c->state == DEAD)
             return c->error;
-        if (c->fin_done)
-            return 0;
         if (net_wait(c) < 0)
             return NET_FAILED;
     }
