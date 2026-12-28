@@ -712,7 +712,8 @@ static void net_task(void)
 
 static int try_card(const struct pci_dev *d)
 {
-    nic = e1000_start(d);
+    if (!(nic = e1000_start(d)))
+        nic = rtl8139_start(d);
     return nic != 0;
 }
 

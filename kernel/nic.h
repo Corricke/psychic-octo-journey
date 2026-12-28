@@ -33,5 +33,6 @@ struct nic {
 /* Set up the card d and turn it on. 0 if it isn't one for this driver or
  * doesn't work. It keeps memory until the machine is turned off. */
 const struct nic *e1000_start(const struct pci_dev *d);
+const struct nic *rtl8139_start(const struct pci_dev *d);
 
 #endif
