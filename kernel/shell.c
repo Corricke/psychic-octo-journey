@@ -528,7 +528,8 @@ static void outf(const char *fmt, ...)
 /* Commands with a lot to say ask this from time to time. */
 static int stopped(void)
 {
-    task_yield();               /* a killed reader has to run to exit */
+    if (!console_partial())     /* the rest of a character comes first */
+        task_yield();           /* a killed reader has to run to exit */
     if (console_interrupted()) {
         console_puts("^C\n");
         interrupted = 1;

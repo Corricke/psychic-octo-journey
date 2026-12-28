@@ -32,7 +32,10 @@ static void flush(void)
 
 static void send(char c)
 {
-    if (out_len == sizeof(out))
+    /* An escape sequence goes out in one piece, so that nobody else can
+     * write in the middle of it. */
+    if (out_len == sizeof(out) ||
+        (c == 27 && out_len > (int)sizeof(out) - 32))
         flush();
     out[out_len++] = c;
 }

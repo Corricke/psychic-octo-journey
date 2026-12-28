@@ -334,9 +334,12 @@ int file_write(struct file *f, const void *src, uint32_t n)
 {
     switch (f->type) {
     case F_CONSOLE:
-        for (uint32_t i = 0; i < n; i++) {
-            /* Slow enough to let others run, and to notice Ctrl-C. */
-            if (i % 256 == 255) {
+        for (uint32_t i = 0, run = 0; i < n; i++, run++) {
+            /* Slow enough to let others run, and to notice Ctrl-C. If they
+             * print something, it shouldn't be inside of a character, but
+             * an escape sequence may never end. */
+            if (run >= 255 && (!console_partial() || run >= 511)) {
+                run = 0;
                 task_yield();
                 if (task_current()->killed)
                     return -1;

@@ -183,6 +183,20 @@ def test_ctrl_c_at_awkward_moments(image):
         assert v.cmd("echo fine") == "fine\n"
 
 
+def test_characters_stay_in_one_piece(image):
+    """Even if others print something at the same time."""
+    with VM(image, setup=lambda v: (
+            v.put("/big", b"grep\n" * 40_000),
+            v.put("/u", ("\u00fc" * 70 + "\n").encode() * 200))) as v:
+        v.send("grep e big &\r")
+        v.expect("grep\r\ngrep\r\n", 60)
+        for _ in range(4):
+            v.send("cat u\r")
+        v.send("write done ok\r")
+        v.expect("\nok\r\n", 60)
+        bytes(v.out[:v.mark]).decode()
+
+
 def test_raw_program_in_the_background(image):
     """It keeps its own idea of the keyboard to itself."""
     with VM(image) as v:

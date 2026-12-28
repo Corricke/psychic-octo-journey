@@ -26,6 +26,20 @@ static struct task *sounding;   /* who has the speaker on, or 0 */
 
 static int muted;
 static uint32_t printed;        /* characters, a running total */
+static uint32_t others;         /* those that weren't from the shell */
+
+/* Where we are in an escape sequence. */
+enum esc { TEXT, GOT_ESC, IN_CSI, SKIP_ONE };
+
+/* While a program in raw mode has the screen, what all others print waits
+ * here: the last of it, if that is a lot. It is kept as plain text. Colours
+ * and the like were meant for another screen, and what is left of them
+ * would be somebody else's. */
+static char held[4096];
+static uint32_t held_end;       /* a running total, up to a point: see hold */
+static enum esc held_esc;
+static int held_rest;           /* bytes that a character still needs */
+static int at_once;             /* hold nothing back */
 
 /* The line being typed for a program, or the rest of one still to be
  * read. It belongs to whoever is in the foreground and not to a reader,
@@ -34,32 +48,12 @@ static char line[1024];        /* fewer rows than the screen has */
 static uint32_t line_len, line_pos;
 static int line_done;
 static uint32_t shown;          /* its characters right before the cursor */
-static enum { TEXT, GOT_ESC, IN_CSI, SKIP_ONE } line_esc;
+static enum esc line_esc;
 
 void console_init(void)
 {
     vga_init();
     serial_init();
-}
-
-void console_putc(char c)
-{
-    if (muted)
-        return;
-    printed++;
-    vga_putc(c);
-    serial_putc(c);
-}
-
-void console_mute(int on)
-{
-    muted = on;
-}
-
-void console_puts(const char *s)
-{
-    while (*s)
-        console_putc(*s++);
 }
 
 /* Has a program in the foreground asked for raw input? */
@@ -71,6 +65,126 @@ static int fg_raw(void)
             tasks[i].job == fg_job)
             return 1;
     return 0;
+}
+
+/* Does what the current task prints have to wait? */
+static int holding(void)
+{
+    struct task *t = task_current();
+    return !at_once && !(t->raw && t->job == fg_job) && fg_raw();
+}
+
+/* Does this character belong to an escape sequence? */
+static int in_sequence(enum esc *state, int c)
+{
+    if (c == 27) {
+        *state = GOT_ESC;
+        return 1;
+    }
+    if (c >= ' ' && c < 0x80 && *state != TEXT) {
+        if (*state == GOT_ESC && (c == '[' || c == 'O')) {
+            *state = c == '[' ? IN_CSI : SKIP_ONE;
+            return 1;
+        }
+        if (*state != GOT_ESC) {
+            if (*state == SKIP_ONE || c >= '@')
+                *state = TEXT;
+            return 1;
+        }
+    }
+    *state = TEXT;              /* that was just the Esc key */
+    return 0;
+}
+
+/* Keep it for later, if it is text. */
+static void hold(uint8_t c)
+{
+    if (in_sequence(&held_esc, c))
+        return;
+    held_rest = held_rest && (c & 0xC0) == 0x80 ? held_rest - 1 : utf8_rest(c);
+    if ((c < ' ' && c != '\n' && c != '\r' && c != '\t') || c == 0x7F)
+        return;
+    held[held_end++ % sizeof(held)] = (char)c;
+    if (held_end == 3 * sizeof(held))   /* or it could begin at 0 again */
+        held_end -= sizeof(held);
+}
+
+void console_putc(char c)
+{
+    if (muted)
+        return;
+    if (holding()) {
+        hold((uint8_t)c);
+        return;
+    }
+    printed++;
+    others += task_current()->job != 0;
+    vga_putc(c);
+    serial_putc(c);
+}
+
+void console_puts(const char *s)
+{
+    while (*s)
+        console_putc(*s++);
+}
+
+void console_mute(int on)
+{
+    muted = on;
+}
+
+uint32_t console_others(void)
+{
+    return others;
+}
+
+int console_partial(void)
+{
+    return holding() ? held_rest || held_esc != TEXT : vga_partial();
+}
+
+/* Print what was held back, if the screen is free again. It gets rows of its
+ * own, and begins with a whole line, or at least with a whole character. */
+static void show_held(void)
+{
+    uint32_t end = held_end, i = 0;
+    if (!end || (fg_raw() && !at_once))
+        return;
+    held_end = 0;
+    if (vga_column())
+        console_putc('\n');
+    if (end > sizeof(held)) {
+        i = end - sizeof(held);
+        uint32_t line = i;
+        while (line < end && held[line++ % sizeof(held)] != '\n')
+            ;
+        if (line < end)
+            i = line;
+        while ((held[i % sizeof(held)] & 0xC0) == 0x80 && i < end)
+            i++;
+        console_puts("...\n");
+    }
+    for (; i < end; i++)
+        console_putc(held[i % sizeof(held)]);
+    if (vga_column())
+        console_putc('\n');
+}
+
+void console_plain(void)
+{
+    /* That one first: it can bring back the colours from before. */
+    if (vga_other())
+        console_puts("\x1b[?1049l");
+    console_puts("\x1b[0m\x1b[?25h\x1b[?2004l");
+}
+
+void console_panic(void)
+{
+    muted = 0;
+    at_once = 1;
+    console_plain();
+    show_held();
 }
 
 int console_room(void)
@@ -162,22 +276,8 @@ static void line_key(int c)
     static uint32_t before;     /* what was printed up to the last echo */
     if (printed != before)
         shown = 0;              /* somebody else has moved the cursor */
-    if (c == 27) {
-        line_esc = GOT_ESC;
+    if (in_sequence(&line_esc, c))
         return;
-    }
-    if (c >= ' ' && line_esc != TEXT) {
-        if (line_esc == GOT_ESC && (c == '[' || c == 'O')) {
-            line_esc = c == '[' ? IN_CSI : SKIP_ONE;
-            return;
-        }
-        if (line_esc != GOT_ESC) {
-            if (line_esc == SKIP_ONE || c >= '@')
-                line_esc = TEXT;
-            return;
-        }
-    }
-    line_esc = TEXT;            /* that was just the Esc key */
 
     if (c == '\r' || c == '\n') {
         line[line_len++] = '\n';        /* always fits: see below */
@@ -230,6 +330,7 @@ void console_set_fg(int job)
             task_kill_job(job);
     }
     irq_restore(flags);
+    show_held();                /* a raw program may have lost the screen */
 }
 
 /* Add what has been typed to the line, until that is complete. */
@@ -326,10 +427,11 @@ int console_ready(uint32_t ticks)
 int console_set_raw(int on)
 {
     struct task *t = task_current();
-    if (t->job != fg_job)
-        return -1;
-    t->raw = on;
-    return 0;
+    int front = t->job == fg_job;
+    if (front || !on)
+        t->raw = on;
+    show_held();
+    return front ? 0 : -1;
 }
 
 int console_tone(uint32_t hz)
@@ -344,15 +446,13 @@ int console_tone(uint32_t hz)
 
 void console_release(struct task *t)
 {
+    int raw = t->raw;
     if (t == sounding)
         console_tone(0);
-    if (t->raw) {
-        /* Plain text, a visible cursor, no marks around a paste. */
-        console_puts("\x1b[0m\x1b[?25h\x1b[?2004l");
-        if (vga_other())
-            console_puts("\x1b[?1049l");
-    }
     t->raw = 0;
+    if (raw && t->job == fg_job && !fg_raw())   /* the screen was its own */
+        console_plain();
+    show_held();
 }
 
 int console_interrupted(void)
@@ -445,4 +545,39 @@ void kprintf(const char *fmt, ...)
     va_start(ap, fmt);
     vformat(emit_console, 0, fmt, ap);
     va_end(ap);
+}
+
+/* What fits into a string. */
+struct text {
+    char s[VGA_COLS + 20];
+    uint32_t n;
+};
+
+static void emit_text(char c, void *arg)
+{
+    struct text *t = arg;
+    if (t->n < sizeof(t->s) - 1)
+        t->s[t->n++] = c;
+}
+
+void console_alert(const char *fmt, ...)
+{
+    struct text t;
+    va_list ap;
+    memset(&t, 0, sizeof(t));
+    va_start(ap, fmt);
+    vformat(emit_text, &t, fmt, ap);
+    va_end(ap);
+
+    if (!fg_raw() && !vga_plain())
+        console_plain();        /* or it might not be seen */
+    kprintf("\n%s\n", t.s);
+    if (holding()) {
+        /* The last row is the one that is needed least. The cursor and the
+         * colours stay what they were, and nothing scrolls. */
+        t.s[VGA_COLS - 1] = '\0';
+        at_once = 1;
+        kprintf("\x1b" "7\x1b[999;1H\x1b[0m%s\x1b[K\x1b" "8", t.s);
+        at_once = 0;
+    }
 }

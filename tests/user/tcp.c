@@ -13,6 +13,7 @@
  *   n      take the next connection (after listen)
  *   t      the same, but don't wait for one
  *   x      compute forever
+ *   f      do something forbidden, and be killed
  */
 
 static char buf[65536];
@@ -119,6 +120,8 @@ int main(const char *args)
             printf("computing\n");
             for (;;)
                 ;
+        case 'f':
+            *(volatile int *)0 = 1;
         }
     }
     return 0;

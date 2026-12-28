@@ -7,6 +7,7 @@ import termios
 import time
 
 from octo import PROMPT, VM
+from test_edit import QUIT, Editor
 
 
 def test_bad_pointers_are_rejected(image):
@@ -46,6 +47,48 @@ def test_what_is_said_about_a_full_screen_program(image):
             assert any(why in row for row in s), s
             assert "/unsaved not saved: program stopped" in s, s
             assert not any("GAME" in row for row in s), s
+
+
+def test_a_crash_in_the_background_is_seen_at_once(image):
+    """Even while the editor has the screen, and without doing any harm to
+    what it shows."""
+    with socket.create_server(("127.0.0.1", 0)) as server, \
+            VM(image, args=["-nic", "user"]) as v:
+        port = server.getsockname()[1]
+        server.settimeout(30)
+        v.send(f"test/tcp.elf 10.0.2.2 {port} r1 f &\r")
+        other, _ = server.accept()
+        v.expect("connected\r\n")
+        with other:
+            e = Editor(v, "hello.txt")
+            e.type("ab")
+            before = e.at(1, 3)
+            other.sendall(b"x")
+            v.wait_for(lambda: "page fault in 'test/tcp.elf'" in
+                       v.screen()[24])
+            assert v.screen()[:24] == before[:24]
+            e.type("c")
+            assert e.at(1, 4)[0] == "abcHello from the OctoOS filesystem!"
+            assert v.screen()[1:22] == before[1:22]
+            e.type(QUIT)
+            e.says("Save the changes")
+            v.send("n")
+            # And once more, on the screen that stays.
+            v.expect("read 1: x\r\n\r\npage fault in 'test/tcp.elf'")
+            v.expect(PROMPT)
+
+
+def test_the_kernel_can_always_say_why_it_stops(image):
+    """Here it is a program in the background that was running last, while
+    the editor has the screen."""
+    with VM(image) as v:
+        v.send("test/spin.elf s &\r")
+        v.expect("spinning\r\n")
+        Editor(v, "hello.txt")
+        v.monitor("nmi")
+        v.expect("PANIC: exception 2 (NMI)")
+        v.expect("task='test/spin.elf'")
+        assert any("PANIC" in row for row in v.screen())
 
 
 def test_disk_survives_concurrent_writers(image):

@@ -17,6 +17,11 @@ static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
 static uint16_t aside[VGA_COLS * VGA_ROWS];
 static int aside_row, aside_col, aside_wrapped;
 static int other;               /* the second one is shown */
+static int hidden;              /* the cursor is, by ESC [ ?25l */
+
+/* What ESC 7 keeps for ESC 8. */
+static int saved_row, saved_col, saved_wrapped;
+static uint8_t saved_attr = 0x07;
 
 /* Escape sequence being received: ESC [ param ; param final */
 #define MAX_PARAMS 8
@@ -162,6 +167,27 @@ int vga_other(void)
     return other;
 }
 
+int vga_plain(void)
+{
+    return !other && !hidden && attr == base_attr && !vga_partial();
+}
+
+static void save_cursor(void)
+{
+    saved_row = cur_row;
+    saved_col = cur_col;
+    saved_wrapped = wrapped;
+    saved_attr = attr;
+}
+
+static void restore_cursor(void)
+{
+    cur_row = saved_row;
+    cur_col = saved_col;
+    wrapped = saved_wrapped;
+    attr = saved_attr;
+}
+
 /* The subset of ANSI control sequences that OctoOS programs use. */
 static void control(char final)
 {
@@ -198,6 +224,7 @@ static void control(char final)
             outb(0x3D5, (uint8_t)((inb(0x3D5) & ~0x20) |
                                   (final == 'l' ? 0x20 : 0)));
             irq_restore(flags);
+            hidden = final == 'l';
         }
         if (private && param[0] == 1049)
             switch_screen(final == 'h');
@@ -216,6 +243,14 @@ static int escape(char c)
     case TEXT:
         return 0;
     case GOT_ESC:
+        if (c == '7' || c == '8') {
+            state = TEXT;
+            if (c == '7')
+                save_cursor();
+            else
+                restore_cursor();
+            return 1;
+        }
         if (c != '[') {
             state = TEXT;
             return 0;
@@ -321,7 +356,7 @@ void vga_putc(char c)
 
 int vga_partial(void)
 {
-    return utf8_left;
+    return utf8_left || state != TEXT;
 }
 
 int vga_wrapped(void)
