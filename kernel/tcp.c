@@ -19,7 +19,7 @@
 
 #define CONNS         48
 #define WAITING       8         /* connections nobody has accepted, per port */
-#define HALF_OPEN     24        /* and those that the caller must confirm */
+#define HALF_OPEN     24        /* that the caller must confirm, in all */
 #define IN_SIZE       32768u    /* both must be powers of two */
 #define OUT_SIZE      32768u
 #define MSS           1460u     /* what fits in an Ethernet frame */
@@ -165,13 +165,6 @@ static struct conn *conn_new(void)
     if (found)
         conn_free(found);
     return found;
-}
-
-static int buffers(struct conn *c)
-{
-    c->in = kmalloc(IN_SIZE);
-    c->out = kmalloc(OUT_SIZE);
-    return c->in && c->out ? 0 : -1;
 }
 
 static void start_timer(struct conn *c)
@@ -373,10 +366,11 @@ static void enter_time_wait(struct conn *c)
     c->leave_at = timer_ticks() + TIME_WAIT_FOR;
 }
 
-/* Both sides know their first numbers now. */
+/* Both sides know their first numbers now. A caller can send already, but
+ * there is nothing to tell him before a program has accepted him. */
 static int established(struct conn *c, const struct segment *s)
 {
-    if (!c->in && buffers(c) < 0)
+    if (!c->in && !(c->in = kmalloc(IN_SIZE)))
         return -1;
     c->state = ESTABLISHED;
     c->snd_una = s->ack;
@@ -428,13 +422,13 @@ static void listen_input(struct conn *l, const struct segment *s)
     struct conn *oldest = 0;
     int waiting = 0, half_open = 0;
     for (struct conn *c = conns; c < conns + CONNS; c++) {
-        if (c->listener != l)
+        if (!c->listener)
             continue;
         if (c->state != SYN_RCVD) {
-            waiting++;
+            waiting += c->listener == l;
             continue;
         }
-        half_open++;
+        half_open++;            /* on any port, as they share the table */
         if (!oldest || before(c->call, oldest->call))
             oldest = c;
     }
@@ -908,7 +902,9 @@ int tcp_connect(uint32_t ip, uint32_t port, struct file **f)
     struct conn *c = conn_new();
     if (!c)
         return NET_NO_ROOM;
-    if (buffers(c) < 0 || !(*f = file_socket(&tcp_ops, c))) {
+    c->in = kmalloc(IN_SIZE);
+    c->out = kmalloc(OUT_SIZE);
+    if (!c->in || !c->out || !(*f = file_socket(&tcp_ops, c))) {
         conn_free(c);
         return NET_NO_ROOM;
     }
@@ -1008,6 +1004,10 @@ int tcp_accept(struct file *listener, struct file **f, uint32_t *from)
     c = next_waiting(l);
     if (!c)
         return NET_NOT_YET;
+    if (!c->out && !(c->out = kmalloc(OUT_SIZE))) {
+        conn_reset(c);          /* the program can go on with the next one */
+        return NET_NOT_YET;
+    }
     *f = file_socket(&tcp_ops, c);
     if (!*f)
         return NET_NO_ROOM;

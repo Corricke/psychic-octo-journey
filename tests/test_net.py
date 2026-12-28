@@ -1038,6 +1038,37 @@ def test_listening(image):
         nothing_leaked(v, before)
 
 
+def test_two_ports_share_the_table(image):
+    """Many calls to both from addresses that don't exist keep nobody out.
+    And those who wait for the program don't need much memory."""
+    with machine(image) as (p, v):
+        def used():
+            v.send("heap\r")            # the others print something, too
+            n = v.expect("bytes, free").split()[-3]
+            v.expect(PROMPT)
+            return int(n)
+
+        for port in 7, 8:
+            v.send(f"test/tcp.elf listen {port} s30000 &\r")
+            v.expect("listening", 30)
+        p.ping_guest(77, 1)             # so it knows our address
+        echo_reply(p, 1, 0)
+        for i in range(60):
+            p.send(p.tcp(5000, 7 + i % 2, i, 0, SYN, src=f"1.2.3.{i + 1}"))
+        start(p, v, "c")
+        v.expect(PROMPT)
+        before = used()
+        for i in range(16):
+            t = p.connect(7 + i % 2)
+            t.send(SYN)
+            t.handshake()
+        n = len(p.frames)
+        p.ping_guest(77, 2)             # so it has seen the last one, too
+        echo_reply(p, 2, n)
+        # Only the two that have been taken have a buffer for each direction.
+        assert used() - before < 20 * 32768
+
+
 def test_limits(image):
     with machine(image) as (p, v):
         v.cmd("net", 30)
