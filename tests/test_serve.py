@@ -8,6 +8,7 @@ import re
 import signal
 import socket
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -236,6 +237,9 @@ def test_make_run_web(image):
             stderr=subprocess.STDOUT, start_new_session=True,
             env={k: x for k, x in os.environ.items()
                  if not k.startswith("MAKE")})
+        # If something never comes, end it: then the reading below fails.
+        too_long = threading.Timer(60, os.killpg, (p.pid, signal.SIGKILL))
+        too_long.start()
         try:
             out = b""
 
@@ -255,6 +259,7 @@ def test_make_run_web(image):
             p.stdin.flush()
             p.wait(30)
         finally:
+            too_long.cancel()
             if p.poll() is None:
                 os.killpg(p.pid, signal.SIGKILL)        # QEMU too
                 p.wait()

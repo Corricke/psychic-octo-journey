@@ -124,7 +124,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   timeouts; the interrupt handler only wakes it. Answers don't wait for
   programs that compute, and a flood of packets leaves programs their
   turns. Whatever arrives is checked before it is used, and port and
-  sequence numbers can't be guessed.
+  sequence numbers can't be guessed. In a computer with several cards, the
+  first of those that it knows is used.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, one to list a directory, and those for the network
