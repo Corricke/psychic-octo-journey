@@ -815,6 +815,7 @@ enum {
 
 static int unread = -1;         /* a key for get_key to return once more */
 static int late;                /* the last key was first taken for Esc */
+static int marked;              /* the terminal says that a paste goes on */
 
 /* One key, after bringing the screen up to date if we have to wait. */
 static int get_key(void)
@@ -843,15 +844,21 @@ static int get_key(void)
              * at once: after a pause, the ESC was the Esc key. And a key
              * without a pause was typed before the message could be read,
              * maybe during a long save that failed. */
-            if (ticks() - before > 10) {
+            unsigned pause = ticks() - before;
+            if (pause > 10) {
                 esc = 0;
                 message[0] = '\0';
-                if (pasting || in_len > 8)
-                    doing = NONE;
-                pasting = 0;
+                if (pause > 200)
+                    marked = 0;         /* its end must have been lost */
+                if (!marked) {
+                    if (pasting || in_len > 8)
+                        doing = NONE;
+                    pasting = 0;
+                }
             }
-            /* Nobody types this many at once: it is a paste, which lasts
-             * until the next pause, and is a step of its own. */
+            /* Not every terminal marks a paste, but nobody types this many
+             * at once: then it lasts until the next pause. It is a step of
+             * its own. */
             if (in_len > 8)
                 pasting = 1;
         }
@@ -892,6 +899,8 @@ static int get_key(void)
                 case 3: return KEY_DELETE;
                 case 5: return KEY_PGUP;
                 case 6: return KEY_PGDN;
+                case 200: marked = pasting = 1; break;
+                case 201: marked = pasting = 0; break;
                 }
             }
             return KEY_OTHER;
@@ -1205,9 +1214,11 @@ int main(const char *args)
         return 1;
     }
 
+    send("\x1b[?2004h");        /* have the terminal mark what is pasted */
     int rc = edit();
     conmode(0);
     clear_screen();
+    send("\x1b[?2004l");
     flush();
     if (rc < 0)
         fdprintf(2, "edit: end of input, changes to %s not saved\n", name);

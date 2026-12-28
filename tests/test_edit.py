@@ -706,19 +706,22 @@ def test_what_ends_a_step(image):
 
 
 def test_undo_a_paste(image):
-    """A text pasted in the terminal looks like typing, but is one step, and
-    not the same as what is typed before or after it."""
-    paste = "".join(f"line {n} of a paste\r" for n in range(1, 301)) + "end"
+    """A text pasted in the terminal is one step, and not the same as what
+    is typed before or after it."""
+    lines = [f"line {n} of a paste\r" for n in range(1, 301)]
+    paste = "".join(lines) + "end"
     with VM(image) as v:
         e = Editor(v, "new.txt")
+        assert b"\x1b[?2004h" in v.out[e.start:]
         for before, line, col in ("ab", 1, 3), ("\r", 2, 1):
             e.type(before)
             e.at(line, col)
-            e.pause()
-            v.send(paste)
+            # The terminal marks it, so it doesn't matter how it comes.
+            v.send("\x1b[200~" + "".join(lines[:100]))
+            time.sleep(0.5)
+            v.send("".join(lines[100:]) + "end")
             e.at(line + 300, 4)
-            e.pause()
-            e.type("!")
+            v.send("\x1b[201~!")
             e.at(line + 300, 5)
             e.type(UNDO)
             e.at(line + 300, 4)
@@ -732,6 +735,57 @@ def test_undo_a_paste(image):
         v.poweroff()
         assert v.disk_file("/NEW.TXT") == \
             b"ab\n" + paste.replace("\r", "\n").encode()
+
+
+def test_undo_a_paste_without_marks(image):
+    """It is known by its speed. A computer that is busy with something else
+    can stop in the middle of it, which makes it a few steps."""
+    paste = "".join(f"line {n} of a paste\r" for n in range(1, 301)) + "end"
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        e.type("ab")
+        e.at(1, 3)
+        e.pause()
+        v.send(paste)
+        e.at(301, 4)
+        e.pause()
+        e.type("!")
+        e.at(301, 5)
+        e.type(UNDO)
+        e.at(301, 4)
+        for _ in range(5):
+            e.type(UNDO)
+            e.pause()
+            s = e.wait(lambda s: "Line" in s[STATUS])
+            if s[STATUS].endswith(" Line 1  Col 3"):
+                break
+        assert s[:STATUS] == rows("ab"), s
+
+
+def test_marks_for_a_paste_are_only_for_the_editor(image):
+    """Whichever way it ends, the terminal is told to stop sending them."""
+    with VM(image) as v:
+        for end in QUIT, "\x1c":                # Ctrl-\\ stops the program
+            e = Editor(v, "new.txt")
+            v.mark = len(v.out)
+            v.send(end)
+            v.expect("octo:/> ")
+            v.wait_for(lambda: v.out.endswith(b"\x1b[?2004h"))
+            marks = re.findall(rb"\x1b\[\?2004[hl]", v.out[e.start:])
+            assert marks == [b"\x1b[?2004l", b"\x1b[?2004h"] * 2, (end, marks)
+
+
+def test_a_paste_whose_end_is_lost(image):
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        v.send("\x1b[200~one\rtwo\r")
+        e.at(3, 1)
+        time.sleep(2.3)
+        e.type("a\rb")                  # typed again, so these are steps
+        e.at(4, 2)
+        for line, col in (4, 1), (3, 2), (3, 1), (1, 1):
+            e.type(UNDO)
+            e.at(line, col)
 
 
 def test_undo_shows_the_place(image):

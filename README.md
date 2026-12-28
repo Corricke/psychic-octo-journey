@@ -201,11 +201,11 @@ Delete it to start afresh. Only one OctoOS at a time can run from it.
 
 On real hardware: write `os.img` to a disk (`dd if=os.img of=/dev/sdX`) and
 boot it on a machine with legacy BIOS / CSM boot enabled. It needs a Pentium
-or anything after it, a BIOS (not pure UEFI), INT 13h extensions (any machine from this millennium), and
-a VGA-compatible text mode or a serial port. The filesystem and programs
-are only there if the disk is the primary master on an IDE controller, or a
-SATA disk in IDE compatibility mode; from a USB stick you get the shell and
-its built-in commands.
+or anything after it, a BIOS (not pure UEFI), INT 13h extensions (any
+machine from this millennium), and a VGA-compatible text mode or a serial
+port. The filesystem and programs are only there if the disk is the primary
+master on an IDE controller, or a SATA disk in IDE compatibility mode; from
+a USB stick you get the shell and its built-in commands.
 
 ## Testing
 

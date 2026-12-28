@@ -296,7 +296,8 @@ int console_set_raw(int on)
 void console_release(struct task *t)
 {
     if (t->raw)
-        console_puts("\x1b[0m\x1b[?25h");     /* plain text, visible cursor */
+        /* Plain text, a visible cursor, no marks around a paste. */
+        console_puts("\x1b[0m\x1b[?25h\x1b[?2004l");
     t->raw = 0;
 }
 
