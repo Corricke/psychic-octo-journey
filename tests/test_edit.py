@@ -16,6 +16,7 @@ HOME, END, DELETE = "\x1b[H", "\x1b[F", "\x1b[3~"
 PGUP, PGDN, ESC, BACKSPACE = "\x1b[5~", "\x1b[6~", "\x1b", "\x7f"
 SAVE, SAVE_AS, QUIT, FIND, NEXT, CUT, PASTE, REDRAW = \
     "\x13", "\x0f", "\x11", "\x06", "\x07", "\x0b", "\x15", "\x0c"
+UNDO, REDO, NOTHING = "\x1a", "\x19", "\x02"     # Ctrl-B has no use
 STATUS, HELP = 23, 24
 
 
@@ -91,6 +92,10 @@ class Editor:
                 data = ""
             data += key
         self.v.send(data)
+
+    def pause(self):
+        """What is typed after this belongs to another step than a paste."""
+        time.sleep(0.3)
 
     def redraw(self):
         before = len(self.v.out)
@@ -201,6 +206,11 @@ def test_ps2_keyboard(image):
         assert s[:2] == ["abc", "D"], s
         v.keys("down", "end", "backspace", "e", "pgup", "ctrl-s")
         e.says("Saved 5 bytes")
+        v.keys("ctrl-z")
+        assert e.says("[modified]")[:2] == ["abc", ""]
+        v.keys("ctrl-y")
+        s = e.wait(lambda s: "[modified]" not in s[STATUS])
+        assert s[:2] == ["abc", "e"]
         v.keys("ctrl-c")
         e.says("^Q quits")
         v.keys("ctrl-q")
@@ -505,6 +515,8 @@ def test_out_of_memory_while_saving(image):
         e.type(SAVE)
         s = e.says("NOT SAVED", 30)
         assert "[modified]" in s[STATUS]
+        e.type("y", UNDO, UNDO)             # nor by undoing everything
+        assert "[modified]" in e.says("Nothing to undo")[STATUS]
         e.type(QUIT)
         e.says("Save the changes")
         e.quit("n")
@@ -604,6 +616,492 @@ def test_little_output_per_key(image):
         assert cost(DOWN, 7, 53) < 60
         e.type(HOME)
         assert cost("c", 7, 2) < 100            # the line moves over
+
+
+def rows(*lines):
+    return [*lines] + [""] * (STATUS - len(lines))
+
+
+def test_undo_and_redo(image):
+    """One step is what a person sees as one action. Undo brings back the
+    text and the cursor from before it, redo those from after it."""
+    steps = [               # keys to get there, the edit, what it makes
+        (RIGHT * 3, "abc def", rows("oneabc def", "two", "three", "four")),
+        (LEFT, "!", rows("oneabc de!f", "two", "three", "four")),
+        ("", "\r", rows("oneabc de!", "f", "two", "three", "four")),
+        ("", "xy", rows("oneabc de!", "xyf", "two", "three", "four")),
+        ("", BACKSPACE * 4, rows("oneabc def", "two", "three", "four")),
+        ("", DELETE * 3, rows("oneabc dewo", "three", "four")),
+        ("", CUT * 2, rows("four")),
+        ("", PASTE, rows("oneabc dewo", "three", "four")),
+        ("", PASTE, rows("oneabc dewo", "three", "oneabc dewo", "three",
+                         "four")),
+        ("", "\t", rows("oneabc dewo", "three", "oneabc dewo", "three",
+                        "        four")),
+    ]
+
+    def where(s):
+        return s[STATUS][s[STATUS].index(" Line "):]
+
+    def comes_to(text, place):
+        return e.wait(lambda s: s[:STATUS] == text and where(s) == place)
+
+    with disk_with(image, {"u.txt": b"one\ntwo\nthree\nfour"}) as img, \
+            VM(img) as v:
+        e = Editor(v, "u.txt")
+        first = text = rows("one", "two", "three", "four")
+        seen = []
+        for move, edit, after in steps:
+            e.type(move)
+            e.redraw()
+            before = where(e.wait(lambda s: s[:STATUS] == text))
+            e.pause()
+            e.type(edit)
+            s = e.wait(lambda s: s[:STATUS] == after)
+            seen.append((text, before, after, where(s)))
+            text = after
+        for text, before, _, _ in reversed(seen):
+            assert "[modified]" in s[STATUS]
+            e.type(UNDO)
+            s = comes_to(text, before)
+        assert "[modified]" not in s[STATUS]
+        e.type(UNDO)
+        assert e.says("Nothing to undo")[:STATUS] == first
+        for _, _, text, after in seen:
+            e.type(REDO)
+            comes_to(text, after)
+        e.type(REDO)
+        assert e.says("Nothing to redo")[:STATUS] == text
+        e.same_on_serial()
+
+        # A new edit puts an end to what was undone, but not a key that has
+        # nothing to erase.
+        e.type(UNDO * 9, HOME, BACKSPACE, REDO)
+        e.wait(lambda s: s[0] == "oneabc de!f")
+        e.type(UNDO * 2, END, "?", REDO)
+        assert e.says("Nothing to redo")[:2] == ["one?", "two"]
+        e.type(UNDO * 2)
+        assert e.says("Nothing to undo")[:2] == ["one", "two"]
+        e.quit()                                # no question
+
+
+def test_what_ends_a_step(image):
+    """Moving there and back does, drawing the screen again doesn't."""
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        e.type("ab", REDRAW, "cd", LEFT, RIGHT, "ef", FIND, ESC)
+        e.pause()                               # so that it is the Esc key
+        e.type("gh")
+        for text in "abcdefgh", "abcdef", "abcd":
+            e.wait(lambda s: s[0] == text)
+            e.type(UNDO)
+        e.wait(lambda s: s[0] == "" and "[modified]" not in s[STATUS])
+        for key in "a\rb":                      # however fast it is typed
+            v.send(key)
+            time.sleep(0.02)
+        e.at(2, 2)
+        for line, col in (2, 1), (1, 2), (1, 1):
+            e.type(UNDO)
+            e.at(line, col)
+
+
+def test_undo_a_paste(image):
+    """A text pasted in the terminal looks like typing, but is one step, and
+    not the same as what is typed before or after it."""
+    paste = "".join(f"line {n} of a paste\r" for n in range(1, 301)) + "end"
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        for before, line, col in ("ab", 1, 3), ("\r", 2, 1):
+            e.type(before)
+            e.at(line, col)
+            e.pause()
+            v.send(paste)
+            e.at(line + 300, 4)
+            e.pause()
+            e.type("!")
+            e.at(line + 300, 5)
+            e.type(UNDO)
+            e.at(line + 300, 4)
+            e.type(UNDO)
+            s = e.at(line, col)
+            assert s[:STATUS] == rows("ab"), s
+        e.type(REDO)
+        assert "line 300 of a paste" in e.at(302, 4)
+        e.save()
+        e.quit()
+        v.poweroff()
+        assert v.disk_file("/NEW.TXT") == \
+            b"ab\n" + paste.replace("\r", "\n").encode()
+
+
+def test_undo_shows_the_place(image):
+    with VM(image) as v:
+        e = Editor(v, "lorem.txt")
+        e.type(DOWN * 4, "here ", PGDN * 20)
+        e.at(445, 6)
+        for key, line, col in (UNDO, 5, 1), (REDO, 5, 6):
+            e.type(key)
+            s = e.at(line, col)
+            assert s[0].startswith("line 1 "), s    # and what is around it
+            assert s[4].startswith("here " * (key == REDO) + "line 5 "), s
+            e.same_on_serial()
+            e.type(PGDN * 20)
+            e.at(line + 440, col)
+
+
+def test_undo_at_line_ends(image):
+    """An edit can bring a CR and an LF together, which moves the cursor,
+    and a pasted last line gets a newline that belongs to the paste."""
+    files = {"cr.txt": b"x\ra\nb", "last.txt": b"a\nb"}
+    with disk_with(image, files) as img, VM(img) as v:
+        def comes_to(col, *text):
+            return e.wait(lambda s: s[:STATUS] == rows(*text) and
+                          s[STATUS].endswith(f"Line 1  Col {col}"))
+
+        e = Editor(v, "cr.txt")
+        for move, key, col, *left in ((RIGHT * 2, DELETE, 2, "xb"),
+                                      (RIGHT, BACKSPACE, 1, "", "b")):
+            e.type(move)
+            before = e.wait(lambda s: s[0] == "x?a")[STATUS][-1]
+            e.type(key * 2)
+            comes_to(col, *left)
+            e.type(UNDO)
+            comes_to(2, "x", "b")
+            e.type(UNDO)
+            s = comes_to(before, "x?a", "b")
+            assert "[modified]" not in s[STATUS]
+        e.save()
+        e.quit()
+        e = Editor(v, "last.txt")
+        e.type(DOWN, CUT, UP, PASTE)
+        e.wait(lambda s: s[:STATUS] == rows("b", "a"))
+        e.type(UNDO)
+        comes_to(1, "a")
+        e.type(UNDO)
+        e.wait(lambda s: s[:STATUS] == rows("a", "b") and
+               "[modified]" not in s[STATUS])
+        e.quit()
+        v.poweroff()
+        assert v.disk_file("/CR.TXT") == files["cr.txt"]
+
+
+def test_undo_knows_what_was_saved(image):
+    with disk_with(image, {"s.txt": b"text"}) as img, \
+            VM(img, setup=lambda v: v.mtools("mattrib", "+r",
+                                             "::/HELLO.TXT")) as v:
+        def shows(text, modified):
+            e.wait(lambda s: s[0] == text and
+                   ("[modified]" in s[STATUS]) == modified)
+
+        e = Editor(v, "s.txt")
+        e.type("a")
+        shows("atext", True)
+        e.type(UNDO)
+        shows("text", False)
+        e.quit()                                # no question
+        e = Editor(v, "s.txt")
+        e.type("a")
+        e.save()                                # ends the step
+        e.type("b")
+        shows("abtext", True)
+        e.type(UNDO)
+        shows("atext", False)
+        e.type(UNDO)
+        shows("text", True)
+        e.type(REDO)
+        shows("atext", False)
+        # Once an edit has taken its place, the saved text can't come back.
+        e.type(UNDO, "c")
+        shows("ctext", True)
+        e.type(UNDO)
+        shows("text", True)
+        e.type(UNDO)
+        assert "[modified]" in e.says("Nothing to undo")[STATUS]
+        # Under another name it is another file: that one counts then.
+        e.type(REDO, SAVE_AS, "\x15", "other.txt\r")
+        e.says("Saved 5 bytes")
+        shows("ctext", False)
+        e.type(UNDO)
+        shows("text", True)
+        e.quit("y")
+        assert v.cmd("cat s.txt") == "atext"
+        assert v.cmd("cat other.txt") == "text"
+
+        # Nothing was written, so the file still has the text that we read.
+        e = Editor(v, "hello.txt")
+        e.type("x", SAVE)
+        assert "[modified]" in e.says("NOT SAVED: can't write")[STATUS]
+        e.type(UNDO)
+        shows("Hello from the OctoOS filesystem!", False)
+        e.quit()
+
+
+def test_undo_has_an_end(image):
+    """The oldest steps are dropped if there are too many or if they hold
+    too much. The others still work."""
+    big = [c * 290000 + b"\n" for c in (b"a", b"b", b"c")]
+    files = {"dots.txt": b"." * 2100, "big.txt": b"".join(big)}
+    with disk_with(image, files) as img, VM(img) as v:
+        e = Editor(v, "dots.txt")
+        e.type("x")
+        e.save()
+        e.type(UNDO, ("x" + RIGHT) * 2100, UNDO * 2100)
+        s = e.says("Can't undo any further")
+        assert "[modified]" in s[STATUS]        # what we saved is forgotten
+        n = int(s[STATUS].split()[-1]) // 2     # steps that were
+        assert 0 < n <= 500 and s[STATUS].endswith(f"  Col {2 * n + 1}"), s
+        e.save()
+        e.quit()
+        left = b"x." * n + b"." * (2100 - n)
+        e = Editor(v, "dots.txt")
+        e.type(END, "!", REDO)
+        e.says("Nothing to redo")
+        e.quit("n")
+
+        # Four times 290000 bytes are more than 1 MiB.
+        e = Editor(v, "big.txt")
+        e.type(CUT, HOME, CUT, HOME, CUT, PASTE, UP, CUT)
+        e.wait(lambda s: s[:STATUS] == rows())
+        for first in "c", "", "c", "b":
+            e.type(UNDO)
+            e.wait(lambda s: s[0][:1] == first)
+        e.type(UNDO)
+        assert e.says("Can't undo any further")[0] == "b" * 78 + ">"
+        e.save()
+        e.type(REDO * 4)
+        e.wait(lambda s: s[:STATUS] == rows())
+        e.type(REDO)
+        e.says("Nothing to redo")
+        e.quit("n")
+        v.poweroff()
+        assert v.disk_file("/DOTS.TXT") == left
+        assert v.disk_file("/BIG.TXT") == big[1] + big[2]
+
+
+def test_undo_when_memory_runs_out(image):
+    """In the 4 MiB that a program can have."""
+    files = {"line.txt": b"y" * (1 << 20), "less.txt": b"y" * 987136}
+    with disk_with(image, files) as img, VM(img) as v:
+        # An edit that fails doesn't cost the steps before it.
+        e = Editor(v, "line.txt")
+        e.type(CUT, PASTE * 2)
+        e.at(1, (2 << 20) + 1)
+        e.type("x", BACKSPACE, PASTE)
+        e.says("Out of memory, nothing changed")
+        e.type(UNDO)
+        e.at(1, (2 << 20) + 2)
+        e.quit("n")
+
+        # Typing stays fast when there are only some 30 KiB left.
+        e = Editor(v, "less.txt")
+        e.type(CUT, PASTE * 2, HOME)
+        e.at(1, 1)
+        for _ in range(20):
+            e.type("x" * 100)
+        assert e.at(1, 2001)[0][:3] == "<xx"
+        e.type(UNDO * 9)
+        assert e.says("Nothing to undo")[0][:2] == "yy"
+        e.quit()
+
+
+def test_undo_with_little_memory(image):
+    """Remembering is what fails when memory is short, not editing."""
+    files = {"half.txt": b"h" * 350000, "most.txt": b"m" * 600000}
+    with disk_with(image, files) as img, VM(img, args=["-m", "4"]) as v:
+        # The text can only grow if the history makes room for it.
+        e = Editor(v, "half.txt")
+        e.type(CUT)
+        s = e.wait(lambda s: s[0] == "")
+        assert "undo" not in s[STATUS], s
+        e.type(PASTE)
+        e.at(1, 350001)
+        e.type(PASTE)
+        assert "memory" not in e.at(1, 700001)[STATUS]
+        e.type(UNDO)
+        e.at(1, 350001)
+        e.type(UNDO)
+        s = e.says("Can't undo any further")
+        assert s[STATUS].endswith("Col 350001") and "[modified]" in s[STATUS]
+        e.type("!")
+        e.save()
+        e.quit()
+
+        # There is no room to remember a cut like this at all.
+        e = Editor(v, "most.txt")
+        e.type("x", CUT)
+        assert e.says("No memory left to undo this")[0] == ""
+        e.type(UNDO)
+        assert "[modified]" in e.says("Can't undo any further")[STATUS]
+        e.type("ab", UNDO)                      # new steps are fine
+        assert "[modified]" in e.wait(lambda s: s[0] == "")[STATUS]
+        e.type(UNDO)
+        e.says("Can't undo any further")
+        e.type(PASTE)
+        e.at(1, 600002)
+        e.type(UNDO)
+        assert e.says("No memory left to redo this")[0] == ""
+        e.type(REDO)
+        e.says("Nothing to redo")
+        e.type(PASTE)
+        e.at(1, 600002)
+        e.save()
+        e.quit()
+        v.poweroff()
+        assert v.fsck()[0]
+        assert v.disk_file("/HALF.TXT") == files["half.txt"] + b"!"
+        assert v.disk_file("/MOST.TXT") == b"x" + files["most.txt"]
+
+
+class Model:
+    """The text, the cursor and the history, kept as simply as possible:
+    with a copy of the whole text after every step."""
+
+    def __init__(self, text):
+        self.text, self.cur = text, 0
+        self.states, self.cursors = [text], []  # (before, after) each step
+        self.done = self.saved = 0
+        self.kill, self.last, self.edge = b"", None, None
+
+    def crlf(self, pos):
+        return pos >= 0 and self.text[pos:pos + 2] == b"\r\n"
+
+    def start(self):
+        return self.text.rfind(b"\n", 0, self.cur) + 1
+
+    def end(self):
+        end = self.text.find(b"\n", self.cur)
+        return len(self.text) if end < 0 else end - self.crlf(end - 1)
+
+    def newline(self):
+        """What Enter puts in: as in this line, or the one before."""
+        crlf = self.crlf(self.end()) if self.end() < len(self.text) \
+            else self.crlf(self.start() - 2)
+        return b"\r\n" if crlf else b"\n"
+
+    def change(self, key, start, stop, new, more=False):
+        before = self.cur
+        self.text = self.text[:start] + new + self.text[stop:]
+        self.cur = start + len(new)
+        self.cur -= self.crlf(self.cur - 1)
+        if self.saved > self.done:
+            self.saved = -1
+        if more:                                # the last step goes on
+            self.done -= 1
+            before = self.cursors[self.done][0]
+        del self.states[self.done + 1:], self.cursors[self.done:]
+        self.states.append(self.text)
+        self.cursors.append((before, self.cur))
+        self.done += 1
+
+    def press(self, key):
+        text, cur = self.text, self.cur
+        run = key == self.last and cur == self.edge
+        self.edge = None
+        if key == LEFT:
+            self.cur -= (cur > 0) + self.crlf(cur - 2)
+        elif key == RIGHT:
+            self.cur += (cur < len(text)) + self.crlf(cur)
+        elif key == HOME:
+            self.cur = self.start()
+        elif key == END:
+            self.cur = self.end()
+        elif key == BACKSPACE and cur > 0:
+            self.edge = start = cur - 1 - self.crlf(cur - 2)
+            self.change(key, start, cur, b"", run)
+        elif key == DELETE and cur < len(text):
+            self.edge = cur
+            self.change(key, cur, cur + 1 + self.crlf(cur), b"", run)
+        elif key == CUT and self.start() < len(text):
+            self.edge = start = self.start()
+            stop = text.find(b"\n", cur) + 1 or len(text)
+            self.kill = (self.kill if self.last == CUT else b"") + \
+                text[start:stop]
+            self.change(key, start, stop, b"", run)
+        elif key == PASTE and self.kill:
+            more = cur < len(text) and not self.kill.endswith(b"\n")
+            self.change(key, cur, cur, self.kill)
+            if more:
+                self.change(key, self.cur, self.cur, self.newline(), True)
+        elif key == UNDO and self.done > 0:
+            self.done -= 1
+            self.text = self.states[self.done]
+            self.cur = self.cursors[self.done][0]
+        elif key == REDO and self.done < len(self.cursors):
+            self.cur = self.cursors[self.done][1]
+            self.done += 1
+            self.text = self.states[self.done]
+        elif key == SAVE:
+            self.saved = self.done
+        elif key == "\r":
+            self.change(key, cur, cur, self.newline())
+        elif key == "\t" or key >= " " and len(key) == 1 and key != BACKSPACE:
+            self.change("typed", cur, cur, key.encode("latin1"),
+                        self.last == "typed")
+            key = "typed"
+        self.last = key
+
+    def shown(self, top):
+        """The rows of the screen if it starts with that line."""
+        screen = []
+        for line in self.text.replace(b"\r\n", b"\n").split(b"\n")[
+                top:top + STATUS]:
+            row = ""
+            for c in line.decode("latin1"):
+                if len(row) >= 79:
+                    row = row[:78] + ">"
+                    break
+                if c == "\t":
+                    row += " " * (8 - len(row) % 8)
+                else:
+                    row += c if " " <= c <= "~" else "?"
+            screen.append(row[:79].rstrip())
+        return rows(*screen)
+
+
+def test_random_undo(image):
+    rng = random.Random(2)
+    line = "some words to edit, in line"
+    files = {
+        "lf.txt": "".join(f"{line} {n}\n" for n in range(60)),
+        "crlf.txt": "".join(f"{line} {n}\r\n" for n in range(60)),
+        "mixed.txt": "".join(f"{line} {n}" + rng.choice(
+            ["\n", "\r\n", "\r", "\r\r\n", "\t\n", "\n\r"])
+            for n in range(60)) + "\r",
+    }
+    files = {name: text.encode() for name, text in files.items()}
+    edits = [BACKSPACE, DELETE, CUT, PASTE, "\r", "x", "\t", "\xe9", "word "]
+    with disk_with(image, files) as img, VM(img) as v:
+        want = {}
+        for name, text in files.items():
+            e, m = Editor(v, name), Model(text)
+            for _ in range(25):
+                keys = []
+                for _ in range(rng.randrange(1, 12)):
+                    key = rng.choice([UNDO, UNDO, UNDO, REDO, REDO, SAVE, LEFT,
+                                      RIGHT, HOME, END, *edits, *edits])
+                    # Many keys at once look like a paste, where an Enter
+                    # belongs to the text around it, so keep them apart.
+                    keys += [NOTHING, key, NOTHING] if key == "\r" else \
+                        [*key] * rng.randrange(1, 5) if key == "word " else \
+                        [key] * rng.randrange(1, 5)
+                for key in keys + [HOME]:       # not scrolled to the right
+                    m.press(key)
+                e.type(*keys)
+                e.type(HOME)
+                row = m.text.count(b"\n", 0, m.cur)
+                e.wait(lambda s: s[STATUS].endswith(f" Line {row + 1}  Col 1")
+                       and ("[modified]" in s[STATUS]) == (m.saved != m.done)
+                       and any(s[:STATUS] == m.shown(top)
+                               for top in range(max(row - 22, 0), row + 1)))
+            e.same_on_serial()
+            e.type(SAVE)
+            e.says(f"Saved {len(m.text)} bytes")
+            e.quit()
+            want[name] = m.text
+        v.poweroff()
+        for name, text in want.items():
+            assert v.disk_file("/" + name) == text, name
+        assert v.fsck()[0]
 
 
 def model_keys(rng, text, count):

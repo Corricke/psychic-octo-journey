@@ -8,6 +8,10 @@
  * typing never moves more than the text between two edits. Lines are not
  * indexed: they are found by looking for newlines around the cursor.
  *
+ * Every edit is remembered as a step that Ctrl-Z can take back. There is
+ * room for a lot of them, but if the text needs the memory, the history
+ * is what has to go.
+ *
  * The screen is composed in memory after each batch of keys and compared
  * with what is already there, and only the difference is sent. Everything
  * is drawn with absolute positions, which also works in a terminal window
@@ -25,14 +29,166 @@
 #define SAVE_MAX  (1024 * 1024) /* the kernel's limit for a written file */
 #define PATH_SIZE 256           /* and for a path, with the NUL */
 #define TAB       8
+#define GROW      65536         /* get memory in portions of this size */
+
+/* ---- memory ------------------------------------------------------------- */
+
+/*
+ * The text, the lines that were cut and the history lie back to back, in
+ * this order, and those behind the one that grows move. This leaves no
+ * holes: whatever the history gives up is there for the other two. As the
+ * memory comes straight from the kernel, nothing here may use malloc.
+ */
+static char *buf, *cut, *kept;
+static int cap, cut_cap, kept_cap;      /* their sizes */
+static int total;                       /* what we got from the kernel */
+
+/* Make sure of n unused bytes behind all three, and some to spare, or every
+ * key would have to move all that is there. Returns how many the caller may
+ * take, 0 if it can't have n. */
+static int get_memory(int n)
+{
+    int used = cap + cut_cap + kept_cap, spare = GROW;
+    while (used + n + spare > total) {
+        char *p = sbrk((unsigned)(used + n + spare - total));
+        if (p != (char *)-1) {
+            if (total == 0)
+                buf = cut = kept = p;
+            total = used + n + spare;
+        } else if (spare) {
+            spare /= 2;
+        } else {
+            return 0;
+        }
+    }
+    return n + spare;
+}
+
+/* ---- the history -------------------------------------------------------- */
+
+/*
+ * A step put bytes into the text or took some out, all in one place. The
+ * bytes that are in the text now need no second copy. The others are in
+ * "kept", which has a gap like the text: in front of it is what the steps
+ * took out, the oldest first, and behind it is what undoing took out, the
+ * next to be redone first.
+ */
+enum {
+    NONE,
+    TYPED, PASTED,              /* these put bytes in */
+    BACKSPACED, DELETED, CUT,   /* and these took them out */
+};
+
+#define STEPS_MAX 2000
+#define KEPT_MAX  (1024 * 1024) /* new steps keep no more than this */
+
+static struct step {
+    int kind;
+    int pos, len;               /* the bytes, as offsets into the text */
+    int cursor;                 /* where it was before */
+} steps[STEPS_MAX];
+static int count;               /* steps that we know */
+static int done;                /* those not undone; they come first */
+static int saved;               /* what done was when the text was saved, */
+                                /* -1 if no step leads back there */
+static int forgotten;           /* there were older steps */
+
+static int kept_size;           /* bytes in it; the gap is the rest */
+static int kept_gap;            /* offset of the gap */
+
+static int modified(void)
+{
+    return done != saved;
+}
+
+/* What undoing took out. */
+static char *kept_behind(void)
+{
+    return kept + kept_cap - (kept_size - kept_gap);
+}
+
+/* Make the gap in kept at least n bytes wide. */
+static int reserve_kept(int n)
+{
+    if (kept_cap - kept_size >= n)
+        return 0;
+    int more = get_memory(kept_size + n - kept_cap);
+    if (more == 0)
+        return -1;
+    char *behind = kept_behind();
+    memmove(behind + more, behind, (size_t)(kept_size - kept_gap));
+    kept_cap += more;
+    return 0;
+}
+
+static int taken(const struct step *s)
+{
+    return s->kind >= BACKSPACED ? s->len : 0;
+}
+
+/* Forget the n oldest steps, none of them an undone one. */
+static void forget(int n)
+{
+    int len = 0;
+    if (n == 0)
+        return;
+    for (int i = 0; i < n; i++)
+        len += taken(&steps[i]);
+    memmove(kept, kept + len, (size_t)(kept_gap - len));
+    kept_gap -= len;
+    kept_size -= len;
+    memmove(steps, steps + n, (size_t)(count - n) * sizeof(*steps));
+    count -= n;
+    done -= n;
+    saved = saved < n ? -1 : saved - n;
+    forgotten = 1;
+}
+
+/* Forget the steps that were undone. */
+static void forget_undone(void)
+{
+    count = done;
+    kept_size = kept_gap;
+    if (saved > done)
+        saved = -1;
+}
+
+/* Make room for n bytes that a new step takes out, if there is no other
+ * way at the cost of the oldest steps. No undone steps are left by now. */
+static int make_room(int n)
+{
+    for (;;) {
+        int room = kept_cap, left = kept_size, i = 0;
+        if (kept_size + n > KEPT_MAX)
+            room = KEPT_MAX;
+        else if (reserve_kept(n) == 0)
+            return 0;
+        if (done == 0)
+            return -1;
+        /* A good part at once, or every key would move the rest. */
+        while (i < done && left + n > room - room / 8)
+            left -= taken(&steps[i++]);
+        forget(i);
+    }
+}
+
+/* get_memory for the text and the cut lines, which matter more. */
+static int demand(int n)
+{
+    int got = get_memory(n);
+    if (got || kept_cap == 0)
+        return got;
+    if (n > kept_cap && get_memory(n - kept_cap) == 0)
+        return 0;               /* what the history has isn't enough */
+    forget(done);
+    forget_undone();
+    kept_cap = 0;
+    return get_memory(n);
+}
 
 /* ---- the text ---------------------------------------------------------- */
 
-#define GROW 65536
-
-static char *buf;
-static int cap;                 /* allocated */
-static int size;                /* bytes of text; the gap is the rest */
+static int size;                /* bytes in buf; the gap is the rest */
 static int gap;                 /* offset of the gap */
 
 static int cur;                 /* the cursor, an offset into the text */
@@ -43,7 +199,6 @@ static int left;                /* first column on the screen */
 
 static char name[PATH_SIZE];
 static int on_disk;             /* name is the file that we read or wrote */
-static int modified;
 static char message[COLS + 1];  /* shown until the next key */
 
 static char *add(char *p, const char *s)
@@ -83,15 +238,17 @@ static int reserve(int n)
 {
     if (cap - size >= n)
         return 0;
-    int want = size + n + GROW, tail = size - gap;
-    char *bigger = realloc(buf, (size_t)want);
-    if (!bigger) {
+    int more = demand(size + n - cap), tail = size - gap;
+    if (more == 0) {
         say("Out of memory, nothing changed");
         return -1;
     }
-    memmove(bigger + want - tail, bigger + cap - tail, (size_t)tail);
-    buf = bigger;
-    cap = want;
+    /* The end of the text, the cut lines and the history all move. */
+    memmove(buf + cap - tail + more, buf + cap - tail,
+            (size_t)(tail + cut_cap + kept_cap));
+    cap += more;
+    cut += more;
+    kept += more;
     return 0;
 }
 
@@ -183,15 +340,15 @@ static void touch(void)
     if (top > cur)              /* keep it at the start of a line */
         top = line_start(cur);
     move_gap(cur);
-    modified = 1;
 }
 
-static void insert(const char *s, int n)
+/* Put bytes in where there is room for them already. Undoing Backspaces
+ * needs them in reverse. */
+static void put_in(const char *s, int n, int reverse)
 {
-    if (reserve(n) < 0)
-        return;
     touch();
-    memcpy(buf + gap, s, (size_t)n);
+    for (int i = 0; i < n; i++)
+        buf[gap + i] = s[reverse ? n - 1 - i : i];
     gap += n;
     size += n;
     go_to(cur + n);
@@ -199,25 +356,158 @@ static void insert(const char *s, int n)
         go_to(cur - 1);
 }
 
-static void erase(int n)
+static void take_out(int n)
 {
-    if (n == 0)
-        return;
     touch();
     size -= n;                  /* the gap swallows them */
     if (is_crlf(cur - 1))
         go_to(cur - 1);
 }
 
+/* Keep the n bytes at the cursor for undo; there is room for them. A run
+ * of Backspaces takes the last byte first, so it is kept in reverse. */
+static void keep(int kind, int n)
+{
+    for (int i = 0; i < n; i++)
+        kept[kept_gap++] = (char)at(cur + (kind == BACKSPACED ? n - 1 - i : i));
+    kept_size += n;
+}
+
+static int did;                 /* the kind of step the last key made */
+static int doing;               /* and this one, NONE so far */
+static int was;                 /* the cursor before this key */
+static int pasting;             /* the terminal is sending a paste */
+
+/* Do n more bytes belong to the last step? A run of the same key is one
+ * step. Typed text is one until Enter, but if it was pasted in the
+ * terminal, which looks like typing, it is one with all its lines. */
+static int continues(int kind, int n, int newline)
+{
+    if (kind == doing)          /* a paste gets a newline at its end */
+        return 1;
+    if (kind != did || kind == PASTED || done == 0)
+        return 0;
+    if (kind == TYPED)
+        return pasting || (!newline && at(cur - 1) != '\n');
+    /* Not if the cursor has just been moved out of a CR LF. */
+    return steps[done - 1].pos == (kind == BACKSPACED ? cur + n : cur);
+}
+
+/* Remember that n bytes are about to be put in or taken out here. */
+static void record(int kind, int n, int newline)
+{
+    int more = continues(kind, n, newline);
+    forget_undone();
+    if (kind >= BACKSPACED) {
+        if (make_room(n) < 0) {
+            say("No memory left to undo this");
+            saved = -1;
+            forgotten = 1;
+            return;
+        }
+        keep(kind, n);
+    }
+    doing = kind;
+    if (more && done > 0) {     /* making room may have cost the step */
+        struct step *s = &steps[done - 1];
+        s->len += n;
+        if (kind == BACKSPACED)
+            s->pos = cur;
+        return;
+    }
+    if (done == STEPS_MAX)
+        forget(STEPS_MAX / 8);
+    steps[done++] = (struct step){ kind, cur, n, was };
+    count = done;
+}
+
+static void insert(int kind, const char *s, int n)
+{
+    if (reserve(n) < 0)
+        return;
+    record(kind, n, s[n - 1] == '\n');
+    put_in(s, n, 0);
+}
+
+static void erase(int kind, int n)
+{
+    if (n == 0)
+        return;
+    record(kind, n, 0);
+    take_out(n);
+}
+
+/* Go where a step is. Scroll there while the lines are still the ones on
+ * the screen. */
+static void follow_cursor(int col);
+static void go_to_step(const struct step *s)
+{
+    go_to(s->pos);
+    follow_cursor(column(cur));
+}
+
+/* Undo and redo only go back to where the text has been before, so there
+ * is room for it. The same goes for kept when redoing. */
+static void undo(void)
+{
+    if (done == 0) {
+        say(forgotten ? "Can't undo any further" : "Nothing to undo");
+        return;
+    }
+    const struct step *s = &steps[done - 1];
+    int lost = 0;
+
+    go_to_step(s);
+    if (s->kind >= BACKSPACED) {
+        kept_gap -= s->len;
+        kept_size -= s->len;
+        put_in(kept + kept_gap, s->len, s->kind == BACKSPACED);
+    } else {
+        lost = reserve_kept(s->len) < 0;
+        if (!lost) {
+            kept_size += s->len;
+            char *to = kept_behind();
+            for (int i = 0; i < s->len; i++)
+                to[i] = (char)at(cur + i);
+        }
+        take_out(s->len);
+    }
+    go_to(s->cursor);
+    done--;
+    if (lost) {
+        forget_undone();
+        say("No memory left to redo this");
+    }
+}
+
+static void redo(void)
+{
+    if (done == count) {
+        say("Nothing to redo");
+        return;
+    }
+    const struct step *s = &steps[done];
+
+    go_to_step(s);
+    if (s->kind >= BACKSPACED) {
+        keep(s->kind, s->len);
+        take_out(s->len);
+    } else {
+        put_in(kept_behind(), s->len, 0);
+        kept_size -= s->len;
+    }
+    done++;
+}
+
 /* Enter ends the line the way the rest of the file does. */
-static void split_line(void)
+static void split_line(int kind)
 {
     int end = line_end(cur), line = line_start(cur);
     int crlf = end < size ? at(end) == '\r' : line > 0 && is_crlf(line - 2);
     if (crlf)
-        insert("\r\n", 2);
+        insert(kind, "\r\n", 2);
     else
-        insert("\n", 1);
+        insert(kind, "\n", 1);
 }
 
 /* Up or down by lines, taking the view along or not. */
@@ -247,8 +537,7 @@ static void move_lines(int n, int scroll)
     go_to(at_column(line, goal));
 }
 
-static char *cut;               /* what Ctrl-K took */
-static int cut_len, cut_cap;
+static int cut_len;             /* bytes in cut, which Ctrl-K took */
 
 static void cut_line(int more)  /* more: add to the lines already cut */
 {
@@ -258,20 +547,20 @@ static void cut_line(int more)  /* more: add to the lines already cut */
     if (n == 0)
         return;
     if (old + n > cut_cap) {
-        int want = old + n + old / 2;
-        char *bigger = realloc(cut, (size_t)want);
-        if (!bigger) {
+        int extra = demand(old + n - cut_cap);
+        if (extra == 0) {
             say("Out of memory, nothing cut");
             return;
         }
-        cut = bigger;
-        cut_cap = want;
+        memmove(kept + extra, kept, (size_t)kept_cap);
+        cut_cap += extra;
+        kept += extra;
     }
     for (int i = 0; i < n; i++)
         cut[old + i] = (char)at(line + i);
     cut_len = old + n;
     go_to(line);
-    erase(n);
+    erase(CUT, n);
 }
 
 /* The last line of a file may have been cut without a newline. It needs
@@ -281,9 +570,9 @@ static void paste(void)
     int more = cur < size;
     if (cut_len == 0 || reserve(cut_len + 2) < 0)
         return;
-    insert(cut, cut_len);
+    insert(PASTED, cut, cut_len);
     if (more && cut[cut_len - 1] != '\n')
-        split_line();
+        split_line(PASTED);
 }
 
 /* ---- the screen --------------------------------------------------------- */
@@ -419,7 +708,7 @@ static int compose_status(int col)
     int right = COLS - 1 - (int)strlen(where);
     int room = right - 15 - (int)strlen(message);
     int c = put_tail(1, name, room < 12 ? 12 : room);
-    if (modified)
+    if (modified())
         c = put(c, " [modified]");
     put(c + 2, message);
     want[STATUS][right - 1] = BLANK | REVERSE;
@@ -498,8 +787,8 @@ static void refresh(void)
     int prompt_col = compose_status(col);
     const char *help = prompt
         ? (answer ? " Enter Accept  Esc Cancel  ^U Clear" : " Esc Cancel")
-        : " ^S Save  ^O Save as  ^Q Quit  ^F Find  ^G Next  ^K Cut line"
-          "  ^U Paste";
+        : " ^S Save ^O Save as ^Q Quit ^F Find ^G Next ^K Cut ^U Paste"
+          " ^Z Undo ^Y Redo";
     for (int c = 0; help[c]; c++)
         want[HELP][c] = (unsigned char)help[c];
 
@@ -557,7 +846,14 @@ static int get_key(void)
             if (ticks() - before > 10) {
                 esc = 0;
                 message[0] = '\0';
+                if (pasting || in_len > 8)
+                    doing = NONE;
+                pasting = 0;
             }
+            /* Nobody types this many at once: it is a paste, which lasts
+             * until the next pause, and is a step of its own. */
+            if (in_len > 8)
+                pasting = 1;
         }
 
         int c = in[in_pos++];
@@ -705,7 +1001,7 @@ static int write_file(const char *path)
         return 0;
     say(written < size ? "NOT SAVED: out of memory"
                        : "NOT SAVED: disk or directory full");
-    modified = 1;               /* so that quitting asks, whatever happened */
+    saved = -1;                 /* so that quitting asks, whatever happened */
     return -1;
 }
 
@@ -755,7 +1051,7 @@ static int save(const char *path)
     if (path != name)
         add(name, path);
     on_disk = 1;
-    modified = 0;
+    saved = done;
     add(add_num(add(message, "Saved "), size), " bytes");
     return 0;
 }
@@ -771,7 +1067,7 @@ static void save_as(void)
 /* Returns 1 if it is fine to leave. */
 static int quit(void)
 {
-    if (!modified)
+    if (!modified())
         return 1;
     int key = ask_yes_no("Save the changes before quitting? (y/n) ");
     return key == 'n' || (key == 'y' && save(name) == 0);
@@ -841,6 +1137,9 @@ static int edit(void)
         if (key != KEY_UP && key != KEY_DOWN && key != KEY_PGUP &&
             key != KEY_PGDN)
             goal = -1;
+        did = doing;
+        doing = NONE;
+        was = cur;
 
         switch (key) {
         case KEY_UP:    move_lines(-1, 0); break;
@@ -852,21 +1151,23 @@ static int edit(void)
         case KEY_HOME:  go_to(line_start(cur)); break;
         case KEY_END:   go_to(line_end(cur)); break;
         case '\r': case '\n':
-            split_line();
+            split_line(TYPED);
             break;
         case '\b': case 0x7F: {
             int n = cur - prev_char(cur);
             go_to(cur - n);
-            erase(n);
+            erase(BACKSPACED, n);
             break;
         }
         case KEY_DELETE:
-            erase(next_char(cur) - cur);
+            erase(DELETED, next_char(cur) - cur);
             break;
         case CTRL('k'):
             cut_line(last == CTRL('k'));
             break;
         case CTRL('u'): paste(); break;
+        case CTRL('z'): undo(); break;
+        case CTRL('y'): redo(); break;
         case CTRL('s'): save(name); break;
         case CTRL('o'): save_as(); break;
         case CTRL('f'): find(); break;
@@ -879,11 +1180,11 @@ static int edit(void)
                 return 0;
             break;
         case KEY_NONE:          /* the input was redirected */
-            return modified ? -1 : 0;
+            return modified() ? -1 : 0;
         default:
             if (is_text(key)) {
                 char c = (char)key;
-                insert(&c, 1);
+                insert(TYPED, &c, 1);
             }
         }
         last = key;
