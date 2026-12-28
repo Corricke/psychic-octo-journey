@@ -331,14 +331,15 @@ def test_input_that_waits_for_the_bios(image):
 
 def test_a_paste_while_a_slow_disk_is_busy(image):
     """What there is no room for waits for longer than a second. It isn't the
-    program's fault that it can't read then."""
+    program's fault that it can't read then. (With KVM the second disk takes
+    its time not only between the sectors, but also for each of them.)"""
     text = "".join(f"line {i} of the paste\r" for i in range(250))
-    ide = "-drive format=raw,file={},throttling.bps-total=500000"
-    for drive in MANY_WAITS, ide:
+    ide = "-drive format=raw,file={},throttling.bps-total=250000"
+    for drive, size in (MANY_WAITS, 1000), (ide, 500):
         with VM(image, drive=drive) as v:
             # If this computer stalls for a second, that does count.
             for _ in range(3):
-                v.send("test/timing.elf w 1000\r")
+                v.send(f"test/timing.elf w {size}\r")
                 v.expect("waiting", 30)
                 v.send(text)
                 v.expect("written", 60)

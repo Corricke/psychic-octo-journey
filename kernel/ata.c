@@ -58,7 +58,6 @@ static int ata_wait(uint8_t want)
 {
     uint32_t start = timer_ticks();
     int rc = 1;                         /* not yet */
-    timer_disk_waits(1);
     while (rc > 0 && timer_ticks() - start < TIMEOUT) {
         uint8_t st = inb(ATA_STATUS);
         if (st & ST_BSY)
@@ -68,7 +67,6 @@ static int ata_wait(uint8_t want)
         else if ((st & want) == want)
             rc = 0;
     }
-    timer_disk_waits(0);
     return rc > 0 ? ata_reset() : rc;
 }
 

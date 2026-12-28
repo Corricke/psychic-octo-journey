@@ -209,7 +209,7 @@ int console_room(void)
      * took doesn't count: nobody can run then. But if that goes on for ten
      * seconds, Ctrl-C matters more, as it's how to stop such a program. */
     if (nearly_full() && fg_job &&
-        ((int32_t)(timer_own() - full_own) > TIMER_HZ ||
+        (timer_own() - full_own > TIMER_HZ ||
          timer_ticks() - full_since > 10 * TIMER_HZ))
         return INBUF_SIZE;
     return (int)(INBUF_SIZE - (in_head - in_tail));

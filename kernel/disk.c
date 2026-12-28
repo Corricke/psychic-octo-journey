@@ -2,6 +2,7 @@
 #include "ata.h"
 #include "biosdisk.h"
 #include "string.h"
+#include "timer.h"
 
 /*
  * There are two drivers. The one for ATA is fast, but it only knows the
@@ -34,19 +35,28 @@ int disk_init(void)
 
 int disk_read(uint32_t lba, uint32_t count, void *buf)
 {
-    return driver == ATA ? ata_read(lba, count, buf)
-                         : biosdisk_read(lba, count, buf);
+    timer_disk_busy(1);
+    int rc = driver == ATA ? ata_read(lba, count, buf)
+                           : biosdisk_read(lba, count, buf);
+    timer_disk_busy(0);
+    return rc;
 }
 
 int disk_write(uint32_t lba, uint32_t count, const void *buf)
 {
-    return driver == ATA ? ata_write(lba, count, buf)
-                         : biosdisk_write(lba, count, buf);
+    timer_disk_busy(1);
+    int rc = driver == ATA ? ata_write(lba, count, buf)
+                           : biosdisk_write(lba, count, buf);
+    timer_disk_busy(0);
+    return rc;
 }
 
 int disk_flush(void)
 {
-    return driver == ATA ? ata_flush() : 0;
+    timer_disk_busy(1);
+    int rc = driver == ATA ? ata_flush() : 0;
+    timer_disk_busy(0);
+    return rc;
 }
 
 int disk_writable(void)

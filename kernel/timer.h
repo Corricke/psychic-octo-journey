@@ -27,10 +27,9 @@ void timer_take_back(void);
  * BIOS has had the machine can be as old as the beginning of that. */
 uint32_t timer_arrival(void);
 
-/* Ticks without those in which no program could run, because the BIOS had
- * the machine or the kernel waited for a disk. It can go back by one, so
- * look at the sign of a difference. */
+/* Ticks without those in which no program could run because of the disk.
+ * disk.c says when it is busy. */
 uint32_t timer_own(void);
-void timer_disk_waits(int on);
+void timer_disk_busy(int on);
 
 #endif
