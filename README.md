@@ -193,6 +193,10 @@ the shell over serial and the PS/2 keyboard, read the VGA screen, and check
 the disk afterwards with `fsck.fat` and `mtools`. The test image has extra
 programs in `/TEST` that misbehave on purpose; `os.img` does not.
 
+GitHub runs them for every push (`.github/workflows/test.yml`), once with
+QEMU emulating the processor and once with KVM, on a real one. For the
+latter: `make test QEMU_ARGS="-accel kvm -cpu host"`.
+
 ## User programs
 
 User programs are static ELF executables linked at `0x40000000` (see

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Run the OctoOS boot tests: tests/run.py <image> [name-substring]
 
+The environment can name another QEMU, and more arguments for it in
+QEMU_ARGS: "-accel kvm -cpu host" tests on the real CPU.
+
 Tests are the test_* functions in tests/test_*.py. Each takes the image
 path, boots its own virtual machines from it, and fails by raising.
 """
@@ -12,6 +15,15 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+
+def annotate(name, error):
+    """Show a failure on the page of the GitHub run, not only in its log."""
+    text = error if len(error) < 3000 else error[:1000] + "\n[...]\n" + \
+        error[-2000:]
+    for char, code in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+        text = text.replace(char, code)
+    print(f"::error title={name}::{text}")
 
 
 def main():
@@ -49,6 +61,8 @@ def main():
             if error:
                 failed += 1
                 print("    " + error.replace("\n", "\n    ").rstrip())
+                if "GITHUB_ACTIONS" in os.environ:
+                    annotate(jobs[job], error)
     print(f"{len(tests) - failed}/{len(tests)} passed "
           f"in {time.time() - start:.1f}s")
     sys.exit(1 if failed else 0)

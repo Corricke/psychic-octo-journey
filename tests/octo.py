@@ -14,6 +14,7 @@ import threading
 import time
 
 QEMU = os.environ.get("QEMU", "qemu-system-i386")
+QEMU_ARGS = os.environ.get("QEMU_ARGS", "").split()     # -accel kvm
 FAT_OFFSET = 2048 * 512         # must match FAT_START in the Makefile
 PROMPT = re.compile(rb"octo:[^\r\n>]*> ")
 
@@ -31,7 +32,7 @@ class VM:
         self.img = os.path.join(self.dir, "disk.img")
         shutil.copyfile(image, self.img)
         self.args = [*drive.format(self.img, dir=self.dir).split(), "-serial", serial,
-                     "-display", "none", "-no-reboot", *args]
+                     "-display", "none", "-no-reboot", *QEMU_ARGS, *args]
         self.proc = None
         if setup:
             setup(self)
