@@ -1000,7 +1000,7 @@ static int write_file(const char *path)
     if (written == size && closed == 0)
         return 0;
     say(written < size ? "NOT SAVED: out of memory"
-                       : "NOT SAVED: disk or directory full");
+                       : "NOT SAVED: disk full or write error");
     saved = -1;                 /* so that quitting asks, whatever happened */
     return -1;
 }

@@ -3,6 +3,7 @@ math functions come out as in Python."""
 
 import math
 import random
+import re
 import struct
 
 from octo import QEMU_ARGS, VM
@@ -30,8 +31,9 @@ def test_programs_keep_their_registers(image):
                          "pending 1", "late 1", "hold 3", "sum 3"):
                 v.cmd(f"test/fpu.elf {what} &")
             v.wait_for(lambda: v.out.count(b"ok\r\n") == 4 and
-                       v.out.count(b"sum ") == 6 and b"killed" in v.out and
-                       b"pending: still alive" in v.out, 60)
+                       len(re.findall(rb"sum \d: .*\r\n", v.out)) == 3 and
+                       b"-- killed" in v.out and
+                       b"pending: still alive\r\n" in v.out, 60)
             out = v.tail(5000)
             assert "FAILED" not in out, (name, out)
             assert out.count("floating-point error") == 1, (name, out)

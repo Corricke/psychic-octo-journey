@@ -142,7 +142,7 @@ int ata_read(uint32_t lba, uint32_t count, void *buf)
             out += 256;
             if (!--n)
                 break;
-            ata_settle();
+            inb(ATA_CTRL);      /* that is long enough between sectors */
             if (ata_wait(ST_DRQ) < 0)
                 return -1;
         }
@@ -163,7 +163,7 @@ int ata_write(uint32_t lba, uint32_t count, const void *buf)
         while (n--) {
             outsw(ATA_DATA, in, 256);
             in += 256;
-            ata_settle();
+            inb(ATA_CTRL);
             if (ata_wait(n ? ST_DRQ : 0) < 0)
                 return -1;
         }

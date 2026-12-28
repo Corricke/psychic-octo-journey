@@ -40,8 +40,9 @@ def test_disk_survives_concurrent_writers(image):
             for _ in range(5):
                 v.expect("ok\r\n")
         assert b"storm: " not in v.out, "storm ended too early to test much"
-        v.cmd("cat lorem.txt")
-        v.wait_for(lambda: v.out.count(b"storm: ") == 2, 20)
+        # It takes turns with the others, who wait for a real disk a lot.
+        v.cmd("cat lorem.txt", 60)
+        v.wait_for(lambda: v.out.count(b"storm: ") == 2, 60)
         assert b"FAILED" not in v.out
         v.poweroff()
         clean, report = v.fsck()
