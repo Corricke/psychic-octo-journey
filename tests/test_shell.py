@@ -71,7 +71,7 @@ def test_files_named_like_programs(image):
         assert v.cmd("ls | wc > wc") == ""
         assert v.cmd("wc hello.txt") == "1 lines, 5 words, 34 bytes\n"
         assert v.cmd("run wc hello.txt") == "1 lines, 5 words, 34 bytes\n"
-        assert v.cmd("./wc hello.txt") == "not a valid executable\n"
+        assert "not a program" in v.cmd("./wc hello.txt")
         assert v.cmd("cp bin/hello.elf mine") == \
             v.cmd("cp bin/hello.elf mine")
         assert v.cmd("mine") == "Hello from ring 3!\n"
@@ -230,10 +230,8 @@ def test_redirection_mistakes(image):
     with VM(image) as v:
         v.cmd("write keep.txt precious")
         assert "syntax error" in v.cmd("echo x > keep.txt | wc")
-        out = v.cmd("hello.txt > keep.txt")
-        assert out == "not a valid executable\n"
-        out = v.cmd("hello | hello.txt > keep.txt")
-        assert out == "not a valid executable\n"
+        for line in "hello.txt > keep.txt", "hello | hello.txt > keep.txt":
+            assert "not a program" in v.cmd(line), line
         assert v.cmd("cat keep.txt") == "precious\n"
         assert "part of a pipeline" in v.cmd("fg | wc")
         assert "]" in v.cmd("hello>out&")           # in the background

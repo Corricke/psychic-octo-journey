@@ -1084,7 +1084,11 @@ static void cmd_shutdown(char *args)
     outw(0x604, 0x2000);        /* QEMU */
     outw(0xB004, 0x2000);       /* Bochs and older QEMU */
     outw(0x4004, 0x3400);       /* VirtualBox */
-    console_puts("power-off not supported here; halting.\n");
+    /* That can take a moment. */
+    for (uint32_t since = timer_ticks(); timer_ticks() - since < TIMER_HZ; )
+        __asm__ volatile ("hlt");
+    console_puts("This computer can't switch itself off. Wait until the disk "
+                 "is quiet, then\ndo it by hand.\n");
     for (;;)
         __asm__ volatile ("cli; hlt");
 }
@@ -1150,12 +1154,21 @@ static void cmd_help(char *args)
     outf("Built-in commands:\n");
     for (uint32_t i = 0; i < NCOMMANDS; i++) {
         const struct command *c = &commands[i];
+        if (!*c->usage)
+            continue;
         outf("  %s %s", c->name, c->usage);
         for (uint32_t n = strlen(c->name) + strlen(c->usage); n < 22; n++)
             outf(" ");
         outf("%s\n", c->help);
     }
-    outf("Anything else runs a program: /bin/<name>.elf, or a path.\n"
+    outf("  run <file> [args]      run a program, whatever its name is\n"
+         "These need no arguments:\n ");
+    for (uint32_t i = 0; i < NCOMMANDS; i++)
+        if (!*commands[i].usage)
+            outf(" %s", commands[i].name);
+    outf("\n"
+         "Anything else runs a program: /bin/<name>.elf, or a path.\n"
+         "  such as: edit more grep sort calc snake blocks ping fetch serve\n"
          "  a | b   < in   > out   >> out   'quoted | text'   "
          "& at the end: background\n"
          "Tab completes a name. Ctrl-C stops the running program.\n");
@@ -1360,6 +1373,12 @@ static int spawn(const struct stage *s, struct file *in, struct file *to,
     void *image = fat_read_file(s->path, &size);
     if (!image)
         return -1;
+    if (size < 4 || memcmp(image, "\x7f" "ELF", 4) != 0) {
+        kprintf("%s is not a program (to run it as a script: do %s)\n",
+                s->path, s->path);
+        kfree(image);
+        return -1;
+    }
     int pid = task_spawn_user(s->name, image, size, s->args, in, to, job);
     kfree(image);
     return pid;

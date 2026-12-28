@@ -919,9 +919,13 @@ def random_lines(image, seed):
                 if is_dir and name not in (".", ".."):
                     todo.append(path.rstrip("/") + "/" + name)
         assert len(tree) > 8
-        builtins = re.findall(
-            r"^  (\w+) ", v.cmd("help").split("Anything else")[0], re.M)
-        assert builtins[-1] == "shutdown"
+        with open(os.path.join(os.path.dirname(__file__), "..", "kernel",
+                               "shell.c")) as f:
+            builtins = re.findall(r'^    { "(\w+)", ', f.read(), re.M)
+        some, others = v.cmd("help").split("Anything else")[0].split(
+            "These need no arguments:")
+        assert sorted(re.findall(r"^  (\w+) ", some, re.M) +
+                      others.split()) == sorted(builtins + ["run"])
         model = Model(tree, builtins)
 
         def a_path(cwd):

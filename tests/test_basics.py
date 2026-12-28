@@ -30,7 +30,19 @@ def test_programs(image):
         v.expect("What is your name? ")
         v.send("Octavia\r")
         v.expect("Hello, Octavia!")
-        assert "not a valid executable" in v.cmd("run hello.txt")
+        assert "hello.txt is not a program" in v.cmd("run hello.txt")
+
+
+def test_help_fits_on_the_screen(image):
+    """On 24 rows, with the prompt below it."""
+    with VM(image) as v:
+        v.cmd("clear")
+        out = v.cmd("help")
+        s = v.screen()
+        assert s[0] == "octo:/> help" and s[1] + "\n" in out, s
+        assert s[23:] == ["octo:/>", ""], s
+        for word in "run", "shutdown", "edit", "blocks", "fetch", "serve":
+            assert f" {word} " in out.replace("\n", " "), word
 
 
 def test_background_program_interleaves(image):

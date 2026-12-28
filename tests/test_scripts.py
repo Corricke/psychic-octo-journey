@@ -93,8 +93,10 @@ def test_mistakes_in_a_script(image):
         "ls < hello.txt": "ls does not read any input",
         "wc < gone": "no such file or directory: /gone",
         "echo x > gone/x": "bad path: /gone/x",
-        "hello.txt": "not a valid executable",
-        "hello | hello.txt": "not a valid executable",
+        "hello.txt": "hello.txt is not a program (to run it as a script: "
+                     "do hello.txt)",
+        "hello | ./hello.txt": "./hello.txt is not a program (to run it as "
+                               "a script: do ./hello.txt)",
         "rm": "usage: rm <path>",
         "write": "usage: write <file> <text>",
         "write x": "usage: write <file> <text>",
