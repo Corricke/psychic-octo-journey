@@ -7,7 +7,10 @@
 
 int ata_init(void);             /* 0 on success */
 int ata_read(uint32_t lba, uint32_t count, void *buf);
+/* The drive may keep what is written in its memory for a while, and put it
+ * on the disk in any order. After ata_flush it is there. */
 int ata_write(uint32_t lba, uint32_t count, const void *buf);
+int ata_flush(void);
 
 const char *ata_model(void);
 uint32_t ata_sectors(void);

@@ -1,10 +1,12 @@
 """The filesystem must never lose or damage data, whatever goes wrong."""
 
+import random
 import re
+import shutil
 import struct
 import time
 
-from octo import VM
+from octo import FAT_OFFSET, VM
 
 def layout(v):
     """(offset of the first FAT, of the root directory, of cluster 2,
@@ -319,36 +321,71 @@ def test_failing_to_free_space_is_reported(image):
         v.poweroff()
         assert v.disk_file("/NEW.TXT") == b"fine\n"
 
-def break_off(image, setup, command, verify, also=r"", once=False):
+
+def test_a_disk_that_refuses_to_write(image):
+    """Everything on it can still be read, wherever it is."""
+    late = b"%d\n" * 1000 % tuple(range(1000))
+
+    def setup(v):
+        v.put("/BIG.BIN", bytes(600_000))   # so this needs another part
+        v.put("/LATE.TXT", late)            # of the FAT
+        shutil.copyfile(v.img, v.dir + "/before")
+        with open(v.dir + "/rules", "w") as f:
+            f.write('[inject-error]\nevent = "write_aio"\n'
+                    'iotype = "write"\nerrno = "5"\n')
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        for line in ("write new.txt x", "rm big.bin", "mkdir d",
+                     "mv big.bin 'a long name'", "cp late.txt hello.txt",
+                     "echo x >> late.txt"):
+            assert "error" in v.cmd(line), line
+            assert v.cmd("cat late.txt") == late.decode(), line
+            assert v.cmd("wc big.bin").endswith("600000 bytes\n"), line
+        v.poweroff()
+        with open(v.dir + "/before", "rb") as f, open(v.img, "rb") as g:
+            assert f.read() == g.read()
+
+
+def only_harmless(v, also, n):
+    """fsck may find nothing worse than what fat.c promises, and lines that
+    match `also`. Returns whether it found nothing at all."""
+    clean, report = v.fsck()
+    for line in report.splitlines():
+        assert re.fullmatch(
+            r"fsck\.fat .*|Reclaimed \d+ unused clusters? .*|"
+            r"FATs differ but appear to be intact\.|  Using first FAT\.|"
+            r"Orphaned long file name part .*|  Auto-deleting\.|"
+            r"Leaving filesystem unchanged\.|"
+            r".* files, .* clusters|\s*|" + also, line), (n, report)
+    return clean
+
+
+def break_off(image, setup, command, verify, also=r"", once=False,
+              what="write"):
     """Run a command again and again, with the disk refusing the 1st write
     and all later ones, then the 2nd, and so on until it goes through.
-    Whatever is on the disk then must pass verify(vm, succeeded, n), and
-    fsck may find nothing worse than what fat.c promises, and lines that
-    match `also`. With `once`, only the nth write fails."""
+    Whatever is on the disk then must pass verify(vm, succeeded, n) and
+    only_harmless(). With `once`, only the nth write fails; `what` can also
+    be "flush"."""
+    if not once and what == "write":
+        power_cuts(image, setup, command, verify, also)
     once = 'once = "on"\n' if once else ""
-    harmless = re.compile(
-        r"fsck\.fat .*|Reclaimed \d+ unused clusters? .*|"
-        r"FATs differ but appear to be intact\.|  Using first FAT\.|"
-        r"Orphaned long file name part .*|  Auto-deleting\.|"
-        r"Leaving filesystem unchanged\.|"
-        r".* files, .* clusters|\s*|" + also)
+    event = {"write": "write_aio", "flush": "flush_to_disk"}[what]
     for n in range(1, 60):
         def write_rules(v):
             setup(v)
             with open(v.dir + "/rules", "w") as f:
                 for i in range(1, n):
-                    f.write(f'[set-state]\nevent = "write_aio"\n'
+                    f.write(f'[set-state]\nevent = "{event}"\n'
                             f'state = "{i}"\nnew_state = "{i + 1}"\n')
-                f.write(f'[inject-error]\nevent = "write_aio"\n'
-                        f'iotype = "write"\nstate = "{n}"\nerrno = "5"\n'
+                f.write(f'[inject-error]\nevent = "{event}"\n'
+                        f'iotype = "{what}"\nstate = "{n}"\nerrno = "5"\n'
                         + once)
 
         with VM(image, setup=write_rules, drive=FAULTY) as v:
             succeeded = v.cmd(command) == ""
             v.poweroff()
-            clean, report = v.fsck()
-            for line in report.splitlines():
-                assert harmless.fullmatch(line), (n, report)
+            clean = only_harmless(v, also, n)
             verify(v, succeeded, n)
         if succeeded and clean:
             assert n > 1, "nothing was tested"
@@ -356,16 +393,112 @@ def break_off(image, setup, command, verify, also=r"", once=False):
     raise AssertionError("never finished")
 
 
+LOGGED = ("-drive if=ide,format=raw,file.driver=blklogwrites,"
+          "file.file.driver=file,file.file.filename={},"
+          "file.log.driver=file,file.log.filename={dir}/log")
+
+
+def writes_between_flushes(log):
+    """Read QEMU's log of what was written: [[(offset, sector), ...], ...]"""
+    with open(log, "rb") as f:
+        data = f.read()
+    magic, _, entries, size = struct.unpack_from("<QQQI", data)
+    assert magic == 0x6A736677736872
+    steps, at = [[]], size
+    for _ in range(entries):
+        sector, count, flags, _ = struct.unpack_from("<QQQQ", data, at)
+        at += size
+        for i in range(count):
+            steps[-1].append(((sector + i) * size, data[at:at + size]))
+            at += size
+        if flags & 1:
+            steps.append([])
+    return steps
+
+
+def junk_in_free_space(v):
+    """Fill the first free clusters with what looks like files."""
+    fat, _, data, size = layout(v)
+    junk = b"JUNK    BIN\x20" + bytes(14) + b"\x02\x00\x10\x00\x00\x00"
+    with open(v.img, "r+b") as f:
+        f.seek(FAT_OFFSET + fat)
+        table = struct.unpack("<7000H", f.read(14000))
+        for c in [c for c, used in enumerate(table) if not used][:50]:
+            f.seek(FAT_OFFSET + data + (c - 2) * size)
+            f.write(junk * (size // len(junk)))
+
+
+def power_cuts(image, setup, command, verify, also):
+    """A drive may do in any order what it was told to write since the last
+    flush. Run a command, and look at what a power cut could leave: after
+    each flush, some of the next writes done and others not."""
+    def start_log(v):
+        setup(v)
+        junk_in_free_space(v)
+        shutil.copyfile(v.img, v.dir + "/before")
+        with open(v.dir + "/log", "w") as f:
+            f.truncate(1 << 24)
+
+    def some_of(n):
+        """Sets of writes that got through, but not all of them."""
+        if n < 4:
+            return [[i for i in range(n) if bits >> i & 1]
+                    for bits in range(2 ** n - 1)]
+        every = range(n)
+        return [list(every[:i]) for i in every] + \
+            [list(every[i:]) for i in every[1:]] + \
+            [[i for i in every if i != j] for j in every] + \
+            [[i for i in every if rng.random() < 0.5] for _ in range(5)]
+
+    rng = random.Random(1)
+    with VM(image, setup=start_log, drive=LOGGED) as v:
+        assert v.cmd(command) == ""
+        v.poweroff()
+        steps = writes_between_flushes(v.dir + "/log")
+        assert not steps.pop(), "not flushed at the end"
+        assert steps and all(steps), "nothing was tested"
+        with open(v.dir + "/before", "rb") as f:
+            disk = bytearray(f.read())
+        with open(v.img, "rb") as f:
+            after = f.read()
+        for n, step in enumerate(steps):
+            for chosen in some_of(len(step)):
+                state = disk[:]
+                for i in chosen:
+                    offset, sector = step[i]
+                    state[offset:offset + len(sector)] = sector
+                with open(v.img, "wb") as f:
+                    f.write(state)
+                only_harmless(v, also, (n, chosen))
+                verify(v, None, (n, chosen))
+            for offset, sector in step:
+                disk[offset:offset + len(sector)] = sector
+        assert disk == after
+
+
+# In these tests verify(v, done, n) gets None for done after a power cut:
+# either state is all right then.
+
 def test_broken_off_overwrite(image):
     old, new = b"old" * 1000, b"new" * 1000
 
-    def verify(v, done, n):
-        assert v.disk_file("/KEEP.TXT") == (new if done else old) or \
-            v.disk_file("/KEEP.TXT") == new, n
+    def setup(v):
+        v.put("/KEEP.TXT", old)
+        v.put("/NEW", new)
 
-    assert break_off(
-        image, lambda v: (v.put("/KEEP.TXT", old), v.put("/NEW", new)),
-        "cat new > keep.txt", verify) > 4
+    def verify(v, done, n):
+        assert v.disk_file("/KEEP.TXT") in ([new] if done else [old, new]), n
+
+    def undone(v, done, n):
+        done |= b"some space was not freed" in v.out
+        assert v.disk_file("/KEEP.TXT") == (new if done else old), n
+        assert done or "Reclaimed" not in v.fsck()[1], n
+
+    command = "cat new > keep.txt"
+    assert break_off(image, setup, command, verify) > 4
+    assert break_off(image, setup, command, undone, once=True) > 4
+    assert break_off(image, setup, command, undone, what="flush",
+                     once=True) == 4            # data, name, free space
 
 
 def test_broken_off_rm(image):
@@ -375,7 +508,7 @@ def test_broken_off_rm(image):
 
     assert break_off(
         image, lambda v: v.put("/A long file name.txt", b"x" * 5000),
-        "rm alongf~1.txt", verify) > 4
+        "rm alongf~1.txt", verify) > 3
 
 
 def directory(v, name, count):
@@ -420,6 +553,8 @@ def test_broken_off_long_name(image):
         for once in (False, True):
             def verify(v, done, n):
                 listing = v.mtools("mdir", "-b", "::/D").decode()
+                if done is None:
+                    done = f"/D/{name}\n" in listing
                 assert listing.count("\n") == files + done, (n, listing)
                 assert (f"/D/{name}\n" in listing) == done, (n, listing)
                 assert v.disk_file(f"/D/F{files - 1}") is not None, n
@@ -494,9 +629,10 @@ def test_broken_off_mv_in_place(image):
 
 def test_broken_off_mv_to_a_longer_name(image):
     """The new name needs room elsewhere: in the same sector, which takes
-    one write, in another one, or in both."""
+    one write, in another one, in both, or in a new cluster."""
     new = "a name that is much longer than the old one.text"
-    for files, also in ((3, r""), (20, TWO_NAMES), (11, TWO_NAMES)):
+    for files, also in ((3, r""), (20, TWO_NAMES), (11, TWO_NAMES),
+                        (62, TWO_NAMES)):
         broken_off_mv(image, lambda v: directory(v, "D", files),
                       "D/F2", "D/" + new, b"F2", also=also)
 

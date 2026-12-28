@@ -110,13 +110,15 @@ int ata_init(void)
     return 0;
 }
 
-/* Start a one-sector transfer and wait until the drive wants the data. */
-static int ata_start(uint8_t cmd, uint32_t lba)
+#define MAX_COUNT 256           /* sectors in one command, sent as a 0 */
+
+/* Start a transfer and wait until the drive is ready for the first sector. */
+static int ata_start(uint8_t cmd, uint32_t lba, uint32_t count)
 {
-    if (lba >= (1u << 28) ||
+    if (lba >= (1u << 28) || count > (1u << 28) - lba ||
         ata_select((uint8_t)(0xE0 | ((lba >> 24) & 0x0F))) < 0)
         return -1;
-    outb(ATA_COUNT, 1);
+    outb(ATA_COUNT, (uint8_t)count);
     outb(ATA_LBA0, (uint8_t)lba);
     outb(ATA_LBA1, (uint8_t)(lba >> 8));
     outb(ATA_LBA2, (uint8_t)(lba >> 16));
@@ -129,11 +131,21 @@ int ata_read(uint32_t lba, uint32_t count, void *buf)
 {
     uint16_t *out = buf;
 
-    while (count--) {
-        if (ata_start(CMD_READ, lba++) < 0)
+    while (count) {
+        uint32_t n = count < MAX_COUNT ? count : MAX_COUNT;
+        if (ata_start(CMD_READ, lba, n) < 0)
             return -1;
-        insw(ATA_DATA, out, 256);
-        out += 256;
+        lba += n;
+        count -= n;
+        for (;;) {
+            insw(ATA_DATA, out, 256);
+            out += 256;
+            if (!--n)
+                break;
+            ata_settle();
+            if (ata_wait(ST_DRQ) < 0)
+                return -1;
+        }
     }
     return 0;
 }
@@ -142,15 +154,27 @@ int ata_write(uint32_t lba, uint32_t count, const void *buf)
 {
     const uint16_t *in = buf;
 
-    while (count--) {
-        if (ata_start(CMD_WRITE, lba++) < 0)
+    while (count) {
+        uint32_t n = count < MAX_COUNT ? count : MAX_COUNT;
+        if (ata_start(CMD_WRITE, lba, n) < 0)
             return -1;
-        outsw(ATA_DATA, in, 256);
-        in += 256;
-        ata_settle();
-        if (ata_wait(0) < 0)
-            return -1;
+        lba += n;
+        count -= n;
+        while (n--) {
+            outsw(ATA_DATA, in, 256);
+            in += 256;
+            ata_settle();
+            if (ata_wait(n ? ST_DRQ : 0) < 0)
+                return -1;
+        }
     }
+    return 0;
+}
+
+int ata_flush(void)
+{
+    if (ata_select(0xE0) < 0)
+        return -1;
     outb(ATA_CMD, CMD_FLUSH);
     ata_settle();
     return ata_wait(0);

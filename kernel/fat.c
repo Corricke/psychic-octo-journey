@@ -21,8 +21,11 @@
  *    to go.
  *
  * New data is written before a directory entry points at it, and old
- * clusters are freed only after nothing points at them any more. If a write
- * to a directory fails and others still work, the ones before it are undone.
+ * clusters are freed only after nothing points at them any more. A drive
+ * can put off writing and change the order, so it has to finish everything
+ * at each of these steps: disk_sync says so for data and the FAT, and
+ * dir_write for every sector of a directory. If a write to a directory
+ * fails and others still work, the ones before it are undone.
  */
 
 #define SECTOR_SIZE 512
@@ -82,6 +85,7 @@ static uint8_t sector_buf[SECTOR_SIZE];
 
 static uint8_t fat_buf[SECTOR_SIZE];    /* one sector of the FAT, */
 static uint32_t fat_buf_sector;         /* this one, or NO_SECTOR */
+static int fat_buf_changed;             /* and not yet on the disk */
 
 static uint8_t dir_buf[SECTOR_SIZE];    /* one sector of a directory, */
 static uint32_t dir_buf_lba;            /* this one, or NO_SECTOR */
@@ -90,10 +94,15 @@ static struct name long_name;   /* of what dir_next_file has found last */
 static struct name wanted;      /* to look for, or to give to a file */
 
 /* All writing except to the FAT goes through here. */
-static int disk_write(uint32_t lba, uint32_t count, const void *buf)
+static int data_write(uint32_t lba, uint32_t count, const void *buf)
 {
     dir_buf_lba = NO_SECTOR;
     return ata_write(lba, count, buf);
+}
+
+static int dir_write(uint32_t lba, const void *buf)
+{
+    return data_write(lba, 1, buf) < 0 ? -1 : ata_flush();
 }
 
 static uint16_t rd16(const uint8_t *p)
@@ -165,6 +174,7 @@ int fat_mount(void)
     fs.next_free = 2;
     fs.mounted = 1;
     fat_buf_sector = dir_buf_lba = NO_SECTOR;
+    fat_buf_changed = 0;
     cwd_cluster = 0;
     cwd_path[0] = '/';
     cwd_path[1] = '\0';
@@ -191,11 +201,38 @@ static uint32_t cluster_lba(uint16_t cluster)
     return fs.data_lba + (uint32_t)(cluster - 2) * fs.sectors_per_cluster;
 }
 
+/* Write the changes in fat_buf to every copy of the FAT. */
+static int fat_store(void)
+{
+    for (uint32_t f = 0; fat_buf_changed && f < fs.num_fats; f++)
+        if (ata_write(fs.fat_lba + f * fs.fat_sectors + fat_buf_sector, 1,
+                      fat_buf) < 0)
+            return -1;
+    fat_buf_changed = 0;
+    return 0;
+}
+
+/* Have everything on the disk that was written so far. */
+static int disk_sync(void)
+{
+    return fat_store() < 0 ? -1 : ata_flush();
+}
+
+/* After an error: forget changes to the FAT that can't be written. */
+static void fat_forget(void)
+{
+    if (fat_buf_changed)
+        fat_buf_sector = NO_SECTOR;
+    fat_buf_changed = 0;
+}
+
 static int fat_load(uint16_t cluster)
 {
     uint32_t sector = cluster / 256;
     if (fat_buf_sector == sector)
         return 0;
+    if (fat_store() < 0)
+        return -1;
     fat_buf_sector = NO_SECTOR;
     if (ata_read(fs.fat_lba + sector, 1, fat_buf) < 0)
         return -1;
@@ -211,19 +248,15 @@ static int fat_get(uint16_t cluster)
     return rd16(fat_buf + cluster % 256 * 2);
 }
 
+/* Whoever uses this has to call disk_sync, or after an error chain_free or
+ * fat_forget. */
 static int fat_set(uint16_t cluster, uint16_t value)
 {
     if (!cluster_ok(cluster) || fat_load(cluster) < 0)
         return -1;
     fat_buf[cluster % 256 * 2] = (uint8_t)value;
     fat_buf[cluster % 256 * 2 + 1] = (uint8_t)(value >> 8);
-    for (uint32_t f = 0; f < fs.num_fats; f++) {
-        if (ata_write(fs.fat_lba + f * fs.fat_sectors + fat_buf_sector, 1,
-                      fat_buf) < 0) {
-            fat_buf_sector = NO_SECTOR;
-            return -1;
-        }
-    }
+    fat_buf_changed = 1;
     return 0;
 }
 
@@ -260,12 +293,15 @@ static void chain_free(uint16_t cluster)
      * too: its start is free by then. */
     while (cluster_ok(cluster)) {
         int next = fat_get(cluster);
-        if (next < 0 || fat_set(cluster, CLUSTER_FREE) < 0) {
-            console_puts("disk error: some space was not freed\n");
-            return;
-        }
+        if (next < 0 || fat_set(cluster, CLUSTER_FREE) < 0)
+            goto fail;
         cluster = (uint16_t)next;
     }
+    if (!fat_buf_changed || disk_sync() == 0)
+        return;
+fail:
+    fat_forget();
+    console_puts("disk error: some space was not freed\n");
 }
 
 /* ---- directory iteration --------------------------------------------- */
@@ -550,25 +586,45 @@ int fat_is_file(const char *path)
     return !(f.d.attr & ATTR_DIR);
 }
 
+/*
+ * Find how much of `size` bytes lies in one piece on the disk, in clusters
+ * that follow each other. Returns the number of bytes and the cluster where
+ * the next piece begins, or 0 if the chain is damaged or too short.
+ */
+static uint32_t chain_piece(uint16_t cluster, uint32_t size, uint16_t *next)
+{
+    uint32_t bytes = 0;
+    for (*next = cluster; cluster_ok(cluster); cluster++) {
+        bytes += fs.sectors_per_cluster * SECTOR_SIZE;
+        if (bytes >= size)
+            return size;
+        int n = next_cluster(cluster);
+        if (n <= 0)
+            return 0;
+        *next = (uint16_t)n;
+        if (n != cluster + 1)
+            return bytes;
+    }
+    return 0;
+}
+
 static int chain_read(uint16_t cluster, uint8_t *dst, uint32_t size)
 {
-    for (;;) {
-        for (uint32_t s = 0; size && s < fs.sectors_per_cluster; s++) {
-            uint32_t n = size < SECTOR_SIZE ? size : SECTOR_SIZE;
-            if (!cluster_ok(cluster) ||
-                ata_read(cluster_lba(cluster) + s, 1, sector_buf) < 0)
+    while (size) {
+        uint32_t lba = cluster_lba(cluster);
+        uint32_t n = chain_piece(cluster, size, &cluster);
+        uint32_t whole = n / SECTOR_SIZE, rest = n % SECTOR_SIZE;
+        if (!n || ata_read(lba, whole, dst) < 0)
+            return -1;
+        if (rest) {
+            if (ata_read(lba + whole, 1, sector_buf) < 0)
                 return -1;
-            memcpy(dst, sector_buf, n);
-            dst += n;
-            size -= n;
+            memcpy(dst + whole * SECTOR_SIZE, sector_buf, rest);
         }
-        if (!size)
-            return 0;
-        int next = next_cluster(cluster);
-        if (next <= 0)
-            return -1;          /* chain shorter than the file */
-        cluster = (uint16_t)next;
+        dst += n;
+        size -= n;
     }
+    return 0;
 }
 
 void *fat_read_file(const char *path, uint32_t *size)
@@ -605,45 +661,59 @@ static int cluster_zero(uint16_t cluster)
 {
     memset(sector_buf, 0, SECTOR_SIZE);
     for (uint32_t s = 0; s < fs.sectors_per_cluster; s++)
-        if (disk_write(cluster_lba(cluster) + s, 1, sector_buf) < 0)
+        if (data_write(cluster_lba(cluster) + s, 1, sector_buf) < 0)
             return -1;
     return 0;
 }
 
-/* Allocate a chain and write `size` bytes of data into it.
- * Returns the first cluster, or 0 (with chain freed) on failure. */
-static uint16_t chain_write(const uint8_t *src, uint32_t size)
+/* Allocate a chain for `size` bytes. Returns the first cluster, or 0 if
+ * there isn't enough room or on an error. */
+static uint16_t chain_alloc(uint32_t size)
 {
     uint32_t cluster_bytes = fs.sectors_per_cluster * SECTOR_SIZE;
     uint16_t first = 0, prev = 0;
 
-    while (size) {
+    for (uint32_t done = 0; done < size; done += cluster_bytes) {
         uint16_t c = cluster_alloc();
         if (!first)
             first = c;
         if (!c || (prev && fat_set(prev, c) < 0)) {
             if (c != first)
                 chain_free(c);
-            goto fail;
+            chain_free(first);
+            return 0;
         }
+        prev = c;
+    }
+    return first;
+}
 
+/* Put `size` bytes of data in a new chain, so that they are safely on the
+ * disk. Returns its first cluster, or 0 on failure. */
+static uint16_t chain_write(const uint8_t *src, uint32_t size)
+{
+    uint16_t first = chain_alloc(size), cluster = first;
+    if (!first)
+        return 0;
+
+    while (size) {
         /* Whole sectors straight from the data, the rest padded. */
-        uint32_t chunk = size < cluster_bytes ? size : cluster_bytes;
-        uint32_t whole = chunk / SECTOR_SIZE, rest = chunk % SECTOR_SIZE;
-        if (whole && disk_write(cluster_lba(c), whole, src) < 0)
+        uint32_t lba = cluster_lba(cluster);
+        uint32_t n = chain_piece(cluster, size, &cluster);
+        uint32_t whole = n / SECTOR_SIZE, rest = n % SECTOR_SIZE;
+        if (!n || data_write(lba, whole, src) < 0)
             goto fail;
         if (rest) {
             memset(sector_buf, 0, SECTOR_SIZE);
             memcpy(sector_buf, src + whole * SECTOR_SIZE, rest);
-            if (disk_write(cluster_lba(c) + whole, 1, sector_buf) < 0)
+            if (data_write(lba + whole, 1, sector_buf) < 0)
                 goto fail;
         }
-        src += chunk;
-        size -= chunk;
-        prev = c;
+        src += n;
+        size -= n;
     }
-    return first;
-
+    if (disk_sync() == 0)
+        return first;
 fail:
     chain_free(first);
     return 0;
@@ -670,7 +740,7 @@ static int change(uint32_t lba)
     if (nsaved == MAX_SAVED || ata_read(lba, 1, saved[nsaved].data) < 0)
         return -1;
     saved[nsaved++].lba = lba;
-    return disk_write(lba, 1, sector_buf);
+    return dir_write(lba, sector_buf);
 }
 
 /* Undo the change, the last step first. Returns 0 if all is as before. If
@@ -681,7 +751,7 @@ static int undo(void)
     for (; nsaved; nsaved--) {
         uint32_t lba = saved[nsaved - 1].lba;
         const uint8_t *data = saved[nsaved - 1].data;
-        if (disk_write(lba, 1, data) == 0)
+        if (dir_write(lba, data) == 0)
             continue;
         /* The write that failed may not have changed anything. */
         if (ata_read(lba, 1, sector_buf) < 0 ||
@@ -697,19 +767,20 @@ static int loc_update(const struct loc *l, const struct dirent *d)
     if (ata_read(l->lba, 1, sector_buf) < 0)
         return -1;
     memcpy(sector_buf + l->off, d, sizeof(*d));
-    return disk_write(l->lba, 1, sector_buf);
+    return dir_write(l->lba, sector_buf);
 }
 
 /* Add an empty cluster to a directory; last is its last one so far. */
 static int dir_grow(uint16_t last)
 {
     uint16_t c = cluster_alloc();
-    if (!c || cluster_zero(c) < 0) {
+    if (!c || cluster_zero(c) < 0 || disk_sync() < 0) {
         chain_free(c);
         console_puts("disk full or write error\n");
         return -1;
     }
-    if (fat_set(last, c) < 0) {
+    if (fat_set(last, c) < 0 || disk_sync() < 0) {
+        fat_forget();
         console_puts("write error\n");
         return -1;              /* may be linked in one FAT: don't free */
     }
@@ -810,14 +881,14 @@ static void tidy(struct dir_iter it, int n)
         if (d.name[0] == DELETED)
             continue;
         if (l.lba != lba) {
-            if ((lba && disk_write(lba, 1, sector_buf) < 0) ||
+            if ((lba && dir_write(lba, sector_buf) < 0) ||
                 ata_read(l.lba, 1, sector_buf) < 0)
                 goto fail;
             lba = l.lba;
         }
         sector_buf[l.off] = DELETED;
     }
-    if (!lba || disk_write(lba, 1, sector_buf) == 0)
+    if (!lba || dir_write(lba, sector_buf) == 0)
         return;
 fail:
     console_puts("disk error: some space was not freed\n");
@@ -1104,7 +1175,7 @@ int fat_mkdir(const char *path)
     dots[1].cluster_lo = dir.d.cluster_lo;
     memset(sector_buf, 0, SECTOR_SIZE);
     memcpy(sector_buf, dots, sizeof(dots));
-    if (disk_write(cluster_lba(c), 1, sector_buf) < 0)
+    if (data_write(cluster_lba(c), 1, sector_buf) < 0 || disk_sync() < 0)
         goto fail;
 
     nsaved = 0;
