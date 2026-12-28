@@ -259,12 +259,10 @@ def test_several_holes_in_the_input(image):
         v.expect("ticker done", 20)
         v.expect("[tick]")
         v.send("".join(lines[400:]))
-        size = 0
-        while size != len(v.out):           # until all of it has been dealt with
-            size = len(v.out)
-            time.sleep(1)
-        v.send("\r")                        # ends the line of the last one
-        v.wait_for(lambda: v.out.endswith(b"octo:/> \x1b[?2004h"))
+        v.expect("ticker done", 60)         # from here on nothing gets lost
+        v.send("\recho the end\r")          # the first ends a damaged line
+        v.expect("\nthe end\r\n", 60)
+        v.expect("octo:/> ")
         assert v.cmd("echo fine") == "fine\n"
         assert v.out.count(b"some input was lost: not run") >= 2
         ran = [line for line in v.tail(100000).splitlines()
@@ -340,9 +338,11 @@ class Terminal:
                 assert final in "hl"        # nothing to see
             elif final:
                 n = int(count or 1)
-                assert final in "AC", final
+                assert final in "ACK", final
                 self.row -= n if final == "A" else 0
                 self.col += n if final == "C" else 0
+                if final == "K":
+                    self.rows[self.row] = self.rows[self.row][:self.col]
             elif char == "\r":
                 self.col = 0
             elif char == "\n":
@@ -441,6 +441,129 @@ def test_editing_long_lines_on_any_screen(image):
             v.send(CTRL_C)
             v.expect("^C")
             v.expect("octo:/> ")
+
+
+def test_a_prompt_after_a_long_line_without_an_end(image):
+    """It begins a new row, or it would be in another column on a terminal
+    that is wider than the screen."""
+    with VM(image, setup=lambda v: (v.put("/N100.TXT", b"0123456789" * 10),
+                                    v.put("/N80.TXT", b"0123456789" * 8),
+                                    v.put("/N79.TXT", b"x" * 79))) as v:
+        for name in ("n100.txt", "n80.txt"):
+            v.mark = len(v.out)
+            v.send(f"cat {name}\r")
+            v.expect("789\r\nocto:/> ")
+            begin = v.out.rindex(b"octo:")
+            v.send("echo " + "b" * 70 + "\x7f" * 60 + "XY")
+            want = "octo:/> echo " + "b" * 10 + "XY"
+            for width in (80, 132):
+                def rows():
+                    t = Terminal(width)
+                    t.feed(v.out[begin:].decode("latin1"))
+                    return [r.rstrip() for r in t.rows if r.strip()]
+                v.wait_for(lambda: rows() == [want], 5)
+            v.wait_for(lambda: [r for r in v.screen() if r][-1] == want, 5)
+            v.send(CTRL_C)
+            v.expect("^C")
+            v.expect("octo:/> ")
+        v.send("cat n79.txt\r")
+        v.expect("x" * 79 + "o\r\ncto:/> ")       # this one didn't wrap
+
+
+def test_backspace_in_a_program(image):
+    """It gets back over the edge of the screen, on any terminal, and takes
+    away one character, even if that is a tab or more than one byte."""
+    with VM(image) as v:
+        def greet(typed, name, *shown):
+            v.mark = len(v.out)
+            v.send("greet\r")
+            v.expect("\n")
+            begin = v.mark
+            v.expect("name? ")
+            v.send(typed.encode())
+
+            def rows(width):
+                t = Terminal(width)
+                t.feed(v.out[begin:].decode("utf-8", "replace"))
+                return [r.rstrip() for r in t.rows if r.strip()]
+            for width in (80, 132):
+                v.wait_for(lambda: rows(width) == list(shown), 5)
+            v.wait_for(lambda: [r for r in v.screen() if r][-len(shown):] ==
+                       list(shown), 5)
+            v.send("\r")
+            answer = v.expect("! Greetings").encode("latin1").decode()
+            assert f"\nHello, {name}! " in answer, answer
+            v.expect("octo:/> ")
+
+        ask = "What is your name? "
+        x = "x" * 60
+        for more in (1, 2, 30):         # one is just at the edge
+            greet(x + "y" * more + "\x7f" * more + "END", x + "END",
+                  ask + x + "E", "ND")
+        greet(x + "y" + "\x7f" * 61 + "Ann", "Ann", ask + "Ann")
+        greet("12\t34\x7f\x7f\x7f5", "125", ask + "125")
+        greet("K\u00e4se\x7f\x7f\x7fuchen", "Kuchen", ask + "Kuchen")
+        greet("\u00fc" * 61 + "\x7f\x7f" + "\u00e9", "\u00fc" * 59 + "\u00e9",
+              ask + "\u00fc" * 59 + "\u00e9")
+
+
+def test_long_lines_for_a_program(image):
+    with VM(image) as v:
+        for n in (255, 256, 257, 700):
+            text = "".join(chr(97 + i % 26) for i in range(n))
+            v.mark = len(v.out)
+            v.send("sort > a.txt\r")
+            v.expect("\n")
+            v.send(text + "\rsecond\r\x04")
+            v.expect("octo:/> ")
+            assert v.cmd("cat a.txt") == text + "\nsecond\n", n
+        v.send("calc\r")
+        v.expect("> ")
+        v.send("+".join("1" * 150) + "\r")
+        v.expect("\n150\r\n")
+
+
+def test_text_in_utf_8_on_the_screen(image):
+    lines = ["\u00c4rger, \u00fc\u00df, \u00a1ol\u00e9!",
+             "\u20ac \u4e2d \U0001f419 |",             # nothing for these
+             "\u00f1" * 81]
+    raw = b"\xc4\xc4 \xb3 \x80 \xe2\x82| \xf0 \xff|\n"   # not UTF-8
+
+    with VM(image, setup=lambda v: v.put(
+            "/TEXT", "\n".join(lines + [""]).encode() + raw)) as v:
+        v.cmd("cat text")
+        rows = v.screen()
+        first = next(i for i, r in enumerate(rows) if r.startswith("\u00c4"))
+        assert rows[first:first + 4] == [lines[0], "? ? ? |", "\u00f1" * 80,
+                                         "\u00f1"]
+        assert rows[first + 4].startswith("\u2500\u2500 \u2502 \u00c7 ")
+        assert rows[first + 4].count("|") == 2
+
+
+def test_text_that_is_not_ascii(image):
+    """A line isn't run without the letters that can't be typed."""
+    with VM(image) as v:
+        assert v.cmd("write caf.txt precious") == "ok\n"
+        for name in ("caf\xc3\xa9.txt", "caf\xe9.txt", "caf\xb0.txt",
+                     "caf\xe2\x82\xac.txt"):
+            out = v.cmd("rm " + name)
+            assert out == "only ASCII can be typed here: not run\n", name
+            assert b"rm caf?.txt\x1b[?2004l\r\n" in v.out[-200:], name
+        assert v.cmd("cat caf.txt") == "precious\n"
+        # Whoever takes it away has seen it.
+        assert v.cmd("echo f\xc3\xbc\x7fine").endswith("fine\n")
+
+
+def test_quoted_names_that_begin_with_a_space(image):
+    with VM(image) as v:
+        v.cmd("mkdir ' a'")
+        v.cmd("mkdir a")
+        v.cmd("write ' a'/inside x")
+        assert "inside  2 bytes" in v.cmd("ls ' a'")
+        assert "inside  2 bytes" in v.cmd("ls -l ' a'")
+        assert "no such file" in v.cmd("ls '-l bin'")
+        assert v.cmd("> log write 'a b' 'c  d'") == "ok\n"
+        assert v.cmd("cat 'a b'") == "c  d\n"
 
 
 def test_escape_sequences_on_the_screen(image):

@@ -51,7 +51,9 @@ static int sys_open(uint32_t path, int mode)
             t->fds[fd] = file_open((const char *)path, mode);
             if (t->fds[fd])
                 return fd;
-            return fat_is_missing((const char *)path) ? E_MISSING : -1;
+            static char full[PATH_MAX];         /* not on the small stack */
+            return file_path((const char *)path, full) == 0 &&
+                   fat_is_missing(full) ? E_MISSING : -1;
         }
     }
     console_puts("too many open files\n");
@@ -63,7 +65,10 @@ static int sys_close(uint32_t fd)
     struct file *f = fd_get(fd);
     if (!f)
         return -1;
-    task_current()->fds[fd] = 0;
+    struct task *t = task_current();
+    t->fds[fd] = 0;
+    if (f == t->out)
+        t->out = 0;             /* another file may get its address */
     return file_close(f);
 }
 

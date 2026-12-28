@@ -8,6 +8,7 @@ import time
 
 from octo import FAT_OFFSET, VM
 
+
 def layout(v):
     """(offset of the first FAT, of the root directory, of cluster 2,
     bytes per cluster) in the partition, from its boot sector."""
@@ -143,6 +144,10 @@ def test_stopped_programs_leave_old_files_alone(image):
             v.expect("octo:/> ")
             assert v.cmd("cat keep.txt") == "precious\n"
             assert v.cmd("cat out.txt") == "output so far\n"
+        # The file can also have the number that input or output had.
+        for fd in "012":
+            assert "/keep.txt not saved" in v.cmd("test/half.elf f" + fd), fd
+            assert v.cmd("cat keep.txt") == "precious\n", fd
         check(v)
 
 
@@ -688,3 +693,144 @@ def test_broken_off_mv_of_a_directory(image):
     broken_off_mv(image, setup, "The other directory",
                   "D/The other directory", b"F2", file="/F2", target="D",
                   also=TWO_NAMES + "|" + WRONG_PARENT)
+
+
+def test_errors_and_then_a_power_cut(image):
+    """No flush works from the nth on, while the drive still takes data,
+    and then the power goes. It may have written any of what it was told
+    since the last good flush; the file must be in one of its places."""
+    drive = LOGGED.replace("file.file.driver=file,file.file.filename={}",
+                           "file.file.driver=blkdebug,file.file.config="
+                           "{dir}/rules,file.file.image.filename={}")
+    old, new = b"old\n", b"new\n"
+
+    for command, places in (("write keep.txt new", ["/KEEP.TXT"]),
+                            ("mv keep.txt d", ["/KEEP.TXT", "/D/KEEP.TXT"])):
+        for n in (1, 2, 3):
+            def setup(v):
+                v.mtools("mmd", "::/D")
+                v.put("/KEEP.TXT", old)
+                shutil.copyfile(v.img, v.dir + "/before")
+                with open(v.dir + "/log", "w") as f:
+                    f.truncate(1 << 24)
+                with open(v.dir + "/rules", "w") as f:
+                    for i in range(1, n):
+                        f.write(f'[set-state]\nevent = "flush_to_disk"\n'
+                                f'state = "{i}"\nnew_state = "{i + 1}"\n')
+                    f.write(f'[inject-error]\nevent = "flush_to_disk"\n'
+                            f'iotype = "flush"\nstate = "{n}"\nerrno = "5"\n')
+
+            with VM(image, setup=setup, drive=drive) as v:
+                v.cmd(command)
+                v.poweroff()
+                steps = writes_between_flushes(v.dir + "/log")
+                with open(v.dir + "/before", "rb") as f:
+                    disk = bytearray(f.read())
+                for offset, sector in sum(steps[:n - 1], []):
+                    disk[offset:offset + 512] = sector
+                loose = sum(steps[n - 1:], [])
+                for bits in range(2 ** len(loose)):
+                    state = disk[:]
+                    for i, (offset, sector) in enumerate(loose):
+                        if bits >> i & 1:
+                            state[offset:offset + 512] = sector
+                    with open(v.img, "wb") as f:
+                        f.write(state)
+                    found = [v.disk_file(p) for p in places]
+                    assert old in found or new in found, (command, n, bits)
+                    only_harmless(v, TWO_NAMES, (command, n, bits))
+
+
+def test_a_directory_that_could_not_grow(image):
+    """The drive fails to write the link to its new cluster, says so once,
+    and forgets it, as drives do."""
+    def setup(v):
+        directory(v, "D", 62)
+        v.put("/NEW.TXT", b"text\n")
+        with open(v.dir + "/rules", "w") as f:
+            f.write('[set-state]\nevent = "flush_to_disk"\n'
+                    'state = "1"\nnew_state = "2"\n'
+                    '[inject-error]\nevent = "flush_to_disk"\n'
+                    'iotype = "flush"\nonce = "on"\nstate = "2"\n'
+                    'errno = "5"\n')
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        fat = FAT_OFFSET + layout(v)[0]
+
+        def sector():
+            with open(v.img, "rb") as f:
+                f.seek(fat)
+                return f.read(512)
+
+        before = sector()
+        assert v.cmd("mv new.txt d") == "write error\n"
+        linked = sector()
+        with open(v.dir + "/sector", "wb") as f:
+            for i in range(0, 512, 2):      # all but the link
+                end = before[i:i + 2] == b"\xff\xff"
+                f.write(b"\xff\xff" if end else linked[i:i + 2])
+        v.monitor(f'qemu-io ide0-hd0 "write -s {v.dir}/sector {fat} 512"')
+        assert v.cmd("mv new.txt d") == ""
+        v.poweroff()
+        assert v.disk_file("/D/NEW.TXT") == b"text\n"
+
+
+def test_a_drive_stuck_in_a_command(image):
+    """It offers data that nobody takes. That may cost one command, but the
+    next one has to work."""
+    with VM(image) as v:
+        for port, value in ((0x1F6, 0xE0), (0x1F2, 1), (0x1F3, 0),
+                            (0x1F4, 0), (0x1F5, 0), (0x1F7, 0x20)):
+            v.monitor(f"o /b {port:#x} {value:#x}")
+        v.cmd("cat hello.txt", 30)
+        assert v.cmd("cat hello.txt", 30).startswith("Hello")
+
+
+def test_mv_to_another_case_that_failed_says_so(image):
+    """The old long name is in the sector before, and goes last."""
+    def setup(v):
+        directory(v, "D", 13)
+        v.put("/D/File.Txt", b"x")
+        with open(v.dir + "/rules", "w") as f:
+            f.write('[set-state]\nevent = "write_aio"\n'
+                    'state = "1"\nnew_state = "2"\n'
+                    '[inject-error]\nevent = "write_aio"\nonce = "on"\n'
+                    'state = "2"\nerrno = "5"\n')
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        said = v.cmd("mv d/File.Txt d/file.txt")
+        assert "moved" in said or "file.txt" in v.cmd("ls d"), said
+
+
+# ---- free space in pieces ---------------------------------------------------
+
+def test_files_in_pieces(image):
+    """New files go into the holes that removed ones have left."""
+    with VM(image) as v:
+        for i in range(60):
+            assert v.cmd(f"write f{i}.txt small file {i}") == "ok\n"
+        for i in range(0, 60, 2):
+            assert v.cmd(f"rm f{i}.txt") == ""
+        v.poweroff()
+        v.start()               # looks for free clusters from the start again
+        text = v.cmd("cat lorem.txt")
+        assert v.cmd("cp lorem.txt pieces.txt") == "38392 bytes copied\n"
+        assert v.cmd("cat pieces.txt") == text
+        v.cmd("cat hello.txt >> pieces.txt")
+        check(v)
+        assert v.mtools("mshowfat", "::pieces.txt").count(b"<") > 10
+        assert v.disk_file("/pieces.txt") == \
+            v.disk_file("/lorem.txt") + v.disk_file("/hello.txt")
+        for i in range(1, 60, 2):
+            assert v.disk_file(f"/f{i}.txt") == b"small file %d\n" % i
+
+
+def test_a_directory_that_is_not_there(image):
+    """A name that ends in / is no name for a file."""
+    with VM(image) as v:
+        for line in ("write docs/ x", "echo x > docs/", "echo x >> docs/",
+                     "cp hello.txt docs/"):
+            assert "there is no such directory" in v.cmd(line), line
+        assert "docs" not in v.cmd("ls")
+        assert "is a directory" in v.cmd("write bin/ x")
+        assert v.cmd("cat hello.txt/").startswith("Hello")

@@ -5,6 +5,7 @@
 #include "gdt.h"
 #include "elf.h"
 #include "file.h"
+#include "fat.h"
 #include "string.h"
 #include "console.h"
 #include "io.h"
@@ -119,8 +120,9 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
     t->pid = next_pid++;
     t->job = job ? job : t->pid;
     t->fds[0] = file_ref(in);
-    t->fds[1] = file_ref(out);
+    t->fds[1] = t->out = file_ref(out);
     t->fds[2] = file_ref(file_console());
+    memcpy(t->cwd, fat_cwd(), strlen(fat_cwd()) + 1);
     int n = 0;
     while (name[n] && n < 15) {
         t->name[n] = name[n];
@@ -247,9 +249,9 @@ void task_exit(int code)
         t->fds[i] = 0;
         if (!f)
             continue;
-        /* What a stopped program was writing is incomplete. Its standard
-         * output is still worth having, though. */
-        if (t->killed && i > 2)
+        /* What a stopped program was writing is incomplete. The output
+         * that the shell gave it is still worth having, though. */
+        if (t->killed && f != t->out)
             file_discard(f, "program stopped");
         file_close(f);
     }

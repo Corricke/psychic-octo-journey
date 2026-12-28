@@ -1,5 +1,11 @@
 """Programs must not be able to crash the kernel or damage the disk."""
 
+import fcntl
+import socket
+import struct
+import termios
+import time
+
 from octo import VM
 
 
@@ -59,3 +65,34 @@ def test_user_heap(image):
         before = v.cmd("ps").split("free frames")[1]
         assert v.cmd("test/memory.elf") == "memory: ok\n"
         assert v.cmd("ps").split("free frames")[1] == before
+
+
+def test_input_is_taken_while_a_crash_is_reported(image):
+    """The kernel has to read while the serial port is busy sending: a real
+    one has room for 16 bytes, and what comes after them is lost."""
+    here, there = socket.socketpair(socket.AF_UNIX)
+    there.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1)    # soon full
+    fd = there.fileno()
+    with here, there, VM(image, args=["-chardev", f"socket,id=s,fd={fd}"],
+                         fds=(fd,), serial="chardev:s", wait=False) as v:
+        there.close()
+        here.settimeout(30)
+
+        def read_to(end):
+            out = b""
+            while not out.endswith(end):
+                out += here.recv(1)
+            return out
+
+        read_to(b"octo:/> ")
+        here.sendall(b"test/crash.elf n\r")
+        read_to(b"\npage fault ")            # and now nobody reads on
+        time.sleep(0.5)
+        for _ in range(40):
+            here.sendall(b"x")
+        time.sleep(1)
+        waiting, = struct.unpack(
+            "i", fcntl.ioctl(here, termios.TIOCOUTQ, b"\0" * 4))
+        assert not waiting, "the kernel doesn't read its input"
+        assert b"-- killed\r\n" in read_to(b"x" * 40)
+        assert v.alive()

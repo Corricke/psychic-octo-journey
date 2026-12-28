@@ -56,15 +56,20 @@ def main():
     with ThreadPoolExecutor(int(os.environ.get("TEST_JOBS") or
                                 os.cpu_count() or 2)) as pool:
         jobs = {pool.submit(run, fn): name for name, fn in tests}
-        for job in as_completed(jobs):
-            error, took = job.result()
-            print(f"{'FAIL' if error else 'ok  '} {jobs[job]} ({took:.1f}s)",
-                  flush=True)
-            if error:
-                failed += 1
-                print("    " + error.replace("\n", "\n    ").rstrip())
-                if "GITHUB_ACTIONS" in os.environ:
-                    annotate(jobs[job], error)
+        try:
+            for job in as_completed(jobs):
+                error, took = job.result()
+                print(f"{'FAIL' if error else 'ok  '} {jobs[job]} "
+                      f"({took:.1f}s)", flush=True)
+                if error:
+                    failed += 1
+                    print("    " + error.replace("\n", "\n    ").rstrip())
+                    if "GITHUB_ACTIONS" in os.environ:
+                        annotate(jobs[job], error)
+        except KeyboardInterrupt:       # the QEMUs have been told as well
+            print("stopping", flush=True)
+            pool.shutdown(cancel_futures=True)
+            sys.exit(130)
     print(f"{len(tests) - failed}/{len(tests)} passed "
           f"in {time.time() - start:.1f}s")
     sys.exit(1 if failed else 0)

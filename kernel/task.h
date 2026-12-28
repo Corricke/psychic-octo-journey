@@ -54,6 +54,8 @@ struct task {
     int raw;                    /* reads the console key by key */
     volatile enum task_kill killed;     /* set: exits, not back to ring 3 */
     struct file *fds[TASK_FDS]; /* 0 stdin, 1 stdout, 2 console */
+    struct file *out;           /* the output it was started with, while open */
+    char cwd[256];              /* the shell's when it was started */
     char name[16];
     char args[TASK_ARGS];
     /* Floating-point registers, while another task runs. */

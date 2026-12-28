@@ -10,6 +10,7 @@
 #define KEY_QUIT   CTRL('\\')
 
 #define GAP        0x100        /* in inbuf: input was lost before this key */
+#define PAUSE      0x200        /* and this one took its time to come */
 
 static volatile uint16_t inbuf[INBUF_SIZE];
 static volatile uint32_t in_head, in_tail;      /* running totals */
@@ -17,6 +18,7 @@ static volatile uint32_t full_since;    /* when inbuf last became full */
 
 static volatile int lost;       /* input was lost since the last key in inbuf */
 static int gap;                 /* a key with GAP has been taken */
+static uint32_t last_input;     /* when the last key came */
 
 static volatile int fg_job;
 
@@ -88,7 +90,10 @@ void console_input(char c)
         lost = 1;
         return;
     }
-    inbuf[in_head % INBUF_SIZE] = (uint16_t)((uint8_t)c | (lost ? GAP : 0));
+    int pause = timer_ticks() - last_input > PASTE_TICKS;
+    last_input = timer_ticks();
+    inbuf[in_head % INBUF_SIZE] = (uint16_t)((uint8_t)c | (lost ? GAP : 0) |
+                                             (pause ? PAUSE : 0));
     lost = 0;
     in_head++;
     if (in_head - in_tail == INBUF_SIZE)
@@ -129,8 +134,19 @@ static void line_reset(void)
     line_esc = TEXT;
 }
 
+/* How many bytes at the end of the line are one character, in UTF-8. */
+static uint32_t last_char(void)
+{
+    uint32_t n = 1;
+    while (n < 4 && n < line_len && (line[line_len - n] & 0xC0) == 0x80)
+        n++;
+    return (uint8_t)line[line_len - n] >= 0xC0 ? n : 1;
+}
+
 /* Add a key to the line, with echo. Cursor keys and the like are skipped:
- * there is no moving around in this line. */
+ * there is no moving around in this line. It goes on in the next row after
+ * VGA_COLS columns on any screen, as in the shell: terminals disagree about
+ * what a full row does, and backspace doesn't get back over the edge. */
 static void line_key(int c)
 {
     if (c == 27) {
@@ -153,17 +169,22 @@ static void line_key(int c)
     if (c == '\r' || c == '\n') {
         line[line_len++] = '\n';        /* always fits: see below */
         line_done = 1;
-        console_putc('\n');
+        if (line_len == 1 || vga_column())      /* not after a full row */
+            console_putc('\n');
     } else if (c == CTRL('d')) {
         line_done = 1;          /* hand over what there is, maybe nothing */
     } else if (c == '\b' || c == 0x7F) {
         if (line_len) {
-            line_len--;
-            console_puts("\b \b");
+            line_len -= last_char();
+            console_puts(vga_column() ? "\b \b" : "\x1b[A\x1b[79C\x1b[K");
         }
-    } else if ((c >= ' ' || c == '\t') && line_len < sizeof(line) - 1) {
+    } else if (c >= ' ' || c == '\t') {
         line[line_len++] = (char)c;
-        console_putc((char)c);
+        console_putc(c == '\t' ? ' ' : (char)c);  /* one column to erase */
+        if (vga_column() == VGA_COLS && !vga_partial())
+            console_putc('\n');
+        if (line_len == sizeof(line))
+            line_done = 1;      /* the rest of it comes as the next piece */
     }
 }
 
@@ -208,6 +229,11 @@ int console_gap(void)
     int was = gap;
     gap = 0;
     return was;
+}
+
+int console_pause(void)
+{
+    return in_head != in_tail && inbuf[in_tail % INBUF_SIZE] & PAUSE;
 }
 
 int console_waiting(uint32_t ticks)

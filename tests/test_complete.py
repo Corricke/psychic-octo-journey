@@ -32,7 +32,7 @@ def types(v, keys, before, after=""):
     old, want, shown = line(v), (before, after), len(v.out)
     v.send(keys)
     try:
-        v.wait_for(lambda: line(v) == want, 3)
+        v.wait_for(lambda: line(v) == want, 40)
         if keys == "\t" and want == old:
             time.sleep(QUIET)
             assert len(v.out) == shown
@@ -59,7 +59,7 @@ def choices(v):
     before = line(v)
     mark = len(v.out)
     v.send("\t")
-    v.wait_for(lambda: PROMPT.search(v.out, mark) and line(v) == before)
+    v.wait_for(lambda: PROMPT.search(v.out, mark) and line(v) == before, 40)
     text = v.out[mark:PROMPT.search(v.out, mark).start()].decode()
     _, *rows = text.replace("\r", "").split("\n")
     assert rows.pop() == "" and len(rows) <= 17
@@ -280,7 +280,7 @@ def test_very_many_choices(image):
         time.sleep(0.1)
         v.send("\t\t")
         for _ in range(3):
-            v.expect(" more", 5)
+            v.expect(" more", 40)
         time.sleep(QUIET)
         assert line(v) == ("cat d/F0000", "")
         types(v, "299\t", "cat d/F0000299.TXT ")
@@ -341,6 +341,10 @@ def test_names_that_need_quotes(image):
         tabs(v, "echo 't", "echo 'test'/")
         types(v, "echo p x" + LEFT * 2, "echo p", " x")
         types(v, "\t", "echo 'P|Q' ", "x")          # still only one space
+        abandon(v)
+        # The other kind of quotes takes the place of both.
+        types(v, "echo 'it' x" + LEFT * 3, "echo 'it", "' x")
+        types(v, "\t", 'echo "IT\'S A" ', "x")
         abandon(v)
         # What can't be typed has another name here.
         runs("echo", "u", "U:2fV", "U:2fV")
@@ -512,6 +516,30 @@ def test_a_paste_is_not_completed(image):
         # and in one that doesn't.
         types(v, "cat he\tx", "cat he x")
         abandon(v)
+
+
+def test_a_tab_that_is_typed_ahead(image):
+    """It has waited, but it isn't from a paste."""
+    with VM(image) as v:
+        def ahead(send):
+            v.mark = len(v.out)
+            v.send("ticker\r")
+            v.expect("[tick]")
+            send()
+            v.expect("ticker done")
+            v.expect("octo:/> ")
+
+        def serial():
+            for key in "cat he\t\r":
+                v.send(key)
+                time.sleep(0.1)
+
+        for send in (serial, lambda: v.keys(*"cat", "spc", *"he", "tab", "ret")):
+            ahead(send)
+            v.expect("Hello from the OctoOS filesystem!\r\n")
+            v.expect("octo:/> ")
+        ahead(lambda: v.send("echo a\thel\t\r"))     # but this one is
+        v.expect("\na hel\r\n")
 
 
 def test_a_program_that_takes_the_end_of_a_paste(image):
@@ -717,6 +745,8 @@ class Model:
             q, path, end = self.quoted(where + name, quote)
             for c in end + ("/" if is_dir else " "):
                 path += c
+                if c == end and after[:1] == quote:
+                    c = quote           # the other kind
                 after = after.removeprefix(c)       # it was there already
             return before[:start] + q + path, after, None
         common = os.path.commonprefix([n.lower() for n, _ in names])

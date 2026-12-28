@@ -218,11 +218,12 @@ static int disk_sync(void)
     return fat_store() < 0 ? -1 : ata_flush();
 }
 
-/* After an error: forget changes to the FAT that can't be written. */
+/* After an error: forget changes to the FAT that can't be written. What was
+ * written may be gone too, if it was the drive that couldn't, so read it
+ * again. */
 static void fat_forget(void)
 {
-    if (fat_buf_changed)
-        fat_buf_sector = NO_SECTOR;
+    fat_buf_sector = NO_SECTOR;
     fat_buf_changed = 0;
 }
 
@@ -753,9 +754,11 @@ static int undo(void)
         const uint8_t *data = saved[nsaved - 1].data;
         if (dir_write(lba, data) == 0)
             continue;
-        /* The write that failed may not have changed anything. */
+        /* The write that failed may not have changed anything. But what is
+         * read here can come from the drive's memory: it counts only once
+         * the drive has written it. */
         if (ata_read(lba, 1, sector_buf) < 0 ||
-            memcmp(sector_buf, data, SECTOR_SIZE) != 0)
+            memcmp(sector_buf, data, SECTOR_SIZE) != 0 || ata_flush() < 0)
             return -1;
     }
     return 0;
@@ -870,7 +873,7 @@ static int delete_entry(const struct found *f)
 }
 
 /* Delete n entries that no file needs any more. */
-static void tidy(struct dir_iter it, int n)
+static int tidy(struct dir_iter it, int n)
 {
     struct dirent d;
     struct loc l;
@@ -889,9 +892,10 @@ static void tidy(struct dir_iter it, int n)
         sector_buf[l.off] = DELETED;
     }
     if (!lba || dir_write(lba, sector_buf) == 0)
-        return;
+        return 0;
 fail:
     console_puts("disk error: some space was not freed\n");
+    return -1;
 }
 
 /*
@@ -1027,6 +1031,10 @@ static int find_writable(const char *path, struct found *dir,
     if (exists > 0 && (f->d.attr & (ATTR_DIR | ATTR_RDONLY))) {
         kprintf("%s is %s\n", path,
                 f->d.attr & ATTR_DIR ? "a directory" : "read-only");
+        return -1;
+    }
+    if (exists >= 0 && path[strlen(path) - 1] == '/') {
+        kprintf("%s: there is no such directory\n", path);
         return -1;
     }
     return exists;
@@ -1421,7 +1429,14 @@ int fat_rename(const char *from, const char *to)
     }
     if (exists && dst.d.cluster_lo != d.cluster_lo)
         chain_free(dst.d.cluster_lo);
-    tidy(src.first, left);
+    /* The long name still counts if none of it is gone, which can be if all
+     * of it is in the sector before, and the short one is the same. */
+    if (tidy(src.first, left) < 0 && left == src.parts && !src.at.off &&
+        memcmp(d.name, src.d.name, sizeof(d.name)) == 0) {
+        kprintf("disk error: %s may be half moved, "
+                "look with ls and repeat it\n", from);
+        return -1;
+    }
     return 0;
 }
 

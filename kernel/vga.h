@@ -11,6 +11,9 @@ void vga_clear(void);
 void vga_putc(char c);
 void vga_tick(void);            /* from the timer interrupt */
 int vga_column(void);           /* of the cursor; VGA_COLS after a full line */
+int vga_wrapped(void);          /* did its text begin in a row further up? A
+                                 * wider terminal is in another column then */
+int vga_partial(void);          /* is a UTF-8 character still incomplete? */
 void vga_set_color(uint8_t fg, uint8_t bg);
 
 #endif

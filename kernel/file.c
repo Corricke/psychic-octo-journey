@@ -7,7 +7,6 @@
 #include "io.h"
 
 #define FILE_MAX   (1024u * 1024)       /* largest file a program can write */
-#define PATH_MAX   512                  /* cwd + '/' + a whole command line */
 #define PIPE_SIZE  4096u
 
 enum file_type { F_CONSOLE, F_READ, F_WRITE, F_PIPE_RD, F_PIPE_WR };
@@ -54,11 +53,12 @@ static struct file *file_new(enum file_type type)
     return f;
 }
 
-/* Resolve against the cwd at open time so a later close writes to the
- * right place even if the shell has cd'd elsewhere meanwhile. */
-static int abs_path(const char *path, char *out)
+/* A program stays in the directory it was started in, while the shell may
+ * go elsewhere. */
+int file_path(const char *path, char *out)
 {
-    const char *cwd = path[0] == '/' ? "" : fat_cwd();
+    struct task *t = task_current();
+    const char *cwd = path[0] == '/' ? "" : t->pgdir ? t->cwd : fat_cwd();
     uint32_t n = strlen(cwd), len = strlen(path);
     if (n + 1 + len + 1 > PATH_MAX)
         return -1;
@@ -77,7 +77,7 @@ struct file *file_open(const char *path, int mode)
     struct file *f = file_new(mode == O_RDONLY ? F_READ : F_WRITE);
     if (!f)
         return 0;
-    if (abs_path(path, f->path) < 0) {
+    if (file_path(path, f->path) < 0) {
         console_puts("path too long\n");
         goto fail;
     }

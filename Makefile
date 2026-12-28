@@ -17,7 +17,9 @@ LD      := ld
 NASM    := nasm
 QEMU    := qemu-system-i386
 
-CFLAGS  := -m32 -ffreestanding -fno-pie -fno-stack-protector -fno-builtin \
+# For a Pentium and everything after it; compilers tend to assume more.
+CFLAGS  := -m32 -march=i586 -mtune=generic -ffreestanding -fno-pie \
+           -fno-stack-protector -fno-builtin \
            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
            --param min-pagesize=0 -fno-asynchronous-unwind-tables \
            -Wall -Wextra -O2 -g -MMD
@@ -92,7 +94,7 @@ $(BUILD)/fat.img: README.md $(USER_BINS) Makefile | $(BUILD)
 	mv $@.tmp $@
 
 # User programs: static ELF executables linked at USER_BASE.
-$(BUILD)/user/%.o: user/%.c | $(BUILD)
+$(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 	@mkdir -p $(BUILD)/user
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
@@ -102,7 +104,7 @@ LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
 $(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
 
-$(BUILD)/test/%.o: tests/user/%.c | $(BUILD)
+$(BUILD)/test/%.o: tests/user/%.c Makefile | $(BUILD)
 	@mkdir -p $(BUILD)/test
 	$(CC) $(USER_CFLAGS) -Iuser -c $< -o $@
 
@@ -115,24 +117,37 @@ $(BUILD)/boot.bin: boot/boot.asm Makefile | $(BUILD)
 $(BUILD)/kernel.bin: $(OBJS) kernel/linker.ld
 	$(LD) $(LDFLAGS) $(OBJS) -o $@
 
-$(BUILD)/%.o: kernel/%.c | $(BUILD)
+$(BUILD)/%.o: kernel/%.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/%.o: kernel/%.asm | $(BUILD)
+$(BUILD)/%.o: kernel/%.asm Makefile | $(BUILD)
 	$(NASM) -f elf32 $< -o $@
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
+# An OctoOS that is running from disk.img would not notice the changes and
+# ruin the filesystem. QEMU doesn't start (and with -S it doesn't run
+# anything) if another QEMU has the disk.
+IN_USE = echo quit | $(QEMU) -S -display none -monitor stdio \
+	     -drive format=raw,file=disk.img 2>&1 | grep -q '" lock'
+
+# mtools takes a FAT that uses the last cluster for damaged: SKIP_CHECK.
 disk: os.img
 	@if [ -e disk.img ]; then \
+	    if $(IN_USE); then \
+	        echo "disk.img is in use: shut down that OctoOS first." ; \
+	        exit 1 ; \
+	    fi ; \
+	    export MTOOLS_SKIP_CHECK=1 ; \
 	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
 	        status=none && \
 	    { mmd -D s -i disk.img@@1M ::bin 2>/dev/null || true; } && \
 	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::bin/ || \
-	      echo "Not all programs in /bin of disk.img could be updated." \
-	           "If it is full, remove something in OctoOS, shut down" \
-	           "and use 'make run' again." ; } ; \
+	      echo "Not all programs in /bin of disk.img could be updated," \
+	           "and one may be missing now. If the disk is full, remove" \
+	           "something in OctoOS, shut down and use 'make run'" \
+	           "again." ; } ; \
 	else \
 	    cp os.img disk.img ; \
 	fi

@@ -42,6 +42,22 @@ def test_background_program_interleaves(image):
         assert "exited (0)" in v.cmd("echo x") + v.cmd("echo y")
 
 
+def test_background_program_stays_in_its_directory(image):
+    """It opens the files that were meant when it was started, wherever the
+    shell has gone since."""
+    with VM(image) as v:
+        v.cmd("mkdir docs")
+        v.cmd("write docs/hello.txt other")
+        v.cmd("write docs/copy.txt mine")
+        v.mark = len(v.out)
+        v.send("cp hello.txt copy.txt &\rcd docs\r")
+        v.expect("34 bytes copied")
+        assert v.cmd("cat /docs/copy.txt").startswith("mine\n")
+        assert v.cmd("cat /copy.txt") == "Hello from the OctoOS filesystem!\n"
+        assert v.cmd("cp hello.txt copy.txt") == "6 bytes copied\n"
+        assert v.cmd("cat copy.txt") == "other\n"
+
+
 def test_nothing_leaks(image):
     def usage(v):
         return v.cmd("ps").split("free frames")[1], v.cmd("heap")

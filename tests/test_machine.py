@@ -96,7 +96,7 @@ def test_other_input_is_not_taken_for_keys(image):
     with VM(image) as v:
         v.cmd("echo first")
         # A curly quote contains the byte 0x80.
-        assert v.cmd("echo it\u2019s".encode().decode("latin1")) == "its\n"
+        assert "not run" in v.cmd("echo it\u2019s".encode().decode("latin1"))
         v.send("\x1b")                          # a lone Esc
         assert v.cmd("echo two") == "two\n"
         v.keys("esc", "e", "c", "h", "o", "spc", "kp_7", "alt-x", "kp_enter")

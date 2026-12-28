@@ -28,7 +28,7 @@ class Timeout(AssertionError):
 
 class VM:
     def __init__(self, image, args=(), setup=None, wait=True,
-                 drive="-drive format=raw,file={}", serial="stdio"):
+                 drive="-drive format=raw,file={}", serial="stdio", fds=()):
         """setup(vm) runs before the first boot, to prepare the disk.
         wait=False returns without waiting for a prompt on the serial port."""
         self.dir = tempfile.mkdtemp(prefix="octo-")
@@ -36,10 +36,15 @@ class VM:
         shutil.copyfile(image, self.img)
         self.args = [*drive.format(self.img, dir=self.dir).split(), "-serial", serial,
                      "-display", "none", "-no-reboot", *QEMU_ARGS, *args]
-        self.proc = None
-        if setup:
-            setup(self)
-        self.start(wait)
+        self.proc = self.mon = None
+        self.fds = fds          # more files for QEMU, such as sockets
+        try:
+            if setup:
+                setup(self)
+            self.start(wait)
+        except BaseException:
+            self.close()
+            raise
 
     # ---- lifecycle ---------------------------------------------------
 
@@ -53,7 +58,7 @@ class VM:
         self.proc = subprocess.Popen(
             [QEMU, "-monitor", f"unix:{mon},server,nowait", *self.args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT)
+            stderr=subprocess.STDOUT, pass_fds=self.fds)
         threading.Thread(target=self._pump, args=(self.proc, self.out),
                          daemon=True).start()
         self.mon_path = mon

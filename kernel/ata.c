@@ -38,6 +38,17 @@ static void ata_settle(void)
         inb(ATA_CTRL);
 }
 
+/* Give up on a command, so that the next one finds the drive idle. */
+static int ata_reset(void)
+{
+    outb(ATA_CTRL, CTRL_NIEN | CTRL_SRST);
+    for (int i = 0; i < 15; i++)        /* it takes 5 us to notice */
+        ata_settle();
+    outb(ATA_CTRL, CTRL_NIEN);
+    ata_settle();
+    return -1;
+}
+
 /*
  * Wait until the drive is idle and, if want is ST_DRQ, ready to transfer
  * data. By the clock, because a disk that has to spin up or a busy host
@@ -51,24 +62,22 @@ static int ata_wait(uint8_t want)
         uint8_t st = inb(ATA_STATUS);
         if (st & ST_BSY)
             continue;
-        if (st & (ST_ERR | ST_DF))
-            return -1;
+        if (st & (ST_ERR | ST_DF))      /* some want to go on nevertheless */
+            return st & ST_DRQ ? ata_reset() : -1;
         if ((st & want) == want)
             return 0;
     }
-    outb(ATA_CTRL, CTRL_NIEN | CTRL_SRST);
-    ata_settle();
-    outb(ATA_CTRL, CTRL_NIEN);
-    return -1;
+    return ata_reset();
 }
 
-/* Wait for the previous command to be over, whatever became of it. */
+/* Wait for the previous command to be over, whatever became of it. If it
+ * never is, that costs this one command, but not the next. */
 static int ata_select(uint8_t drive)
 {
     uint32_t start = timer_ticks();
     while (inb(ATA_STATUS) & (ST_BSY | ST_DRQ))
         if (timer_ticks() - start >= TIMEOUT)
-            return -1;
+            return ata_reset();
     outb(ATA_DRIVE, drive);
     ata_settle();
     return 0;

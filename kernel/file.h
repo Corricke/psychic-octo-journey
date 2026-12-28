@@ -17,7 +17,12 @@
 #define O_WRONLY 1              /* create or truncate */
 #define O_APPEND 2              /* create or add to the end */
 
+#define PATH_MAX   512          /* cwd + '/' + a whole command line */
+
 struct file;
+
+/* Make a path absolute, in out[PATH_MAX]. -1 if it is too long. */
+int file_path(const char *path, char *out);
 
 struct file *file_console(void);
 struct file *file_open(const char *path, int mode);     /* 0 on failure */

@@ -58,14 +58,16 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   100 Hz for timekeeping, and input is fully interrupt-driven — the CPU
   `hlt`s when idle.
 - **Console**: output is mirrored to VGA text mode (`0xB8000`) and the COM1
-  UART at 115200 8N1, and both understand the common ANSI escapes. Input
+  UART at 115200 8N1, and both understand the common ANSI escapes. Text is
+  in UTF-8; the screen has the letters of Western Europe. Input
   from the PS/2 keyboard and serial RX feeds one shared ring buffer, with
   special keys as the escape sequences a terminal sends, so the machine is
   equally usable from a monitor+keyboard or a serial terminal. Programs
   read whole lines, or single keys in raw mode. Up to 4 KiB of input can
   wait to be read, and serial input beyond that waits in the UART. Only
   when a program hasn't read for a second is more dropped, to look for a
-  Ctrl-C in it. The shell doesn't run a line that lost a part this way.
+  Ctrl-C in it. The shell doesn't run a line that lost a part this way, nor
+  one with characters outside ASCII, which it can't take.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
   half the region). Processes get the rest, up to 64 MiB.
@@ -108,7 +110,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   input, 1 output, 2 the console. Behind one is the console, a file or a
   pipe. Files are read into memory when opened, and written to disk when
   closed (up to 1 MiB). A program that is stopped or crashes doesn't save
-  the files it was still writing, but its redirected output is kept.
+  the files it was still writing, but its redirected output is kept. It
+  works in the directory where it was started, even if the shell has left
+  that in the meantime.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, and
   conmode for raw console input. User wrappers live in `user/syscall.h`.
@@ -141,8 +145,8 @@ line or a path can have up to 255 characters.
 | Tab | complete the name of a command, file or directory; if there are several, press it again to see them |
 
 Tab adds quotes to a name that needs them. A tab in pasted text counts as a
-space. (If the terminal doesn't mark what is pasted, one at the very end is
-still taken for the key.)
+space. (If the terminal doesn't mark what is pasted, that is any tab with
+more input right behind it; one at the very end is still taken for the key.)
 
 | command | description |
 |---|---|
@@ -193,11 +197,11 @@ press Ctrl-] and then x.
 
 Both boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it.
-Delete it to start afresh.
+Delete it to start afresh. Only one OctoOS at a time can run from it.
 
 On real hardware: write `os.img` to a disk (`dd if=os.img of=/dev/sdX`) and
-boot it on a machine with legacy BIOS / CSM boot enabled. It needs a BIOS
-(not pure UEFI), INT 13h extensions (any machine from this millennium), and
+boot it on a machine with legacy BIOS / CSM boot enabled. It needs a Pentium
+or anything after it, a BIOS (not pure UEFI), INT 13h extensions (any machine from this millennium), and
 a VGA-compatible text mode or a serial port. The filesystem and programs
 are only there if the disk is the primary master on an IDE controller, or a
 SATA disk in IDE compatibility mode; from a USB stick you get the shell and

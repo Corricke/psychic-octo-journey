@@ -7,6 +7,7 @@ static uint16_t cells[VGA_COLS * VGA_ROWS];     /* the same: reading vmem is
                                  * slow, very slow in a virtual machine */
 static int cur_row, cur_col;    /* cur_col is VGA_COLS after a full line; the
                                  * wrap waits for the next character */
+static int wrapped;             /* the text began in a row further up */
 static uint8_t base_attr = 0x07;        /* light grey on black */
 static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
 
@@ -14,6 +15,20 @@ static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
 #define MAX_PARAMS 8
 static enum { TEXT, GOT_ESC, IN_CSI } state;
 static int param[MAX_PARAMS + 1], nparam, private;     /* + 1: overflow */
+
+/* UTF-8 character being received: how many bytes are still to come. Its
+ * first one is on the screen already, as itself, in case none do. */
+static int utf8_left;
+static uint32_t utf8_code;
+
+/* What the font has for U+00A0 to U+00FF, or what comes closest. */
+static const char latin1[] =
+    "\377\255\233\234?\235|\025\"c\246\256\252-r-"
+    "\370\361\3753'\346\024\372,1\247\257\254\253?\250"
+    "AAAA\216\217\222\200E\220EEIIII"
+    "D\245OOOO\231xOUUU\232Y?\341"
+    "\205\240\203a\204\206\221\207\212\202\210\211\215\241\214\213"
+    "?\244\225\242\223o\224\366o\227\243\226\201y?\230";
 
 static void set_cell(int i, uint16_t v)
 {
@@ -48,6 +63,7 @@ void vga_clear(void)
         vmem[i] = cells[i] = blank;
     cur_row = 0;
     cur_col = 0;
+    wrapped = 0;
 }
 
 static void scroll(void)
@@ -105,6 +121,7 @@ static void control(char final)
     case 'C': cur_col = clamp(cur_col + n, VGA_COLS - 1); break;
     case 'D': cur_col = clamp(cur_col - n, VGA_COLS - 1); break;
     case 'H':
+        wrapped = 0;
         cur_row = clamp(param[0] - 1, VGA_ROWS - 1);
         cur_col = clamp(param[1] - 1, VGA_COLS - 1);
         break;
@@ -172,17 +189,37 @@ static int escape(char c)
     return 0;
 }
 
+/* Text is in UTF-8: a character of several bytes gets one cell. Returns 1
+ * if c was the rest of one. */
+static int utf8(uint8_t c)
+{
+    if (utf8_left && (c & 0xC0) == 0x80) {
+        utf8_code = utf8_code << 6 | (c & 0x3F);
+        if (--utf8_left == 0) {
+            uint32_t i = utf8_code - 0xA0;
+            set_cell(cur_row * VGA_COLS + cur_col - 1, (uint16_t)(attr << 8) |
+                     (uint8_t)(i < sizeof(latin1) - 1 ? latin1[i] : '?'));
+        }
+        return 1;
+    }
+    utf8_left = c < 0xC2 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : c < 0xF5 ? 3 : 0;
+    utf8_code = c & (0x3Fu >> utf8_left);
+    return 0;
+}
+
 void vga_putc(char c)
 {
-    if (escape(c))
+    if (utf8((uint8_t)c) || escape(c))
         return;
 
     switch (c) {
     case '\n':
+        wrapped = 0;
         cur_col = 0;
         cur_row++;
         break;
     case '\r':
+        wrapped = 0;
         cur_col = 0;
         break;
     case '\b':                  /* move only; back over a wrapped line too */
@@ -198,6 +235,7 @@ void vga_putc(char c)
         break;
     default:
         if (cur_col >= VGA_COLS) {
+            wrapped = 1;
             cur_col = 0;
             if (++cur_row >= VGA_ROWS)
                 scroll();
@@ -210,6 +248,16 @@ void vga_putc(char c)
 
     if (cur_row >= VGA_ROWS)
         scroll();
+}
+
+int vga_partial(void)
+{
+    return utf8_left;
+}
+
+int vga_wrapped(void)
+{
+    return wrapped || cur_col == VGA_COLS;
 }
 
 int vga_column(void)

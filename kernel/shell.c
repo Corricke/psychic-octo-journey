@@ -28,8 +28,6 @@
 #define PASTE_ON  "\x1b[?2004h"
 #define PASTE_OFF "\x1b[?2004l"
 
-#define PASTE_TICKS 3           /* more input within this time is a paste */
-
 static char history[HIST_MAX][LINE_MAX];
 static int hist_len;
 
@@ -128,6 +126,8 @@ static void replace(struct edit *e, const char *text)
 static void show_prompt(struct edit *e)
 {
     const char *const parts[] = { "octo:", fat_cwd(), "> " };
+    if (vga_wrapped())          /* a wider terminal is in another column */
+        console_putc('\n');
     for (int i = 0; i < 3; i++) {
         for (const char *s = parts[i]; *s; s++) {
             console_putc(*s);
@@ -266,9 +266,11 @@ static void read_line(char *buf)
             replace(&e, "");
             break;
         case '\t':
-            /* Not every terminal marks a paste, but nobody types as fast.
-             * After a Tab that was typed, so was this one. */
-            if (pasting || (!again && console_waiting(PASTE_TICKS))) {
+            /* Not every terminal marks a paste, but nobody types as fast,
+             * not even while something else was running. After a Tab that
+             * was typed, so was this one. */
+            if (pasting || (!again && console_waiting(PASTE_TICKS) &&
+                            !console_pause())) {
                 insert(&e, ' ');
                 break;
             }
@@ -293,8 +295,15 @@ static void read_line(char *buf)
                 hist_push(buf);
             return;
         default:
-            if (c >= ' ' && c <= '~')
+            if (c >= ' ' && c <= '~') {
                 insert(&e, (char)c);
+            } else if (c >= 0x80 && c <= 0xFF) {
+                /* One for each character: the rest of it is below 0xC0. */
+                if (c >= 0xC0 || !e.bad)
+                    insert(&e, '?');
+                if (!e.bad)
+                    e.bad = "only ASCII can be typed here";
+            }
         }
     }
 }
@@ -473,6 +482,7 @@ static void cmd_ls(char *args)
     int times = strncmp(args, "-l", 2) == 0 && (!args[2] || args[2] == ' ');
     if (times)
         args = split_args(args);
+    plain_spaces(args);
     while (fat_list(args, &pos, &e) > 0 && !stopped()) {
         if (times && datetime_ok(&e.modified))
             out_time(&e.modified);
@@ -508,6 +518,8 @@ static void cmd_write(char *args)
         console_puts("usage: write <file> <text>\n");
         return;
     }
+    plain_spaces(args);
+    plain_spaces(text);
     uint32_t len = strlen(text);
     text[len] = '\n';           /* reuse the line buffer's NUL slot */
     if (fat_write_file(args, text, len + 1) == 0)
@@ -887,7 +899,8 @@ static void cmd_help(char *args)
 
 static void run_builtin(const struct command *c, char *args)
 {
-    if (c->fn != cmd_mv && c->fn != cmd_mkdir)  /* they need to know */
+    if (c->fn != cmd_mv && c->fn != cmd_mkdir && c->fn != cmd_ls &&
+        c->fn != cmd_write)     /* they need to know */
         plain_spaces(args);
     if (c->min_args && !*args)
         kprintf("usage: %s %s\n", c->name, c->usage);
@@ -1480,7 +1493,8 @@ static int complete(struct edit *e, int again)
             text[len++] = quote;
         text[len++] = found.is_dir ? '/' : ' ';
         for (; i < len; i++)
-            if (end < e->len && e->text[end] == text[i])
+            if (end < e->len && (e->text[end] == text[i] ||
+                                 (text[i] == quote && e->text[end] == w.quote)))
                 end++;          /* that is there already */
     }
 

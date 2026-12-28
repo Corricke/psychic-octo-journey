@@ -80,6 +80,7 @@ static void dispatch(struct regs *r)
 {
     if (r->int_no < 32) {
         if ((r->cs & 3) == 3) {
+            __asm__ volatile ("sti");   /* to miss no input meanwhile */
             kprintf("\n%s in '%s' (pid %d) at %p -- killed\n",
                     exception_names[r->int_no], task_current()->name,
                     task_current()->pid, r->eip);

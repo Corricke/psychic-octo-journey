@@ -54,6 +54,11 @@ int console_gap(void);
 /* Is there input to take, or does some come within so many ticks? */
 int console_waiting(uint32_t ticks);
 
+#define PASTE_TICKS 3           /* more input within this time is a paste */
+
+/* Did the key that is waiting come later than that after the one before? */
+int console_pause(void);
+
 /* Up to n bytes. Normally a line at a time, with echo and backspace, and
  * 0 for end of input after Ctrl-D; in raw mode, whatever has arrived. */
 int console_read(char *dst, uint32_t n);

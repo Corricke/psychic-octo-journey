@@ -1,0 +1,124 @@
+"""What "make run" does to disk.img before it starts QEMU."""
+
+import os
+import re
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+from octo import FAT_OFFSET, VM
+
+ROOT = Path(__file__).resolve().parent.parent
+IN_USE = "disk.img is in use: shut down that OctoOS first."
+
+
+class Project:
+    """A copy of the project as far as "make disk" needs it. os.img is as
+    it was built, and disk.img is the disk of a VM."""
+
+    def __init__(self, v):
+        self.dir = v.dir + "/project"
+        self.disk = v.img
+        os.mkdir(self.dir)
+        shutil.copy(ROOT / "Makefile", self.dir)
+        shutil.copytree(ROOT / "build/user", self.dir + "/build/user")
+        shutil.copy(v.img, self.dir + "/os.img")
+        os.symlink(v.img, self.dir + "/disk.img")
+
+    def make_disk(self):
+        """(whether it worked, what it said)"""
+        r = subprocess.run(["make", "-s", "-o", "os.img", "disk"],
+                           cwd=self.dir, capture_output=True, text=True,
+                           env={k: x for k, x in os.environ.items()
+                                if not k.startswith("MAKE")})
+        return r.returncode == 0, r.stdout + r.stderr
+
+    def change_program(self, name, size):
+        with open(f"{self.dir}/build/user/{name}.elf", "ab") as f:
+            f.write(bytes(size))
+
+
+def program(v, name):
+    return v.disk_file(f"/bin/{name}.elf")
+
+
+def test_the_disk_of_a_running_system_is_left_alone(image):
+    with VM(image) as v:
+        p = Project(v)
+        p.change_program("greet", 9000)
+        v.cmd("write note.txt mine")
+        with open(v.img, "rb") as f:
+            before = f.read()
+        ok, said = p.make_disk()
+        assert not ok and IN_USE in said, said
+        with open(v.img, "rb") as f:
+            assert f.read() == before
+        assert "Hello, mine!" in v.cmd("greet < note.txt")
+        v.poweroff()
+
+        size = len(program(v, "greet"))
+        assert p.make_disk() == (True, "")
+        assert len(program(v, "greet")) == size + 9000
+        assert v.fsck()[0], v.fsck()[1]
+        v.start()
+        assert v.cmd("cat note.txt") == "mine\n"
+        assert "Hello, mine!" in v.cmd("greet < note.txt")
+
+
+def test_a_new_disk(image):
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        os.unlink(p.dir + "/disk.img")
+        assert p.make_disk() == (True, "")
+        with open(p.dir + "/disk.img", "rb") as f, \
+                open(p.dir + "/os.img", "rb") as g:
+            assert f.read() == g.read()
+
+
+def test_updating_programs_on_a_full_disk(image):
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        p.change_program("greet", 60000)
+        free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
+        free = int(free[1].replace(b" ", b""))
+        v.put("/BIG", bytes(free - 20000))
+        ok, said = p.make_disk()
+        assert ok and "one may be missing now" in said, said
+        v.mtools("mdel", "::BIG")
+        assert p.make_disk() == (True, "")
+        with open(p.dir + "/build/user/greet.elf", "rb") as f:
+            assert program(v, "greet") == f.read()
+
+
+def test_a_file_in_the_last_cluster(image):
+    """mtools takes that for damage if it is told to check the disk."""
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        with open(v.img, "rb") as f:
+            f.seek(FAT_OFFSET)
+            boot = f.read(512)
+        cluster, reserved, fats, entries, sectors, _, size = \
+            struct.unpack_from("<BHBHHBH", boot, 13)
+        first = reserved + fats * size + entries // 16
+        last = (sectors - first) // cluster + 1
+        # The start of a small file, and its end there.
+        v.put("/ENDS.TXT", b"x" * (cluster * 512 + 1))
+        entry = v.mtools("mshowfat", "::ENDS.TXT").decode()
+        start = int(entry.split("<")[1].split("-")[0].rstrip(">\n"))
+        with open(v.img, "rb") as f:
+            f.seek(FAT_OFFSET + reserved * 512 + start * 2)
+            second, = struct.unpack("<H", f.read(2))
+        for i in range(fats):
+            fat = (reserved + i * size) * 512
+            v.poke(fat + start * 2, struct.pack("<H", last))
+            v.poke(fat + second * 2, b"\0\0")
+            v.poke(fat + last * 2, b"\xff\xff")
+        assert v.fsck()[0], v.fsck()[1]
+
+        p.change_program("greet", 9000)
+        assert p.make_disk() == (True, "")
+        assert v.fsck()[0], v.fsck()[1]
