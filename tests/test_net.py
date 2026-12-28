@@ -844,12 +844,31 @@ def test_tiny_segments_are_not_accepted_for_long(image):
 
 
 def test_silence_ends_it(image):
-    """Somebody pulls the plug."""
+    """Somebody pulls the plug. But one who says now and then that he has
+    no room yet isn't silent, and gets the rest in the end."""
     with machine(image) as (p, v):
+        full = start(p, v, "w9000 a &", port=10, win=1000)
+        assert len(full.expect(ACK).data) == 1000
+        full.send(ACK, win=0)
+        began = time.time()
+
+        def answer_probes(until):
+            while not until():
+                if full.got:
+                    s = full.expect(ACK, seq=full.ack)
+                    full.ack = s.seq            # we don't take that byte
+                    full.send(ACK, win=0)
+                time.sleep(0.05)
+
         t = start(p, v, "w100 a")
-        v.expect("0 bytes, sum 0, no answer", 200)
+        answer_probes(lambda: b"0 bytes, sum 0, no answer" in v.out or
+                      time.time() > began + 200)
+        v.expect("0 bytes, sum 0, no answer")
         t.expect(RST | ACK)
         v.expect(PROMPT)
+        answer_probes(lambda: time.time() > began + 70)
+        full.send(ACK)
+        assert full.data(8000) == pattern(9000)[1000:]
 
 
 def test_listening(image):

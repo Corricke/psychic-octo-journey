@@ -31,7 +31,7 @@
 #define RTO_MIN       (3 * SECOND / 10)
 #define RTO_MAX       (8 * SECOND)
 #define OPEN_LIMIT    (15 * SECOND)     /* for a first answer */
-#define SILENCE_LIMIT (60 * SECOND)     /* or without any progress */
+#define SILENCE_LIMIT (60 * SECOND)     /* or for an answer to our data */
 #define CLOSE_LIMIT   (60 * SECOND)     /* after the program has left */
 #define TIME_WAIT_FOR (10 * SECOND)
 
@@ -518,6 +518,8 @@ static void ack_input(struct conn *c, const struct segment *s)
         c->snd_wnd = s->wnd;
         c->snd_wl1 = s->seq;
         c->snd_wl2 = s->ack;
+        if (!s->wnd)            /* that may last, but they are alive */
+            c->progress = timer_ticks();
     }
     net_wake(c);
 }
