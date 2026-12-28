@@ -255,6 +255,21 @@ def test_a_stick_that_refuses_to_write(image):
 
 # ---- a long day -------------------------------------------------------------
 
+def test_input_that_waits_for_the_bios(image):
+    """The clock goes on meanwhile. That doesn't make a pause in what is
+    pasted, or a Tab in it would be taken for the key."""
+    drive = EHCI.replace("file={}", "file={},throttling.iops-total=20")
+    text = " ab" * 60
+    with VM(image, drive=drive) as v:
+        for i in range(6):          # so the calls come at any point of it
+            pasted = f"echo {'x' * i}." + text.replace(" ", "\t")
+            v.send(f"cat hello.txt > copy\r{pasted}\r")
+        v.send("echo end\r")
+        said = v.expect("\nend\r\n", 60)
+        for i in range(6):
+            assert f"\n{'x' * i}.{text}\n" in said, (i, said)
+
+
 def test_everything_at_once(image):
     """Programs that write in the background, copying, typing on both
     keyboards, and the clock stays right."""

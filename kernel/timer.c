@@ -40,6 +40,7 @@ uint32_t timer_ticks(void)
 static uint32_t per_tick;       /* CPU clocks in a tick, 0 if not known */
 static uint64_t uncounted;      /* CPU clocks that are not in ticks yet */
 static uint64_t lent_at;
+static uint32_t lent_from, lent_until;  /* the last time, in ticks */
 
 static uint64_t rdtsc(void)
 {
@@ -134,6 +135,7 @@ void timer_lend(void)
         __asm__ volatile ("sti; nop; cli");
     uncounted += div64((uint64_t)per_tick * (DIVISOR - pit_left()), DIVISOR,
                        &rest);
+    lent_from = ticks;
     lent_at = rdtsc();
     pit_start(BIOS_DIV);
 }
@@ -150,10 +152,16 @@ void timer_take_back(void)
     uncounted = rest;
     if (!n || n == 0xFFFFFFFF)  /* that is if the clock was changed */
         return;
+    lent_until = ticks + n;
     ticks += n - 1;
     /* The last one is the interrupt's, with all that is to be done at every
      * tick. It might not come by itself for as long as a program keeps the
      * disk busy, since the PIT starts anew every time. */
     if (!tick_waiting())
         __asm__ volatile ("int $32" : : : "memory");
+}
+
+uint32_t timer_arrival(void)
+{
+    return ticks == lent_until ? lent_from : ticks;
 }

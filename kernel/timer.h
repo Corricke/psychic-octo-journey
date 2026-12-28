@@ -16,4 +16,8 @@ void timer_measure(void);
 void timer_lend(void);
 void timer_take_back(void);
 
+/* When did the input come that is there now? What is found right after the
+ * BIOS has had the machine can be as old as the beginning of that. */
+uint32_t timer_arrival(void);
+
 #endif
