@@ -59,15 +59,16 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   `hlt`s when idle.
 - **Console**: output is mirrored to VGA text mode (`0xB8000`) and the COM1
   UART at 115200 8N1, and both understand the common ANSI escapes. Text is
-  in UTF-8; the screen has the letters of Western Europe. Input
+  in UTF-8. The screen has the letters of Western Europe, some Greek ones
+  and signs for drawing boxes, and shows a `?` for others, which are right on
+  a serial terminal. Input
   from the PS/2 keyboard and serial RX feeds one shared ring buffer, with
   special keys as the escape sequences a terminal sends, so the machine is
   equally usable from a monitor+keyboard or a serial terminal. Programs
   read whole lines, or single keys in raw mode. Up to 4 KiB of input can
   wait to be read, and serial input beyond that waits in the UART. Only
   when a program hasn't read for a second is more dropped, to look for a
-  Ctrl-C in it. The shell doesn't run a line that lost a part this way, nor
-  one with characters outside ASCII, which it can't take.
+  Ctrl-C in it. The shell doesn't run a line that lost a part this way.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
   half the region). Processes get the rest, up to 64 MiB.
@@ -82,11 +83,15 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   have both its names, and the same `mv` again puts that right, or only its
   short one.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
-  write and read them. Their case is kept but makes no difference. Every
+  write and read them. Their case is kept but makes no difference, for `Ä`,
+  `Σ` or `Ж` as little as for ASCII. (Linux may see two files there. Then
+  each is found by its exact name.) Every
   file also has a short name like `LONGNA~1.TXT` and can be found by it. A
-  name can't contain `"*/:<>?\|` or end in a dot or a space. A long name
-  with characters outside ASCII is kept, but the file is listed by its
-  short one, where `:d8` stands for a byte that can't be typed.
+  name can't contain `"*/:<>?\|` or end in a dot or a space. If it has
+  characters that can't be typed here (see below), it is kept, but the file
+  is listed by its short one. In that, bytes outside ASCII are taken for
+  code page 850, as mtools does, and `:1f` stands for one that can't be
+  shown.
 - **Clock**: files get the date and time of the mainboard's clock.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets
@@ -125,8 +130,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 ## Using the shell
 
 Anything that is not a built-in command runs a program: `wc` is
-`/bin/wc.elf`, and a path such as `docs/mine.elf` runs that file. A command
-line or a path can have up to 255 characters.
+`/bin/wc.elf`, and a path such as `docs/mine.elf` runs that file. A path can
+have up to 255 characters, and a command line 255 bytes: letters outside
+ASCII take two or three.
 
 | syntax | meaning |
 |---|---|
@@ -139,7 +145,7 @@ line or a path can have up to 255 characters.
 | key | |
 |---|---|
 | Ctrl-C | stop the running program, or abandon the line being typed |
-| Ctrl-\\ | stop a program that uses Ctrl-C for itself |
+| Ctrl-\\ or Ctrl-4 | stop a program that uses Ctrl-C for itself |
 | Ctrl-D | end of input, for programs that read the console |
 | ←/→, Home/End, Delete, Ctrl-U | edit the line |
 | ↑/↓ | history |
@@ -148,6 +154,18 @@ line or a path can have up to 255 characters.
 Tab adds quotes to a name that needs them. A tab in pasted text counts as a
 space. (If the terminal doesn't mark what is pasted, that is any tab with
 more input right behind it; one at the very end is still taken for the key.)
+
+Command lines, file names and the editor take the letters of the Latin,
+Greek, Cyrillic, Armenian and Georgian scripts and many signs. The shell
+refuses a line with other characters: those that need two columns on a
+terminal, such as Chinese ones and emoji, accents that are characters of
+their own, and Hebrew and Arabic, which run from right to left.
+
+The PS/2 keyboard starts out with the American layout. `keys` lists the
+others, and `keys de` changes to the German one, for example; as a line in
+the file `/startup` it does so at every start. AltGr and dead keys work: ´
+and then e make é, and with the space bar it is ´ itself. Ctrl goes by the
+letter printed on the key. A serial terminal has a layout of its own.
 
 | command | description |
 |---|---|
@@ -174,6 +192,7 @@ more input right behind it; one at the very end is still taken for the key.)
 | `uptime` | time since boot (PIT ticks) |
 | `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB) |
 | `color <fg> <bg>` | set VGA text color |
+| `keys [layout]` | show or change the keyboard layout: `us`, `us-intl`, `uk`, `de`, `ch`, `fr`, `es`, `it` |
 | `reboot` | reset via the 8042 controller |
 | `shutdown` | ACPI-style power off on QEMU/Bochs/VirtualBox |
 
@@ -255,7 +274,7 @@ filesystem image:
 | `wc.elf` | `wc [file]`: count lines, words and bytes |
 | `grep.elf` | `grep [-i] [-v] [-n] [-c] <text> [file]`: lines that contain a text; put it in quotes if it has spaces |
 | `head.elf` | `head [-n N] [file]`: the first lines |
-| `sort.elf` | `sort [-r] [-n] [file]`: sort lines |
+| `sort.elf` | `sort [-r] [-n] [file]`: sort lines, by their bytes: `Ä` comes after `z` |
 | `more.elf` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |
 | `edit.elf` | `edit <file>`: full-screen text editor |
 | `calc.elf` | `calc [expression]`: calculator, such as `calc 2*(3+4.5)^2` |
@@ -272,8 +291,9 @@ significant digits, and whole numbers up to 2^53 all of them.
 
 The editor shows its keys on the bottom line: Ctrl-S saves, Ctrl-O saves
 under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
-lines and Ctrl-U pastes them. Tabs, line endings and bytes it can't display
-are kept as they are. It edits files up to 1 MiB.
+lines and Ctrl-U pastes them. Tabs, line endings, bytes that aren't UTF-8 and
+characters it can't display are kept as they are; the latter two are shown as
+a `?` in reverse. It edits files up to 1 MiB.
 
 Ctrl-Z undoes and Ctrl-Y redoes, one action at a time: a run of typed
 characters, an Enter, a run of Backspaces, Deletes or Ctrl-Ks, one Ctrl-U,
@@ -303,12 +323,13 @@ kernel/heap.c      kmalloc/kfree over usable E820 memory
 kernel/vga.c       VGA text mode driver with ANSI escapes
 kernel/serial.c    COM1 UART driver
 kernel/console.c   VGA+serial mux, input ring buffer, kprintf
-kernel/keyboard.c  PS/2 keyboard (scancode set 1)
+kernel/keyboard.c  PS/2 keyboard (scancode set 1) and its layouts
 kernel/timer.c     PIT at 100 Hz
 kernel/rtc.c       date and time from the CMOS clock
 kernel/ata.c       ATA PIO driver (primary master, LBA28 read/write)
 kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/move/mkdir
 kernel/fatname.c   long and short file names, as they are on the disk
+kernel/utf8.c      characters: UTF-8, their case, which can be typed
 kernel/shell.c     command shell
 kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
