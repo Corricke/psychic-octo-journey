@@ -57,11 +57,11 @@ def test_network_and_usb_stick(image):
 
 def test_the_clock_while_the_bios_has_the_machine(image):
     """TCP takes its first numbers from the clock, 16 for each microsecond.
-    They never go back, and don't run ahead of the time, either."""
+    There is a higher one every time, but they don't run ahead, either."""
     with Peer() as p, VM(image, args=p.args, fds=p.fds, drive=XHCI) as v:
         v.send("test/tcp.elf listen 7 c &\r")
         v.expect("listening", 30)
-        found, began = first_numbers(p, 40001), time.time()
+        began, found = time.time(), first_numbers(p, 40001)
         v.send("test/storm.elf\r")      # it writes small files
         while b"storm: " not in v.out:
             found += first_numbers(p, 40001, 2)

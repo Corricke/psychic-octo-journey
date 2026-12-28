@@ -8,7 +8,7 @@
 void timer_init(void);
 void timer_tick(void);
 uint32_t timer_ticks(void);
-/* Microseconds. It never goes back, but starts again after 71 minutes. */
+/* Microseconds. More with every call, but it starts again after 71 minutes. */
 uint32_t timer_us(void);
 
 /* The PC speaker hangs on the same chip. */

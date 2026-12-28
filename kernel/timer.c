@@ -132,9 +132,10 @@ uint32_t timer_us(void)
         now++;                  /* it began anew before it was read */
     uint32_t us = now * (1000000 / TIMER_HZ) +
                   past * (1000000 / TIMER_HZ) / DIVISOR;
-    /* The tick can be later than that. But time never goes back: TCP needs
-     * that. (More than a second isn't back, but after a long pause.) */
-    while (last - us - 1 < 1000000)
+    /* The tick can be later than that. But TCP needs a higher number every
+     * time, not even the same one. (If it is lower by more than a second,
+     * that comes from a long pause.) */
+    while (last - us < 1000000)
         us += 1000000 / TIMER_HZ;
     return last = us;
 }
