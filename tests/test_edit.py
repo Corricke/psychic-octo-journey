@@ -383,6 +383,7 @@ def test_unusual_bytes_survive(image):
         e.type(DOWN, END, "\xe9")               # from a terminal without UTF-8:
         e.type(LEFT)                            # what comes next shows that
         assert e.at(2, 4)[:2] == ["gr\u00fc\u00dfe ?", "end?"]
+        e.same_on_serial()
         assert e.serial()[0] == "gr\u00fc\u00dfe \u2603"
         e.save()
         e.quit()
@@ -453,6 +454,7 @@ def test_letters_of_several_bytes(image):
         e.type(SAVE_AS, "\x15", utf8("\u0424\u0430\u0439\u043bx"), BACKSPACE,
                utf8(" \u2116 1.txt\r"))
         e.says("Saved ")
+        e.same_on_serial()
         assert " \u0424\u0430\u0439\u043b \u2116 1.txt " in e.serial()[STATUS]
         e.type("y", SAVE_AS, "\x15bad\xc3\r")
         e.says("NOT SAVED: can't write to that name")
@@ -488,6 +490,7 @@ def test_bytes_that_meet_and_make_a_character(image):
         # The same with Delete, and with a byte that is typed.
         e.type(DOWN * 2, HOME, RIGHT, DELETE)
         assert e.at(3, 1)[2] == "?"
+        e.same_on_serial()
         assert e.serial()[2] == "\u20ac"
         e.type(BACKSPACE, "\xc3", BACKSPACE, "\r")
         e.type(UNDO * 4)
@@ -778,7 +781,7 @@ def test_undo_and_redo(image):
     ]
 
     def where(s):
-        return s[STATUS][s[STATUS].index(" Line "):]
+        return s[STATUS].rpartition(" Line ")[2]    # it may still be coming
 
     def comes_to(text, place):
         return e.wait(lambda s: s[:STATUS] == text and where(s) == place)
