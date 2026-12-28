@@ -247,6 +247,9 @@ def test_a_bad_sector_that_recovers(image):
             check(v)
 
 
+READ_ONLY = "the disk can only be read (is it write-protected?)\n"
+
+
 def test_a_stick_that_refuses_to_write(image):
     def setup(v):
         shutil.copyfile(v.img, v.dir + "/before")
@@ -254,12 +257,20 @@ def test_a_stick_that_refuses_to_write(image):
             f.write(rules_from("write_aio", 1,
                                'iotype = "write"\nerrno = "5"\n'))
 
-    # One that is write-protected gets no mark, either.
+    # One that is write-protected gets no mark, either. That's known then,
+    # and the only thing that is said.
     for drive in FAULTY, XHCI.replace("file={}", "readonly=on,file={}"):
         with VM(image, drive=drive, setup=setup) as v:
             for line in ("write new.txt x", "rm lorem.txt", "mkdir d",
-                         "mv lorem.txt 'a long name'", "echo x > hello.txt"):
-                assert "error" in v.cmd(line, 60), line
+                         "mv lorem.txt 'a long name'", "echo x > hello.txt",
+                         "echo x >> hello.txt", "cp hello.txt lorem.txt"):
+                out = v.cmd(line, 60)
+                if drive == FAULTY:
+                    assert "error" in out, line
+                else:
+                    assert out.startswith(READ_ONLY), (line, out)
+                    assert out[len(READ_ONLY):] in (
+                        "", "cp: cannot write lorem.txt\nexit code 1\n"), out
                 assert v.cmd("cat hello.txt").startswith("Hello"), line
                 assert v.cmd("cat lorem.txt").count("\n") == 700, line
             v.poweroff()
@@ -280,9 +291,9 @@ def test_a_stick_without_a_mark(image):
     with VM(image, drive=drive, setup=setup) as v:
         assert b"disk: can't write to it, only read" in v.out
         assert v.cmd("cat hello.txt").startswith("Hello")
-        assert "error" in v.cmd("write new.txt x", 60)
+        assert v.cmd("write new.txt x", 60) == READ_ONLY
         v.monitor(f"change stick {v.dir}/other raw")
-        assert "error" in v.cmd("write new.txt x", 60)
+        assert v.cmd("write new.txt x", 60) == READ_ONLY
         v.poweroff()
         assert read(v.dir + "/other") == read(image)
 

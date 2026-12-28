@@ -193,6 +193,17 @@ static int mounted(void)
     return fs.mounted;
 }
 
+/* The same before a change. Without this, each step of it would complain
+ * about something else. */
+static int changeable(void)
+{
+    if (!mounted())
+        return 0;
+    if (!disk_writable())
+        console_puts("the disk can only be read (is it write-protected?)\n");
+    return disk_writable();
+}
+
 /* ---- FAT (cluster chain) access ------------------------------------- */
 
 /* Cluster numbers come from the disk, so none is used without this. */
@@ -1037,7 +1048,7 @@ static const char bad_name[] =
  * Returns whether it exists (filling *f if so), or -1 with a message. */
 static int find_target(const char *path, struct found *dir, struct found *f)
 {
-    if (!mounted())
+    if (!changeable())
         return -1;
     if (resolve(path, PARENT, dir, 0) < 0 || name_is_dots(&wanted)) {
         kprintf("%s: %s\n", resolve_error, path);
@@ -1149,7 +1160,7 @@ static int dir_empty(uint16_t cluster)
 int fat_rm(const char *path)
 {
     struct found f;
-    if (!mounted())
+    if (!changeable())
         return -1;
     if (resolve(path, WHOLE, &f, 0) < 0) {
         kprintf("%s: %s\n", resolve_error, path);
@@ -1378,7 +1389,7 @@ int fat_rename(const char *from, const char *to)
     struct found src, dir, dst;
     char text[SHORT_SHOWN];
 
-    if (!mounted())
+    if (!changeable())
         return -1;
     if (resolve(from, WHOLE, &src, 0) < 0) {
         kprintf("%s: %s\n", resolve_error, from);

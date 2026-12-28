@@ -13,6 +13,7 @@ int disk_read(uint32_t lba, uint32_t count, void *buf);
  * can ask for that: the BIOS can't. */
 int disk_write(uint32_t lba, uint32_t count, const void *buf);
 int disk_flush(void);
+int disk_writable(void);        /* 0 if it can only be read */
 
 const char *disk_model(void);
 uint32_t disk_sectors(void);    /* 0 if there is no disk */
