@@ -125,8 +125,9 @@ Anything that is not a built-in command runs a program: `wc` is
 | ↑/↓ | history |
 | Tab | complete the name of a command, file or directory; if there are several, press it again to see them |
 
-Tab adds quotes to a name that needs them. It never completes pasted text:
-a tab in there counts as a space.
+Tab adds quotes to a name that needs them. A tab in pasted text counts as a
+space. (If the terminal doesn't mark what is pasted, one at the very end is
+still taken for the key.)
 
 | command | description |
 |---|---|
