@@ -644,8 +644,9 @@ def test_undo_and_redo(image):
     def where(s):
         return s[STATUS][s[STATUS].index(" Line "):]
 
-    def comes_to(text, place):
-        return e.wait(lambda s: s[:STATUS] == text and where(s) == place)
+    def comes_to(text, place=None):         # the status line is drawn last
+        return e.wait(lambda s: s[:STATUS] == text and " Line " in s[STATUS]
+                      and place in (None, where(s)))
 
     with disk_with(image, {"u.txt": b"one\ntwo\nthree\nfour"}) as img, \
             VM(img) as v:
@@ -655,10 +656,10 @@ def test_undo_and_redo(image):
         for move, edit, after in steps:
             e.type(move)
             e.redraw()
-            before = where(e.wait(lambda s: s[:STATUS] == text))
+            before = where(comes_to(text))
             e.pause()
             e.type(edit)
-            s = e.wait(lambda s: s[:STATUS] == after)
+            s = comes_to(after)
             seen.append((text, before, after, where(s)))
             text = after
         for text, before, _, _ in reversed(seen):
