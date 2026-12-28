@@ -20,7 +20,7 @@
 int fat_mount(void);            /* 0 on success */
 
 struct fat_entry {
-    char name[NAME_SIZE];
+    char name[256];
     int is_dir;
     uint32_t size;
     struct datetime modified;   /* as on the disk, so maybe nonsense */

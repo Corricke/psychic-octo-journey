@@ -469,7 +469,7 @@ static int dir_find(uint16_t dir, const struct found *except,
  * root, or like "/docs". -1 if it gets longer than 255 characters. */
 static int add_step(char *shown, const struct found *f)
 {
-    char text[NAME_SIZE];
+    char text[NAME_LEN + 1];
     uint32_t n = strlen(shown);
 
     if (name_is_dots(&wanted)) {

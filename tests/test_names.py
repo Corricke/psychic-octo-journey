@@ -131,23 +131,23 @@ def test_names_from_other_systems(image):
         for name in names:
             v.put("/" + name, name[:30].encode() + b"\n")
 
+    def called(name):
+        return "ZZZZZZ~1" if len(name) > 240 else name
+
     with VM(image, setup=setup) as v:
         shown = listing(v)
         for name in names:
-            assert shown[name] == f"{len(name[:30]) + 1} bytes", name
-            quoted = f'"{name}"' if len(name) < 255 else "zzzzzz~1"
-            assert v.cmd(f"cat {quoted}") == name[:30] + "\n", name
-            assert v.cmd(f"echo new > {quoted}") == "", name
+            assert shown[called(name)] == f"{len(name[:30]) + 1} bytes", name
+            assert v.cmd(f'cat "{called(name)}"') == name[:30] + "\n", name
+            assert v.cmd(f'echo new > "{called(name)}"') == "", name
         assert list(listing(v)) == list(shown)      # the names have stayed
         for name in names:
-            quoted = f'"{name}"' if len(name) < 255 else "zzzzzz~1"
-            assert v.cmd(f"mv {quoted} bin") == "", name
+            assert v.cmd(f'mv "{called(name)}" bin') == "", name
         shown = listing(v, "bin")
         for i, name in enumerate(names):
-            assert shown[name] == "4 bytes", name
-            quoted = f'"bin/{name}"' if len(name) < 250 else "bin/zzzzzz~1"
+            assert shown[called(name)] == "4 bytes", name
             if i % 2:
-                assert v.cmd(f"rm {quoted}") == "", name
+                assert v.cmd(f'rm "bin/{called(name)}"') == "", name
         check(v)
         for i, name in enumerate(names):
             assert v.disk_file("/bin/" + name) == \
@@ -841,12 +841,13 @@ def test_lines_as_long_as_they_get(image):
         said = v.cmd("test/names.elf")
         assert said.startswith("name too long: /" + "n" * 256 + "\n"), said
         assert said.endswith("names: ok\n"), said
-        # What was made there can be listed, but not typed.
-        long = "\u20ac" * 254 + "\u2167"
-        assert utf8(long) + "  4 bytes\n" in v.cmd("ls")
+        # What no line has room for is listed by its short name.
+        shown = listing(v)
+        assert shown["______~1"] == shown["NNNNNN~2"] == "4 bytes", shown
         assert v.cmd("cat ______~1") == "wide"
         assert v.cmd("mv ______~1 Shorter") == ""
         assert v.cmd("mv Shorter " + utf8("\u20ac" * 80)) == ""
+        assert listing(v)[utf8("\u20ac" * 80)] == "4 bytes"
         check(v)
         assert v.disk_file("/" + "n" * 255) == b"long"
         assert v.disk_file("/" + "\u20ac" * 80) == b"wide"

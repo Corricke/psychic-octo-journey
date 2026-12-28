@@ -119,10 +119,12 @@ void name_show(const struct name *long_name, const struct dirent *d,
 {
     int i;
     char *end = out;
-    for (i = 0; i < long_name->len && can_be_typed(long_name->text[i]); i++)
+    for (i = 0; i < long_name->len && can_be_typed(long_name->text[i]) &&
+                end - out <= LONGEST_SHOWN; i++)
         end += utf8_put(long_name->text[i], end);
     *end = '\0';
-    if (!i || i < long_name->len || name_is_dots(long_name))
+    if (!i || i < long_name->len || end - out > LONGEST_SHOWN ||
+        name_is_dots(long_name))
         short_show(d, out);
 }
 

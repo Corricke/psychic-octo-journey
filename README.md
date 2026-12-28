@@ -88,10 +88,10 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   each is found by its exact name.) Every
   file also has a short name like `LONGNA~1.TXT` and can be found by it. A
   name can't contain `"*/:<>?\|` or end in a dot or a space. If it has
-  characters that can't be typed here (see below), it is kept, but the file
-  is listed by its short one. In that, bytes outside ASCII are taken for
-  code page 850, as mtools does, and `:1f` stands for one that can't be
-  shown.
+  characters that can't be typed here (see below) or more than 240 bytes, too
+  many for a command line, it is kept, but the file is listed by its short
+  one. In that, bytes outside ASCII are taken for code page 850, as mtools
+  does, and `:1f` stands for one that can't be shown.
 - **Clock**: files get the date and time of the mainboard's clock.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets

@@ -65,9 +65,10 @@ int name_same(const struct name *a, const struct name *b);
 int name_same_text(const struct name *n, const char *text);
 
 /* What a file is called here, in UTF-8: by its long name if that can be
- * typed, else by the short one. out has room for NAME_SIZE (see fat.h), or
- * for SHORT_SHOWN. */
-#define SHORT_SHOWN 36
+ * typed and leaves room on a command line for a command, else by the short
+ * one. out has room for NAME_LEN and the NUL, or for SHORT_SHOWN. */
+#define LONGEST_SHOWN 240       /* bytes */
+#define SHORT_SHOWN   36
 void name_show(const struct name *long_name, const struct dirent *d,
                char *out);
 void short_show(const struct dirent *d, char *out);
