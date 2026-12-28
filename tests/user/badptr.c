@@ -1,4 +1,4 @@
-#include "syscall.h"
+#include "inet.h"
 
 /* Hands every kind of bad pointer to every syscall that takes one. Each
  * call must fail with -1, and the program must live to report it. */
@@ -27,6 +27,8 @@ int main(const char *args)
         0xFFFFFFFF,             /* wraps around */
     };
     static char page_end[1];
+    static struct dir_entry entry;
+    unsigned pos = 0;
 
     (void)args;
     int in = open("/hello.txt", O_RDONLY);
@@ -41,12 +43,20 @@ int main(const char *args)
         want_fail("write", write(out, p, 16));
         want_fail("write console", write(1, p, 16));
         want_fail("getargs", getargs(p, 16));
+        want_fail("list_dir", list_dir(p, &pos, &entry));
+        want_fail("list_dir position", list_dir("/", p, &entry));
+        want_fail("list_dir entry", list_dir("/", &pos, p));
+        want_fail("net_info", net_info(p));
+        want_fail("net_accept", net_accept(in, p));
     }
 
     /* Good start, bad end; and a length that wraps the address. */
     want_fail("long write", write(out, page_end, 0x100000));
     want_fail("wrapping write", write(out, page_end, -1));
     want_fail("wrapping read", read(in, page_end, -1));
+    want_fail("net_accept", net_accept(in, &pos));      /* it's a file */
+    want_fail("net_wait", net_wait(CAN_READ(9), 1));    /* not open */
+    want_fail("net_wait", net_wait(1u << 31, 1));
 
     /* An unterminated string running off the top of the stack. */
     char *top = (char *)0x403FFFF0;

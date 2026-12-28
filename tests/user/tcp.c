@@ -1,0 +1,112 @@
+#include "lib.h"
+#include "inet.h"
+
+/* tcp HOST PORT STEPS, or tcp listen PORT STEPS: does with a connection what
+ * the test says. The steps are:
+ *   w1000  write that many bytes, a pattern
+ *   r100   read once, up to that many bytes, and show them
+ *   a      read all there is and add it up
+ *   s50    sleep for that many ticks
+ *   k      wait for a key
+ *   p50    can something be read within so many ticks?
+ *   c      close it
+ *   n      take the next connection (after listen)
+ *   x      compute forever
+ */
+
+static char buf[65536];
+
+static int number(const char *s)
+{
+    int n = 0;
+    while (*s >= '0' && *s <= '9')
+        n = n * 10 + (*s++ - '0');
+    return n;
+}
+
+int main(const char *args)
+{
+    char word[ARGS_MAX], port[8];
+    unsigned ip, from;
+    int listener = -1, fd = -1;
+
+    args = next_word(args, word, sizeof(word));
+    args = next_word(args, port, sizeof(port));
+    int rc = net_start();
+    if (rc == 0 && strcmp(word, "listen") == 0) {
+        rc = listener = net_listen((unsigned)number(port));
+        if (rc >= 0) {
+            printf("listening\n");
+            rc = fd = net_accept(listener, &from);
+        }
+    } else if (rc == 0 && (rc = net_lookup(word, &ip)) == 0) {
+        rc = fd = net_connect(ip, (unsigned)number(port));
+    }
+    if (rc < 0) {
+        printf("tcp: %s\n", net_error(rc));
+        return 1;
+    }
+    printf("connected\n");
+
+    while (*args) {
+        args = next_word(args, word, sizeof(word));
+        int n = number(word + 1), done = 0, sum = 0;
+        switch (word[0]) {
+        case 'w':
+            while (done < n && rc >= 0) {
+                int part = n - done < 65536 ? n - done : 65536;
+                for (int i = 0; i < part; i++)
+                    buf[i] = (char)((done + i) % 251);
+                rc = write(fd, buf, part);
+                done += part;
+            }
+            if (rc < 0)
+                printf("write: %s\n", net_error(rc));
+            else
+                printf("wrote %d\n", n);
+            break;
+        case 'r':
+            rc = read(fd, buf, n);
+            if (rc < 0)
+                printf("read: %s\n", net_error(rc));
+            else {
+                buf[rc] = '\0';
+                printf("read %d: %s\n", rc, buf);
+            }
+            break;
+        case 'a':
+            while ((rc = read(fd, buf, sizeof(buf))) > 0) {
+                for (int i = 0; i < rc; i++)
+                    sum = (sum * 31 + (unsigned char)buf[i]) & 0xFFFFFF;
+                done += rc;
+            }
+            printf("%d bytes, sum %d, %s\n", done, sum,
+                   rc ? net_error(rc) : "end");
+            break;
+        case 's':
+            net_wait(0, (unsigned)n);
+            printf("slept\n");
+            break;
+        case 'k':
+            getc();
+            printf("go on\n");
+            break;
+        case 'p':
+            printf("%s\n", net_wait(CAN_READ(fd), (unsigned)n) ? "ready"
+                                                               : "nothing");
+            break;
+        case 'c':
+            printf("closed %d\n", close(fd));
+            break;
+        case 'n':
+            fd = net_accept(listener, &from);
+            printf("%s\n", fd < 0 ? net_error(fd) : "connected");
+            break;
+        case 'x':
+            printf("computing\n");
+            for (;;)
+                ;
+        }
+    }
+    return 0;
+}
