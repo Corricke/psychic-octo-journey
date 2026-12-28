@@ -44,6 +44,17 @@ def test_quotes_and_syntax_errors(image):
         assert "no such file or directory: /gone.txt" in v.cmd("greet < gone.txt")
 
 
+def test_a_file_name_that_is_quoted_in_part(image):
+    """It is one word after < and >, as it is anywhere else."""
+    with VM(image) as v:
+        v.cmd("mkdir docs")
+        assert v.cmd("echo one > 'docs'/a.txt") == ""
+        assert v.cmd("wc < \"docs\"/a.txt") == "1 lines, 1 words, 4 bytes\n"
+        assert v.cmd("echo two >'b'.txt&") == ""
+        assert v.cmd("cat b.txt") == "two\n"
+        assert "syntax error" in v.cmd("echo x > 'docs/b.txt")
+
+
 def test_programs_run_by_name(image):
     with VM(image) as v:
         assert v.cmd("hello") == "Hello from ring 3!\n"

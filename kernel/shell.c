@@ -773,23 +773,25 @@ static int at_background(const char *s)
     return !*s;
 }
 
-/* Copy one word, honouring quotes. Returns where it ends, 0 on error. */
+/* Copy one word, honouring a quote at its start: 'my dir'/file is one word,
+ * as it is for parse(). Returns where it ends, 0 on error. */
 static const char *take_word(const char *s, char *word)
 {
     int n = 0;
     while (*s == ' ')
         s++;
     char quote = (*s == '"' || *s == '\'') ? *s++ : 0;
-    while (*s && (quote ? *s != quote
-                        : !strchr(" |<>", *s) && !at_background(s))) {
+    for (; *s && (quote || (!strchr(" |<>", *s) && !at_background(s))); s++) {
+        if (*s == quote) {
+            quote = 0;
+            continue;
+        }
         if (n == PATH_ARG - 1)
             return 0;
-        word[n++] = *s++;
+        word[n++] = *s;
     }
     word[n] = '\0';
-    if (quote && *s++ != quote)
-        return 0;
-    return n ? s : 0;
+    return n && !quote ? s : 0;
 }
 
 static int syntax_error(const char *what)
