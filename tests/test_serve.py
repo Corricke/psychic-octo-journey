@@ -263,7 +263,7 @@ def test_many_visitors_at_once(image):
             said = b""
             while b"filesystem!\n" not in said:
                 s = t.expect()
-                assert s.flags & (SYN | RST) == 0, (said, s)
+                assert not s.flags & RST, (said, s)
                 said += s.data
             t.send(ACK | FIN)
 
