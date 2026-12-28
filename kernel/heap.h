@@ -12,6 +12,8 @@ void heap_get_rest(uint32_t *start, uint32_t *end);
 
 void *kmalloc(size_t size);
 void kfree(void *ptr);
+/* At a multiple of align, for devices. Can't be freed. */
+void *kmalloc_aligned(size_t size, size_t align);
 
 struct heap_stats {
     uint32_t total;

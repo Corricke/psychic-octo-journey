@@ -13,4 +13,9 @@ struct regs {
 
 void idt_init(void);
 
+/* Call fn in the interrupt handler whenever this IRQ comes, or no longer
+ * let it come. */
+void irq_listen(int irq, void (*fn)(void));
+void irq_ignore(int irq);
+
 #endif

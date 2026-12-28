@@ -14,8 +14,9 @@
  * through an update.
  *
  * Interrupt handlers still run at any time. They may only touch the tick
- * counter, the console input buffer, the cursor and task states; code
- * sharing those with them disables interrupts around the access.
+ * counter, the console input buffer, the cursor, task states and the pool
+ * of random.c; code sharing those with them disables interrupts around the
+ * access. The network card's wakes a task and does nothing else.
  */
 
 #define MAX_TASKS 16
@@ -47,6 +48,8 @@ struct task {
     uint32_t cr3;
     enum task_state state;
     const volatile void *chan;  /* what a blocked task is waiting for */
+    int timed;                  /* and whether only until wake_at */
+    uint32_t wake_at;
     uint8_t *kstack;            /* kmalloc'd; 0 for the boot task */
     uint32_t pgdir;             /* user page dir to free; 0 for kernel */
     uint32_t brk;               /* end of the program's heap */
@@ -76,6 +79,11 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
                     const char *args, struct file *in, struct file *out,
                     int job);
 
+/* Start a task that runs fn, which never returns, in the kernel. It takes
+ * turns like a program, but only when it calls schedule or sleeps, and it
+ * can't be killed. 0 if there is no room for it. */
+struct task *task_spawn_kernel(const char *name, void (*fn)(void));
+
 /* Ask a task to exit: it does so the next time it would return to ring 3,
  * and is woken if it was asleep. Both are safe in interrupts. */
 void task_kill(struct task *t, enum task_kill why);
@@ -96,6 +104,9 @@ void task_yield(void);          /* switch now if that is set */
  * everyone waiting on the same chan. Returns -1 if the task was killed,
  * and the caller must then give up and return. */
 int task_sleep(const volatile void *chan);
+/* The same, but for so many ticks at most. */
+int task_sleep_for(const volatile void *chan, uint32_t ticks);
+void task_tick(void);           /* from the timer interrupt */
 void task_wakeup(const volatile void *chan);    /* safe in interrupts */
 
 #endif

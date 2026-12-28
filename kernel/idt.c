@@ -7,6 +7,7 @@
 #include "vga.h"
 #include "task.h"
 #include "syscall.h"
+#include "random.h"
 
 struct idt_entry {
     uint16_t base_lo;
@@ -23,6 +24,7 @@ struct idt_ptr {
 
 static struct idt_entry idt[256];
 static struct idt_ptr idtp;
+static void (*listener[16])(void);      /* for other IRQs than below */
 
 #define DECL_ISR(n) extern void isr##n(void);
 #define ISR_LIST \
@@ -62,6 +64,26 @@ static void pic_remap(void)
     /* Unmask only the timer (0), keyboard (1), cascade (2), COM1 (4). */
     outb(0x21, (uint8_t)~0x17);
     outb(0xA1, 0xFF);
+}
+
+static void pic_mask(int irq, int off)
+{
+    uint16_t port = irq < 8 ? 0x21 : 0xA1;
+    uint8_t bit = (uint8_t)(1 << irq % 8);
+    outb(port, off ? inb(port) | bit : inb(port) & (uint8_t)~bit);
+}
+
+void irq_listen(int irq, void (*fn)(void))
+{
+    uint32_t flags = irq_save();
+    listener[irq] = fn;
+    pic_mask(irq, 0);
+    irq_restore(flags);
+}
+
+void irq_ignore(int irq)
+{
+    pic_mask(irq, 1);
 }
 
 static const char *exception_names[32] = {
@@ -105,9 +127,11 @@ static void dispatch(struct regs *r)
         return;
     }
 
+    random_stir(r->eip);
     switch (r->int_no) {
     case 32:
         timer_tick();
+        task_tick();
         vga_tick();
         serial_irq();           /* for input that had to wait there */
         task_resched = 1;
@@ -119,6 +143,8 @@ static void dispatch(struct regs *r)
         serial_irq();
         break;
     default:
+        if (listener[r->int_no - 32])
+            listener[r->int_no - 32]();
         break;
     }
 

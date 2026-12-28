@@ -8,6 +8,7 @@
 #include "fat.h"
 #include "string.h"
 #include "console.h"
+#include "timer.h"
 #include "io.h"
 
 #define KSTACK_SIZE 8192
@@ -49,6 +50,39 @@ struct task *task_table(void)
     return tasks;
 }
 
+static int free_slot(void)
+{
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state == TASK_FREE)
+            return i;
+    return -1;
+}
+
+struct task *task_spawn_kernel(const char *name, void (*fn)(void))
+{
+    int slot = free_slot();
+    uint8_t *kstack = slot < 0 ? 0 : kmalloc(KSTACK_SIZE);
+    if (!kstack)
+        return 0;
+
+    uint32_t *sp = (uint32_t *)(kstack + KSTACK_SIZE);
+    *--sp = 0;                      /* fn has nowhere to return to */
+    *--sp = (uint32_t)fn;           /* ctx_switch's ret */
+    for (int i = 0; i < 4; i++)
+        *--sp = 0;                  /* ebp ebx esi edi */
+    *--sp = 0x002;                  /* eflags: interrupts off */
+
+    struct task *t = &tasks[slot];
+    t->esp = (uint32_t)sp;
+    t->cr3 = kernel_pgdir();
+    t->kstack = kstack;
+    t->pid = next_pid++;
+    t->job = t->pid;
+    memcpy(t->name, name, strlen(name) + 1);
+    t->state = TASK_READY;
+    return t;
+}
+
 int task_spawn_user(const char *name, const void *image, uint32_t size,
                     const char *args, struct file *in, struct file *out,
                     int job)
@@ -58,13 +92,7 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
         return -1;
     }
 
-    int slot = -1;
-    for (int i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].state == TASK_FREE) {
-            slot = i;
-            break;
-        }
-    }
+    int slot = free_slot();
     if (slot < 0) {
         console_puts("too many tasks\n");
         return -1;
@@ -202,6 +230,27 @@ int task_sleep(const volatile void *chan)
     schedule();
     t->chan = 0;
     return t->killed ? -1 : 0;
+}
+
+int task_sleep_for(const volatile void *chan, uint32_t ticks)
+{
+    struct task *t = &tasks[current];
+    if (ticks > 0x7FFFFFFF)     /* or it would look like the past */
+        ticks = 0x7FFFFFFF;
+    t->wake_at = timer_ticks() + ticks;
+    t->timed = 1;
+    int rc = task_sleep(chan);
+    t->timed = 0;
+    return rc;
+}
+
+void task_tick(void)
+{
+    uint32_t now = timer_ticks();
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state == TASK_BLOCKED && tasks[i].timed &&
+            (int32_t)(now - tasks[i].wake_at) >= 0)
+            tasks[i].state = TASK_READY;
 }
 
 void task_wakeup(const volatile void *chan)
