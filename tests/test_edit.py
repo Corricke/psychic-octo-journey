@@ -16,7 +16,7 @@ HOME, END, DELETE = "\x1b[H", "\x1b[F", "\x1b[3~"
 PGUP, PGDN, ESC, BACKSPACE = "\x1b[5~", "\x1b[6~", "\x1b", "\x7f"
 SAVE, SAVE_AS, QUIT, FIND, NEXT, CUT, PASTE, REDRAW = \
     "\x13", "\x0f", "\x11", "\x06", "\x07", "\x0b", "\x15", "\x0c"
-UNDO, REDO = "\x1a", "\x19"
+UNDO, REDO, NOTHING = "\x1a", "\x19", "\x02"     # Ctrl-B has no use
 STATUS, HELP = 23, 24
 
 
@@ -903,6 +903,158 @@ def test_undo_with_little_memory(image):
         assert v.fsck()[0]
         assert v.disk_file("/HALF.TXT") == files["half.txt"] + b"!"
         assert v.disk_file("/MOST.TXT") == b"x" + files["most.txt"]
+
+
+class Model:
+    """The text, the cursor and the history, kept as simply as possible:
+    with a copy of the whole text after every step."""
+
+    def __init__(self, text):
+        self.text, self.cur = text, 0
+        self.states, self.cursors = [text], []  # (before, after) each step
+        self.done = self.saved = 0
+        self.kill, self.last, self.edge = b"", None, None
+
+    def crlf(self, pos):
+        return pos >= 0 and self.text[pos:pos + 2] == b"\r\n"
+
+    def start(self):
+        return self.text.rfind(b"\n", 0, self.cur) + 1
+
+    def end(self):
+        end = self.text.find(b"\n", self.cur)
+        return len(self.text) if end < 0 else end - self.crlf(end - 1)
+
+    def newline(self):
+        """What Enter puts in: as in this line, or the one before."""
+        crlf = self.crlf(self.end()) if self.end() < len(self.text) \
+            else self.crlf(self.start() - 2)
+        return b"\r\n" if crlf else b"\n"
+
+    def change(self, key, start, stop, new, more=False):
+        before = self.cur
+        self.text = self.text[:start] + new + self.text[stop:]
+        self.cur = start + len(new)
+        self.cur -= self.crlf(self.cur - 1)
+        if self.saved > self.done:
+            self.saved = -1
+        if more:                                # the last step goes on
+            self.done -= 1
+            before = self.cursors[self.done][0]
+        del self.states[self.done + 1:], self.cursors[self.done:]
+        self.states.append(self.text)
+        self.cursors.append((before, self.cur))
+        self.done += 1
+
+    def press(self, key):
+        text, cur = self.text, self.cur
+        run = key == self.last and cur == self.edge
+        self.edge = None
+        if key == LEFT:
+            self.cur -= (cur > 0) + self.crlf(cur - 2)
+        elif key == RIGHT:
+            self.cur += (cur < len(text)) + self.crlf(cur)
+        elif key == HOME:
+            self.cur = self.start()
+        elif key == END:
+            self.cur = self.end()
+        elif key == BACKSPACE and cur > 0:
+            self.edge = start = cur - 1 - self.crlf(cur - 2)
+            self.change(key, start, cur, b"", run)
+        elif key == DELETE and cur < len(text):
+            self.edge = cur
+            self.change(key, cur, cur + 1 + self.crlf(cur), b"", run)
+        elif key == CUT and self.start() < len(text):
+            self.edge = start = self.start()
+            stop = text.find(b"\n", cur) + 1 or len(text)
+            self.kill = (self.kill if self.last == CUT else b"") + \
+                text[start:stop]
+            self.change(key, start, stop, b"", run)
+        elif key == PASTE and self.kill:
+            more = cur < len(text) and not self.kill.endswith(b"\n")
+            self.change(key, cur, cur, self.kill)
+            if more:
+                self.change(key, self.cur, self.cur, self.newline(), True)
+        elif key == UNDO and self.done > 0:
+            self.done -= 1
+            self.text = self.states[self.done]
+            self.cur = self.cursors[self.done][0]
+        elif key == REDO and self.done < len(self.cursors):
+            self.cur = self.cursors[self.done][1]
+            self.done += 1
+            self.text = self.states[self.done]
+        elif key == SAVE:
+            self.saved = self.done
+        elif key == "\r":
+            self.change(key, cur, cur, self.newline())
+        elif key == "\t" or key >= " " and len(key) == 1 and key != BACKSPACE:
+            self.change("typed", cur, cur, key.encode("latin1"),
+                        self.last == "typed")
+            key = "typed"
+        self.last = key
+
+    def shown(self, top):
+        """The rows of the screen if it starts with that line."""
+        screen = []
+        for line in self.text.replace(b"\r\n", b"\n").split(b"\n")[
+                top:top + STATUS]:
+            row = ""
+            for c in line.decode("latin1"):
+                if len(row) >= 79:
+                    row = row[:78] + ">"
+                    break
+                if c == "\t":
+                    row += " " * (8 - len(row) % 8)
+                else:
+                    row += c if " " <= c <= "~" else "?"
+            screen.append(row[:79].rstrip())
+        return rows(*screen)
+
+
+def test_random_undo(image):
+    rng = random.Random(2)
+    line = "some words to edit, in line"
+    files = {
+        "lf.txt": "".join(f"{line} {n}\n" for n in range(60)),
+        "crlf.txt": "".join(f"{line} {n}\r\n" for n in range(60)),
+        "mixed.txt": "".join(f"{line} {n}" + rng.choice(
+            ["\n", "\r\n", "\r", "\r\r\n", "\t\n", "\n\r"])
+            for n in range(60)) + "\r",
+    }
+    files = {name: text.encode() for name, text in files.items()}
+    edits = [BACKSPACE, DELETE, CUT, PASTE, "\r", "x", "\t", "\xe9", "word "]
+    with disk_with(image, files) as img, VM(img) as v:
+        want = {}
+        for name, text in files.items():
+            e, m = Editor(v, name), Model(text)
+            for _ in range(25):
+                keys = []
+                for _ in range(rng.randrange(1, 12)):
+                    key = rng.choice([UNDO, UNDO, UNDO, REDO, REDO, SAVE, LEFT,
+                                      RIGHT, HOME, END, *edits, *edits])
+                    # Whether an Enter belongs to the text around it depends
+                    # on the time, so keep them apart.
+                    keys += [NOTHING, key, NOTHING] if key == "\r" else \
+                        [*key] * rng.randrange(1, 5) if key == "word " else \
+                        [key] * rng.randrange(1, 5)
+                for key in keys + [HOME]:       # not scrolled to the right
+                    m.press(key)
+                e.type(*keys)
+                e.type(HOME)
+                row = m.text.count(b"\n", 0, m.cur)
+                e.wait(lambda s: s[STATUS].endswith(f" Line {row + 1}  Col 1")
+                       and ("[modified]" in s[STATUS]) == (m.saved != m.done)
+                       and any(s[:STATUS] == m.shown(top)
+                               for top in range(max(row - 22, 0), row + 1)))
+            e.same_on_serial()
+            e.type(SAVE)
+            e.says(f"Saved {len(m.text)} bytes")
+            e.quit()
+            want[name] = m.text
+        v.poweroff()
+        for name, text in want.items():
+            assert v.disk_file("/" + name) == text, name
+        assert v.fsck()[0]
 
 
 def model_keys(rng, text, count):
