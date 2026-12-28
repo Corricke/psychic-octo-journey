@@ -154,7 +154,8 @@ static void show_progress(void)
 {
     static unsigned last;
     unsigned now = ticks();
-    if (!file || !began || now - began < SECOND || now - last < SECOND / 2)
+    if (!file || !began || now - began < SECOND || now - last < SECOND / 2 ||
+        conmode(0) < 0)         /* somebody may be typing there */
         return;
     last = now;
     shown = 1;

@@ -19,6 +19,12 @@ const char *net_error(int code)
         [-NET_NO_DNS] = "no name server answers",
         [-NET_NO_NAME] = "there is no such host",
     };
+    /* If the cable is off, that explains it. The kernel only looks at that
+     * as long as it has no address. */
+    struct net_info info;
+    if ((code == NET_NO_ANSWER || code == NET_NO_DNS) &&
+        net_info(&info) == 0 && !info.link)
+        code = NET_NO_CABLE;
     unsigned i = 0u - (unsigned)code;
     return i < sizeof(text) / sizeof(text[0]) && text[i] ? text[i] : "failed";
 }
