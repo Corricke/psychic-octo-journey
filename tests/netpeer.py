@@ -268,8 +268,13 @@ class Peer:
     def handle_tcp(self, dst, data):
         s = self.parse_tcp(data)
         key = s.sport, s.dport
+        call = s.flags & (SYN | ACK) == SYN
+        old = self.streams.get(key)
+        if old and call and old.first != s.seq:
+            # The guest has chosen, by chance, the same port once more.
+            self.streams[object(), s.dport] = self.streams.pop(key)
         if key not in self.streams:
-            if s.flags & (SYN | ACK) != SYN or s.dport not in self.servers:
+            if not call or s.dport not in self.servers:
                 return
             self.streams[key] = self.servers[s.dport](self, s.dport, s.sport,
                                                       dst)
@@ -309,6 +314,7 @@ class Tcp:
     def __init__(self, peer, port, guest_port, addr=None):
         self.peer, self.port, self.guest_port = peer, port, guest_port
         self.addr = addr
+        self.first = None       # the number of their first segment
         self.seq, self.ack = random.randrange(2 ** 32), 0
         self.got = []           # segments nobody has looked at yet
         self.all = []
@@ -319,6 +325,8 @@ class Tcp:
 
     def arrived(self, s):
         with self.peer.changed:
+            if self.first is None:
+                self.first = s.seq
             self.got.append(s)
             self.all.append(s)
             self.peer.changed.notify_all()
@@ -399,7 +407,7 @@ class Stream(threading.Thread):
         self.serve = serve
         self.tcp = Tcp(peer, port, guest_port, addr)
         self.peer = peer
-        self.stopped = self.done = False
+        self.stopped = False
         self.start()
 
     @staticmethod
@@ -410,6 +418,10 @@ class Stream(threading.Thread):
 
     def stop(self):
         self.stopped = True
+
+    @property
+    def first(self):
+        return self.tcp.first
 
     def arrived(self, s):
         self.tcp.arrived(s)
@@ -479,7 +491,7 @@ class Stream(threading.Thread):
                     continue
             while sent < len(out) + 1 and sent - una < window:
                 sent += self.piece(out, base, sent, una + window - sent)
-        self.done = True
+        t.over = True       # if our last answer got lost, they ask again
         self.request = request
 
     def complete(self, request):
