@@ -94,8 +94,8 @@ class Editor:
         self.v.send(data)
 
     def pause(self):
-        """Without a pause, typed lines look like a paste."""
-        time.sleep(0.2)
+        """What is typed after this belongs to another step than a paste."""
+        time.sleep(0.3)
 
     def redraw(self):
         before = len(self.v.out)
@@ -697,20 +697,42 @@ def test_what_ends_a_step(image):
             e.wait(lambda s: s[0] == text)
             e.type(UNDO)
         e.wait(lambda s: s[0] == "" and "[modified]" not in s[STATUS])
-        # Pasted in the terminal: that looks like typing, but isn't.
-        paste = "".join(f"line {n} of a paste\r" for n in range(1, 301))
-        v.send(paste)
-        e.at(301, 1)
-        e.type(UNDO)
-        assert e.at(1, 1)[:STATUS] == rows()
-        e.type(UNDO)
-        e.says("Nothing to undo")
+        for key in "a\rb":                      # however fast it is typed
+            v.send(key)
+            time.sleep(0.02)
+        e.at(2, 2)
+        for line, col in (2, 1), (1, 2), (1, 1):
+            e.type(UNDO)
+            e.at(line, col)
+
+
+def test_undo_a_paste(image):
+    """A text pasted in the terminal looks like typing, but is one step, and
+    not the same as what is typed before or after it."""
+    paste = "".join(f"line {n} of a paste\r" for n in range(1, 301)) + "end"
+    with VM(image) as v:
+        e = Editor(v, "new.txt")
+        for before, line, col in ("ab", 1, 3), ("\r", 2, 1):
+            e.type(before)
+            e.at(line, col)
+            e.pause()
+            v.send(paste)
+            e.at(line + 300, 4)
+            e.pause()
+            e.type("!")
+            e.at(line + 300, 5)
+            e.type(UNDO)
+            e.at(line + 300, 4)
+            e.type(UNDO)
+            s = e.at(line, col)
+            assert s[:STATUS] == rows("ab"), s
         e.type(REDO)
-        assert "line 300 of a paste" in e.at(301, 1)
+        assert "line 300 of a paste" in e.at(302, 4)
         e.save()
         e.quit()
         v.poweroff()
-        assert v.disk_file("/NEW.TXT") == paste.replace("\r", "\n").encode()
+        assert v.disk_file("/NEW.TXT") == \
+            b"ab\n" + paste.replace("\r", "\n").encode()
 
 
 def test_undo_shows_the_place(image):
@@ -721,8 +743,8 @@ def test_undo_shows_the_place(image):
         for key, line, col in (UNDO, 5, 1), (REDO, 5, 6):
             e.type(key)
             s = e.at(line, col)
-            assert any(row.startswith("here " * (key == REDO) + "line 5 ")
-                       for row in s[:STATUS]), s
+            assert s[0].startswith("line 1 "), s    # and what is around it
+            assert s[4].startswith("here " * (key == REDO) + "line 5 "), s
             e.same_on_serial()
             e.type(PGDN * 20)
             e.at(line + 440, col)
@@ -855,6 +877,32 @@ def test_undo_has_an_end(image):
         v.poweroff()
         assert v.disk_file("/DOTS.TXT") == left
         assert v.disk_file("/BIG.TXT") == big[1] + big[2]
+
+
+def test_undo_when_memory_runs_out(image):
+    """In the 4 MiB that a program can have."""
+    files = {"line.txt": b"y" * (1 << 20), "less.txt": b"y" * 987136}
+    with disk_with(image, files) as img, VM(img) as v:
+        # An edit that fails doesn't cost the steps before it.
+        e = Editor(v, "line.txt")
+        e.type(CUT, PASTE * 2)
+        e.at(1, (2 << 20) + 1)
+        e.type("x", BACKSPACE, PASTE)
+        e.says("Out of memory, nothing changed")
+        e.type(UNDO)
+        e.at(1, (2 << 20) + 2)
+        e.quit("n")
+
+        # Typing stays fast when there are only some 30 KiB left.
+        e = Editor(v, "less.txt")
+        e.type(CUT, PASTE * 2, HOME)
+        e.at(1, 1)
+        for _ in range(20):
+            e.type("x" * 100)
+        assert e.at(1, 2001)[0][:3] == "<xx"
+        e.type(UNDO * 9)
+        assert e.says("Nothing to undo")[0][:2] == "yy"
+        e.quit()
 
 
 def test_undo_with_little_memory(image):
@@ -1032,8 +1080,8 @@ def test_random_undo(image):
                 for _ in range(rng.randrange(1, 12)):
                     key = rng.choice([UNDO, UNDO, UNDO, REDO, REDO, SAVE, LEFT,
                                       RIGHT, HOME, END, *edits, *edits])
-                    # Whether an Enter belongs to the text around it depends
-                    # on the time, so keep them apart.
+                    # Many keys at once look like a paste, where an Enter
+                    # belongs to the text around it, so keep them apart.
                     keys += [NOTHING, key, NOTHING] if key == "\r" else \
                         [*key] * rng.randrange(1, 5) if key == "word " else \
                         [key] * rng.randrange(1, 5)

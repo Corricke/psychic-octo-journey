@@ -43,8 +43,9 @@ static char *buf, *cut, *kept;
 static int cap, cut_cap, kept_cap;      /* their sizes */
 static int total;                       /* what we got from the kernel */
 
-/* Make sure of n unused bytes behind all three, and some to spare if there
- * is enough. Returns how many the caller may take, 0 if it can't have n. */
+/* Make sure of n unused bytes behind all three, and some to spare, or every
+ * key would have to move all that is there. Returns how many the caller may
+ * take, 0 if it can't have n. */
 static int get_memory(int n)
 {
     int used = cap + cut_cap + kept_cap, spare = GROW;
@@ -55,7 +56,7 @@ static int get_memory(int n)
                 buf = cut = kept = p;
             total = used + n + spare;
         } else if (spare) {
-            spare = 0;
+            spare /= 2;
         } else {
             return 0;
         }
@@ -177,6 +178,8 @@ static int demand(int n)
     int got = get_memory(n);
     if (got || kept_cap == 0)
         return got;
+    if (n > kept_cap && get_memory(n - kept_cap) == 0)
+        return 0;               /* what the history has isn't enough */
     forget(done);
     forget_undone();
     kept_cap = 0;
@@ -373,7 +376,7 @@ static void keep(int kind, int n)
 static int did;                 /* the kind of step the last key made */
 static int doing;               /* and this one, NONE so far */
 static int was;                 /* the cursor before this key */
-static int rapid;               /* this key came faster than anyone types */
+static int pasting;             /* the terminal is sending a paste */
 
 /* Do n more bytes belong to the last step? A run of the same key is one
  * step. Typed text is one until Enter, but if it was pasted in the
@@ -385,7 +388,7 @@ static int continues(int kind, int n, int newline)
     if (kind != did || kind == PASTED || done == 0)
         return 0;
     if (kind == TYPED)
-        return rapid || (!newline && at(cur - 1) != '\n');
+        return pasting || (!newline && at(cur - 1) != '\n');
     /* Not if the cursor has just been moved out of a CR LF. */
     return steps[done - 1].pos == (kind == BACKSPACED ? cur + n : cur);
 }
@@ -434,6 +437,15 @@ static void erase(int kind, int n)
     take_out(n);
 }
 
+/* Go where a step is. Scroll there while the lines are still the ones on
+ * the screen. */
+static void follow_cursor(int col);
+static void go_to_step(const struct step *s)
+{
+    go_to(s->pos);
+    follow_cursor(column(cur));
+}
+
 /* Undo and redo only go back to where the text has been before, so there
  * is room for it. The same goes for kept when redoing. */
 static void undo(void)
@@ -445,7 +457,7 @@ static void undo(void)
     const struct step *s = &steps[done - 1];
     int lost = 0;
 
-    go_to(s->pos);
+    go_to_step(s);
     if (s->kind >= BACKSPACED) {
         kept_gap -= s->len;
         kept_size -= s->len;
@@ -476,7 +488,7 @@ static void redo(void)
     }
     const struct step *s = &steps[done];
 
-    go_to(s->pos);
+    go_to_step(s);
     if (s->kind >= BACKSPACED) {
         keep(s->kind, s->len);
         take_out(s->len);
@@ -810,7 +822,6 @@ static int get_key(void)
     static unsigned char in[256];
     static int in_len, in_pos;
     static int esc, param;      /* esc: 1 after ESC, 2 inside ESC [ ... */
-    static unsigned last_read;
 
     if (unread >= 0) {
         int key = unread;
@@ -821,26 +832,28 @@ static int get_key(void)
     for (;;) {
         if (in_pos == in_len) {
             refresh();
-            unsigned before = ticks(), now;
+            unsigned before = ticks();
             in_pos = 0;
             in_len = read(0, in, sizeof(in));
             if (in_len <= 0) {
                 in_len = 0;
                 return KEY_NONE;
             }
-            /* Within 50 ms, or many at once because drawing took longer:
-             * nobody types like that. */
-            now = ticks();
-            rapid = now - last_read < 5 || in_len > 8;
-            last_read = now;
             /* A sequence may be cut in two by read(), but its bytes come
              * at once: after a pause, the ESC was the Esc key. And a key
              * without a pause was typed before the message could be read,
              * maybe during a long save that failed. */
-            if (now - before > 10) {
+            if (ticks() - before > 10) {
                 esc = 0;
                 message[0] = '\0';
+                if (pasting || in_len > 8)
+                    doing = NONE;
+                pasting = 0;
             }
+            /* Nobody types this many at once: it is a paste, which lasts
+             * until the next pause, and is a step of its own. */
+            if (in_len > 8)
+                pasting = 1;
         }
 
         int c = in[in_pos++];
