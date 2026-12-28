@@ -20,6 +20,8 @@ static int gap;                 /* a key with GAP has been taken */
 
 static volatile int fg_job;
 
+static int muted;
+
 /* The line being typed for a program, or the rest of one still to be
  * read. It belongs to whoever is in the foreground and not to a reader,
  * as there can be several and each can be killed at any point. */
@@ -36,8 +38,15 @@ void console_init(void)
 
 void console_putc(char c)
 {
+    if (muted)
+        return;
     vga_putc(c);
     serial_putc(c);
+}
+
+void console_mute(int on)
+{
+    muted = on;
 }
 
 void console_puts(const char *s)
@@ -199,6 +208,14 @@ int console_gap(void)
     int was = gap;
     gap = 0;
     return was;
+}
+
+int console_waiting(uint32_t ticks)
+{
+    uint32_t start = timer_ticks();
+    while (in_head == in_tail && timer_ticks() - start < ticks)
+        __asm__ volatile ("hlt");
+    return in_head != in_tail;
 }
 
 int console_read(char *dst, uint32_t n)

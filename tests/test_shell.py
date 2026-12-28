@@ -197,6 +197,7 @@ def test_raw_program_in_the_background(image):
 def test_two_programs_reading_the_console(image):
     with VM(image) as v:
         v.send("test/lines.elf a | test/lines.elf b\r")
+        v.expect("\n")
         for text in ("one", "two", "x" * 255, "", "three"):
             v.send(text + "\r")
             got = v.expect(f"[{text}]")             # whole, by either of them
@@ -276,7 +277,7 @@ def test_typing_on_after_stopping_a_program(image):
             line, key = (("greet", CTRL_C), ("wc", CTRL_C),
                          ("test/raw.elf", "\x1c"))[i % 3]
             v.send(line + "\r")
-            v.expect({"greet": "name? ", "wc": "wc\r\n"}.get(line, "raw: 0"))
+            v.expect({"greet": "name? ", "wc": "\r\n"}.get(line, "raw: 0"))
             v.send("B" * (60 + i % 29))
             time.sleep(i % 5 / 2000)
             v.send(f"{key}echo T{i}T\r")
@@ -328,9 +329,11 @@ class Terminal:
         self.row = self.col = 0
 
     def feed(self, text):
-        for m in re.finditer(r"\x1b\[(\d*)([A-Z])|(.)", text, re.S):
+        for m in re.finditer(r"\x1b\[(\??\d*)([A-Za-z])|(.)", text, re.S):
             count, final, char = m.groups()
-            if final:
+            if count == "?2004":
+                assert final in "hl"        # nothing to see
+            elif final:
                 n = int(count or 1)
                 assert final in "AC", final
                 self.row -= n if final == "A" else 0
@@ -354,19 +357,35 @@ class Terminal:
 def test_editing_long_lines_on_any_screen(image):
     """Random edits of lines that wrap, starting at any column: the VGA
     screen and serial terminals of 80 and more columns show the same."""
+    def setup(v):
+        v.put("/NONL.TXT", b"0123456789")
+        for name in ("Z-UNIQUE.TXT", "Y1.TXT", "Y2.TXT"):
+            v.put("/" + name, b"")
+
     rng = random.Random(3)
-    with VM(image, setup=lambda v: v.put("/NONL.TXT", b"0123456789")) as v:
+    with VM(image, setup=setup) as v:
+        # What is shown, with dots for what comes before the line.
+        def rows(width):
+            t = Terminal(width)
+            t.feed("." * indent + v.out[begin:].decode("latin1"))
+            return [r.rstrip() for r in t.rows if r.strip()]
+
+        def wanted(text):
+            text = "." * indent + text
+            return [text[i:i + 80].rstrip() for i in range(0, len(text), 80)
+                    if text[i:i + 80].strip()]
+
         for round_ in range(12):
             if round_ % 3 == 1:         # the prompt starts further right
                 v.send("cat nonl.txt\r")
                 v.expect("0123456789")
                 v.expect("octo:/> ")
-            begin = len(v.out)
+            begin = v.mark              # right after the prompt
             indent = 10 + 8 if round_ % 3 == 1 else 8
             text, cur = "echo ", 5
             v.send(text)
             for _ in range(60):
-                kind = rng.randrange(6)
+                kind = rng.randrange(8)
                 if kind < 2 and len(text) < 115:
                     new = "".join(rng.choices("abcdefgh ", k=rng.randint(1, 12)))
                     text = text[:cur] + new + text[cur:]
@@ -383,23 +402,35 @@ def test_editing_long_lines_on_any_screen(image):
                     n = rng.randint(0, len(text) - cur)
                     cur += n
                     v.send("\x1b[C" * n)
-                elif rng.random() < 0.3:
+                elif kind == 5 and rng.random() < 0.3:
                     cur = len(text)
                     v.send("\x1b[F")
+                elif kind == 6 and len(text) < 100:
+                    # Tab, which takes a space that is there already.
+                    v.send(" z\t")
+                    new = " Z-UNIQUE.TXT "
+                    text = text[:cur] + new + text[cur:].removeprefix(" ")
+                    cur += len(new)
+                    v.wait_for(lambda: rows(80) == wanted(text))
+                elif kind == 7 and len(text) < 100 and rng.random() < 0.5:
+                    # Twice, which puts the line below a list.
+                    v.send(" y\t")
+                    text = text[:cur] + " y" + text[cur:]
+                    cur += 2
+                    time.sleep(0.2)
+                    v.send("\t")
+                    v.expect("\r\nY1.TXT  Y2.TXT\r\nocto:/> ")
+                    begin, indent = v.mark, 8
+                    v.wait_for(lambda: rows(80) == wanted(text))
             mark = "~"                  # shows where the cursor really is
             text = text[:cur] + mark + text[cur:]
             v.send(mark)
-            whole = "." * indent + text
-            want = [whole[i:i + 80].rstrip() for i in range(0, len(whole), 80)]
-            want[0] = want[0][indent:]
+            want = wanted(text)
 
             def shown():
-                screens = [[r for r in v.screen() if r][-len(want):]]
-                for width in (80, 132):
-                    t = Terminal(width)
-                    t.feed(" " * indent + v.out[begin:].decode("latin1"))
-                    screens.append([r.rstrip() for r in t.rows if r.strip()])
-                return all([s[0][indent:], *s[1:]] == want for s in screens)
+                screen = [r for r in v.screen() if r][-len(want):]
+                screen[0] = "." * indent + screen[0][indent:]
+                return screen == rows(80) == rows(132) == want
             v.wait_for(shown, 5)
             v.send(CTRL_C)
             v.expect("^C")

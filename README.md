@@ -100,8 +100,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   conmode for raw console input. User wrappers live in `user/syscall.h`.
   Pointers from user programs are checked against the process's page
   tables before use; a bad one makes the call return -1.
-- **Shell**: line editor with history, a parser for pipes and redirection,
-  and a table of built-in commands.
+- **Shell**: line editor with history and Tab completion, a parser for
+  pipes and redirection, and a table of built-in commands.
 
 ## Using the shell
 
@@ -123,6 +123,10 @@ Anything that is not a built-in command runs a program: `wc` is
 | Ctrl-D | end of input, for programs that read the console |
 | ←/→, Home/End, Delete, Ctrl-U | edit the line |
 | ↑/↓ | history |
+| Tab | complete the name of a command, file or directory; if there are several, press it again to see them |
+
+Tab adds quotes to a name that needs them. It never completes pasted text:
+a tab in there counts as a space.
 
 | command | description |
 |---|---|

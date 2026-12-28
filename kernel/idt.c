@@ -86,6 +86,7 @@ static void dispatch(struct regs *r)
         }
         uint32_t cr2;
         __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
+        console_mute(0);
         kprintf("\nPANIC: exception %u (%s), err=%x, eip=%p\n",
                 r->int_no, exception_names[r->int_no], r->err_code, r->eip);
         kprintf("eax=%p ebx=%p ecx=%p edx=%p\nesi=%p edi=%p ebp=%p esp=%p\n"

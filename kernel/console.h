@@ -26,6 +26,10 @@ void console_putc(char c);
 void console_puts(const char *s);
 void kprintf(const char *fmt, ...);
 
+/* Drop all output, to try something without its error messages. Not while
+ * other tasks can run: theirs would be lost too. */
+void console_mute(int on);
+
 /* kprintf's formatting (%s %c %d %u %x %p) to any destination. */
 typedef void (*emit_fn)(char c, void *arg);
 void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap);
@@ -46,6 +50,9 @@ int console_getc(void);
 
 /* Was input lost just before a key taken since the last call? */
 int console_gap(void);
+
+/* Is there input to take, or does some come within so many ticks? */
+int console_waiting(uint32_t ticks);
 
 /* Up to n bytes. Normally a line at a time, with echo and backspace, and
  * 0 for end of input after Ctrl-D; in raw mode, whatever has arrived. */
