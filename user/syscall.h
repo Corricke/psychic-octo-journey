@@ -71,6 +71,22 @@ static inline void *sbrk(unsigned n) { return (void *)_sys(12, (int)n, 0, 0); }
  * Ctrl-C is an ordinary key. */
 static inline int conmode(int raw)  { return _sys(13, raw, 0, 0); }
 
+/* What is in a directory. */
+struct dir_entry {
+    char name[256];
+    int is_dir;
+    unsigned size;
+    int year, month, day, hour, minute, second;     /* last changed */
+};
+
+/* Get the next entry. *pos says where to go on: 0 to start with, then what
+ * the last call left there. Returns 1, 0 at the end, or -1. */
+static inline int list_dir(const char *path, unsigned *pos,
+                           struct dir_entry *e)
+{
+    return _sys(29, (int)path, (int)pos, (int)e);
+}
+
 /* Small conveniences for demo programs. */
 static inline int str_len(const char *s)
 {
