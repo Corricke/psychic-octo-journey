@@ -15,6 +15,11 @@
 
 static uint32_t kdir;           /* physical (== virtual, identity) */
 
+/* One table for all address spaces, so that a device can be mapped while
+ * there are processes. */
+static uint32_t device_pt[1024] __attribute__((aligned(4096)));
+static uint32_t device_pages;   /* in use */
+
 void paging_init(void)
 {
     kdir = frame_alloc();
@@ -26,6 +31,7 @@ void paging_init(void)
     uint32_t *dir = (uint32_t *)kdir;
     for (uint32_t i = 0; i < IDENTITY_PDES; i++)
         dir[i] = (i << 22) | PDE_PS | PTE_W | PTE_P;
+    dir[DEVICE_BASE >> 22] = (uint32_t)device_pt | PTE_W | PTE_P;
 
     uint32_t cr4;
     __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
@@ -48,6 +54,19 @@ uint32_t kernel_pgdir(void)
 int paging_kernel_ok(uint32_t addr, uint32_t len)
 {
     return addr <= KERNEL_MAP_TOP && len <= KERNEL_MAP_TOP - addr;
+}
+
+void *paging_map_device(uint32_t phys, uint32_t len)
+{
+    uint32_t offset = phys % PAGE_SIZE;
+    uint32_t pages = (offset + len + PAGE_SIZE - 1) / PAGE_SIZE;
+    if (pages > 1024 - device_pages)
+        return 0;
+    uint32_t first = device_pages;
+    for (uint32_t i = 0; i < pages; i++)
+        device_pt[device_pages++] = (phys - offset + i * PAGE_SIZE) |
+                                    PTE_PCD | PTE_PWT | PTE_W | PTE_P;
+    return (void *)(DEVICE_BASE + first * PAGE_SIZE + offset);
 }
 
 static void free_user_pages(uint32_t pgdir)

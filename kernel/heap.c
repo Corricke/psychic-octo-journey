@@ -91,6 +91,12 @@ void *kmalloc(size_t size)
     return 0;
 }
 
+void *kmalloc_aligned(size_t size, size_t align)
+{
+    size_t p = (size_t)kmalloc(size + align);
+    return p ? (void *)((p + align - 1) / align * align) : 0;
+}
+
 void kfree(void *ptr)
 {
     if (!ptr)

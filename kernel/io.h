@@ -20,6 +20,25 @@ static inline void outw(uint16_t port, uint16_t val)
     __asm__ volatile ("outw %0, %1" : : "a"(val), "Nd"(port));
 }
 
+static inline uint16_t inw(uint16_t port)
+{
+    uint16_t val;
+    __asm__ volatile ("inw %1, %0" : "=a"(val) : "Nd"(port));
+    return val;
+}
+
+static inline void outl(uint16_t port, uint32_t val)
+{
+    __asm__ volatile ("outl %0, %1" : : "a"(val), "Nd"(port));
+}
+
+static inline uint32_t inl(uint16_t port)
+{
+    uint32_t val;
+    __asm__ volatile ("inl %1, %0" : "=a"(val) : "Nd"(port));
+    return val;
+}
+
 /* Transfer n 16-bit words. In a virtual machine every port access is slow,
  * and these need only one for all words. */
 static inline void insw(uint16_t port, void *dst, uint32_t n)

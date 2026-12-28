@@ -50,6 +50,39 @@ struct task *task_table(void)
     return tasks;
 }
 
+static int free_slot(void)
+{
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state == TASK_FREE)
+            return i;
+    return -1;
+}
+
+struct task *task_spawn_kernel(const char *name, void (*fn)(void))
+{
+    int slot = free_slot();
+    uint8_t *kstack = slot < 0 ? 0 : kmalloc(KSTACK_SIZE);
+    if (!kstack)
+        return 0;
+
+    uint32_t *sp = (uint32_t *)(kstack + KSTACK_SIZE);
+    *--sp = 0;                      /* fn has nowhere to return to */
+    *--sp = (uint32_t)fn;           /* ctx_switch's ret */
+    for (int i = 0; i < 4; i++)
+        *--sp = 0;                  /* ebp ebx esi edi */
+    *--sp = 0x002;                  /* eflags: interrupts off */
+
+    struct task *t = &tasks[slot];
+    t->esp = (uint32_t)sp;
+    t->cr3 = kernel_pgdir();
+    t->kstack = kstack;
+    t->pid = next_pid++;
+    t->job = t->pid;
+    memcpy(t->name, name, strlen(name) + 1);
+    t->state = TASK_READY;
+    return t;
+}
+
 int task_spawn_user(const char *name, const void *image, uint32_t size,
                     const char *args, struct file *in, struct file *out,
                     int job)
@@ -59,13 +92,7 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
         return -1;
     }
 
-    int slot = -1;
-    for (int i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].state == TASK_FREE) {
-            slot = i;
-            break;
-        }
-    }
+    int slot = free_slot();
     if (slot < 0) {
         console_puts("too many tasks\n");
         return -1;

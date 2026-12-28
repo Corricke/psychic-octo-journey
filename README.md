@@ -46,7 +46,7 @@ partition starting at LBA 2048.
 
 ```
 LBA 0          boot sector + MBR partition table
-LBA 1-192      kernel (flat binary, max 96 KiB)
+LBA 1-256      kernel (flat binary, max 128 KiB)
 LBA 2047       the mark: the boot sector writes itself here at every boot
 LBA 2048-      FAT16 partition (15 MiB) with the filesystem
 ```
@@ -123,17 +123,30 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   that program. Without an FPU, a program is killed when it calculates with
   floating point; all others run normally.
 - **Files and pipes**: each process has a table of up to 16 descriptors: 0
-  input, 1 output, 2 the console. Behind one is the console, a file or a
-  pipe. Files are read into memory when opened, and written to disk when
-  closed (up to 1 MiB). A program that is stopped or crashes doesn't save
-  the files it was still writing, but its redirected output is kept. It
-  works in the directory where it was started, even if the shell has left
-  that in the meantime. Until it ends, that directory can't be moved or
-  removed, and neither can one with a file that is still being written.
+  input, 1 output, 2 the console. Behind one is the console, a file, a pipe
+  or a network connection. Files are read into memory when opened, and
+  written to disk when closed (up to 1 MiB). A program that is stopped or
+  crashes doesn't save the files it was still writing, but its redirected
+  output is kept. It works in the directory where it was started, even if
+  the shell has left that in the meantime. Until it ends, that directory
+  can't be moved or removed, and neither can one with a file that is still
+  being written.
+- **Network**: drivers for Intel's 8254x cards, which QEMU, VirtualBox and
+  VMware offer, and for the Realtek RTL8139 (both tried only in QEMU so
+  far). On top of them Ethernet, ARP, IPv4, ICMP, UDP, a DHCP client, and
+  TCP with retransmission, congestion control and listening ports. Nothing
+  is sent, not even to ask for an address, before a program uses the
+  network. From then on a task in the kernel handles all packets and
+  timeouts; the interrupt handler only wakes it. Answers don't wait for
+  programs that compute, and a flood of packets leaves programs their
+  turns. Whatever arrives is checked before it is used, and port and
+  sequence numbers can't be guessed. In a computer with several cards, the
+  first of those that it knows is used.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
-  open/close/read/write, getargs for the command-line tail, sbrk,
-  conmode for raw console input, sleep, waitkey (is there input within so
-  many ticks?), and tone. User wrappers live in `user/syscall.h`.
+  open/close/read/write, getargs for the command-line tail, sbrk, conmode
+  for raw console input, sleep, waitkey (is there input within so many
+  ticks?), tone, one to list a directory, and those for the network (20 to
+  28). User wrappers live in `user/syscall.h` and `user/inet.h`.
   Pointers from user programs are checked against the process's page
   tables before use; a bad one makes the call return -1.
 - **Shell**: line editor with history and Tab completion, a parser for
@@ -246,14 +259,21 @@ make            # produces os.img
 ```sh
 make run        # QEMU, serial console on stdio (headless)
 make run-vga    # QEMU with the VGA window, serial mirrored to stdio
+make run-web    # like run, and a browser can look at the files
 ```
 
 Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`, or
 press Ctrl-] and then x.
 
-Both boot `disk.img`, a copy of `os.img` that keeps the files you save in
+They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it.
 Delete it to start afresh. Only one OctoOS at a time can run from it.
+
+The network works without any setup: QEMU gives OctoOS an address, which
+takes a second at the first use, and passes its connections on. The other way
+round nobody can reach OctoOS, except with `make run-web`: then type `serve`,
+and a browser on the same computer shows the files at http://127.0.0.1:8080/
+(`make run-web WEB_PORT=9000` takes another port).
 
 ### On a real PC
 
@@ -292,6 +312,9 @@ What to know:
 - A stick that is write-protected can only be read. OctoOS says so when it
   starts.
 - Disks with sectors of 4096 bytes don't work: "disk read error".
+- The network needs one of the two kinds of card that OctoOS knows (see
+  above). Those are old; most PCs of the last 15 years have others, and no
+  wireless one works.
 
 ## Testing
 
@@ -303,7 +326,10 @@ make test T=robust  # only tests whose name contains "robust"
 The tests (`tests/`, Python 3) boot a test image in headless QEMU, type at
 the shell over serial and the PS/2 keyboard, read the VGA screen, and check
 the disk afterwards with `fsck.fat` and `mtools`. The test image has extra
-programs in `/test` that misbehave on purpose; `os.img` does not.
+programs in `/test` that misbehave on purpose; `os.img` does not. No test
+sends anything beyond the computer it runs on: the network of OctoOS ends
+at a small one written in Python, which loses, damages and makes up packets,
+or at 127.0.0.1.
 
 `tests/boot/oddbios.asm` gives the BIOS habits that real ones may have.
 
@@ -349,6 +375,10 @@ filesystem image:
 | `sleep.elf` | `sleep <seconds>`: wait, for example 0.5 seconds |
 | `snake.elf` | `snake [-l level] [-s number] [-t] [-q]`: eat, and don't run into anything |
 | `blocks.elf` | `blocks [-l level] [-s number] [-t] [-q]`: fill rows with falling pieces |
+| `net.elf` | show the network card, the address, the gateway and the name server |
+| `ping.elf` | `ping <host> [-n N]`: how long does an answer take? |
+| `fetch.elf` | `fetch <url> [file]`: get something from a web server and print or save it |
+| `serve.elf` | `serve [port]`: a web server that shows the files on the disk (port 80) |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
 
@@ -359,6 +389,17 @@ knows: `+ - * / % ^` (`-2^2` is -4), functions such as `sqrt(2)`, `ln` and
 `log` (base 10), angles in radians, `pi` and `e`, `ans` for the last result,
 names (`x = 3`), and numbers such as `1e-3` and `0x1f`. Results have 15
 significant digits, and whole numbers up to 2^53 all of them.
+
+`fetch http://example.com/` prints a page, `fetch http://example.com/ | grep
+title` looks for something in it, and `fetch http://example.com/a.txt a.txt`
+saves it; if that fails, a file that was there before stays. A file can have
+1 MiB at most, and so can a download that is saved. There is no encryption,
+so addresses with `https://` don't work, and that includes most sites today.
+Only IPv4 is known, and only addresses given out by DHCP.
+
+`serve` can't change any file, but shows all of them to everybody who can
+reach the machine. It takes care of five visitors at a time. In QEMU, `ping`
+may only get answers from 10.0.2.2, which is the computer that QEMU runs on.
 
 The editor shows its keys on the bottom line: Ctrl-S saves, Ctrl-O saves
 under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
@@ -419,6 +460,13 @@ kernel/realmode.asm  to real mode and back
 kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/move/mkdir
 kernel/fatname.c   long and short file names, as they are on the disk
 kernel/utf8.c      characters: UTF-8, their case, which can be typed
+kernel/pci.c       finds devices on the PCI bus
+kernel/e1000.c     Intel 8254x network cards
+kernel/rtl8139.c   Realtek RTL8139 network card
+kernel/net.c       network task, Ethernet, ARP, IPv4, ICMP, UDP
+kernel/dhcp.c      gets an address from the network
+kernel/tcp.c       TCP connections
+kernel/random.c    numbers that can't be guessed
 kernel/shell.c     command shell
 kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
@@ -427,10 +475,12 @@ user/crt0.c        user program entry (fetches args, calls main)
 user/lib.c         malloc, printf, strings, line reading
 user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
+user/inet.c        starting the network, names to addresses (DNS), messages
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
 user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, screen, disk
+tests/netpeer.py   the other end of the network cable, for the tests
 tests/run.py       test runner
 tests/test_*.py    the tests
 tests/user/*.c     programs that misbehave on purpose, for the tests

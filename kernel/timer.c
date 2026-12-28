@@ -109,6 +109,21 @@ static uint32_t read_both(uint32_t *tsc)
     return left;
 }
 
+uint32_t timer_us(void)
+{
+    uint32_t flags = irq_save(), rest;
+    uint32_t left = pit_left();
+    int waiting = tick_waiting();
+    uint32_t now = ticks, past = left < DIVISOR ? DIVISOR - left : 0;
+    if (per_tick)               /* what the last loan has left over */
+        past += div64(uncounted * DIVISOR, per_tick, &rest);
+    irq_restore(flags);
+
+    if (waiting && left > DIVISOR / 2)
+        now++;                  /* it began anew before it was read */
+    return now * (1000000 / TIMER_HZ) + past * (1000000 / TIMER_HZ) / DIVISOR;
+}
+
 /* CPU clocks in a tick, measured for as long as one takes. */
 static uint32_t measure(void)
 {

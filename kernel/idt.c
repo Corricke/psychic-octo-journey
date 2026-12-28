@@ -7,6 +7,7 @@
 #include "vga.h"
 #include "task.h"
 #include "syscall.h"
+#include "random.h"
 
 struct idt_entry {
     uint16_t base_lo;
@@ -35,6 +36,8 @@ static void set_masks(uint16_t masks)
     outb(0x21, (uint8_t)masks);
     outb(0xA1, (uint8_t)(masks >> 8));
 }
+
+static void (*listener[16])(void);      /* for other IRQs than below */
 
 #define DECL_ISR(n) extern void isr##n(void);
 #define ISR_LIST \
@@ -92,6 +95,26 @@ void irq_take_back(uint16_t masks)
     set_masks(masks);
 }
 
+static void pic_mask(int irq, int off)
+{
+    uint16_t port = irq < 8 ? 0x21 : 0xA1;
+    uint8_t bit = (uint8_t)(1 << irq % 8);
+    outb(port, off ? inb(port) | bit : inb(port) & (uint8_t)~bit);
+}
+
+void irq_listen(int irq, void (*fn)(void))
+{
+    uint32_t flags = irq_save();
+    listener[irq] = fn;
+    pic_mask(irq, 0);
+    irq_restore(flags);
+}
+
+void irq_ignore(int irq)
+{
+    pic_mask(irq, 1);
+}
+
 static const char *exception_names[32] = {
     "divide error", "debug", "NMI", "breakpoint", "overflow",
     "bound range", "invalid opcode", "device not available",
@@ -136,6 +159,7 @@ static void dispatch(struct regs *r)
         return;
     }
 
+    random_stir(r->eip);
     switch (r->int_no) {
     case 32:
         timer_tick();
@@ -151,6 +175,8 @@ static void dispatch(struct regs *r)
         serial_irq();
         break;
     default:
+        if (listener[r->int_no - 32])
+            listener[r->int_no - 32]();
         break;
     }
 

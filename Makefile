@@ -2,13 +2,13 @@
 #
 # Produces os.img, a 16 MiB disk:
 #   LBA 0          boot sector (with MBR partition table)
-#   LBA 1-192      kernel (KERNEL_SECTORS)
+#   LBA 1-256      kernel (KERNEL_SECTORS)
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
 # the kernel and the programs in /bin are brought up to date.
 
-KERNEL_SECTORS := 192
+KERNEL_SECTORS := 256
 FAT_SECTORS    := 30720
 FAT_START      := 2048
 
@@ -38,16 +38,17 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
            $(BUILD)/realmode.o $(C_OBJS)
 
 # Every program links crt0 (startup) and whatever it uses of the others.
-USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game)
+USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
+              inet)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
-              snake blocks
+              snake blocks net ping fetch serve
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
 
 # Programs that misbehave on purpose; only the test image gets them.
 TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
 TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 
-.PHONY: all disk run run-vga test clean
+.PHONY: all disk run run-vga run-web test clean
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
 .SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT)
@@ -179,6 +180,13 @@ run: disk
 
 run-vga: disk
 	$(QEMU) -drive format=raw,file=disk.img $(STDIO)
+
+# With 'serve' running in OctoOS, a browser on this computer, and nobody
+# else, sees its files at http://127.0.0.1:8080/. Another port: WEB_PORT=n.
+WEB_PORT ?= 8080
+run-web: disk
+	$(QEMU) -drive format=raw,file=disk.img -display none $(STDIO) \
+	    -nic user,hostfwd=tcp:127.0.0.1:$(WEB_PORT)-:80
 
 # Boot the test image in QEMU and check behaviour from the outside.
 # One test: make test T=name

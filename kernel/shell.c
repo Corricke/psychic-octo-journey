@@ -792,6 +792,8 @@ static struct task *find_task(const char *args)
         kprintf("no such process: %s\n", args);
     else if (t == task_current())
         console_puts("that is the shell\n");
+    else if (!t->pgdir)
+        console_puts("that is a part of the kernel\n");
     else
         return t;
     return 0;
@@ -860,8 +862,8 @@ static void cmd_fg(char *args)
             return;
     } else {
         for (int i = 1; i < MAX_TASKS; i++)     /* the newest one */
-            if ((tasks[i].state == TASK_READY ||
-                 tasks[i].state == TASK_BLOCKED) &&
+            if (tasks[i].pgdir && (tasks[i].state == TASK_READY ||
+                                   tasks[i].state == TASK_BLOCKED) &&
                 (!t || tasks[i].pid > t->pid))
                 t = &tasks[i];
         if (!t) {

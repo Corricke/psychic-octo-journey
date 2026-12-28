@@ -5,9 +5,10 @@
 #include "fat.h"
 
 /*
- * Open files: the console, a FAT file, or one end of a pipe. They are
- * reference counted, because a pipeline shares them between the shell and
- * several processes; each process holds its own table of them (task.h).
+ * Open files: the console, a FAT file, one end of a pipe, or something on
+ * the network. They are reference counted, because a pipeline shares them
+ * between the shell and several processes; each process holds its own table
+ * of them (task.h).
  *
  * A FAT file is read into memory when opened. Writes collect in memory
  * and reach the disk when the last reference is closed; appended data is
@@ -46,5 +47,19 @@ int file_write(struct file *f, const void *src, uint32_t n);
 int file_wait(struct file *f, uint32_t ticks);
 
 int file_is_console(const struct file *f);
+
+/* What the network puts behind a descriptor: see net.h. */
+#define POLL_READ  0x00001      /* can be read without waiting */
+#define POLL_WRITE 0x10000      /* there is room for 4 KiB */
+
+struct socket_ops {
+    int (*read)(void *s, uint8_t *dst, uint32_t n);
+    int (*write)(void *s, const uint8_t *src, uint32_t n);
+    uint32_t (*ready)(void *s);         /* POLL_ bits */
+    void (*close)(void *s, int abort);  /* abort: the program was killed */
+};
+struct file *file_socket(const struct socket_ops *ops, void *s);
+void *file_get_socket(const struct file *f, const struct socket_ops *ops);
+uint32_t file_ready(struct file *f);    /* for others than those: always */
 
 #endif

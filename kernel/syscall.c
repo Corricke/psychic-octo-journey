@@ -8,6 +8,8 @@
 #include "frame.h"
 #include "string.h"
 #include "io.h"
+#include "net.h"
+#include "random.h"
 
 #define PATH_ARG_MAX (NAME_SIZE - 1)
 
@@ -122,6 +124,54 @@ static int sys_sleep(uint32_t n)
     return r < 0 ? -1 : 0;
 }
 
+/* A descriptor for something on the network. `from` is only for ACCEPT:
+ * where to put the address of who has called. */
+static int sys_socket(uint32_t call, uint32_t a, uint32_t b)
+{
+    struct task *t = task_current();
+    struct file *f = 0;
+    uint32_t from = 0;
+    int fd = 0, rc;
+    while (fd < TASK_FDS && t->fds[fd])
+        fd++;
+    if (fd == TASK_FDS)
+        return NET_NO_ROOM;
+
+    if (call == SYS_CONNECT)
+        rc = tcp_connect(a, b, &f);
+    else if (call == SYS_UDP)
+        rc = udp_open(a, b, &f);
+    else if (call == SYS_LISTEN)
+        rc = tcp_listen(a, &f);
+    else if (!fd_get(a) || !user_range(b, sizeof(from)))
+        return NET_FAILED;
+    else if ((rc = tcp_accept(fd_get(a), &f, &from)) == 0)
+        memcpy((void *)b, &from, sizeof(from));
+    if (rc < 0)
+        return rc;
+    t->fds[fd] = f;
+    return fd;
+}
+
+/* The next entry of a directory: see fat_list. */
+static int sys_list(uint32_t path, uint32_t pos, uint32_t entry)
+{
+    static struct fat_entry e;          /* not on the small stack */
+    static char full[PATH_MAX];
+    int len = user_strnlen(path, PATH_ARG_MAX + 1);
+    if (len < 0 || len > PATH_ARG_MAX || !user_range(pos, sizeof(uint32_t)) ||
+        !user_range(entry, sizeof(e)) ||
+        file_path((const char *)path, full) < 0)
+        return -1;
+    uint32_t at;
+    memcpy(&at, (const void *)pos, sizeof(at));
+    int rc = fat_list(full, &at, &e);
+    memcpy((void *)pos, &at, sizeof(at));
+    if (rc > 0)
+        memcpy((void *)entry, &e, sizeof(e));
+    return rc;
+}
+
 int syscall_dispatch(struct regs *r)
 {
     /* The gate arrives with interrupts off. Turn them on so that serial
@@ -189,6 +239,25 @@ int syscall_dispatch(struct regs *r)
     }
     case SYS_TONE:
         return console_tone(r->ebx);
+    case SYS_NETUP:
+        return net_up(r->ebx);
+    case SYS_NETINFO:
+        if (!user_range(r->ebx, sizeof(struct net_info)))
+            return -1;
+        return net_get_info((struct net_info *)r->ebx);
+    case SYS_PING:
+        return net_ping(r->ebx, r->ecx);
+    case SYS_CONNECT:
+    case SYS_UDP:
+    case SYS_LISTEN:
+    case SYS_ACCEPT:
+        return sys_socket(r->eax, r->ebx, r->ecx);
+    case SYS_POLL:
+        return net_poll(r->ebx, r->ecx);
+    case SYS_RANDOM:
+        return (int)random_u32();
+    case SYS_LIST:
+        return sys_list(r->ebx, r->ecx, r->edx);
     default:
         return -1;
     }

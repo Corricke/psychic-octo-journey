@@ -18,4 +18,9 @@ void idt_init(void);
 uint16_t irq_lend(void);
 void irq_take_back(uint16_t masks);
 
+/* Call fn in the interrupt handler whenever this IRQ comes, or no longer
+ * let it come. */
+void irq_listen(int irq, void (*fn)(void));
+void irq_ignore(int irq);
+
 #endif

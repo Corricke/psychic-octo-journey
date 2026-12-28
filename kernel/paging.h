@@ -18,15 +18,24 @@
  * off the end of the stack is a fault and not silent corruption. */
 #define USER_HEAP_TOP  (USER_BASE + USER_IMAGE_MAX - PAGE_SIZE)
 
+/* Device registers are mapped here, up to 4 MiB of them. */
+#define DEVICE_BASE    0xF0000000u
+
 #define PTE_P  0x001
 #define PTE_W  0x002
 #define PTE_U  0x004
+#define PTE_PWT 0x008           /* with PCD: not cached */
+#define PTE_PCD 0x010
 #define PDE_PS 0x080
 
 void paging_init(void);
 uint32_t kernel_pgdir(void);
 /* Is [addr, addr + len) inside the kernel's identity mapping? */
 int paging_kernel_ok(uint32_t addr, uint32_t len);
+
+/* Map the registers of a device, which are above KERNEL_MAP_TOP, into every
+ * address space. Returns where, or 0 if there is no room left. */
+void *paging_map_device(uint32_t phys, uint32_t len);
 
 /* Create an empty user address space (stack pages mapped); 0 on failure. */
 uint32_t paging_new_user(void);

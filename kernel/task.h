@@ -14,8 +14,9 @@
  * through an update.
  *
  * Interrupt handlers still run at any time. They may only touch the tick
- * counter, the console input buffer, the cursor and task states; code
- * sharing those with them disables interrupts around the access.
+ * counter, the console input buffer, the cursor, task states and the pool
+ * of random.c; code sharing those with them disables interrupts around the
+ * access. The network card's wakes a task and does nothing else.
  */
 
 #define MAX_TASKS 16
@@ -76,6 +77,11 @@ struct task *task_table(void);  /* for ps */
 int task_spawn_user(const char *name, const void *image, uint32_t size,
                     const char *args, struct file *in, struct file *out,
                     int job);
+
+/* Start a task that runs fn, which never returns, in the kernel. It takes
+ * turns like a program, but only when it calls schedule or sleeps, and it
+ * can't be killed. 0 if there is no room for it. */
+struct task *task_spawn_kernel(const char *name, void (*fn)(void));
 
 /* Ask a task to exit: it does so the next time it would return to ring 3,
  * and is woken if it was asleep. Both are safe in interrupts. */
