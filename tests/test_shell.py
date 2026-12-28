@@ -4,7 +4,7 @@ import random
 import re
 import time
 
-from octo import VM, utf8
+from octo import PROMPT, VM, utf8
 
 CTRL_C = "\x03"
 FONT = bytes(range(32, 255)).decode("cp437")    # what the VGA screen can show
@@ -71,7 +71,7 @@ def test_files_named_like_programs(image):
         assert v.cmd("ls | wc > wc") == ""
         assert v.cmd("wc hello.txt") == "1 lines, 5 words, 34 bytes\n"
         assert v.cmd("run wc hello.txt") == "1 lines, 5 words, 34 bytes\n"
-        assert v.cmd("./wc hello.txt") == "not a valid executable\n"
+        assert "not a program" in v.cmd("./wc hello.txt")
         assert v.cmd("cp bin/hello.elf mine") == \
             v.cmd("cp bin/hello.elf mine")
         assert v.cmd("mine") == "Hello from ring 3!\n"
@@ -108,7 +108,9 @@ def test_kill_and_fg(image):
 
         # A background program can't take the shell's input...
         v.cmd("greet &")
-        assert v.cmd("echo mine").endswith("mine\n")
+        v.send("echo mine\r")
+        v.expect("\nmine\r\n")
+        v.expect("octo:/> ")
         assert "blocked" in v.cmd("ps")
         # ...until it is brought to the front.
         v.send("fg\r")
@@ -183,6 +185,20 @@ def test_ctrl_c_at_awkward_moments(image):
         assert v.cmd("echo fine") == "fine\n"
 
 
+def test_characters_stay_in_one_piece(image):
+    """Even if others print something at the same time."""
+    with VM(image, setup=lambda v: (
+            v.put("/big", b"grep\n" * 40_000),
+            v.put("/u", ("\u00fc" * 70 + "\n").encode() * 200))) as v:
+        v.send("grep e big &\r")
+        v.expect("grep\r\ngrep\r\n", 60)
+        for _ in range(4):
+            v.send("cat u\r")
+        v.send("write done ok\r")
+        v.expect("\nok\r\n", 60)
+        bytes(v.out[:v.mark]).decode()
+
+
 def test_raw_program_in_the_background(image):
     """It keeps its own idea of the keyboard to itself."""
     with VM(image) as v:
@@ -194,6 +210,18 @@ def test_raw_program_in_the_background(image):
         v.expect("octo:/> ")
         v.send("fg\r" + CTRL_C)             # and now it is a key again
         v.expect("key 3")
+        v.expect(PROMPT)
+
+        # Its end there changes nothing on the screen.
+        out = v.cmd("cat lorem.txt | test/raw.elf &")
+        pid = re.search(r"\[(\d+)\]", out)[1]
+        assert "\x1b" not in v.cmd("kill " + pid)
+
+        # It can also change its mind there.
+        v.send("cat lorem.txt | test/raw.elf x &\r")
+        v.expect("no longer: -1\r\n")
+        v.send("fg\rab\r")
+        v.expect("ab\r\nkey 61\r\n")
 
 
 def test_two_programs_reading_the_console(image):
@@ -214,10 +242,8 @@ def test_redirection_mistakes(image):
     with VM(image) as v:
         v.cmd("write keep.txt precious")
         assert "syntax error" in v.cmd("echo x > keep.txt | wc")
-        out = v.cmd("hello.txt > keep.txt")
-        assert out == "not a valid executable\n"
-        out = v.cmd("hello | hello.txt > keep.txt")
-        assert out == "not a valid executable\n"
+        for line in "hello.txt > keep.txt", "hello | hello.txt > keep.txt":
+            assert "not a program" in v.cmd(line), line
         assert v.cmd("cat keep.txt") == "precious\n"
         assert "part of a pipeline" in v.cmd("fg | wc")
         assert "]" in v.cmd("hello>out&")           # in the background
@@ -232,7 +258,7 @@ def test_lines_that_must_not_run(image):
         long = "echo " + "x" * 300
         for line in (long, long + up + down):
             assert "line too long: not run" in v.cmd(line)
-        assert v.cmd(long + "\x7f" * 248).endswith("\nxx\n")
+        assert v.cmd(long + "\x7f" * 248).splitlines()[-1] == "xx"
 
         # Typed ahead of a slow program, more than there is room for. What
         # is left of the line with the hole must not be run.
@@ -692,7 +718,8 @@ def test_letters_on_the_command_line(image):
         v.cmd(utf8(f"cp test/spin.elf bin/{text}.elf"))
         v.send(utf8(f"{text} &\r"))
         v.expect("spinning\r\n")
-        assert v.cmd("ps").splitlines()[2].endswith(utf8("  " + text[:9]))
+        v.send("ps\r")
+        assert utf8("  " + text[:9] + "\n") in v.expect("free frames")
 
 
 def test_what_the_font_has(image):

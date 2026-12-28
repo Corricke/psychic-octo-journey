@@ -579,7 +579,8 @@ def test_damaged_directories(image):
         v.send(CTRL_C)
         v.expect("^C", 2)
         v.expect(PROMPT)
-        assert "fine\n" in v.cmd("echo fine")
+        v.send("echo fine\r")
+        v.expect("\nfine\r\n")
 
 
 # ---- pasted text ------------------------------------------------------------
@@ -642,11 +643,11 @@ def test_a_program_that_takes_the_end_of_a_paste(image):
         abandon(v)
 
         v.send(PASTE + "edit NEW.TXT\r")
-        v.wait_for(lambda: "^S" in v.screen()[24])
+        v.wait_for(lambda: "^S" in v.screen()[23])
         v.send("a\tb" + PASTED)
         time.sleep(QUIET)
         v.send("c\x13")
-        v.wait_for(lambda: "Saved" in v.screen()[23])
+        v.wait_for(lambda: "Saved" in v.screen()[22])
         v.mark = len(v.out)
         v.send("\x11")
         v.expect(PROMPT)
@@ -919,9 +920,13 @@ def random_lines(image, seed):
                 if is_dir and name not in (".", ".."):
                     todo.append(path.rstrip("/") + "/" + name)
         assert len(tree) > 8
-        builtins = re.findall(
-            r"^  (\w+) ", v.cmd("help").split("Anything else")[0], re.M)
-        assert builtins[-1] == "shutdown"
+        with open(os.path.join(os.path.dirname(__file__), "..", "kernel",
+                               "shell.c")) as f:
+            builtins = re.findall(r'^    { "(\w+)", ', f.read(), re.M)
+        some, others = v.cmd("help").split("Anything else")[0].split(
+            "These need no arguments:")
+        assert sorted(re.findall(r"^  (\w+) ", some, re.M) +
+                      others.split()) == sorted(builtins + ["run"])
         model = Model(tree, builtins)
 
         def a_path(cwd):

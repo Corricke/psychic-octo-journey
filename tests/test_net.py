@@ -1087,8 +1087,11 @@ def test_limits(image):
             c.send(RST, seq=c.seq)
         nothing_leaked(v, before)
 
-        v.cmd("test/tcp.elf listen 7 &")
-        assert "port is in use" in v.cmd("test/tcp.elf listen 7")
+        v.send("test/tcp.elf listen 7 &\r")
+        v.expect("listening")
+        v.send("test/tcp.elf listen 7\r")
+        v.expect("port is in use\r\nexit code 1\r\n")
+        v.expect(PROMPT)
         assert "tcp: failed" in v.cmd("test/tcp.elf listen 0")
         assert "tcp: failed" in v.cmd("test/tcp.elf listen 65536")
         assert "can't be reached" in v.cmd("test/tcp.elf 10.9.0.1 65537")
@@ -1096,8 +1099,8 @@ def test_limits(image):
         # Four can wait for a ping, and be stopped while they do.
         p.ping = False
         v.cmd("kill " + re.search(r"(\d+) .*tcp", v.cmd("ps")).group(1))
-        for _ in range(4):
-            v.cmd("ping 10.9.0.1 -n 100 &")
+        for i in range(4):
+            v.cmd(f"ping 10.9.0.1 -n 100 > said{i} &")
         assert "too many" in v.cmd("ping 10.9.0.1 -n 1")
         for pid in re.findall(r"(\d+) .*ping", v.cmd("ps")):
             v.cmd("kill " + pid)
@@ -1348,11 +1351,19 @@ def test_nonsense(image, seed=1, rounds=8, count=2000, card="e1000"):
                         c.got.clear()
                         for s in c.all[-1:]:
                             c.seq, c.ack = s.ack, s.seq + len(s.data)
-            assert "alive\n" in v.cmd("echo alive", 30)
+            # The shell shows its prompt again if one of them has said
+            # something, so that isn't the end of a command.
+            v.send("echo alive\r")
+            v.expect("\nalive\r\n", 30)
             for c in t:
                 c.over = True
-            for pid in re.findall(r"(\d+) +\w+ +test/tcp", v.cmd("ps", 30)):
+            v.send("ps\r")
+            for pid in re.findall(r"(\d+) +\w+ +test/tcp",
+                                  v.expect("free frames", 30)):
                 v.cmd("kill " + pid, 30)
+            v.send("echo all gone\r")
+            v.expect("\nall gone\r\n", 30)
+            v.expect(PROMPT)
             assert b"PANIC" not in v.out and b"killed at" not in v.out
         nothing_leaked(v, before)
         assert v.cmd("fetch 10.9.0.1/", 30) == "fine\n"

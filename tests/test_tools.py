@@ -252,33 +252,33 @@ def test_more(image):
 
         for source in ("more lorem.txt", "more < lorem.txt",
                        "cat lorem.txt | more", "grep line lorem.txt | more"):
-            shown(source + "\r", 24)
-            shown(" ", 48)
-            shown("\r", 49)
-            shown("?\x1b[A\x1b[B", 50)          # only the last one counts
-            shown("\x1b[6~", 74)
-            shown("\x1b ", 98)
+            shown(source + "\r", 23)
+            shown(" ", 46)
+            shown("\r", 47)
+            shown("?\x1b[A\x1b[B", 48)          # only the last one counts
+            shown("\x1b[6~", 71)
+            shown("\x1b ", 94)
             v.send("q")
             v.expect("octo:/> ")
             assert v.cmd("ps").count("\n") == 3, source
 
         # Keys typed ahead of the prompt count too, one by one.
         v.send("more lorem.txt\r \x1b[6~\rq")
-        assert "line 73 of" in (text := v.expect("octo:/> "))
-        assert "line 74 of" not in text
+        assert "line 70 of" in (text := v.expect("octo:/> "))
+        assert "line 71 of" not in text
 
         # The console is back to normal, and Ctrl-C works as well.
-        shown("more lorem.txt\r", 24)
+        shown("more lorem.txt\r", 23)
         v.send(CTRL_C)
         v.expect("octo:/> ")
         v.send("greet\rBob\x7f\x7fen\r")
         v.expect("Hello, Ben! Greetings from user space.\r\nocto:/> ")
 
         # It ends by itself, without asking when there is nothing left.
-        assert v.cmd("head -n 24 lorem.txt | more") == lorem(range(1, 25))
-        shown("head -n 25 lorem.txt | more\r", 24)
+        assert v.cmd("head -n 23 lorem.txt | more") == lorem(range(1, 24))
+        shown("head -n 24 lorem.txt | more\r", 23)
         v.send(" ")
-        assert "line 25 of" in v.expect("octo:/> ")
+        assert "line 24 of" in v.expect("octo:/> ")
 
         # Nothing to page through when it doesn't go to the screen.
         assert v.cmd("more lorem.txt | wc") == \
@@ -288,17 +288,19 @@ def test_more(image):
 
 
 def test_more_on_the_screen(image):
+    """With the prompt it takes 24 rows: many terminals have no more, and
+    what comes first must still be there when it stops."""
     text = (b"top\n" + b"w" * 170 + b"\r\n" +       # 3 rows
-            b"\ttab\x1b[2J\n" + b"\n" * 18 + b"last\nnext\n")
+            b"\ttab\x1b[2J\n" + b"\n" * 17 + b"last\nnext\n")
     with vm_with(image, t=text) as v:
         v.send("more t\r")
         v.expect(MORE)
-        screen = v.screen()
+        screen = v.screen()[1:]
         assert screen[0] == "top"
         assert screen[1:4] == ["w" * 80, "w" * 80, "w" * 10]
         assert screen[4] == "        tab^[[2J"
-        assert screen[23] == "last"
-        assert screen[24] == MORE
+        assert screen[22] == "last"
+        assert screen[23] == MORE
         v.keys("down")
         v.expect("octo:/> ")
         assert v.screen()[22:] == ["last", "next", "octo:/>"]
@@ -313,9 +315,9 @@ def test_more_with_lines_as_wide_as_the_screen(image):
         rows += [line[k:k + 80] for k in range(0, width, 80)]
     with vm_with(image, t=text.encode()) as v:
         v.send("more t\r")
-        for end in range(24, len(rows), 24):
+        for end in range(23, len(rows), 23):
             v.expect(MORE)
-            assert v.screen() == rows[end - 24:end] + [MORE], end
+            assert v.screen()[1:] == rows[end - 23:end] + [MORE], end
             v.send(" ")
         v.expect("octo:/> ")
         assert v.screen()[-3:-1] == rows[-2:]
@@ -332,9 +334,9 @@ def test_more_with_letters_of_several_bytes(image):
     rows += ["K\u00e4se    7", "K\u00f6ttbullar      1"]
     with vm_with(image, t=text.encode()) as v:
         v.send("more t\r")
-        for end in range(24, len(rows), 24):
+        for end in range(23, len(rows), 23):
             v.expect(MORE)
-            assert v.screen() == rows[end - 24:end] + [MORE], end
+            assert v.screen()[1:] == rows[end - 23:end] + [MORE], end
             v.send(" ")
         v.expect("octo:/> ")
         assert v.screen()[-3:-1] == rows[-2:]
@@ -344,11 +346,13 @@ def test_more_in_the_background(image):
     with VM(image) as v:
         v.send("more lorem.txt &\r")
         v.expect(MORE)
-        assert v.cmd("echo mine") == "mine\n"   # it doesn't take the keys
+        v.send("echo mine\r")               # it doesn't take the keys
+        v.expect("\nmine\r\n")
+        v.expect("octo:/> ")
         v.send("fg\r")
         v.expect("\n")
         v.send(" \r")                       # only the first one needs Enter
-        assert "line 48 of" in v.expect(MORE)
+        assert "line 46 of" in v.expect(MORE)
         v.send("q")
         v.expect("octo:/> ")
         assert v.cmd("ps").count("\n") == 3

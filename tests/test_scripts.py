@@ -93,8 +93,10 @@ def test_mistakes_in_a_script(image):
         "ls < hello.txt": "ls does not read any input",
         "wc < gone": "no such file or directory: /gone",
         "echo x > gone/x": "bad path: /gone/x",
-        "hello.txt": "not a valid executable",
-        "hello | hello.txt": "not a valid executable",
+        "hello.txt": "hello.txt is not a program (to run it as a script: "
+                     "do hello.txt)",
+        "hello | ./hello.txt": "./hello.txt is not a program (to run it as "
+                               "a script: do ./hello.txt)",
         "rm": "usage: rm <path>",
         "write": "usage: write <file> <text>",
         "write x": "usage: write <file> <text>",
@@ -152,6 +154,15 @@ def test_mistakes_in_a_script(image):
         assert "this is not text" in v.cmd("do bin/hello.elf")
         assert "no such file or directory: m0 m1" in v.cmd("do m0 m1")
         assert usage(v) == before
+
+
+def test_others_run_during_a_script(image):
+    """More programs than there can be at the same time. Each one is over
+    before the script needs it, as if a person had typed the lines."""
+    many = "".join(f"hello > o{i} &\n" for i in range(30))
+    with with_files(image, many=many + "cat o0\necho over\n") as v:
+        out = v.cmd("do many", 30)
+        assert "Hello from ring 3!\n" in out and "\nover\n" in out, out
 
 
 def test_scripts_in_scripts(image):

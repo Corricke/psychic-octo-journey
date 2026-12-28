@@ -51,6 +51,7 @@ struct edit {
     int len, cur;               /* in bytes, */
     int col;                    /* and the characters before the cursor: */
     int start;                  /* each has a column, from this one on */
+    uint32_t others;            /* what others had printed by then */
     const char *bad;            /* why not to run it, or 0 */
 };
 
@@ -192,10 +193,19 @@ static int take_part(struct edit *e, char *part, int *have, int c)
     return 1;
 }
 
+/* A file or a web page may have left the console black on black, without a
+ * cursor, or on the second screen, which would take along what is said. */
+static void repair_screen(void)
+{
+    if (!vga_plain())
+        console_plain();
+}
+
 /* A long one is wrapped here and not by the terminal, like the line. */
 static void show_prompt(struct edit *e)
 {
     const char *const parts[] = { "octo:", fat_cwd(), "> " };
+    repair_screen();
     if (vga_wrapped())          /* a wider terminal is in another column */
         console_putc('\n');
     for (int i = 0; i < 3; i++) {
@@ -208,6 +218,25 @@ static void show_prompt(struct edit *e)
     console_puts(PASTE_ON);
     e->start = vga_column();
     e->cur = e->col = 0;
+    e->others = console_others();
+}
+
+/* Show the line again, below whatever is on the screen. */
+static void show_again(struct edit *e, int cur)
+{
+    repair_screen();
+    if (vga_column())
+        console_putc('\n');
+    show_prompt(e);
+    move_to(e, e->len);
+    move_to(e, cur);
+}
+
+/* Has a program in the background printed something? Then the cursor isn't
+ * where we have left it. */
+static int disturbed(const struct edit *e)
+{
+    return e->others != console_others();
 }
 
 /* Go below the line. PASTE_OFF has to come before the newline, or it would
@@ -271,7 +300,7 @@ static int read_key(void)
 
 static void read_line(char *buf)
 {
-    struct edit e = { buf, 0, 0, 0, 0, 0 };
+    struct edit e = { .text = buf };
     int browse = hist_len;      /* hist_len: the line being typed, */
     static char draft[LINE_MAX];        /* kept here while browsing */
     const char *draft_bad = 0;
@@ -290,6 +319,8 @@ static void read_line(char *buf)
     for (;;) {
         int c = read_key(), again = undecided;
         undecided = 0;
+        if (disturbed(&e) || c == CTRL('l'))
+            show_again(&e, e.cur);
         if (console_gap())
             e.bad = "some input was lost";
         if (take_part(&e, part, &have, c))
@@ -528,7 +559,8 @@ static void outf(const char *fmt, ...)
 /* Commands with a lot to say ask this from time to time. */
 static int stopped(void)
 {
-    task_yield();               /* a killed reader has to run to exit */
+    if (!console_partial())     /* the rest of a character comes first */
+        task_yield();           /* a killed reader has to run to exit */
     if (console_interrupted()) {
         console_puts("^C\n");
         interrupted = 1;
@@ -645,6 +677,7 @@ static void cmd_echo(char *args)
 static void cmd_clear(char *args)
 {
     (void)args;
+    console_plain();            /* also after what vga.c doesn't know */
     console_puts("\x1b[2J\x1b[H");
 }
 
@@ -840,9 +873,12 @@ static void wait_job(int job)
         if (!last || t->pid > last->pid)
             last = t;
     }
-    if (interrupted)
+    int failed = last && last->exit_code && !last->killed;
+    if (interrupted || failed)
+        repair_screen();
+    if (interrupted) {
         console_puts("^C\n");
-    else if (last && last->exit_code && !last->killed) {
+    } else if (failed) {
         if (nscripts)
             kprintf("%s line %d: ", scripts[nscripts - 1].name,
                     scripts[nscripts - 1].line);
@@ -1048,7 +1084,11 @@ static void cmd_shutdown(char *args)
     outw(0x604, 0x2000);        /* QEMU */
     outw(0xB004, 0x2000);       /* Bochs and older QEMU */
     outw(0x4004, 0x3400);       /* VirtualBox */
-    console_puts("power-off not supported here; halting.\n");
+    /* That can take a moment. */
+    for (uint32_t since = timer_ticks(); timer_ticks() - since < TIMER_HZ; )
+        __asm__ volatile ("hlt");
+    console_puts("This computer can't switch itself off. Wait until the disk "
+                 "is quiet, then\ndo it by hand.\n");
     for (;;)
         __asm__ volatile ("cli; hlt");
 }
@@ -1114,12 +1154,21 @@ static void cmd_help(char *args)
     outf("Built-in commands:\n");
     for (uint32_t i = 0; i < NCOMMANDS; i++) {
         const struct command *c = &commands[i];
+        if (!*c->usage)
+            continue;
         outf("  %s %s", c->name, c->usage);
         for (uint32_t n = strlen(c->name) + strlen(c->usage); n < 22; n++)
             outf(" ");
         outf("%s\n", c->help);
     }
-    outf("Anything else runs a program: /bin/<name>.elf, or a path.\n"
+    outf("  run <file> [args]      run a program, whatever its name is\n"
+         "These need no arguments:\n ");
+    for (uint32_t i = 0; i < NCOMMANDS; i++)
+        if (!*commands[i].usage)
+            outf(" %s", commands[i].name);
+    outf("\n"
+         "Anything else runs a program: /bin/<name>.elf, or a path.\n"
+         "  such as: edit more grep sort calc snake blocks ping fetch serve\n"
          "  a | b   < in   > out   >> out   'quoted | text'   "
          "& at the end: background\n"
          "Tab completes a name. Ctrl-C stops the running program.\n");
@@ -1324,6 +1373,12 @@ static int spawn(const struct stage *s, struct file *in, struct file *to,
     void *image = fat_read_file(s->path, &size);
     if (!image)
         return -1;
+    if (size < 4 || memcmp(image, "\x7f" "ELF", 4) != 0) {
+        kprintf("%s is not a program (to run it as a script: do %s)\n",
+                s->path, s->path);
+        kfree(image);
+        return -1;
+    }
     int pid = task_spawn_user(s->name, image, size, s->args, in, to, job);
     kfree(image);
     return pid;
@@ -1419,10 +1474,12 @@ static void run_pipeline(struct pipeline *p)
 
     if (!job)
         return;
-    if (p->background)
+    if (p->background) {
         kprintf("[%d] %s\n", pid, p->stage[p->count - 1].name);
-    else
+        task_resched = 1;       /* let it run before the next line */
+    } else {
         wait_job(job);
+    }
 }
 
 /* ---- Tab completion ------------------------------------------------------ */
@@ -1679,9 +1736,7 @@ static void show_choices(struct edit *e)
     if (found.count > shown)
         kprintf("and %d more\n", found.count - shown);
 
-    show_prompt(e);
-    move_to(e, e->len);
-    move_to(e, cur);
+    show_again(e, cur);
 }
 
 /*
@@ -1705,6 +1760,8 @@ static int complete(struct edit *e, int again)
     if (make_path(&w, "", 0, path) < 0)
         return 0;
     int r = offer_files(&w, commands ? "/bin" : path, commands);
+    if (disturbed(e))
+        show_again(e, e->cur);
     if (r > 0)
         return -1;
     if (r < 0)
@@ -1766,6 +1823,7 @@ static void reap_zombies(void)
         struct task *t = &tasks[i];
         if (t->state != TASK_ZOMBIE)
             continue;
+        repair_screen();
         if (t->killed)
             kprintf("[%d] %s killed\n", t->pid, t->name);
         else
@@ -1799,6 +1857,10 @@ void shell_run(void)
     out = file_console();
     run_startup();
     for (;;) {
+        /* A script, or lines that are waiting, must not keep the others from
+         * running. No longer than they need, though: with schedule() each
+         * line would cost whole turns of a program that computes. */
+        task_yield();
         reap_zombies();
         if (!nscripts)
             read_line(line);

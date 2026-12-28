@@ -26,6 +26,28 @@ void console_putc(char c);
 void console_puts(const char *s);
 void kprintf(const char *fmt, ...);
 
+/*
+ * While a program in the foreground has asked for raw input, the screen is
+ * its own: what all others print, and what the kernel says on their behalf,
+ * is held back until that is over. The last 4 KiB are kept.
+ */
+
+/* Is a character or an escape sequence of the current task still incomplete?
+ * Then the others should wait with theirs. */
+int console_partial(void);
+
+/* How many characters has anybody but the shell printed so far? */
+uint32_t console_others(void);
+
+/* The first screen, plain text, a visible cursor, no marks around a paste. */
+void console_plain(void);
+
+/* One line about a program that has crashed: not held back. */
+void console_alert(const char *fmt, ...);
+
+/* The kernel can't go on. Nothing is held back any more. */
+void console_panic(void);
+
 /* Drop all output, to try something without its error messages. Not while
  * other tasks can run: theirs would be lost too. */
 void console_mute(int on);

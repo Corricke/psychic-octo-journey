@@ -6,7 +6,8 @@
  */
 
 #define COLS 80
-#define PAGE 24                 /* rows of text; the last one is the prompt */
+#define PAGE 23                 /* rows of text, and one for the prompt: there
+                                 * are terminals with no more than these */
 
 static const char prompt[] = "-- more -- (space: page, Enter: line, q: quit)";
 
@@ -72,12 +73,12 @@ static int read_key(void)
 static void pause(void)
 {
     flush();
-    fdprintf(2, "%s", prompt);
 
     /* Raw only for this moment, so that Ctrl-C keeps working while waiting
      * for the pipe. It fails in the background; then the key is read, with
      * Enter after it, once the program has been brought to the front. */
     conmode(1);
+    fdprintf(2, "%s", prompt);
     while (!rows_left) {
         switch (read_key()) {
         case ' ':
@@ -95,11 +96,12 @@ static void pause(void)
             break;
         }
     }
-    conmode(0);
 
     /* Back over the prompt rather than to the start of the row: a terminal
-     * wider than the screen still has text there. */
+     * wider than the screen still has text there. After that others may
+     * write there again. */
     fdprintf(2, "\x1b[%dD\x1b[K", (int)sizeof(prompt) - 1);
+    conmode(0);
     if (rows_left < 0)
         exit(0);
 }

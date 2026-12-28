@@ -20,16 +20,20 @@ PGUP, PGDN, ESC, BACKSPACE = "\x1b[5~", "\x1b[6~", "\x1b", "\x7f"
 SAVE, SAVE_AS, QUIT, FIND, NEXT, CUT, PASTE, REDRAW = \
     "\x13", "\x0f", "\x11", "\x06", "\x07", "\x0b", "\x15", "\x0c"
 UNDO, REDO, NOTHING = "\x1a", "\x19", "\x02"     # Ctrl-B has no use
-STATUS, HELP = 23, 24
+STATUS, HELP = 22, 23
 
 
 class Terminal:
-    """An 80x25 terminal that knows only what the editor may use, and
-    fails when something is written in the last column."""
+    """An 80x24 terminal that knows only what the editor may use, and
+    fails when something is written in the last column. The VGA screen has
+    one row more, which stays empty."""
 
     def __init__(self):
-        self.cells = [[" "] * 80 for _ in range(25)]
+        self.clear()
         self.row = self.col = 0
+
+    def clear(self):
+        self.cells = [[" "] * 80 for _ in range(24)]
 
     def feed(self, data):
         text = codecs.getincrementaldecoder("utf-8")().decode(data)
@@ -45,15 +49,15 @@ class Terminal:
             elif other == "\r":     # only in messages of the kernel
                 self.col = 0
             elif other:
-                assert other == "\n" and self.row < 24, repr(other)
+                assert other == "\n" and self.row < 23, repr(other)
                 self.row += 1
             elif final == "H":
                 row, col = params.split(";") if params else (1, 1)
                 self.row, self.col = int(row) - 1, int(col) - 1
-                assert self.row < 25 and self.col < 80
+                assert self.row < 24 and self.col < 80
             elif final == "J":
                 assert params == "2"
-                self.cells = [[" "] * 80 for _ in range(25)]
+                self.clear()
             elif final == "K":
                 assert params == ""
                 self.cells[self.row][self.col:] = [" "] * (80 - self.col)
@@ -134,7 +138,7 @@ class Editor:
         return t.screen()
 
     def same_on_serial(self):
-        return self.wait(lambda s: s == [on_vga(r) for r in self.serial()])
+        return self.wait(lambda s: s == [*map(on_vga, self.serial()), ""])
 
 
 def on_vga(text):
@@ -158,6 +162,7 @@ def disk_with(image, files):
 
 def test_new_file(image):
     with VM(image) as v:
+        v.cmd("echo before")
         e = Editor(v, "new.txt")
         s = e.says("New file")
         assert s[:STATUS] == [""] * STATUS, s
@@ -169,8 +174,10 @@ def test_new_file(image):
         e.same_on_serial()
         e.save()
         e.quit()
-        s = v.screen()
-        assert s == ["octo:/>"] + [""] * 24, s
+        s = [row for row in v.screen() if row]      # what was there before
+        assert s[-5:] == ["octo:/> echo before", "before",
+                          "octo:/> edit new.txt",
+                          "no such file or directory: /new.txt", "octo:/>"], s
         assert v.cmd("cat new.txt") == "Hello\n\tworld"
         v.poweroff()
         assert v.disk_file("/NEW.TXT") == b"Hello\n\tworld"
@@ -242,7 +249,7 @@ def test_keys_cut_in_pieces(image):
         e.type(DOWN * 9, END)
         e.at(10, 54)
         slowly(UP + DOWN + CUT + DELETE + PGDN)
-        e.at(32, 1)
+        e.at(31, 1)
         e.type(PGUP)
         assert e.at(10, 1)[9].startswith("ine 11 ")
         # But the Esc key and then a bracket are two keys.
@@ -282,18 +289,18 @@ def test_moving_and_scrolling(image):
     with VM(image) as v:
         e = Editor(v, "lorem.txt")
         s = e.at(1, 1)
-        assert s[:STATUS] == [line(n) for n in range(1, 24)]
+        assert s[:STATUS] == [line(n) for n in range(1, 23)]
         e.type(PGDN)
-        assert e.at(23, 1)[0] == line(23)
+        assert e.at(22, 1)[0] == line(22)
         e.type(DOWN, END)
-        assert e.at(24, 54)[1] == line(24)
+        assert e.at(23, 54)[1] == line(23)
         e.type(PGUP, PGUP)
         assert e.at(1, 53)[0] == line(1)
-        e.type(DOWN * 23)
-        assert e.at(24, 54)[0] == line(2)   # still in column 54
+        e.type(DOWN * 22)
+        assert e.at(23, 54)[0] == line(2)   # still in column 54
         e.type(PGDN * 40)
         s = e.at(701, 1)                    # after the last newline
-        assert s[21:23] == [line(700), ""], s
+        assert s[20:22] == [line(700), ""], s
         e.type(LEFT)
         e.at(700, 55)
         e.type(RIGHT, UP * 30)
@@ -733,7 +740,9 @@ def test_killed(image):
             e.type("x", question, "\x1c")
             v.expect("octo:/> ")
             assert v.cmd("echo it\x7fs") == "is\n"
-            v.cmd("clear")          # don't take what is left for a new one
+            s = [row for row in v.screen() if row]
+            assert s[-5:] == ["octo:/> edit hello.txt", "^C",
+                              "octo:/> echo is", "is", "octo:/>"], s
         assert v.cmd("cat hello.txt") == "Hello from the OctoOS filesystem!\n"
 
 
@@ -933,7 +942,7 @@ def test_undo_shows_the_place(image):
     with VM(image) as v:
         e = Editor(v, "lorem.txt")
         e.type(DOWN * 4, "here ", PGDN * 20)
-        e.at(445, 6)
+        e.at(425, 6)
         for key, line, col in (UNDO, 5, 1), (REDO, 5, 6):
             e.type(key)
             s = e.at(line, col)
@@ -941,7 +950,7 @@ def test_undo_shows_the_place(image):
             assert s[4].startswith("here " * (key == REDO) + "line 5 "), s
             e.same_on_serial()
             e.type(PGDN * 20)
-            e.at(line + 440, col)
+            e.at(line + 420, col)
 
 
 def test_undo_at_line_ends(image):

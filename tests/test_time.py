@@ -109,12 +109,14 @@ def test_waiting_in_the_background(image):
     """What is typed there is for the shell."""
     with VM(image) as v:
         v.cmd("test/timing.elf k 100 &")
-        assert v.cmd("echo mine").endswith("mine\n")
+        v.send("echo mine\r")
+        v.expect("\nmine\r\n")
         v.expect("waitkey 0 after 1")
 
         # Until it comes to the front
         v.cmd("test/timing.elf k - &")
-        assert v.cmd("echo mine").endswith("mine\n")
+        v.send("echo mine\r")
+        v.expect("\nmine\r\n")
         v.send("fg\r")
         v.expect("\n")
         v.send("yours\r")
@@ -182,10 +184,14 @@ def test_a_tone_ends_with_the_program(image):
         assert "tone 0\n" in out
         assert not speaker(v)
         v.wait_for(lambda: b"read all" in v.out)
-        assert "timing.elf" in v.cmd("ps")
-        v.mark = len(v.out)
+        v.send("ps\r")
+        assert "timing.elf" in v.expect("free frames")
         v.send("test/timing.elf t 440 0 &\r")
-        v.expect("tone -1\r\ntone -1\r\n")
+        v.expect("tone -1\r\n")
+        v.expect("tone -1\r\n")            # the prompt can be anywhere here
+        v.send("echo go on\r")
+        v.expect("\ngo on\r\n")
+        v.expect(PROMPT)
 
         # What the chip can't do
         for hz in 1, 19, 20001, 4294967295:

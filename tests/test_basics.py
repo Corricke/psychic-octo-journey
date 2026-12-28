@@ -1,6 +1,6 @@
 """The documented everyday behaviour, over serial and on the VGA screen."""
 
-from octo import VM
+from octo import PROMPT, VM
 
 
 def test_files_persist_across_reboot(image):
@@ -30,7 +30,19 @@ def test_programs(image):
         v.expect("What is your name? ")
         v.send("Octavia\r")
         v.expect("Hello, Octavia!")
-        assert "not a valid executable" in v.cmd("run hello.txt")
+        assert "hello.txt is not a program" in v.cmd("run hello.txt")
+
+
+def test_help_fits_on_the_screen(image):
+    """On 24 rows, with the prompt below it."""
+    with VM(image) as v:
+        v.cmd("clear")
+        out = v.cmd("help")
+        s = v.screen()
+        assert s[0] == "octo:/> help" and s[1] + "\n" in out, s
+        assert s[23:] == ["octo:/>", ""], s
+        for word in "run", "shutdown", "edit", "blocks", "fetch", "serve":
+            assert f" {word} " in out.replace("\n", " "), word
 
 
 def test_background_program_interleaves(image):
@@ -39,7 +51,8 @@ def test_background_program_interleaves(image):
         assert "ticker.elf" in v.cmd("ps")
         assert v.cmd("echo still here").endswith("still here\n")
         v.expect("ticker done")
-        assert "exited (0)" in v.cmd("echo x") + v.cmd("echo y")
+        v.send("\r")
+        v.expect("exited (0)")
 
 
 def test_background_program_stays_in_its_directory(image):
@@ -52,10 +65,12 @@ def test_background_program_stays_in_its_directory(image):
         v.mark = len(v.out)
         v.send("cp hello.txt copy.txt &\rcd docs\r")
         v.expect("34 bytes copied")
-        # After either one the shell may say that cp has ended.
-        assert v.cmd("cat /docs/copy.txt").startswith("mine\n")
-        assert v.cmd("cat /copy.txt").startswith(
-            "Hello from the OctoOS filesystem!\n")
+        # Before either one the shell may show its prompt again.
+        v.send("cat /docs/copy.txt\r")
+        v.expect("copy.txt\x1b[?2004l\r\nmine\r\n")
+        v.send("cat /copy.txt\r")
+        v.expect("copy.txt\x1b[?2004l\r\nHello from the OctoOS filesystem!\r\n")
+        v.expect(PROMPT)
         assert v.cmd("cp hello.txt copy.txt") == "6 bytes copied\n"
         assert v.cmd("cat copy.txt") == "other\n"
 

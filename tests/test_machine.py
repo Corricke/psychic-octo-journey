@@ -1,6 +1,7 @@
 """Unusual machines, and programs that aren't what they claim to be."""
 
 import struct
+import time
 
 from octo import FAT_OFFSET, VM, PROMPT, utf8
 
@@ -82,6 +83,15 @@ def test_malformed_executables(image):
         for i in range(len(bad)):
             assert v.cmd(f"bad{i}.elf") == "not a valid executable\n", i
         assert (v.cmd("ps"), v.cmd("heap")) == before
+
+
+def test_a_machine_that_cannot_switch_itself_off(image):
+    """It isn't said too early: others need a moment to do it."""
+    with VM(image, args=["-machine", "acpi=off"]) as v:
+        start = time.time()
+        v.send("shutdown\r")
+        v.expect("shutting down...\r\nThis computer can't switch itself off")
+        assert time.time() - start > 0.5 and v.alive()
 
 
 def test_big_paste(image):

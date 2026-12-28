@@ -4,16 +4,227 @@ import random
 import re
 import socket
 import struct
+import threading
 import time
+from contextlib import contextmanager
 
 from netpeer import ACK, RST, Peer, checksum, seq_diff
 from octo import PROMPT, VM, utf8
+from test_edit import CUT, DOWN, QUIT, UP, Editor
 from test_fetch import page, web
+from test_games import CTRL_C, Game, Snake, shows
 from test_net import echo_reply, first_numbers
+from test_serve import get
 from test_storage import check
 from test_usb import EHCI, SLOW, XHCI
 
 BIG = random.Random(4).randbytes(700_000)
+
+
+@contextmanager
+def speakers(image, *texts):
+    """A machine with a program in the background for each of the texts,
+    which prints it when v.speak() is called with its number. That returns
+    when all of it has been printed."""
+    go = [threading.Event() for _ in texts]
+    done = [threading.Event() for _ in texts]
+
+    def speaker(i):
+        def answer(handler):
+            go[i].wait()
+            handler.wfile.write(page(texts[i]))
+            handler.rfile.read(1)       # it hangs up at the end
+            done[i].set()
+        return answer
+
+    with web(image, {f"/{i}": speaker(i) for i in range(len(texts))}) as v:
+        for i in range(len(texts)):
+            v.cmd(f"fetch {v.url}/{i} &")
+        v.wait_for(lambda: len(v.asked) == len(texts), 30)
+
+        def speak(i):
+            go[i].set()
+            assert done[i].wait(30), v.tail()
+        v.speak = speak
+        yield v
+
+
+def test_the_line_is_shown_again_after_others_have_printed(image):
+    def rows():
+        return [row for row in v.screen() if row]
+
+    with speakers(image, b"GET / 200 OK\n", b"three\nrows, not ended",
+                  b"more\n", b"\x1b[?1049h\x1b[31mred\n",
+                  b"\x1b[?1049hblue\n") as v:
+        v.send("rm notse")
+        v.expect("rm notse")
+        v.speak(0)
+        v.send("\x7f\x7fes.txt")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> rm notseGET / 200 OK",
+                                          "octo:/> rm notes.txt"])
+        v.mark = len(v.out)
+        v.send("\x03")
+        v.expect(PROMPT)
+
+        # In the middle of a line that takes two rows.
+        text = "x" * 90
+        v.send("echo " + text + "\x1b[D" * 85)
+        v.wait_for(lambda: rows()[-1] == "x" * 23)
+        v.speak(1)
+        v.send("y")
+        line = "octo:/> echo xxxxxy" + "x" * 85
+        v.wait_for(lambda: rows()[-2:] == [line[:80], line[80:]])
+        v.mark = len(v.out)
+        v.send("\r")
+        v.expect("\nxxxxxy" + "x" * 85 + "\r\n")
+        v.expect(PROMPT)
+
+        # Without a key that changes something, there is Ctrl-L.
+        v.send("echo so")
+        v.expect("echo so")
+        v.speak(2)
+        v.send("\x0c")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> echo somore",
+                                          "octo:/> echo so"])
+        v.send("\x0c")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> echo so"] * 2)
+
+        # The line is on the first screen.
+        v.speak(3)
+        v.send("on")
+        v.wait_for(lambda: rows()[-2:] == ["octo:/> echo so",
+                                          "octo:/> echo soon"])
+
+        # So is what the shell says about a program.
+        v.mark = len(v.out)
+        v.send("\rgreet\r")
+        v.expect("name? ")
+        v.speak(4)
+        v.send(CTRL_C)
+        v.expect(PROMPT)
+        assert any("^C" in row for row in rows()[-3:]), rows()
+
+
+def test_tab_while_others_print(image):
+    """What comes during the search isn't between the word and its rest."""
+    with VM(image, setup=lambda v: v.put("/big", b"grep\n" * 40_000)) as v:
+        v.send("grep e big &\r")
+        v.expect("grep\r\ngrep\r\n", 60)
+        v.send("wc lor\t")
+        v.expect("octo:/> \x1b[?2004hwc lor\b\b\blorem.txt ")
+
+
+def test_what_is_printed_while_a_program_has_the_screen(image):
+    """It waits, whatever it is, and comes in full lines and characters. It
+    is the end of it if it is a lot."""
+    spoil = "\x1b[?1049l\x1b[?25l\x1b[2J\x1b[H\x1b[30m"
+    line = "\x1b[31mgr\u00fcn\x1b[1;32m rot \u20ac\x1b[0m"
+    lots = spoil + f"{line}\n" * 1000 + spoil + "the end"
+    said = (lots.encode(), b"one\ntwo", b"three\n", b"four\n",
+            "\u00fc".encode() * 3000 + b"x")   # of 4096, the first is half
+    with speakers(image, *said) as v:
+        def held(i, *keys):
+            """What comes when the program in front gets these keys."""
+            before, v.mark = v.screen(), len(v.out)
+            v.speak(i)
+            assert v.screen() == before
+            assert said[i][-7:].strip() not in v.out[v.mark:]
+            v.send("".join(keys))
+
+        e = Editor(v, "lorem.txt")
+        e.type("a", UP)
+        e.at(1, 2)
+        held(0, QUIT, "n")
+        out = v.expect("the end\r\n").encode("latin1").decode()
+        first, *lines, last, _ = out.split("...\n")[1].split("\n")
+        assert {first, *lines} == {"gr\u00fcn rot \u20ac"} and last == "the end"
+        assert 3900 < len("\n".join(lines).encode()) < 4096
+        v.expect(PROMPT)
+
+        v.send("more lorem.txt\r")
+        v.expect("quit)")
+        held(1, "\r")
+        v.expect("\x1b[Kone\r\ntwo\r\nline 24 of ")
+        v.expect("quit)")
+        v.send("q")
+        v.expect(PROMPT)
+
+        # Programs that end without cleaning up, or are killed.
+        v.send("cat lorem.txt | test/raw.elf\r")
+        v.expect("raw: 0\r\n")
+        held(2, "x")
+        v.expect("key 78\r\n")
+        v.expect("three\r\n")
+        v.expect(PROMPT)
+        v.send("cat lorem.txt | more\r")
+        v.expect("quit)")
+        held(3, "\x1c")
+        v.expect("\r\nfour\r\n^C\r\n")
+        v.expect(PROMPT)
+        Editor(v, "lorem.txt")
+        held(4, "\x1c")
+        out = v.expect(PROMPT).encode("latin1").decode()
+        assert "...\n" + "\u00fc" * 2047 + "x\n" in out, out
+        # On the screen that stays.
+        assert any("\u00fcx" in row for row in v.screen()), v.screen()
+
+
+def test_what_others_print_during_a_game(image):
+    """The game doesn't notice, and afterwards it is there."""
+    with speakers(image, b"said\n") as v:
+        g = Game(v, "snake -t -s 7")
+        v.speak(0)
+        shows(g, Snake(7))
+        assert b"said" not in v.out
+        v.send(CTRL_C)
+        v.expect("said\r\nsnake: 0 points")
+        v.expect(PROMPT)
+
+
+def test_editing_a_page_while_it_is_looked_at(image):
+    lines = [f"line {i}" for i in range(1, 23)]
+    with VM(image, args=["-nic", "user,restrict=on,"
+                         "hostfwd=tcp:127.0.0.1:0-:80"],
+            setup=lambda v: v.put("/p.htm", "\n".join(lines).encode())) as v:
+        v.port = int(re.findall(r"127\.0\.0\.1 +(\d+)",
+                                v.monitor("info usernet"))[0])
+        v.send("serve &\r")
+        v.expect("the files are at", 30)
+        e = Editor(v, "p.htm")
+        e.type(DOWN * 21)
+        before = e.at(22, 1)
+        for _ in range(4):
+            assert get(v, "/p.htm")[0] == 200
+        assert v.screen() == before
+        # The line that is cut is the one that can be seen there.
+        e.type(UP * (21 - v.screen().index("line 12")), CUT)
+        e.wait(lambda s: "line 12" not in s)
+        e.same_on_serial()
+        e.save()
+        e.quit()
+        assert sum("GET /p.htm" in row for row in v.screen()) == 4
+        v.poweroff()
+        lines.remove("line 12")
+        assert v.disk_file("/p.htm").decode().split("\n") == lines
+
+
+def test_a_script_does_not_stop_the_server(image):
+    """Nothing in it waits for anything."""
+    def setup(v):
+        v.put("/long", b"echo x >> log\n" * 100 + b"echo over\n")
+
+    with VM(image, args=["-nic", "user,restrict=on,"
+                         "hostfwd=tcp:127.0.0.1:0-:80"], setup=setup) as v:
+        v.port = int(re.findall(r"127\.0\.0\.1 +(\d+)",
+                                v.monitor("info usernet"))[0])
+        v.send("serve &\r")
+        v.expect("the files are at", 30)
+        v.send("do long\r")
+        v.expect("do long")
+        answers = 0
+        while not PROMPT.search(v.out, v.mark):
+            answers += get(v, "/hello.txt")[0] == 200
+        assert b"\nover\r\n" in v.out and answers > 2, answers
 
 
 def slowly(data):

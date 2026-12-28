@@ -2,7 +2,7 @@
 
 /*
  * edit <file>: a full-screen text editor for the 80x25 screen and for
- * serial terminals.
+ * serial terminals, many of which have only 24 rows.
  *
  * The text is one buffer with a gap at the place of the last edit, so
  * typing never moves more than the text between two edits. Lines are not
@@ -15,7 +15,7 @@
  * The screen is composed in memory after each batch of keys and compared
  * with what is already there, and only the difference is sent. Everything
  * is drawn with absolute positions, which also works in a terminal window
- * that is larger than 80x25.
+ * that is larger.
  *
  * Positions in the text count bytes, but the cursor moves by characters. It
  * is never inside of one, nor between a CR and its LF. A byte that isn't
@@ -26,10 +26,11 @@
 #define CTRL(c) ((c) & 0x1F)
 
 #define COLS      79            /* writing the 80th would wrap */
-#define TEXT_ROWS 23
-#define STATUS    23
-#define HELP      24
-#define ROWS      25
+#define TEXT_ROWS 22
+#define STATUS    22
+#define HELP      23
+#define ROWS      24
+#define REDRAW    44            /* the column of a hint in the status line */
 
 #define SAVE_MAX  (1024 * 1024) /* the kernel's limit for a written file */
 #define PATH_SIZE 256           /* and for a path, with the NUL */
@@ -656,13 +657,15 @@ static void flush(void)
     out_len = 0;
 }
 
+/* What is in s goes out in one piece, so that nobody else can write in the
+ * middle of an escape sequence. */
 static void send(const char *s)
 {
-    while (*s) {
-        if (out_len == sizeof(out))
-            flush();
-        out[out_len++] = *s++;
-    }
+    int len = (int)strlen(s);
+    if (out_len + len > (int)sizeof(out))
+        flush();
+    memcpy(out + out_len, s, (size_t)len);
+    out_len += len;
 }
 
 static void send_cell(int cell)
@@ -785,9 +788,13 @@ static int compose_status(int col)
     int c = put_tail(1, name, room < 12 ? 12 : room);
     if (modified())
         c = put(c, " [modified]");
-    put(c + 2, message);
+    c = put(c + 2, message);
     want[STATUS][right - 1] = BLANK | REVERSE;
     put(right, where);
+    /* The row below is full. It helps if the kernel has said something, or
+     * the terminal has lost what was there. */
+    if (c < REDRAW && right > REDRAW + 9)
+        put(REDRAW, "^L Redraw");
     return -1;
 }
 
@@ -1328,12 +1335,13 @@ int main(const char *args)
         return 1;
     }
 
-    send("\x1b[?2004h");        /* have the terminal mark what is pasted */
+    /* On the other screen; and have the terminal mark what is pasted. */
+    send("\x1b[?1049h\x1b[?2004h");
     int rc = edit();
-    conmode(0);
-    clear_screen();
-    send("\x1b[?2004l");
+    clear_screen();             /* the terminal may have only one */
+    send("\x1b[?2004l\x1b[?1049l");
     flush();
+    conmode(0);                 /* now others may write there again */
     if (rc < 0)
         fdprintf(2, "edit: end of input, changes to %s not saved\n", name);
     return rc < 0;

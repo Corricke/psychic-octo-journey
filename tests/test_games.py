@@ -737,7 +737,10 @@ def test_how_the_games_can_be_started(image):
             v.mark = len(v.out)
             v.send(f"{name} &\r")
             v.expect(f"{name}: can't run in the background\r\n")
-            v.cmd("sleep .1")
+            # The prompt may be there by now, or not.
+            v.send("sleep .1\recho go on\r")
+            v.expect("\ngo on\r\n")
+            v.expect(PROMPT)
         g = Game(v, "snake -q -t -l 10 -s 7")
         s = g.screen()
         assert "Level 10" in s[0] and s[0].endswith("Sound off")
@@ -769,13 +772,12 @@ def test_every_way_out(image):
 
 
 def test_drawing_again(image):
-    """Something in the background has written on the screen."""
+    """All of it, for a terminal that shows something else by now."""
     with VM(image) as v:
-        v.cmd("ticker &")
-        v.send("snake -t -s 7\r")
-        v.expect("ticker done")
+        Game(v, "snake -t -s 7")
+        start = len(v.out)
         v.send(CTRL_L)
-        v.wait_for(lambda: b"\x1b[2J" in v.out[v.mark:])
+        v.wait_for(lambda: b"\x1b[2J" in v.out[start:])
         g = Game.__new__(Game)
         g.v, g.t, g.fed = v, Terminal(), v.out.rindex(b"\x1b[2J")
         shows(g, Snake(7))
@@ -817,6 +819,10 @@ def test_the_cpu_rests_while_a_game_waits(image):
         rest, often = idle_address(v)       # the shell waits for a key
         assert often > 90
 
+        def idle():
+            where, often = idle_address(v)
+            return where == rest and often > 60
+
         def play(line, keys):
             """How much a game takes from another program, in percent."""
             v.cmd("test/timing.elf o 200 &")
@@ -824,11 +830,10 @@ def test_the_cpu_rests_while_a_game_waits(image):
             v.send(line + "\r")
             v.expect("Q: quit")
             v.send(keys)
-            text = v.expect(re.compile(rb"others took \d+%"))
-            # And without that one there is nothing to do.
-            where, often = idle_address(v)
-            assert where == rest and often > 60, (line, where, rest, often)
+            # When that one is done, there is nothing left to do.
+            v.wait_for(idle, 30)
             v.send(CTRL_C)
+            text = v.expect(re.compile(rb"others took \d+%"))
             v.expect("points\r\n")
             v.expect(PROMPT)
             return int(re.search(r"took (\d+)", text)[1])

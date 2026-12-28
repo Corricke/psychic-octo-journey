@@ -831,7 +831,7 @@ def test_lines_as_long_as_they_get(image):
         text = "0123456789" * 25                # with "echo": 255
         assert v.cmd("echo " + text) == text + "\n"
         assert "line too long" in v.cmd("echo " + text + "x")
-        assert v.cmd("\x1b[A").endswith("\n" + text + "\n")     # history
+        assert v.cmd("\x1b[A").endswith(text + "\n")            # history
         assert v.cmd("hello " + "x" * 249) == "Hello from ring 3!\n"
         name = "n" * 247
         assert v.cmd(f"echo {'x' * 5}{'y' * 5} > {'m' * 237}") == ""
