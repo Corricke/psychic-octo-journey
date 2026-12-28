@@ -226,7 +226,14 @@ Where a file is optional, the program reads its input instead: `ls | sort`.
 The editor shows its keys on the bottom line: Ctrl-S saves, Ctrl-O saves
 under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
 lines and Ctrl-U pastes them. Tabs, line endings and bytes it can't display
-are kept as they are. It edits files up to 1 MiB, and has no undo.
+are kept as they are. It edits files up to 1 MiB.
+
+Ctrl-Z undoes and Ctrl-Y redoes, one action at a time: a run of typed
+characters, an Enter, a run of Backspaces, Deletes or Ctrl-Ks, one Ctrl-U,
+or a whole text pasted in the terminal. Moving the cursor or saving ends a
+run. A new edit takes the place of what was undone. The editor remembers
+2000 actions with up to 1 MiB of erased text; beyond that it forgets the
+oldest, and all of them if the text needs the memory.
 
 ## Layout
 
