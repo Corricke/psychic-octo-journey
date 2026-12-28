@@ -17,8 +17,19 @@
 #define SYS_GETARGS 11
 #define SYS_SBRK    12
 #define SYS_CONMODE 13
+#define SYS_NETUP   20          /* the network, see net.h */
+#define SYS_NETINFO 21
+#define SYS_PING    22
+#define SYS_CONNECT 23
+#define SYS_UDP     24
+#define SYS_LISTEN  25
+#define SYS_ACCEPT  26
+#define SYS_POLL    27
+#define SYS_RANDOM  28
+#define SYS_LIST    29
 
-/* Failed calls return -1, except that opening a file that isn't there
+/* Failed calls return -1, but those for the network and for reading from it
+ * return one of the numbers in net.h, and opening a file that isn't there
  * returns this: */
 #define E_MISSING -2
 

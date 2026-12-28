@@ -9,7 +9,8 @@
 #define FILE_MAX   (1024u * 1024)       /* largest file a program can write */
 #define PIPE_SIZE  4096u
 
-enum file_type { F_CONSOLE, F_READ, F_WRITE, F_PIPE_RD, F_PIPE_WR };
+enum file_type { F_CONSOLE, F_READ, F_WRITE, F_PIPE_RD, F_PIPE_WR,
+                 F_SOCKET };
 
 struct pipe {
     uint32_t head, tail;                /* running totals; head - tail used */
@@ -21,6 +22,8 @@ struct file {
     enum file_type type;
     int refs;
     struct pipe *pipe;
+    const struct socket_ops *ops;
+    void *socket;
     uint8_t *buf;
     uint32_t size;                      /* valid bytes in buf */
     uint32_t cap;                       /* allocated bytes in buf */
@@ -116,6 +119,28 @@ int file_pipe(struct file **rd, struct file **wr)
     return 0;
 }
 
+struct file *file_socket(const struct socket_ops *ops, void *s)
+{
+    struct file *f = file_new(F_SOCKET);
+    if (f) {
+        f->ops = ops;
+        f->socket = s;
+    }
+    return f;
+}
+
+/* The one behind f, if it is of that kind. */
+void *file_get_socket(const struct file *f, const struct socket_ops *ops)
+{
+    return f->type == F_SOCKET && f->ops == ops ? f->socket : 0;
+}
+
+uint32_t file_ready(struct file *f)
+{
+    return f->type == F_SOCKET ? f->ops->ready(f->socket)
+                               : POLL_READ | POLL_WRITE;
+}
+
 struct file *file_ref(struct file *f)
 {
     f->refs++;
@@ -166,6 +191,8 @@ int file_close(struct file *f)
     } else if (f->type == F_WRITE) {
         rc = f->append ? append(f) : fat_write_file(f->path, f->buf, f->size);
     }
+    if (f->type == F_SOCKET)
+        f->ops->close(f->socket, f->no_save != 0);
     fat_release(&f->hold);
     if (p) {
         if (f->type == F_PIPE_RD)
@@ -238,6 +265,8 @@ int file_read(struct file *f, void *dst, uint32_t n)
         return console_read(dst, n);
     case F_PIPE_RD:
         return pipe_read(f->pipe, dst, n);
+    case F_SOCKET:
+        return f->ops->read(f->socket, dst, n);
     case F_READ:
         if (n > f->size - f->pos)
             n = f->size - f->pos;
@@ -286,6 +315,8 @@ int file_write(struct file *f, const void *src, uint32_t n)
         return (int)n;
     case F_PIPE_WR:
         return pipe_write(f->pipe, src, n);
+    case F_SOCKET:
+        return f->ops->write(f->socket, src, n);
     case F_WRITE:
         if (!f->no_save && file_grow(f, n) < 0)
             f->no_save = n > FILE_MAX || f->size > FILE_MAX - n
