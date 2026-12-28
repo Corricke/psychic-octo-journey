@@ -32,7 +32,8 @@ MARK = 2047 * 512               # MARK_LBA in the boot sector
 
 
 def uptime(v):
-    return float(re.match(r"up (\d+\.\d+) s", v.cmd("uptime", 60))[1])
+    """Before it can be something from a program in the background."""
+    return float(re.search(r"up (\d+\.\d+) s", v.cmd("uptime", 60))[1])
 
 
 def read(path):
