@@ -84,9 +84,9 @@ def test_no_memory_for_the_card(image):
     """Later, when there is some again, it works."""
     for card in ("e1000", "rtl8139"):
         with Peer(card=card) as p, VM(
-                image, args=p.args, fds=p.fds,
-                setup=lambda v: v.put("/hold", bytes(8140 << 10))) as v:
-            v.cmd("test/spin.elf < hold &", 30)
+                image, args=[*p.args, "-m", "6M"], fds=p.fds,
+                setup=lambda v: v.put("/hold", bytes(2440 << 10))) as v:
+            v.cmd("test/spin.elf < hold &", 30)     # which it never reads
             assert "no network card" in v.cmd("net", 30)
             pid, = re.findall(r"(\d+) .*spin", v.cmd("ps"))
             v.cmd("kill " + pid)
