@@ -11,7 +11,7 @@
  *   p50    can something be read within so many ticks?
  *   c      close it
  *   n      take the next connection (after listen)
- *   t      the same, but don't wait for one
+ *   t      the same, but don't wait for one, and else keep the last
  *   x      compute forever
  *   f      do something forbidden, and be killed
  */
@@ -112,9 +112,11 @@ int main(const char *args)
             break;
         case 'n':
         case 't':
-            fd = word[0] == 'n' ? next_call(listener)
+            rc = word[0] == 'n' ? next_call(listener)
                                 : net_accept(listener, &from);
-            printf("%s\n", fd < 0 ? net_error(fd) : "connected");
+            if (rc >= 0)
+                fd = rc;
+            printf("%s\n", rc < 0 ? net_error(rc) : "connected");
             break;
         case 'x':
             printf("computing\n");

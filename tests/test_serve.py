@@ -19,7 +19,7 @@ from netpeer import ACK, FIN, RST, SYN, Peer
 from octo import QEMU, QEMU_ARGS, VM, PROMPT
 from test_make import Project
 from test_names import patch_name
-from test_net import echo_reply
+from test_net import TAKE_ALL, echo_reply, files_for_hog
 from test_usb import SLOW, uptime
 
 BIG = random.Random(8).randbytes(1 << 20)
@@ -370,21 +370,13 @@ def test_visitors_who_take_nothing(image):
 
 def test_no_memory_for_a_visitor(image):
     """Then he has to wait, but that's no reason to stop."""
-    sizes = [1 << i for i in range(17, 9, -1)] + [1]
-
-    def setup(v):
-        v.put("/hold", bytes(5 << 19))
-        for n in sizes:
-            v.put(f"/{n}", bytes(n))
-
-    # The kernel has less than 4 MiB for itself then.
     with Peer() as p, VM(image, args=["-m", "8M", *p.args], fds=p.fds,
-                         setup=setup) as v:
+                         setup=files_for_hog) as v:
         v.mark = len(v.out)
         v.send("serve &\r")
         v.expect("now, until", 30)
         v.cmd("sleep 9999 < hold &", 60)
-        v.send(f"test/hog.elf {' '.join(map(str, sizes))}\r")
+        v.send(TAKE_ALL + "\r")
         v.expect("ready", 30)
         # Five have all places. After 2 seconds without a request the next
         # one can have a place, but by then there's no memory for him. (If

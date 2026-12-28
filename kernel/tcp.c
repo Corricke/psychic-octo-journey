@@ -927,13 +927,18 @@ int tcp_connect(uint32_t ip, uint32_t port, struct file **f)
     return rc;
 }
 
-/* A connection that came in at l and waits to be accepted, or 0. */
+/* Has this connection come in at l and waits to be accepted? */
+static int is_waiting(const struct conn *c, const struct conn *l)
+{
+    return c->listener == l && c->state >= ESTABLISHED;
+}
+
+/* The first one that did, or 0. */
 static struct conn *next_waiting(const struct conn *l)
 {
     struct conn *first = 0;
     for (struct conn *c = conns; c < conns + CONNS; c++)
-        if (c->listener == l && c->state >= ESTABLISHED &&
-            (!first || before(c->call, first->call)))
+        if (is_waiting(c, l) && (!first || before(c->call, first->call)))
             first = c;
     return first;
 }
@@ -1004,13 +1009,18 @@ int tcp_accept(struct file *listener, struct file **f, uint32_t *from)
     c = next_waiting(l);
     if (!c)
         return NET_NOT_YET;
-    if (!c->out && !(c->out = kmalloc(OUT_SIZE))) {
-        conn_reset(c);          /* the program can go on with the next one */
-        return NET_NOT_YET;
+    while ((!c->out && !(c->out = kmalloc(OUT_SIZE))) ||
+           !(*f = file_socket(&tcp_ops, c))) {
+        /* He can wait until there is memory. But if those behind him have
+         * it, that may be never: then the last of them has to go. */
+        struct conn *last = c;
+        for (struct conn *o = conns; o < conns + CONNS; o++)
+            if (is_waiting(o, l) && before(last->call, o->call))
+                last = o;
+        if (last == c)
+            return NET_NO_ROOM;
+        conn_reset(last);
     }
-    *f = file_socket(&tcp_ops, c);
-    if (!*f)
-        return NET_NO_ROOM;
     c->listener = 0;
     c->open = 1;
     *from = c->ip;

@@ -1076,6 +1076,49 @@ def test_two_ports_share_the_table(image):
         assert used() - before < 20 * 32768
 
 
+# What test/hog.elf opens until the kernel has no room left for the buffers of
+# a connection. With 8 MB of memory it has less than 4 MiB for itself, and the
+# big file takes most of them.
+HOG = [131072, 65536, 32768]
+TAKE_ALL = f"test/hog.elf {' '.join(map(str, HOG))}"
+
+
+def files_for_hog(v):
+    v.put("/hold", bytes(5 << 19))
+    for n in HOG:
+        v.put(f"/{n}", bytes(n))
+
+
+def test_no_memory_for_who_waits(image):
+    """The last of them has to go then, or it might stay like that forever.
+    But who is alone can wait until there is some."""
+    with Peer() as p, VM(image, args=["-m", "8M", *p.args], fds=p.fds,
+                         setup=files_for_hog) as v:
+        def call():
+            t = p.connect(7)
+            t.send(SYN)
+            return t.handshake()
+
+        v.cmd("sleep 9999 < hold &", 60)
+        v.send("test/tcp.elf listen 7 k t t c t r9 &\r")
+        pid = re.search(r"\[(\d+)\]", v.expect("listening", 30))[1]
+        call()
+        v.expect("connected")
+        first, second, third = call(), call(), call()
+        v.send(TAKE_ALL + " < hello.txt &\r")
+        v.expect("full", 60)
+        v.send(f"fg {pid}\r")
+        v.expect(f"fg {pid}\x1b[?2004l")
+        v.send("\r")
+        v.expect("go on\r\nconnected\r\n"
+                 "out of memory, or too many connections\r\n"
+                 "closed 0\r\nconnected\r\n")
+        third.expect(RST | ACK)
+        second.send(ACK, b"fine")
+        v.expect("read 4: fine")
+        first.expect(ACK | FIN)
+
+
 def test_limits(image):
     with machine(image) as (p, v):
         v.cmd("net", 30)
