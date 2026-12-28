@@ -450,7 +450,9 @@ void console_release(struct task *t)
     if (t == sounding)
         console_tone(0);
     t->raw = 0;
-    if (raw && t->job == fg_job && !fg_raw())   /* the screen was its own */
+    /* The screen was its own. If another one still has it, too, then this
+     * is held back, and nothing is left of it. */
+    if (raw && t->job == fg_job)
         console_plain();
     show_held();
 }

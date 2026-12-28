@@ -4,7 +4,7 @@ import random
 import re
 import time
 
-from octo import VM, utf8
+from octo import PROMPT, VM, utf8
 
 CTRL_C = "\x03"
 FONT = bytes(range(32, 255)).decode("cp437")    # what the VGA screen can show
@@ -210,6 +210,18 @@ def test_raw_program_in_the_background(image):
         v.expect("octo:/> ")
         v.send("fg\r" + CTRL_C)             # and now it is a key again
         v.expect("key 3")
+        v.expect(PROMPT)
+
+        # Its end there changes nothing on the screen.
+        out = v.cmd("cat lorem.txt | test/raw.elf &")
+        pid = re.search(r"\[(\d+)\]", out)[1]
+        assert "\x1b" not in v.cmd("kill " + pid)
+
+        # It can also change its mind there.
+        v.send("cat lorem.txt | test/raw.elf x &\r")
+        v.expect("no longer: -1\r\n")
+        v.send("fg\rab\r")
+        v.expect("ab\r\nkey 61\r\n")
 
 
 def test_two_programs_reading_the_console(image):
