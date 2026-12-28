@@ -579,7 +579,8 @@ def test_damaged_directories(image):
         v.send(CTRL_C)
         v.expect("^C", 2)
         v.expect(PROMPT)
-        assert "fine\n" in v.cmd("echo fine")
+        v.send("echo fine\r")
+        v.expect("\nfine\r\n")
 
 
 # ---- pasted text ------------------------------------------------------------

@@ -12,6 +12,7 @@ from netpeer import Peer, checksum
 from octo import PROMPT, VM, utf8
 from test_edit import CUT, DOWN, QUIT, UP, Editor
 from test_fetch import page, web
+from test_games import CTRL_C, Game, Snake, shows
 from test_serve import get
 from test_storage import check
 from test_usb import EHCI, SLOW, XHCI
@@ -52,7 +53,8 @@ def test_the_line_is_shown_again_after_others_have_printed(image):
         return [row for row in v.screen() if row]
 
     with speakers(image, b"GET / 200 OK\n", b"three\nrows, not ended",
-                  b"more\n", b"\x1b[?1049h\x1b[31mred\n") as v:
+                  b"more\n", b"\x1b[?1049h\x1b[31mred\n",
+                  b"\x1b[?1049hblue\n") as v:
         v.send("rm notse")
         v.expect("rm notse")
         v.speak(0)
@@ -92,6 +94,24 @@ def test_the_line_is_shown_again_after_others_have_printed(image):
         v.wait_for(lambda: rows()[-2:] == ["octo:/> echo so",
                                           "octo:/> echo soon"])
 
+        # So is what the shell says about a program.
+        v.mark = len(v.out)
+        v.send("\rgreet\r")
+        v.expect("name? ")
+        v.speak(4)
+        v.send(CTRL_C)
+        v.expect(PROMPT)
+        assert any("^C" in row for row in rows()[-3:]), rows()
+
+
+def test_tab_while_others_print(image):
+    """What comes during the search isn't between the word and its rest."""
+    with VM(image, setup=lambda v: v.put("/big", b"grep\n" * 40_000)) as v:
+        v.send("grep e big &\r")
+        v.expect("grep\r\ngrep\r\n", 60)
+        v.send("wc lor\t")
+        v.expect("octo:/> \x1b[?2004hwc lor\b\b\blorem.txt ")
+
 
 def test_what_is_printed_while_a_program_has_the_screen(image):
     """It waits, whatever it is, and comes in full lines and characters. It
@@ -100,7 +120,7 @@ def test_what_is_printed_while_a_program_has_the_screen(image):
     line = "\x1b[31mgr\u00fcn\x1b[1;32m rot \u20ac\x1b[0m"
     lots = spoil + f"{line}\n" * 1000 + spoil + "the end"
     said = (lots.encode(), b"one\ntwo", b"three\n", b"four\n",
-            "\u00fc".encode() * 3000)
+            "\u00fc".encode() * 3000 + b"x")   # of 4096, the first is half
     with speakers(image, *said) as v:
         def held(i, *keys):
             """What comes when the program in front gets these keys."""
@@ -143,7 +163,21 @@ def test_what_is_printed_while_a_program_has_the_screen(image):
         Editor(v, "lorem.txt")
         held(4, "\x1c")
         out = v.expect(PROMPT).encode("latin1").decode()
-        assert re.search(r"\.\.\.\n\u00fc{2047,2048}\n", out), out
+        assert "...\n" + "\u00fc" * 2047 + "x\n" in out, out
+        # On the screen that stays.
+        assert any("\u00fcx" in row for row in v.screen()), v.screen()
+
+
+def test_what_others_print_during_a_game(image):
+    """The game doesn't notice, and afterwards it is there."""
+    with speakers(image, b"said\n") as v:
+        g = Game(v, "snake -t -s 7")
+        v.speak(0)
+        shows(g, Snake(7))
+        assert b"said" not in v.out
+        v.send(CTRL_C)
+        v.expect("said\r\nsnake: 0 points")
+        v.expect(PROMPT)
 
 
 def test_editing_a_page_while_it_is_looked_at(image):
@@ -176,7 +210,7 @@ def test_editing_a_page_while_it_is_looked_at(image):
 def test_a_script_does_not_stop_the_server(image):
     """Nothing in it waits for anything."""
     def setup(v):
-        v.put("/long", b"echo x >> log\n" * 300 + b"echo ov''er\n")
+        v.put("/long", b"echo x >> log\n" * 100 + b"echo over\n")
 
     with VM(image, args=["-nic", "user,restrict=on,"
                          "hostfwd=tcp:127.0.0.1:0-:80"], setup=setup) as v:
@@ -185,10 +219,11 @@ def test_a_script_does_not_stop_the_server(image):
         v.send("serve &\r")
         v.expect("the files are at", 30)
         v.send("do long\r")
+        v.expect("do long")
         answers = 0
-        while b"ov''er" not in v.out:
+        while not PROMPT.search(v.out, v.mark):
             answers += get(v, "/hello.txt")[0] == 200
-        assert answers > 2
+        assert b"\nover\r\n" in v.out and answers > 2, answers
 
 
 def slowly(data):

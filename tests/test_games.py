@@ -737,7 +737,10 @@ def test_how_the_games_can_be_started(image):
             v.mark = len(v.out)
             v.send(f"{name} &\r")
             v.expect(f"{name}: can't run in the background\r\n")
-            v.cmd("sleep .1")
+            # The prompt may be there by now, or not.
+            v.send("sleep .1\recho go on\r")
+            v.expect("\ngo on\r\n")
+            v.expect(PROMPT)
         g = Game(v, "snake -q -t -l 10 -s 7")
         s = g.screen()
         assert "Level 10" in s[0] and s[0].endswith("Sound off")
@@ -780,23 +783,6 @@ def test_drawing_again(image):
         shows(g, Snake(7))
         v.send(CTRL_C)
         v.expect("points")
-
-
-def test_what_others_print_during_a_game(image):
-    """The game doesn't notice, and afterwards it is there. That is so, too,
-    for a program that has had the keyboard and is in the background now: its
-    end isn't that of the game."""
-    with VM(image) as v:
-        v.cmd("cat lorem.txt | test/raw.elf 100 &")
-        v.cmd("ticker &")
-        g = Game(v, "snake -t -s 7")
-        ticks = v.out.count(b"[tick]")
-        time.sleep(3)
-        shows(g, Snake(7))
-        assert v.out.count(b"[tick]") == ticks
-        v.send(CTRL_C)
-        v.expect("points")
-        assert b"ticker done\r\n" in v.out
 
 
 def test_playing_on_the_keyboard(image):

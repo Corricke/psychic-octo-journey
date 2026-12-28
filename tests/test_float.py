@@ -59,7 +59,7 @@ def test_new_programs_start_with_clean_registers(image):
                 fpu(v, what)
                 out = fpu(v, "clean")
                 assert out == "clean: ok\n", (name, what, out)
-            v.cmd("test/fpu.elf hold 1 &")
+            v.cmd("test/fpu.elf hold 1 > held &")
             for _ in range(5):
                 assert "clean: ok\n" in fpu(v, "clean"), name
 

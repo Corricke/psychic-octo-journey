@@ -184,10 +184,14 @@ def test_a_tone_ends_with_the_program(image):
         assert "tone 0\n" in out
         assert not speaker(v)
         v.wait_for(lambda: b"read all" in v.out)
-        assert "timing.elf" in v.cmd("ps")
-        v.mark = len(v.out)
+        v.send("ps\r")
+        assert "timing.elf" in v.expect("free frames")
         v.send("test/timing.elf t 440 0 &\r")
-        v.expect("tone -1\r\ntone -1\r\n")
+        v.expect("tone -1\r\n")
+        v.expect("tone -1\r\n")            # the prompt can be anywhere here
+        v.send("echo go on\r")
+        v.expect("\ngo on\r\n")
+        v.expect(PROMPT)
 
         # What the chip can't do
         for hz in 1, 19, 20001, 4294967295:
