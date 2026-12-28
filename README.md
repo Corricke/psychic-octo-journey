@@ -73,10 +73,18 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   (IDENTIFY, LBA28 read/write + cache flush), and a FAT16 driver on top
   that parses the MBR partition table and the BPB. Full path and
   subdirectory support with a current working directory, plus write
-  operations: create/overwrite files, delete, and mkdir (both FAT copies
-  kept in sync). New contents are written before the old ones are given
-  up, so a save that fails, or is cut off by a power loss, leaves the old
-  file. No long file names — 8.3 only.
+  operations: create/overwrite files, delete, move and mkdir (both FAT
+  copies kept in sync). New contents are written before the old ones are
+  given up, so a save that fails, or is cut off by a power loss, leaves the
+  old file. A file that was being moved or renamed when the power failed may
+  have both its names; the same `mv` again puts that right.
+- **File names**: long ones (VFAT), up to 255 characters, as other systems
+  write and read them. Their case is kept but makes no difference. Every
+  file also has a short name like `LONGNA~1.TXT` and can be found by it. A
+  name can't contain `"*/:<>?\|` or end in a dot or a space. A long name
+  with characters outside ASCII is kept, but the file is listed by its
+  short one, where `:d8` stands for a byte that can't be typed.
+- **Clock**: files get the date and time of the mainboard's clock.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets
   its own page directory with a 4 MiB user window at `0x40000000`: image
@@ -106,14 +114,15 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 ## Using the shell
 
 Anything that is not a built-in command runs a program: `wc` is
-`/BIN/WC.ELF`, and a path such as `docs/mine.elf` runs that file.
+`/bin/wc.elf`, and a path such as `docs/mine.elf` runs that file. A command
+line or a path can have up to 255 characters.
 
 | syntax | meaning |
 |---|---|
 | `a \| b` | feed the output of `a` to `b` (up to 6 commands; only the first can be a built-in) |
 | `a < file` | read input from a file |
 | `a > file`, `a >> file` | write the output of the last command to a file, or add it to the end |
-| `'a \| b'`, `"a > b"` | quotes at the start of a word keep it as it is |
+| `'a \| b'`, `"a > b"` | quotes at the start of a word keep it as it is, for example a file name with spaces |
 | `a &` | run a program in the background (a built-in at the front of a pipeline still finishes first) |
 
 | key | |
@@ -130,10 +139,11 @@ Anything that is not a built-in command runs a program: `wc` is
 | `about` | about OctoOS |
 | `echo <text>` | print text |
 | `clear` | clear the screen |
-| `ls [path]` | list a directory |
+| `ls [-l] [path]` | list a directory; with `-l` also when each file was changed |
 | `cat <file>` | print a file |
 | `write <file> <text>` | write the rest of the line, with any quotes and `\|` or `>` in it, to a file |
 | `rm <path>` | remove a file or empty directory |
+| `mv <from> <to>` | rename a file or directory, or move it into the directory `<to>`; a file of that name is replaced |
 | `mkdir <dir>` | create a directory |
 | `cd <dir>` | change directory |
 | `run <file> [args]` | run a program even if a built-in has the same name |
@@ -144,6 +154,7 @@ Anything that is not a built-in command runs a program: `wc` is
 | `mem` | print the BIOS E820 memory map |
 | `heap` | kernel heap statistics |
 | `disk` | ATA drive model and capacity |
+| `date` | date and time, from the CMOS clock |
 | `uptime` | time since boot (PIT ticks) |
 | `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB) |
 | `color <fg> <bg>` | set VGA text color |
@@ -170,7 +181,7 @@ Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`, or
 press Ctrl-] and then x.
 
 Both boot `disk.img`, a copy of `os.img` that keeps the files you save in
-OctoOS. Rebuilding updates only the kernel and the programs in `/BIN` on it.
+OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it.
 Delete it to start afresh.
 
 On real hardware: write `os.img` to a disk (`dd if=os.img of=/dev/sdX`) and
@@ -191,7 +202,7 @@ make test T=robust  # only tests whose name contains "robust"
 The tests (`tests/`, Python 3) boot a test image in headless QEMU, type at
 the shell over serial and the PS/2 keyboard, read the VGA screen, and check
 the disk afterwards with `fsck.fat` and `mtools`. The test image has extra
-programs in `/TEST` that misbehave on purpose; `os.img` does not.
+programs in `/test` that misbehave on purpose; `os.img` does not.
 
 GitHub runs them for every push (`.github/workflows/test.yml`), once with
 QEMU emulating the processor and once with KVM, on a real one. For the
@@ -204,22 +215,23 @@ User programs are static ELF executables linked at `0x40000000` (see
 command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
 `int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
-reading lines. To add a program, write `user/name.c` and add its name to
-`USER_PROGS` in the Makefile. The build copies them into `/BIN` on the
+reading lines, and `next_word` to split the arguments, which knows about
+quoted words. To add a program, write `user/name.c` and add its name to
+`USER_PROGS` in the Makefile. The build copies them into `/bin` on the
 filesystem image:
 
 | program | |
 |---|---|
-| `HELLO.ELF` | hello world |
-| `TICKER.ELF` | background multitasking |
-| `GREET.ELF` | interactive console input |
-| `CP.ELF` | `cp <from> <to>`: copy a file |
-| `WC.ELF` | `wc [file]`: count lines, words and bytes |
-| `GREP.ELF` | `grep [-i] [-v] [-n] [-c] <text> [file]`: lines that contain a text; write a space in it as `\ ` |
-| `HEAD.ELF` | `head [-n N] [file]`: the first lines |
-| `SORT.ELF` | `sort [-r] [-n] [file]`: sort lines |
-| `MORE.ELF` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |
-| `EDIT.ELF` | `edit <file>`: full-screen text editor |
+| `hello.elf` | hello world |
+| `ticker.elf` | background multitasking |
+| `greet.elf` | interactive console input |
+| `cp.elf` | `cp <from> <to>`: copy a file |
+| `wc.elf` | `wc [file]`: count lines, words and bytes |
+| `grep.elf` | `grep [-i] [-v] [-n] [-c] <text> [file]`: lines that contain a text; put it in quotes if it has spaces |
+| `head.elf` | `head [-n N] [file]`: the first lines |
+| `sort.elf` | `sort [-r] [-n] [file]`: sort lines |
+| `more.elf` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |
+| `edit.elf` | `edit <file>`: full-screen text editor |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
 
@@ -250,8 +262,10 @@ kernel/serial.c    COM1 UART driver
 kernel/console.c   VGA+serial mux, input ring buffer, kprintf
 kernel/keyboard.c  PS/2 keyboard (scancode set 1)
 kernel/timer.c     PIT at 100 Hz
+kernel/rtc.c       date and time from the CMOS clock
 kernel/ata.c       ATA PIO driver (primary master, LBA28 read/write)
-kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/mkdir
+kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/move/mkdir
+kernel/fatname.c   long and short file names, as they are on the disk
 kernel/shell.c     command shell
 kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
