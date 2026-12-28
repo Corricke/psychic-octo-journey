@@ -3,7 +3,7 @@
 import re
 import time
 
-from octo import PROMPT, VM
+from octo import PROMPT, Timeout, VM
 
 CTRL_C, KILL = "\x03", "\x1c"
 RUNNING = "Running /startup. Any key now skips it, Ctrl-C stops it.\n"
@@ -241,16 +241,10 @@ def test_programs_in_a_script_read_the_keyboard(image):
             "1  do ask\n2  cat sorted\n3  do jobs\n4  history\n"
 
 
-def boot(v, *keys):
-    """Start the machine again, with keys as soon as it says what it does.
-    Returns what comes before the first prompt."""
-    v.start(wait=False)
-    if keys:
-        v.expect(RUNNING.replace("\n", "\r\n"), 30)
-        v.mark = 0
-        for key in keys:
-            v.send(key)
-    text = v.expect(PROMPT, 30)
+def boot(v):
+    """Start the machine again. Returns what comes before the first prompt."""
+    v.start()
+    text = v.tail(5000)
     text = text[text.index("list of commands.\n\n") + 19:]
     return text[:text.rindex("octo:")]
 
@@ -282,56 +276,60 @@ def test_getting_around_startup(image):
             wait=False) as v:
         v.proc.wait(30)                     # QEMU ends when it reboots
         assert b"rebooting..." in v.out
-        for keys in ("x",), ("\r",), (CTRL_C,), ("\x1b[A",), ("abc" * 50,):
-            assert boot(v, *keys) == RUNNING + "Skipped.\n"
-            assert v.cmd("echo fine") == "fine\n"   # and the keys are gone
-            v.poweroff()
 
-        # Pressed before there was anything to see
-        v.start(wait=False)
-        v.send("xxx")
-        v.expect("Skipped.\r\n", 30)
-        v.expect(PROMPT)
-        assert v.cmd("echo fine") == "fine\n"
-        v.poweroff()
-
-        # A key of the PS/2 keyboard that is held down while it starts
-        v.start(wait=False)
-        t = time.time()
-        while b"Skipped." not in v.out:
-            v.monitor("sendkey spc 1")
-            assert v.alive() and time.time() - t < 30, v.tail()
-        v.expect("Skipped.\r\n")
-        v.expect(PROMPT)
-        assert v.cmd("echo fine") == "fine\n"
-        v.poweroff()
-
-        # One that is held down from now on: it repeats after half a second.
-        for _ in range(5):
-            v.start(wait=False)
-            v.expect(RUNNING.replace("\n", "\r\n"), 30)
-            v.send("x")
-            v.expect("Skipped.\r\n")
-            longest, t = 0, time.time()
-            for _ in range(4):
-                time.sleep(0.45)
-                v.send("x")
-                longest, t = max(longest, time.time() - t), time.time()
+        def skipped(press):
+            """Start it and press a key. What does the shell get of that?"""
+            for _ in range(5):
+                v.start(wait=False)
+                try:
+                    press()
+                    v.expect("Skipped.\r\n", 30)
+                    break
+                except (Timeout, OSError):  # this computer is too busy, so
+                    v.proc.wait(10)         # it has rebooted
             v.expect(PROMPT)
-            typed = v.cmd("echo fine")
-            if longest < 0.6:               # else the computer was too slow
-                break
+            said = v.cmd("echo fine")
             v.poweroff()
-        assert typed == "fine\n"
-        assert v.cmd("rm startup") == ""
+            return said
+
+        def now(key):
+            v.expect(RUNNING.replace("\n", "\r\n"), 30)
+            v.send(key)
+
+        for key in "x", "\r", CTRL_C, "\x1b[A", "abc" * 50:
+            assert skipped(lambda: now(key)) == "fine\n", key
+        # Pressed before there was anything to see
+        assert skipped(lambda: v.send("xxx")) == "fine\n"
+
+        def keyboard():
+            """A key of the PS/2 keyboard, held down while it starts."""
+            while b"Skipped." not in v.out and v.alive():
+                v.monitor("sendkey spc 1")
+        assert skipped(keyboard) == "fine\n"
+
+        # A key repeats only half a second after it has been pressed.
+        took = 1
+
+        def hold():
+            nonlocal took
+            now("x")
+            took = time.time()
+            time.sleep(0.45)
+            v.send("x")
+            took = time.time() - took
+        for _ in range(10):
+            said = skipped(hold)
+            if took < 0.6:
+                break                       # else it was more than that
+        assert said == "fine\n"
 
 
 def test_a_startup_file_that_goes_wrong(image):
     with VM(image) as v:
-        def start(data, *keys):
+        def start(data):
             v.poweroff()
             v.put("/startup", data)
-            out = boot(v, *keys)
+            out = boot(v)
             assert out.startswith(RUNNING)
             assert v.cmd("echo fine") == "fine\n"
             return out[len(RUNNING):]

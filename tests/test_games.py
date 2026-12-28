@@ -329,17 +329,19 @@ def test_winning_snake(image):
             return (0, 1) if y < Snake.H - 1 else (-1, 0)
         return (0, -1) if y > 1 or x == 0 else (-1, 0)
 
-    model, keys = Snake(3), []
-    while len(model.body) < Snake.W * Snake.H:
-        way = onward(*model.body[-1])
-        model.step(way)
-        assert model.alive
-        keys.append("wasd"[[(0, -1), (-1, 0), (0, 1), (1, 0)].index(way)])
+    model, letter = Snake(3), dict(zip(KEY, "wsda"))
     with VM(image) as v:
         g = Game(v, "snake -s 3 -t")
-        v.send("".join(keys))
-        g.says("THE FIELD IS FULL: YOU HAVE WON", 60)
-        assert g.number("Score") == model.score
+        while model.food:
+            keys = ""                       # no more than can wait there
+            while model.food and len(keys) < 2000:
+                way = onward(*model.body[-1])
+                model.step(way)
+                assert model.alive
+                keys += letter[way]
+            v.send(keys)
+            g.wait(lambda s: g.number("Score") == model.score, 60)
+        g.says("THE FIELD IS FULL: YOU HAVE WON")
         g.same_on_vga()
         assert g.quit() == f"snake: {model.score} points"
 
