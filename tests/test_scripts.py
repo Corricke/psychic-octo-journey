@@ -92,7 +92,7 @@ def test_mistakes_in_a_script(image):
         "ls" + " | wc" * 6: "too many commands (at most 6)",
         "ls < hello.txt": "ls does not read any input",
         "wc < gone": "no such file or directory: /gone",
-        "echo x > gone/x": "bad path: /gone/x",
+        "echo x > gone/x": "no such directory in the path: /gone/x",
         "hello.txt": "not a valid executable",
         "hello | hello.txt": "not a valid executable",
         "rm": "usage: rm <path>",

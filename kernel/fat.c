@@ -508,8 +508,7 @@ static int resolve(const char *path, enum whole whole, struct found *f,
     memset(f, 0, sizeof(*f));
     f->d.attr = ATTR_DIR;
     f->d.cluster_lo = *path == '/' ? 0 : cwd_cluster;
-    resolve_error = whole == PARENT ? "bad path"
-                                    : "no such file or directory";
+    resolve_error = "bad path";         /* as / has no last name */
     while (*path == '/')
         path++;
 
@@ -527,15 +526,18 @@ static int resolve(const char *path, enum whole whole, struct found *f,
         while (*path == '/')
             path++;
 
-        if (!(f->d.attr & ATTR_DIR))
-            return -1;          /* path component is a file */
-        if (whole == PARENT && !*path)
-            return 0;
-        int found = dir_find(f->d.cluster_lo, 0, f);
-        if (found < 0)
-            resolve_error = read_error;
-        if (found <= 0)
+        int found = 0;
+        if (f->d.attr & ATTR_DIR) {     /* what came before this part */
+            if (whole == PARENT && !*path)
+                return 0;
+            found = dir_find(f->d.cluster_lo, 0, f);
+        }
+        if (found <= 0) {
+            resolve_error = found ? read_error
+                : whole == PARENT ? "no such directory in the path"
+                                  : "no such file or directory";
             return -1;
+        }
         if (shown && add_step(shown, f) < 0) {
             resolve_error = "path too long";
             return -1;
@@ -1027,6 +1029,10 @@ static void set_time(struct dirent *d, int is_new)
 
 /* ---- writing, removing, making directories ------------------------------- */
 
+/* If name_ok says no to a new name. */
+static const char bad_name[] =
+    "a name can't contain \"*:<>?\\| or end in a dot or a space";
+
 /* Find where a file or directory is, or would go: in dir, called `wanted`.
  * Returns whether it exists (filling *f if so), or -1 with a message. */
 static int find_target(const char *path, struct found *dir, struct found *f)
@@ -1041,7 +1047,7 @@ static int find_target(const char *path, struct found *dir, struct found *f)
     if (exists < 0) {
         console_puts("read error\n");
     } else if (!exists && !name_ok(&wanted)) {
-        kprintf("bad path: %s\n", path);
+        kprintf("%s: %s\n", bad_name, path);
         return -1;
     }
     return exists;
@@ -1416,7 +1422,7 @@ int fat_rename(const char *from, const char *to)
         (same_name == SAME || fits(&dst) != SURELY))
         exists = 0;
     if (!exists && !into && !name_ok(&wanted)) {
-        kprintf("bad path: %s\n", to);
+        kprintf("%s: %s\n", bad_name, to);
         return -1;
     }
     const char *problem = move_problem(&src, &dir, exists, &dst);

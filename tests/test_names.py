@@ -10,7 +10,7 @@ import unicodedata
 
 from octo import FAT_OFFSET, VM, utf8
 from test_shell import FONT, Terminal
-from test_storage import check, directory, dirent_offset, layout
+from test_storage import BAD_NAME, check, directory, dirent_offset, layout
 
 # Name and short name. Those that fit in 8.3 with one case in each half are
 # stored without a long name.
@@ -712,11 +712,13 @@ def test_mv_refuses(image):
                 ("mv", "usage: mv"), ("mv x", "usage: mv"),
                 ("mv x y z", "a name with spaces needs quotes"),
                 ("mv gone x", "no such file or directory: gone"),
-                ("mv hello.txt gone/x", "bad path: gone/x"),
+                ("mv hello.txt gone/x",
+                 "no such directory in the path: gone/x"),
                 ("mv hello.txt gone/", "there is no such directory"),
-                ("mv hello.txt lorem.txt/x", "bad path"),
-                ("mv hello.txt a:b", "bad path: a:b"),
-                ("mv hello.txt 'dot.'", "bad path: dot."),
+                ("mv hello.txt lorem.txt/x",
+                 "no such directory in the path: lorem.txt/x"),
+                ("mv hello.txt a:b", BAD_NAME + ": a:b"),
+                ("mv hello.txt 'dot.'", BAD_NAME + ": dot."),
                 ("mv / x", "not a movable name"),
                 ("mv one/.. x", "not a movable name"),
                 ("mv . x", "not a movable name"),
