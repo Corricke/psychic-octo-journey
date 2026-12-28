@@ -6,7 +6,7 @@ import struct
 import termios
 import time
 
-from octo import VM
+from octo import PROMPT, VM
 
 
 def test_bad_pointers_are_rejected(image):
@@ -28,13 +28,24 @@ def test_faulting_programs_are_killed(image):
                          ("p", "general protection")):
             out = v.cmd("run test/crash.elf " + how)
             assert why in out and "killed" in out, (how, out)
-        # One with its own screen: the message is on the one that stays.
-        v.cmd("clear")
-        v.cmd("test/crash.elf g")
-        s = v.screen()
-        assert any("page fault in" in row for row in s), s
-        assert not any("GAME" in row for row in s), s
         assert v.cmd("echo alive") == "alive\n"
+
+
+def test_what_is_said_about_a_full_screen_program(image):
+    """It is on the screen that stays, not on that program's own."""
+    with VM(image) as v:
+        for line, key, why in (("test/crash.elf g", "", "page fault in"),
+                               ("test/crash.elf gg", "\x1c", "^C")):
+            v.cmd("clear")
+            v.mark = len(v.out)
+            v.send(line + "\r")
+            v.expect("GAME")
+            v.send(key)
+            v.expect(PROMPT)
+            s = v.screen()
+            assert any(why in row for row in s), s
+            assert "/unsaved not saved: program stopped" in s, s
+            assert not any("GAME" in row for row in s), s
 
 
 def test_disk_survives_concurrent_writers(image):

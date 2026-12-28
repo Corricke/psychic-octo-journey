@@ -270,9 +270,11 @@ void task_exit(int code)
 {
     struct task *t = &tasks[current];
 
+    __asm__ volatile ("sti");
+    console_release(t);         /* first, or a message may go with its screen */
+
     /* Close files here, not in task_reap: whoever is at the other end of
      * a pipe has to notice right away. */
-    __asm__ volatile ("sti");
     for (int i = 0; i < TASK_FDS; i++) {
         struct file *f = t->fds[i];
         t->fds[i] = 0;
@@ -285,7 +287,6 @@ void task_exit(int code)
         file_close(f);
     }
     fat_release(&t->cwd_hold);
-    console_release(t);
 
     __asm__ volatile ("cli");
     t->exit_code = code;
