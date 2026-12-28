@@ -94,11 +94,16 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   the filesystem, preemptively scheduled round-robin from the timer
   interrupt. Each task has its own kernel stack; the TSS switches stacks
   on ring transitions. A process that faults is killed and reaped — the
-  kernel keeps running. There is no floating point: using the FPU counts
-  as a fault. The kernel itself is not preemptible: a timeslice that ends
-  during a syscall takes effect on the way back to ring 3, so the
+  kernel keeps running. The kernel itself is not preemptible: a timeslice
+  that ends during a syscall takes effect on the way back to ring 3, so the
   filesystem, disk and allocator code needs no locks. Waiting tasks sleep
   until an interrupt or another task wakes them.
+- **Floating point**: each process has its own x87, MMX and SSE registers,
+  which start out clean and are exchanged at every task switch, with
+  `fxsave` or on older CPUs `fnsave`. The kernel doesn't use them itself.
+  An error that a program has unmasked, such as a division by zero, kills
+  that program. Without an FPU, a program is killed when it calculates with
+  floating point; all others run normally.
 - **Files and pipes**: each process has a table of up to 16 descriptors: 0
   input, 1 output, 2 the console. Behind one is the console, a file or a
   pipe. Files are read into memory when opened, and written to disk when
@@ -217,7 +222,17 @@ command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
 `int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
 reading lines, and `next_word` to split the arguments, which knows about
-quoted words. To add a program, write `user/name.c` and add its name to
+quoted words.
+
+Programs can use `float`, `double` and `long double`. They are compiled for
+the x87 FPU, not for SSE, so they run on old machines too. `printf` knows
+`%f` and `%g` with a width and a precision (`%8.3f`), and `strtod` reads a
+number from text; both round correctly, to the last digit. `user/math.h` has
+`sqrt`, `pow`, `exp`, logarithms, `sin`, `atan2` and the like. They are never
+off by more than one unit in the last place of a double, not even for the
+sine of 1e300.
+
+To add a program, write `user/name.c` and add its name to
 `USER_PROGS` in the Makefile. The build copies them into `/bin` on the
 filesystem image:
 
@@ -233,8 +248,17 @@ filesystem image:
 | `sort.elf` | `sort [-r] [-n] [file]`: sort lines |
 | `more.elf` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |
 | `edit.elf` | `edit <file>`: full-screen text editor |
+| `calc.elf` | `calc [expression]`: calculator, such as `calc 2*(3+4.5)^2` |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
+
+Without an expression, `calc` calculates each line of its input: type
+`calc` and then one expression after the other, or let it read a file with
+`calc < sums.txt`. An empty line or Ctrl-D ends it, and `help` shows what it
+knows: `+ - * / % ^` (`-2^2` is -4), functions such as `sqrt(2)`, `ln` and
+`log` (base 10), angles in radians, `pi` and `e`, `ans` for the last result,
+names (`x = 3`), and numbers such as `1e-3` and `0x1f`. Results have 15
+significant digits, and whole numbers up to 2^53 all of them.
 
 The editor shows its keys on the bottom line: Ctrl-S saves, Ctrl-O saves
 under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
@@ -257,6 +281,7 @@ kernel/syscall.c   int 0x80 syscall handlers
 kernel/file.c      open files: console, FAT16 files, pipes
 kernel/frame.c     physical 4 KiB frame allocator
 kernel/paging.c    kernel identity map + per-process address spaces
+kernel/fpu.c       floating-point registers: detect, save, restore
 kernel/heap.c      kmalloc/kfree over usable E820 memory
 kernel/vga.c       VGA text mode driver with ANSI escapes
 kernel/serial.c    COM1 UART driver
@@ -273,6 +298,8 @@ kernel/linker.ld   links the kernel as a flat binary at 0x10000
 user/syscall.h     user-mode syscall wrappers
 user/crt0.c        user program entry (fetches args, calls main)
 user/lib.c         malloc, printf, strings, line reading
+user/decimal.c     doubles to decimal text and back
+user/math.c        sqrt, pow, sin and other math functions
 user/edit.c        the text editor
 user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, screen, disk

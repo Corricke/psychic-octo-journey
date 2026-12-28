@@ -5,6 +5,7 @@
 #include "heap.h"
 #include "frame.h"
 #include "paging.h"
+#include "fpu.h"
 #include "task.h"
 #include "ata.h"
 #include "fat.h"
@@ -19,6 +20,7 @@ void kmain(void)
     heap_init();
     frame_init();
     paging_init();
+    fpu_init();
     task_init();
 
     console_puts(

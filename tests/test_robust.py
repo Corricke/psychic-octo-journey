@@ -19,8 +19,7 @@ def test_faulting_programs_are_killed(image):
         for how, why in (("n", "page fault"), ("k", "page fault"),
                          ("c", "general protection"), ("d", "divide error"),
                          ("u", "invalid opcode"), ("s", "page fault"),
-                         ("p", "general protection"),
-                         ("f", "device not available")):
+                         ("p", "general protection")):
             out = v.cmd("run test/crash.elf " + how)
             assert why in out and "killed" in out, (how, out)
         assert v.cmd("echo alive") == "alive\n"

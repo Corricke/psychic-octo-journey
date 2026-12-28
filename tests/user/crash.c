@@ -13,7 +13,7 @@ int main(const char *args)
     case 'p':                                           /* port I/O */
         __asm__ volatile ("inb %%dx, %%al" : : "d"(0x1F7) : "eax");
         break;
-    case 'f': __asm__ volatile ("fldz"); break;         /* FPU */
+    case 'f': __asm__ volatile ("fldz"); break;         /* no FPU */
     case 's':                                           /* stack overflow */
         for (volatile char *p = (char *)&args; ; p -= 512)
             *p = 1;

@@ -69,10 +69,11 @@ static const char *exception_names[32] = {
     "bound range", "invalid opcode", "device not available",
     "double fault", "coprocessor overrun", "invalid TSS",
     "segment not present", "stack fault", "general protection",
-    "page fault", "reserved", "x87 FP", "alignment check",
-    "machine check", "SIMD FP", "virtualization", "control protection",
-    "reserved", "reserved", "reserved", "reserved", "reserved",
-    "reserved", "hypervisor", "VMM communication", "security", "reserved",
+    "page fault", "reserved", "floating-point error", "alignment check",
+    "machine check", "SSE floating-point error", "virtualization",
+    "control protection", "reserved", "reserved", "reserved", "reserved",
+    "reserved", "reserved", "hypervisor", "VMM communication", "security",
+    "reserved",
 };
 
 static void dispatch(struct regs *r)

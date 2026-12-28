@@ -193,21 +193,40 @@ static void out_char(struct out *o, char c)
     o->buf[o->len++] = c;
 }
 
-static void out_uint(struct out *o, unsigned v, unsigned base)
+/* With spaces in front if it is shorter than width. */
+static void out_text(struct out *o, const char *s, int width)
 {
-    char tmp[12];
-    int n = 0;
+    for (int n = (int)strlen(s); n < width; n++)
+        out_char(o, ' ');
+    while (*s)
+        out_char(o, *s++);
+}
+
+/* Write the digits of v so that they stop at end, and return the start. */
+static char *uint_text(char *end, unsigned v, unsigned base)
+{
+    *--end = '\0';
     do {
-        tmp[n++] = "0123456789abcdef"[v % base];
+        *--end = "0123456789abcdef"[v % base];
         v /= base;
     } while (v);
-    while (n)
-        out_char(o, tmp[--n]);
+    return end;
+}
+
+/* Skip a number in a format and return it. */
+static int format_number(const char **fmt)
+{
+    int n = 0;
+    for (; **fmt >= '0' && **fmt <= '9'; ++*fmt)
+        if (n < 1000)
+            n = n * 10 + (**fmt - '0');
+    return n;
 }
 
 static void format(int fd, const char *fmt, va_list ap)
 {
     struct out o;
+    char text[DOUBLE_TEXT], *end = text + sizeof(text);
     o.fd = fd;
     o.len = 0;
     for (; *fmt; fmt++) {
@@ -215,26 +234,38 @@ static void format(int fd, const char *fmt, va_list ap)
             out_char(&o, *fmt);
             continue;
         }
-        switch (*++fmt) {
+        fmt++;
+        int width = format_number(&fmt), precision = 6;
+        if (*fmt == '.') {
+            fmt++;
+            precision = format_number(&fmt);
+        }
+        switch (*fmt) {
         case 's':
-            for (const char *s = va_arg(ap, const char *); *s; s++)
-                out_char(&o, *s);
+            out_text(&o, va_arg(ap, const char *), width);
             break;
         case 'c':
             out_char(&o, (char)va_arg(ap, int));
             break;
         case 'd': {
             int v = va_arg(ap, int);
+            char *s = uint_text(end, v < 0 ? 0u - (unsigned)v : (unsigned)v,
+                                10);
             if (v < 0)
-                out_char(&o, '-');
-            out_uint(&o, v < 0 ? 0u - (unsigned)v : (unsigned)v, 10);
+                *--s = '-';
+            out_text(&o, s, width);
             break;
         }
         case 'u':
-            out_uint(&o, va_arg(ap, unsigned), 10);
+            out_text(&o, uint_text(end, va_arg(ap, unsigned), 10), width);
             break;
         case 'x':
-            out_uint(&o, va_arg(ap, unsigned), 16);
+            out_text(&o, uint_text(end, va_arg(ap, unsigned), 16), width);
+            break;
+        case 'f':
+        case 'g':
+            double_text(text, va_arg(ap, double), *fmt, precision);
+            out_text(&o, text, width);
             break;
         case '\0':
             fmt--;
