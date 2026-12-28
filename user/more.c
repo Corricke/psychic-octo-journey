@@ -125,7 +125,7 @@ static void show(char c)
 
 int main(const char *args)
 {
-    char path[128];
+    char path[ARGS_MAX];
     const char *rest = next_word(args, path, sizeof(path));
     if (!rest || *rest || *path == '-') {
         fdprintf(2, "usage: more [FILE]\n");

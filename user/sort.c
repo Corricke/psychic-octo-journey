@@ -161,7 +161,7 @@ static int usage(void)
 
 int main(const char *args)
 {
-    char word[128], path[128] = "";
+    char word[ARGS_MAX], path[ARGS_MAX] = "";
 
     while (*args) {
         args = next_word(args, word, sizeof(word));

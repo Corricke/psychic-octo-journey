@@ -17,7 +17,7 @@ def test_redirection(image):
         v.cmd("echo three>a.txt")
         assert v.cmd("cat a.txt") == "three\n"
         v.cmd("ls > list.txt")
-        assert "HELLO.TXT  34 bytes" in v.cmd("cat list.txt")
+        assert "hello.txt  34 bytes" in v.cmd("cat list.txt")
         assert v.cmd("run bin/cp.elf lorem.txt copy.txt > log.txt") == ""
         assert v.cmd("cat log.txt") == "38392 bytes copied\n"
         v.cmd("cat lorem.txt >> copy.txt")
@@ -80,7 +80,7 @@ def test_ctrl_c_stops_the_foreground_program(image):
         assert v.cmd("ps").count("\n") == 3         # header, shell, frames
         # At the prompt it abandons the line.
         v.send("echo no" + CTRL_C)
-        v.expect("^C")
+        v.expect("^C\r\nocto:/> ")
         assert v.cmd("echo yes") == "yes\n"
 
 
@@ -215,10 +215,10 @@ def test_redirection_mistakes(image):
 def test_lines_that_must_not_run(image):
     up, down = "\x1b[A", "\x1b[B"
     with VM(image) as v:
-        long = "echo " + "x" * 200
+        long = "echo " + "x" * 300
         for line in (long, long + up + down):
             assert "line too long: not run" in v.cmd(line)
-        assert v.cmd(long + "\x7f" * 120).endswith("\nxx\n")
+        assert v.cmd(long + "\x7f" * 248).endswith("\nxx\n")
 
         # Typed ahead of a slow program, more than there is room for. What
         # is left of the line with the hole must not be run.
@@ -296,7 +296,7 @@ def test_long_paste_into_a_program(image):
         v.send(text)
         time.sleep(0.5)
         v.send(CTRL_C)
-        v.expect("^C")
+        v.expect("^C\r\nocto:/> ")
         assert v.cmd("echo fine") == "fine\n"
         v.poweroff()
         for name, sent in (("/A.TXT", text), ("/B.TXT", text[:7000] + "\n")):
@@ -355,11 +355,12 @@ def test_editing_long_lines_on_any_screen(image):
                 v.expect("octo:/> ")
             begin = len(v.out)
             indent = 10 + 8 if round_ % 3 == 1 else 8
-            text, cur = "echo ", 5
+            text = "echo " + "x" * (round_ % 4 * 60)    # up to four rows
+            cur = len(text)
             v.send(text)
             for _ in range(60):
                 kind = rng.randrange(6)
-                if kind < 2 and len(text) < 115:
+                if kind < 2 and len(text) < 243:
                     new = "".join(rng.choices("abcdefgh ", k=rng.randint(1, 12)))
                     text = text[:cur] + new + text[cur:]
                     cur += len(new)

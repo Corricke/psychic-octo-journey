@@ -6,7 +6,7 @@
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
-# the kernel and the programs in /BIN are brought up to date.
+# the kernel and the programs in /bin are brought up to date.
 
 KERNEL_SECTORS := 192
 FAT_SECTORS    := 30720
@@ -67,11 +67,11 @@ os.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat.img
 $(BUILD)/test.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat-test.img
 	$(call disk_image,$(BUILD)/fat-test.img)
 
-# The normal filesystem plus the test programs in /TEST.
+# The normal filesystem plus the test programs in /test.
 $(BUILD)/fat-test.img: $(BUILD)/fat.img $(TEST_BINS)
 	cp $< $@.tmp
-	mmd -i $@.tmp ::TEST
-	mcopy -i $@.tmp $(TEST_BINS) ::TEST/
+	mmd -i $@.tmp ::test
+	mcopy -i $@.tmp $(TEST_BINS) ::test/
 	mv $@.tmp $@
 
 # FAT16 filesystem populated with starter files and user programs.
@@ -81,11 +81,9 @@ $(BUILD)/fat.img: README.md $(USER_BINS) Makefile | $(BUILD)
 	echo "Hello from the OctoOS filesystem!" > $(BUILD)/hello.txt
 	seq -f "line %.0f of a file big enough to span several clusters" 1 700 \
 	    > $(BUILD)/lorem.txt
-	mcopy -i $@.tmp README.md ::README.MD
-	mcopy -i $@.tmp $(BUILD)/hello.txt ::HELLO.TXT
-	mcopy -i $@.tmp $(BUILD)/lorem.txt ::LOREM.TXT
-	mmd -i $@.tmp ::BIN
-	mcopy -i $@.tmp $(USER_BINS) ::BIN/
+	mcopy -i $@.tmp README.md $(BUILD)/hello.txt $(BUILD)/lorem.txt ::
+	mmd -i $@.tmp ::bin
+	mcopy -i $@.tmp $(USER_BINS) ::bin/
 	mv $@.tmp $@
 
 # User programs: static ELF executables linked at USER_BASE.
@@ -125,9 +123,9 @@ disk: os.img
 	@if [ -e disk.img ]; then \
 	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
 	        status=none && \
-	    { mmd -D s -i disk.img@@1M ::BIN 2>/dev/null || true; } && \
-	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::BIN/ || \
-	      echo "Not all programs in /BIN of disk.img could be updated." \
+	    { mmd -D s -i disk.img@@1M ::bin 2>/dev/null || true; } && \
+	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::bin/ || \
+	      echo "Not all programs in /bin of disk.img could be updated." \
 	           "If it is full, remove something in OctoOS, shut down" \
 	           "and use 'make run' again." ; } ; \
 	else \

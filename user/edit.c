@@ -23,7 +23,7 @@
 #define ROWS      25
 
 #define SAVE_MAX  (1024 * 1024) /* the kernel's limit for a written file */
-#define PATH_SIZE 81            /* and for a path, with the NUL */
+#define PATH_SIZE 256           /* and for a path, with the NUL */
 #define TAB       8
 
 /* ---- the text ---------------------------------------------------------- */

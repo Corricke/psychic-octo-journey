@@ -10,15 +10,16 @@
 #include "heap.h"
 #include "ata.h"
 #include "fat.h"
+#include "rtc.h"
 #include "file.h"
 #include "task.h"
 #include "frame.h"
 #include "paging.h"
 
-#define LINE_MAX   128
+#define LINE_MAX   256
 #define HIST_MAX   8
 #define MAX_STAGES 6
-#define PATH_ARG   81
+#define PATH_ARG   LINE_MAX     /* a path is part of a line */
 
 /* ---- line editor ------------------------------------------------------- */
 
@@ -281,6 +282,28 @@ static char *split_args(char *line)
     return line;
 }
 
+/* Like split_args, but the first word can be in quotes. */
+static char *split_quoted(char *line)
+{
+    char quote = *line;
+    char *end = quote == '"' || quote == '\'' ? strchr(line + 1, quote) : 0;
+    if (!end)
+        return split_args(line);
+    memmove(line, line + 1, (uint32_t)(end - line - 1));
+    end[-1] = '\0';
+    for (end++; *end == ' '; end++)
+        ;
+    return end;
+}
+
+/* Turn the spaces that were in quotes back into ordinary ones. */
+static void plain_spaces(char *s)
+{
+    for (; *s; s++)
+        if (*s == QUOTED_SPACE)
+            *s = ' ';
+}
+
 static int parse_hex(const char *s, uint32_t *out)
 {
     if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
@@ -351,11 +374,50 @@ static void cmd_clear(char *args)
     console_puts("\x1b[2J\x1b[H");
 }
 
+/* Two digits and what comes after them. */
+static void out_two(int v, const char *after)
+{
+    outf("%d%d%s", v / 10, v % 10, after);
+}
+
+static void out_time(const struct datetime *t)
+{
+    out_two(t->year / 100, "");
+    out_two(t->year % 100, "-");
+    out_two(t->month, "-");
+    out_two(t->day, " ");
+    out_two(t->hour, ":");
+    out_two(t->minute, ":");
+    out_two(t->second, "");
+}
+
+static void cmd_date(char *args)
+{
+    struct datetime t;
+
+    (void)args;
+    if (rtc_read(&t) < 0) {
+        console_puts("this machine's clock is not set, or it has none\n");
+        return;
+    }
+    out_time(&t);
+    outf("\n");
+}
+
 static void cmd_ls(char *args)
 {
     struct fat_entry e;
     uint32_t pos = 0;
+    int times = strncmp(args, "-l", 2) == 0 && (!args[2] || args[2] == ' ');
+    if (times)
+        args = split_args(args);
     while (fat_list(args, &pos, &e) > 0 && !stopped()) {
+        if (times && datetime_ok(&e.modified))
+            out_time(&e.modified);
+        else if (times)         /* some systems don't write one */
+            outf("----------         ");
+        if (times)
+            outf("  ");
         if (e.is_dir)
             outf("%s  <DIR>\n", e.name);
         else
@@ -379,7 +441,7 @@ static void cmd_cat(char *args)
 /* write takes the rest of the line literally, quotes and all. */
 static void cmd_write(char *args)
 {
-    char *text = split_args(args);
+    char *text = split_quoted(args);
     if (!*args || !*text) {
         console_puts("usage: write <file> <text>\n");
         return;
@@ -395,8 +457,27 @@ static void cmd_rm(char *args)
     fat_rm(args);
 }
 
+static void cmd_mv(char *args)
+{
+    char *to = split_args(args);
+    if (!*to || strchr(to, ' ')) {
+        console_puts("usage: mv <from> <to>   (a name with spaces needs "
+                     "quotes)\n");
+        return;
+    }
+    plain_spaces(args);
+    plain_spaces(to);
+    fat_rename(args, to);
+}
+
 static void cmd_mkdir(char *args)
 {
+    if (strchr(args, ' ')) {    /* or "mkdir a b" would make one "a b" */
+        console_puts("usage: mkdir <dir>   (a name with spaces needs "
+                     "quotes)\n");
+        return;
+    }
+    plain_spaces(args);
     fat_mkdir(args);
 }
 
@@ -687,11 +768,14 @@ static const struct command {
     { "about",    cmd_about,    0, "",               "about OctoOS" },
     { "echo",     cmd_echo,     0, "<text>",         "print text" },
     { "clear",    cmd_clear,    0, "",               "clear the screen" },
-    { "ls",       cmd_ls,       0, "[path]",         "list a directory" },
+    { "ls",       cmd_ls,       0, "[-l] [path]",
+      "list a directory, with -l also the times" },
     { "cat",      cmd_cat,      1, "<file>",         "print a file" },
     { "write",    cmd_write,    1, "<file> <text>",  "write text to a file" },
     { "rm",       cmd_rm,       1, "<path>",
       "remove a file or empty directory" },
+    { "mv",       cmd_mv,       1, "<from> <to>",
+      "rename or move a file or directory" },
     { "mkdir",    cmd_mkdir,    1, "<dir>",          "create a directory" },
     { "cd",       cmd_cd,       0, "[dir]",          "change directory" },
     { "ps",       cmd_ps,       0, "",               "list processes" },
@@ -702,6 +786,7 @@ static const struct command {
     { "mem",      cmd_mem,      0, "",               "BIOS E820 memory map" },
     { "heap",     cmd_heap,     0, "",               "kernel heap statistics" },
     { "disk",     cmd_disk,     0, "",               "ATA drive information" },
+    { "date",     cmd_date,     0, "",               "date and time" },
     { "uptime",   cmd_uptime,   0, "",               "time since boot" },
     { "peek",     cmd_peek,     1, "<hex> [len]",
       "hex dump of physical memory" },
@@ -732,7 +817,7 @@ static void cmd_help(char *args)
             outf(" ");
         outf("%s\n", c->help);
     }
-    outf("Anything else runs a program: /BIN/<name>.ELF, or a path.\n"
+    outf("Anything else runs a program: /bin/<name>.elf, or a path.\n"
          "  a | b   < in   > out   >> out   'quoted | text'   "
          "& at the end: background\n"
          "Ctrl-C stops the running program.\n");
@@ -740,6 +825,8 @@ static void cmd_help(char *args)
 
 static void run_builtin(const struct command *c, char *args)
 {
+    if (c->fn != cmd_mv && c->fn != cmd_mkdir)  /* they need to know */
+        plain_spaces(args);
     if (c->min_args && !*args)
         kprintf("usage: %s %s\n", c->name, c->usage);
     else
@@ -752,7 +839,7 @@ struct stage {
     char *name;                 /* as typed, for messages and ps */
     char *args;
     const struct command *builtin;      /* or 0 for a program: */
-    char path[PATH_ARG];
+    char path[PATH_ARG + 9];            /* "/bin/" and ".elf" fit too */
 };
 
 struct pipeline {
@@ -800,9 +887,11 @@ static int syntax_error(const char *what)
 
 /*
  * Split a line into pipeline stages, editing it in place: operators and
- * quotes disappear, and each stage becomes two strings, name and args. A
- * quote only counts at the start of a word, so that "don't" needs no
- * quoting. Returns -1 with a message if the line makes no sense.
+ * quotes disappear, and each stage becomes two strings, name and args. In
+ * these a space that was in quotes is a QUOTED_SPACE, so that it doesn't
+ * separate words. A quote only counts at the start of a word, so that
+ * "don't" needs no quoting. Returns -1 with a message if the line makes no
+ * sense.
  */
 static int parse(char *line, struct pipeline *p)
 {
@@ -841,7 +930,7 @@ static int parse(char *line, struct pipeline *p)
                 }
             } else if (word_start && (c == '"' || c == '\'')) {
                 for (r++; *r && *r != c; r++)
-                    *w++ = *r;
+                    *w++ = *r == ' ' ? QUOTED_SPACE : *r;
                 if (!*r++)
                     return syntax_error("missing quote");
                 keep = w;
@@ -875,7 +964,7 @@ static int parse(char *line, struct pipeline *p)
     }
 }
 
-/* Decide what a stage runs. A plain name means /BIN/<name>.ELF. That comes
+/* Decide what a stage runs. A plain name means /bin/<name>.elf. That comes
  * before a file here, or "sort x > sort" would be the last sort. */
 static int look_up(struct stage *s)
 {
@@ -893,20 +982,19 @@ static int look_up(struct stage *s)
 
     int found, failed = 0;
     uint32_t len = strlen(s->name);
-    if (len <= 8 && !strchr(s->name, '/') && !strchr(s->name, '.')) {
-        memcpy(s->path, "/BIN/", 5);
+    plain_spaces(s->name);
+    if (!strchr(s->name, '/') && !strchr(s->name, '.')) {
+        memcpy(s->path, "/bin/", 5);
         memcpy(s->path + 5, s->name, len);
-        memcpy(s->path + 5 + len, ".ELF", 5);
+        memcpy(s->path + 5 + len, ".elf", 5);
         if ((found = fat_is_file(s->path)) > 0)
             return 0;
         failed = found < 0;
     }
-    if (len < PATH_ARG) {
-        memcpy(s->path, s->name, len + 1);
-        if ((found = fat_is_file(s->path)) > 0)
-            return 0;
-        failed |= found < 0;
-    }
+    memcpy(s->path, s->name, len + 1);
+    if ((found = fat_is_file(s->path)) > 0)
+        return 0;
+    failed |= found < 0;
     if (failed)
         kprintf("read error: %s\n", s->name);
     else if (run)
@@ -1032,6 +1120,19 @@ static void reap_zombies(void)
     }
 }
 
+/* A long one gets wrapped here and not by the terminal: see at_edge. */
+static void print_prompt(void)
+{
+    const char *const parts[] = { "octo:", fat_cwd(), "> " };
+    for (int i = 0; i < 3; i++) {
+        for (const char *s = parts[i]; *s; s++) {
+            console_putc(*s);
+            if (vga_column() == VGA_COLS)
+                console_putc('\n');
+        }
+    }
+}
+
 void shell_run(void)
 {
     static struct pipeline pipeline;
@@ -1040,7 +1141,7 @@ void shell_run(void)
     out = file_console();
     for (;;) {
         reap_zombies();
-        kprintf("octo:%s> ", fat_cwd());
+        print_prompt();
         read_line(line);
 
         char *cmd = line;

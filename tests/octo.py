@@ -16,7 +16,10 @@ import time
 QEMU = os.environ.get("QEMU", "qemu-system-i386")
 QEMU_ARGS = os.environ.get("QEMU_ARGS", "").split()     # -accel kvm
 FAT_OFFSET = 2048 * 512         # must match FAT_START in the Makefile
-PROMPT = re.compile(rb"octo:[^\r\n>]*> ")
+UTF8 = {**os.environ, "LC_ALL": "C.UTF-8"}      # for the names in mtools
+LINE_LEN = 255                  # the longest command line
+# The shell wraps a long one, as it does with the command.
+PROMPT = re.compile(rb"octo:(?:[^\r\n>]|\r\n)*>(?:\r\n)? ")
 
 
 class Timeout(AssertionError):
@@ -141,7 +144,8 @@ class VM:
     def _echo_lines(prompt, line):
         """How many newlines the echo of a command contains: the shell
         starts a new one whenever it reaches the edge of the screen."""
-        start, end = len(prompt), len(prompt) + min(len(line), 127)
+        start = len(prompt.replace(b"\r\n", b""))
+        end = start + min(len(line), LINE_LEN)
         return (start % 80 == 0) + end // 80 - start // 80 + (end % 80 > 0)
 
     # ---- keyboard and screen -------------------------------------------
@@ -194,7 +198,7 @@ class VM:
     def mtools(self, tool, *args, data=None):
         """Run an mtools command on the partition. Only while it's off."""
         r = subprocess.run([tool, "-i", f"{self.img}@@{FAT_OFFSET}", *args],
-                           input=data, capture_output=True)
+                           input=data, capture_output=True, env=UTF8)
         assert r.returncode == 0, (tool, args, r.stderr)
         return r.stdout
 
@@ -210,5 +214,5 @@ class VM:
     def disk_file(self, path):
         """A file's contents as read by mtools, or None."""
         r = subprocess.run(["mtype", "-i", f"{self.img}@@{FAT_OFFSET}",
-                            "::" + path], capture_output=True)
+                            "::" + path], capture_output=True, env=UTF8)
         return r.stdout if r.returncode == 0 else None

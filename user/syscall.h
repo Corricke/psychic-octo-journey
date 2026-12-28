@@ -51,6 +51,13 @@ static inline int write(int fd, const void *buf, int n)
 {
     return _sys(10, fd, (int)buf, n);
 }
+
+/* The command line after the program's name. Spaces separate the words of
+ * it, but one that was inside quotes is a QUOTED_SPACE instead: next_word
+ * in lib.h knows about them. */
+#define ARGS_MAX     256        /* the longest there is, with its NUL */
+#define QUOTED_SPACE '\x1F'
+
 static inline int getargs(char *buf, int max)
 {
     return _sys(11, (int)buf, max, 0);

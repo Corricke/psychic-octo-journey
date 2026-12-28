@@ -28,7 +28,7 @@ static int parse_count(const char *s)
 
 int main(const char *args)
 {
-    char word[128], path[128] = "";
+    char word[ARGS_MAX], path[ARGS_MAX] = "";
     int lines = 10;
 
     while (*args) {

@@ -273,7 +273,8 @@ const char *next_word(const char *args, char *word, size_t max)
     while (*args && *args != ' ') {
         if (n + 1 >= max)
             return 0;
-        word[n++] = *args++;
+        word[n++] = *args == QUOTED_SPACE ? ' ' : *args;
+        args++;
     }
     word[n] = '\0';
     while (*args == ' ')
