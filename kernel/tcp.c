@@ -17,8 +17,9 @@
  * put where it belongs at once, and pieces[] says which these are.
  */
 
-#define CONNS         32
+#define CONNS         48
 #define WAITING       8         /* connections nobody has accepted, per port */
+#define HALF_OPEN     24        /* and those that the caller must confirm */
 #define IN_SIZE       32768u    /* both must be powers of two */
 #define OUT_SIZE      32768u
 #define MSS           1460u     /* what fits in an Ethernet frame */
@@ -57,6 +58,7 @@ static struct conn {
     int error;                  /* why it is DEAD */
     int open;                   /* a program has a descriptor for it */
     struct conn *listener;      /* where it came in, until it is accepted */
+    uint32_t call;              /* a number, in the order they called */
     uint32_t ip, port, our_port;
 
     uint8_t *out;               /* bytes from snd_una to snd_end */
@@ -422,25 +424,32 @@ static void open_conn(struct conn *c, enum state state)
  * for them until we know that they really are where they say. */
 static void listen_input(struct conn *l, const struct segment *s)
 {
+    static uint32_t calls;
     struct conn *oldest = 0;
-    int waiting = 0;
+    int waiting = 0, half_open = 0;
     for (struct conn *c = conns; c < conns + CONNS; c++) {
         if (c->listener != l)
             continue;
-        waiting++;
-        if (c->state == SYN_RCVD &&
-            (!oldest || before(c->progress, oldest->progress)))
+        if (c->state != SYN_RCVD) {
+            waiting++;
+            continue;
+        }
+        half_open++;
+        if (!oldest || before(c->call, oldest->call))
             oldest = c;
     }
-    if (waiting >= WAITING) {
-        if (!oldest)
-            return;             /* they will ask again */
+    if (waiting >= WAITING)
+        return;                 /* they will ask again */
+    /* So many are probably a flood from made-up addresses. A real caller
+     * has confirmed his long before it would be the oldest, and must be let
+     * in, however many of the others there are. */
+    if (half_open >= HALF_OPEN)
         conn_free(oldest);
-    }
     struct conn *c = conn_new();
     if (!c)
         return;
     c->listener = l;
+    c->call = calls++;
     c->ip = s->src;
     c->port = s->from;
     c->our_port = s->to;
@@ -928,7 +937,7 @@ static struct conn *next_waiting(const struct conn *l)
     struct conn *first = 0;
     for (struct conn *c = conns; c < conns + CONNS; c++)
         if (c->listener == l && c->state >= ESTABLISHED &&
-            (!first || before(c->progress, first->progress)))
+            (!first || before(c->call, first->call)))
             first = c;
     return first;
 }

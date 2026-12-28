@@ -1042,9 +1042,9 @@ def test_limits(image):
     with machine(image) as (p, v):
         v.cmd("net", 30)
         before = used(v)
-        # Everybody leaves without a word from the other side. Of 32 such
+        # Everybody leaves without a word from the other side. Of 48 such
         # connections the oldest is forgotten when there is a new one.
-        for i in range(40):
+        for i in range(56):
             start(p, v, "c")
             v.expect(PROMPT)
         t = start(p, v, "a")
