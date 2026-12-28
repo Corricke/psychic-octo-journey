@@ -1042,7 +1042,8 @@ static void set_time(struct dirent *d, int is_new)
 
 /* If name_ok says no to a new name. */
 static const char bad_name[] =
-    "a name can't contain \"*:<>?\\| or end in a dot or a space";
+    "a name can't contain \"*:<>?\\| or what can't be typed, "
+    "or end in a dot or a space";
 
 /* Find where a file or directory is, or would go: in dir, called `wanted`.
  * Returns whether it exists (filling *f if so), or -1 with a message. */
