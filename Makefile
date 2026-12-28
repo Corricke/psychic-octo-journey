@@ -37,7 +37,7 @@ C_OBJS  := $(patsubst kernel/%.c,$(BUILD)/%.o,$(C_SRCS))
 OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o $(C_OBJS)
 
 # Every program links crt0 (startup) and whatever it uses of the others.
-USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math)
+USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
 
@@ -95,6 +95,11 @@ $(BUILD)/fat.img: README.md $(USER_BINS) Makefile | $(BUILD)
 
 # User programs: static ELF executables linked at USER_BASE.
 $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
+	@mkdir -p $(BUILD)/user
+	$(CC) $(USER_CFLAGS) -c $< -o $@
+
+# The programs use this one file of the kernel, too.
+$(BUILD)/user/utf8.o: kernel/utf8.c Makefile | $(BUILD)
 	@mkdir -p $(BUILD)/user
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 

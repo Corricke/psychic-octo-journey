@@ -5,6 +5,7 @@
 #include "io.h"
 #include "task.h"
 #include "timer.h"
+#include "utf8.h"
 
 #define INBUF_SIZE 4096         /* room for a good-sized paste */
 #define KEY_QUIT   CTRL('\\')

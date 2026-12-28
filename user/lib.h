@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include "syscall.h"
+#include "../kernel/utf8.h"     /* the characters that text consists of */
 
 /* A little of what a C library provides, linked into every program. */
 
@@ -22,8 +23,9 @@ int strcmp(const char *a, const char *b);
 char *strchr(const char *s, int c);
 
 /* %s %c %d %u %x %f %g and %%. A width, as in %8d, puts spaces in front, but
- * not for %c; %.3f and %.3g set the precision. fdprintf(2, ...) reaches the
- * console even when the output is redirected: use it for error messages. */
+ * not for %c, and counts characters; %.3f and %.3g set the precision.
+ * fdprintf(2, ...) reaches the console even when the output is redirected:
+ * use it for error messages. */
 void printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void fdprintf(int fd, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
