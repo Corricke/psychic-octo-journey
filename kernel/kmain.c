@@ -7,7 +7,7 @@
 #include "paging.h"
 #include "fpu.h"
 #include "task.h"
-#include "ata.h"
+#include "disk.h"
 #include "fat.h"
 #include "shell.h"
 
@@ -29,9 +29,7 @@ void kmain(void)
         "  Type 'help' for a list of commands.\n"
         "\n");
 
-    if (ata_init() < 0)
-        console_puts("ata: no drive on primary master\n");
-    else if (fat_mount() < 0)
+    if (disk_init() == 0 && fat_mount() < 0)
         console_puts("fat: no FAT16 partition found\n");
 
     shell_run();

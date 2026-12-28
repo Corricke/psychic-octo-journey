@@ -1,0 +1,323 @@
+"""Disks that OctoOS reaches only through the BIOS, such as USB sticks."""
+
+import os
+import random
+import re
+import shutil
+import time
+
+from octo import FAT_OFFSET, PROMPT, VM
+from test_storage import check, layout, rules_from
+
+STICK = "-drive if=none,id=stick,format=raw,file={} "
+PLUG = "-device usb-storage,id=plug,drive=stick,bootindex=1"
+UHCI = STICK + "-device piix3-usb-uhci " + PLUG
+EHCI = STICK + "-device usb-ehci " + PLUG
+XHCI = STICK + "-device qemu-xhci " + PLUG
+AHCI = (STICK + "-device ich9-ahci,id=ahci "
+        "-device ide-hd,drive=stick,bus=ahci.0,bootindex=1")
+DISKS = {
+    "USB 1.1": UHCI, "USB 2.0": EHCI, "USB 3.0": XHCI, "SATA": AHCI,
+    "Q35": "-M q35 -drive format=raw,file={}",
+    "virtio": "-drive if=virtio,format=raw,file={}",
+    "second IDE disk": "-drive if=ide,index=1,format=raw,file={}",
+}
+FAULTY = XHCI.replace("file={}", "werror=report,file.driver=blkdebug,"
+                      "file.config={dir}/rules,file.image.filename={}")
+MARK = 2047 * 512               # MARK_LBA in the boot sector
+
+
+def uptime(v):
+    return float(re.match(r"up (\d+\.\d+) s", v.cmd("uptime", 60))[1])
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def test_every_kind_of_disk(image):
+    big = random.Random(1).randbytes(300_000)
+    for name, drive in DISKS.items():
+        with VM(image, drive=drive, setup=lambda v: v.put("/BIG", big)) as v:
+            assert v.cmd("disk") == \
+                "model: BIOS drive 80h\nsectors: 32768 (16 MiB)\n", name
+            assert v.cmd("hello") == "Hello from ring 3!\n", name
+            assert v.cmd("cp big docs", 30) == "300000 bytes copied\n", name
+            assert v.cmd("mkdir 'a directory'") == "", name
+            assert v.cmd("mv docs 'a directory/the copy'") == "", name
+            assert v.cmd("cat lorem.txt | wc > count") == "", name
+            assert v.cmd("rm hello.txt") == "", name
+            assert v.cmd("cat count").startswith("700 lines"), name
+            check(v)
+            assert v.disk_file("/a directory/the copy") == big, name
+            assert v.disk_file("/hello.txt") is None, name
+            v.start()               # and it finds all that again
+            assert v.cmd("ls 'a directory'").endswith(
+                "the copy  300000 bytes\n"), name
+
+
+# ---- other disks ------------------------------------------------------------
+
+def test_other_disks_are_left_alone(image):
+    """The primary master may be somebody's hard disk. Even if it's an exact
+    copy of the stick, or one that OctoOS was started from before."""
+    def something_else(v, path):
+        with open(path, "wb") as f:
+            f.write(random.Random(2).randbytes(1 << 20))
+            f.truncate(20 << 20)
+
+    def the_same_code(v, path):
+        """Another partition behind OctoOS's own boot sector."""
+        shutil.copyfile(v.img, path)
+        with open(path, "r+b") as f:
+            f.seek(512)
+            f.write(random.Random(3).randbytes(4 << 20))
+
+    def a_copy(v, path):
+        shutil.copyfile(v.img, path)
+
+    def a_used_copy(v, path):
+        with VM(image) as other:
+            assert "QEMU HARDDISK" in other.cmd("disk")
+            other.poweroff()
+            shutil.copyfile(other.img, path)
+        shutil.copyfile(path, v.img)        # so both have the same mark
+
+    # The disk at the BIOS's mercy can also be on the same cable.
+    second = "-drive if=ide,index=1,format=raw,file={}"
+    for make in something_else, the_same_code, a_copy, a_used_copy:
+        for drive in XHCI, second.replace("{}", "{},if=none,id=stick") + \
+                " -device ide-hd,bus=ide.0,unit=1,drive=stick,bootindex=1":
+            def setup(v):
+                make(v, v.dir + "/other")
+                shutil.copyfile(v.dir + "/other", v.dir + "/before")
+
+            drive = drive.replace("if=ide,index=1,", "") + \
+                " -drive if=ide,index=0,format=raw,file={dir}/other"
+            with VM(image, drive=drive, setup=setup) as v:
+                assert "BIOS drive" in v.cmd("disk"), make
+                assert v.cmd("write new.txt on the stick") == "ok\n", make
+                assert v.cmd("cp lorem.txt hello.txt").endswith("copied\n")
+                assert v.cmd("mkdir d") == "", make
+                assert v.cmd("rm lorem.txt") == "", make
+                check(v)
+                assert v.disk_file("/new.txt") == b"on the stick\n", make
+                assert read(v.dir + "/other") == read(v.dir + "/before"), make
+
+
+def test_started_from_the_ide_disk(image):
+    """Then the BIOS isn't needed, whatever else is plugged in."""
+    drive = ("-drive if=none,id=ide,format=raw,file={} "
+             "-device ide-hd,bus=ide.0,unit=0,drive=ide,bootindex=1 "
+             "-drive if=none,id=stick,format=raw,file={dir}/other "
+             "-device qemu-xhci -device usb-storage,drive=stick,bootindex=2")
+
+    def setup(v):
+        shutil.copyfile(v.img, v.dir + "/other")
+
+    with VM(image, drive=drive, setup=setup) as v:
+        assert "QEMU HARDDISK" in v.cmd("disk")
+        assert v.cmd("write new.txt here") == "ok\n"
+        check(v)
+        assert v.disk_file("/new.txt") == b"here\n"
+        assert read(v.dir + "/other") == read(image)
+
+
+# ---- when things go wrong ---------------------------------------------------
+
+def test_a_stick_that_is_pulled_out(image):
+    with VM(image, drive=XHCI) as v:
+        assert v.cmd("write a.txt safe") == "ok\n"
+        v.monitor("device_del plug")
+        # The BIOS waits for it for some seconds, several times.
+        assert "not saved" in v.cmd("write b.txt gone", 120)
+        assert "read error" in v.cmd("cat lorem.txt", 120)
+        assert v.cmd("echo still here") == "still here\n"
+        check(v)
+        assert v.disk_file("/a.txt") == b"safe\n"
+
+
+def test_a_stick_that_is_exchanged(image):
+    """The BIOS gives the new one the number of the old one. Not even a copy
+    of the disk is the same, and the right one is accepted again."""
+    wrong = "this isn't the disk OctoOS was started from"
+    drive = XHCI.replace(PLUG, PLUG + ",removable=on")
+    with VM(image, drive=drive) as v:
+        assert v.cmd("write a.txt first") == "ok\n"
+        other = v.dir + "/other"
+        shutil.copyfile(image, other)
+        v.monitor(f"change stick {other} raw")
+        for line in "write a.txt second", "cat lorem.txt", "mkdir d":
+            assert wrong in v.cmd(line), line
+        assert read(other) == read(image)
+        v.monitor(f"change stick {v.img} raw")
+        assert v.cmd("write b.txt third") == "ok\n"
+        assert v.cmd("cat a.txt") == "first\n"
+        check(v)
+        assert v.disk_file("/b.txt") == b"third\n"
+
+    # This time the BIOS says nothing: only the contents are others.
+    with VM(image, drive=XHCI) as v:
+        assert v.cmd("write a.txt first") == "ok\n"
+        v.monitor(f'qemu-io stick "write -P 0 {MARK} 512"')
+        v.expect("ops/sec)\n")
+        time.sleep(0.6)                     # nobody is faster than that
+        assert wrong in v.cmd("write a.txt second")
+        v.poweroff()
+        assert v.disk_file("/a.txt") == b"first\n"
+
+
+def test_a_stick_with_errors(image):
+    """Bad sectors, and one that only fails now and then."""
+    def rules(find, once=""):
+        def setup(v):
+            v.put("/BIG.BIN", bytes(100_000))
+            with open(v.dir + "/rules", "w") as f:
+                f.write('[inject-error]\nevent = "read_aio"\n'
+                        f'sector = "{find(v)}"\nerrno = "5"\n{once}')
+        return setup
+
+    def in_the_file(v):
+        with open(v.img, "rb") as f:
+            f.seek(FAT_OFFSET)
+            return 2048 + f.read(1 << 24).index(b"line 300 of a") // 512
+
+    with VM(image, drive=FAULTY, setup=rules(in_the_file)) as v:
+        assert v.cmd("cat lorem.txt", 60) == "read error\n"
+        assert v.cmd("cat hello.txt").startswith("Hello"), "one is enough"
+        assert v.cmd("wc big.bin").endswith("100000 bytes\n")
+        assert v.cmd("write new.txt fine") == "ok\n"
+        check(v)
+        assert v.disk_file("/new.txt") == b"fine\n"
+
+    # Small reads take their neighbours with them. An error in one of those
+    # is no error, here in the last sector of the root directory's line.
+    def beside(v):
+        return 2048 + layout(v)[1] // 512 // 8 * 8 + 7
+
+    with VM(image, drive=FAULTY, setup=rules(beside)) as v:
+        assert "hello.txt" in v.cmd("ls", 60)
+        assert v.cmd("cat hello.txt", 60).startswith("Hello")
+        check(v)
+
+    with VM(image, drive=FAULTY, setup=rules(in_the_file,
+                                             'once = "on"\n')) as v:
+        assert v.cmd("cat lorem.txt").count("\n") == 700
+
+
+def test_a_stick_that_refuses_to_write(image):
+    def setup(v):
+        shutil.copyfile(v.img, v.dir + "/before")
+        with open(v.dir + "/rules", "w") as f:
+            f.write(rules_from("write_aio", 1,
+                               'iotype = "write"\nerrno = "5"\n'))
+
+    # One that is write-protected gets no mark, either.
+    for drive in FAULTY, XHCI.replace("file={}", "readonly=on,file={}"):
+        with VM(image, drive=drive, setup=setup) as v:
+            for line in ("write new.txt x", "rm lorem.txt", "mkdir d",
+                         "mv lorem.txt 'a long name'", "echo x > hello.txt"):
+                assert "error" in v.cmd(line, 60), line
+                assert v.cmd("cat hello.txt").startswith("Hello"), line
+                assert v.cmd("cat lorem.txt").count("\n") == 700, line
+            v.poweroff()
+            assert read(v.img)[FAT_OFFSET:] == \
+                read(v.dir + "/before")[FAT_OFFSET:]
+
+
+# ---- a long day -------------------------------------------------------------
+
+def test_everything_at_once(image):
+    """Programs that write in the background, copying, typing on both
+    keyboards, and the clock stays right."""
+    big = random.Random(4).randbytes(500_000)
+    with VM(image, drive=EHCI, setup=lambda v: v.put("/BIG", big)) as v:
+        start, before = time.time(), uptime(v)
+        v.cmd("run test/storm.elf &")
+        v.cmd("run test/storm.elf &")
+        for i in range(4):
+            assert v.cmd(f"cp big copy{i}", 60) == "500000 bytes copied\n"
+            v.cmd(f"write note{i} written meanwhile", 30)
+            v.mark = len(v.out)
+            v.keys(*"echo", "spc", *f"typed{i}", "ret")
+            v.expect(f"\ntyped{i}\r\n", 30)
+        v.wait_for(lambda: v.out.count(b"storm: ") == 2, 90)
+        assert b"FAILED" not in v.out
+        v.expect(PROMPT, 30)
+        after, took = uptime(v), time.time() - start
+        # Ticks can get lost on a busy computer, but not many.
+        assert took * 0.8 - 1 < after - before < took * 1.02 + 0.5, \
+            (after - before, took)
+        check(v)
+        for i in range(4):
+            assert v.disk_file(f"/copy{i}") == big
+            assert v.disk_file(f"/note{i}") == b"written meanwhile\n"
+        assert v.disk_file("/storm.txt") == b"S" * 8192
+
+
+# ---- BIOSes that aren't as nice as QEMU's -----------------------------------
+
+TICKS, DEAF, FAIL, MESS, BIG, NO_INFO, GREEDY = 1, 2, 4, 8, 16, 32, 64
+
+
+def odd_bios(image, odd):
+    """Prepare a disk whose boot sector changes the BIOS: see oddbios.asm."""
+    def setup(v):
+        path = os.path.join(os.path.dirname(image), "test", "oddbios.bin")
+        code = read(path)
+        with open(v.img, "r+b") as f:
+            own = f.read(512)
+            f.seek(0)
+            f.write(code[:3] + bytes([odd]) + code[4:440] + own[440:])
+            f.seek(2045 * 512)
+            f.write(code[512:] + own)
+    return setup
+
+
+def test_an_odd_bios(image):
+    """It checks what the kernel gives it, counts its own ticks, has the
+    interrupts off for long, fails now and then, and leaves everything in a
+    mess. Nobody must notice, except that it takes longer."""
+    for odd in FAIL | MESS, TICKS | DEAF | FAIL | MESS:
+        with VM(image, drive=AHCI, setup=odd_bios(image, odd)) as v:
+            start, before = time.time(), uptime(v)
+            assert v.cmd("cat lorem.txt", 60).count("\n") == 700, odd
+            assert v.cmd("cp lorem.txt copy.txt", 120) == \
+                "38392 bytes copied\n", odd
+            v.send("test/fpu.elf hold 1\r")
+            v.expect("hold 1")
+            v.keys(*"echo", "spc", *"typed", "ret")
+            v.expect("hold 1: ok", 60)
+            v.expect("\ntyped\r\n", 60)
+            v.cmd("")
+            after, took = uptime(v), time.time() - start
+            assert took * 0.9 - 1 < after - before < took * 1.02 + 0.5, \
+                (odd, after - before, took)
+            check(v)
+            assert v.disk_file("/copy.txt") == v.disk_file("/lorem.txt"), odd
+
+
+def test_what_the_bios_says_about_the_disk(image):
+    with VM(image, drive=AHCI, setup=odd_bios(image, NO_INFO)) as v:
+        assert "sectors: 32768" in v.cmd("disk")
+        assert v.cmd("write new.txt fine") == "ok\n"
+        check(v)
+    for odd, why in ((BIG, b"can't use sectors of 4096 bytes"),
+                     (GREEDY, b"the BIOS leaves too little memory")):
+        with VM(image, drive=AHCI, setup=odd_bios(image, odd)) as v:
+            assert b"disk: " + why in v.out, v.tail()
+            assert v.cmd("ls") == "no filesystem mounted\n"
+            assert v.cmd("disk") == "no drive detected\n"
+
+
+def test_something_else_where_the_kernel_should_be(image):
+    """As on a disk with other sectors, or if the BIOS gives a wrong number
+    for the disk: then there is nothing to be run, nor to be written to."""
+    def setup(v):
+        v.poke(512 + 4 - FAT_OFFSET, b"Olga")
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    with VM(image, drive=XHCI, setup=setup, wait=False) as v:
+        v.wait_for(lambda: "OctoOS: disk read error" in v.screen(), 30)
+        assert read(v.img) == read(v.dir + "/before")

@@ -23,6 +23,18 @@ struct idt_ptr {
 
 static struct idt_entry idt[256];
 static struct idt_ptr idtp;
+static uint16_t bios_masks;     /* the interrupts that the BIOS had off */
+
+static uint16_t get_masks(void)
+{
+    return (uint16_t)(inb(0x21) | inb(0xA1) << 8);
+}
+
+static void set_masks(uint16_t masks)
+{
+    outb(0x21, (uint8_t)masks);
+    outb(0xA1, (uint8_t)(masks >> 8));
+}
 
 #define DECL_ISR(n) extern void isr##n(void);
 #define ISR_LIST \
@@ -50,6 +62,7 @@ static void idt_set(int n, void (*handler)(void))
 /* Remap the 8259 PICs so IRQs 0-15 land on vectors 32-47. */
 static void pic_remap(void)
 {
+    bios_masks = get_masks();
     outb(0x20, 0x11); io_wait();
     outb(0xA0, 0x11); io_wait();
     outb(0x21, 0x20); io_wait();    /* master offset 32 */
@@ -62,6 +75,21 @@ static void pic_remap(void)
     /* Unmask only the timer (0), keyboard (1), cascade (2), COM1 (4). */
     outb(0x21, (uint8_t)~0x17);
     outb(0xA1, 0xFF);
+}
+
+/* The timer (IRQ 0) and the cascade (2) are for both. All others that the
+ * kernel has on wait in the PICs until it's back: a key would go to the
+ * BIOS, and a device that the BIOS doesn't know would never be quiet. */
+uint16_t irq_lend(void)
+{
+    uint16_t masks = get_masks();
+    set_masks(bios_masks | (~masks & ~0x05));
+    return masks;
+}
+
+void irq_take_back(uint16_t masks)
+{
+    set_masks(masks);
 }
 
 static const char *exception_names[32] = {

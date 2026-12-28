@@ -7,6 +7,7 @@ import struct
 import time
 
 from octo import FAT_OFFSET, PROMPT, VM
+from test_machine import no_filesystem
 from test_shell import Terminal
 from test_storage import FAULTY, dirent_offset, layout
 
@@ -457,11 +458,8 @@ def silent(v, start):
     abandon(v)
 
 
-def test_without_a_disk(image):
-    stick = ("-drive if=none,id=stick,format=raw,file={} "
-             "-device piix3-usb-uhci "
-             "-device usb-storage,drive=stick,bootindex=1")
-    with VM(image, drive=stick) as v:
+def test_without_a_filesystem(image):
+    with VM(image, setup=no_filesystem) as v:
         for start in ("cat ", "cat h", "cat bin/", "cat ..", "cd /", "run h"):
             silent(v, start)
         tabs(v, "upt", "uptime ")

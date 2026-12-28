@@ -34,7 +34,8 @@ BUILD   := build
 
 C_SRCS  := $(wildcard kernel/*.c)
 C_OBJS  := $(patsubst kernel/%.c,$(BUILD)/%.o,$(C_SRCS))
-OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o $(C_OBJS)
+OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
+           $(BUILD)/realmode.o $(C_OBJS)
 
 # Every program links crt0 (startup) and whatever it uses of the others.
 USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math)
@@ -71,7 +72,8 @@ os.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat.img
 	@if [ -e $@ ] && [ ! -e disk.img ]; then cp $@ disk.img; fi
 	$(call disk_image,$(BUILD)/fat.img)
 
-$(BUILD)/test.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin $(BUILD)/fat-test.img
+$(BUILD)/test.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin \
+                   $(BUILD)/fat-test.img $(BUILD)/test/oddbios.bin
 	$(call disk_image,$(BUILD)/fat-test.img)
 
 # The normal filesystem plus the test programs in /test.
@@ -110,6 +112,11 @@ $(BUILD)/test/%.o: tests/user/%.c Makefile | $(BUILD)
 
 $(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
+
+# A boot sector for test_usb.py.
+$(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
+	@mkdir -p $(BUILD)/test
+	$(NASM) -f bin $< -o $@
 
 $(BUILD)/boot.bin: boot/boot.asm Makefile | $(BUILD)
 	$(NASM) -f bin -DKERNEL_SECTORS=$(KERNEL_SECTORS) $< -o $@

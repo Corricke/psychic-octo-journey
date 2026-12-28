@@ -2,7 +2,7 @@
 
 import struct
 
-from octo import VM, PROMPT
+from octo import FAT_OFFSET, VM, PROMPT
 
 HELLO = "Hello from ring 3!\n"
 
@@ -27,11 +27,14 @@ def test_no_serial_port(image):
         v.wait_for(lambda: any("hello.txt" in line for line in v.screen()))
 
 
-def test_booting_from_usb_without_a_disk(image):
-    stick = ("-drive if=none,id=stick,format=raw,file={} "
-             "-device piix3-usb-uhci "
-             "-device usb-storage,drive=stick,bootindex=1")
-    with VM(image, drive=stick) as v:
+def no_filesystem(v):
+    """Make the only partition one of another kind."""
+    v.poke(446 + 4 - FAT_OFFSET, b"\x83")
+
+
+def test_no_filesystem(image):
+    with VM(image, setup=no_filesystem) as v:
+        assert b"no FAT16 partition found" in v.out
         assert v.cmd("echo up") == "up\n"
         for line in ("ls", "cat x", "write x y", "rm x", "mkdir x", "cd x",
                      "echo a > x"):

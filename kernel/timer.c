@@ -1,14 +1,22 @@
 #include "timer.h"
 #include "io.h"
 
+#define PIT_HZ   1193182
+#define DIVISOR  (PIT_HZ / TIMER_HZ)
+#define BIOS_DIV 0x10000        /* 18.2 Hz, as a BIOS has it */
+
 static volatile uint32_t ticks;
+
+static void pit_start(uint32_t divisor)
+{
+    outb(0x43, 0x34);           /* channel 0, lo/hi, counts down to 1 */
+    outb(0x40, (uint8_t)divisor);
+    outb(0x40, (uint8_t)(divisor >> 8));
+}
 
 void timer_init(void)
 {
-    uint16_t divisor = 1193182 / TIMER_HZ;
-    outb(0x43, 0x36);           /* channel 0, lo/hi, square wave */
-    outb(0x40, (uint8_t)divisor);
-    outb(0x40, (uint8_t)(divisor >> 8));
+    pit_start(DIVISOR);
 }
 
 void timer_tick(void)
@@ -19,4 +27,133 @@ void timer_tick(void)
 uint32_t timer_ticks(void)
 {
     return ticks;
+}
+
+/* ---- lending the timer to the BIOS -------------------------------------- */
+
+/*
+ * The CPU's own clock tells how long the BIOS had it. Counting the BIOS's
+ * ticks would not do: it can keep interrupts off for longer than from one
+ * to the next.
+ */
+
+static uint32_t per_tick;       /* CPU clocks in a tick, 0 if not known */
+static uint64_t uncounted;      /* CPU clocks that are not in ticks yet */
+static uint64_t lent_at;
+
+static uint64_t rdtsc(void)
+{
+    uint64_t t;
+    __asm__ volatile ("rdtsc" : "=A"(t));
+    return t;
+}
+
+/* n / d for a quotient of 32 bits, or all ones if it has more. */
+static uint32_t div64(uint64_t n, uint32_t d, uint32_t *rest)
+{
+    uint32_t lo = (uint32_t)n, hi = (uint32_t)(n >> 32);
+    *rest = 0;
+    if (hi >= d)
+        return 0xFFFFFFFF;
+    __asm__ ("divl %2" : "+a"(lo), "+d"(hi) : "rm"(d) : "cc");
+    *rest = hi;
+    return lo;
+}
+
+/* How far the PIT is from its next tick. */
+static uint32_t pit_left(void)
+{
+    outb(0x43, 0x00);           /* hold the count of channel 0 */
+    uint32_t left = inb(0x40);
+    left |= (uint32_t)inb(0x40) << 8;
+    return left ? left : BIOS_DIV;
+}
+
+/* Is there a tick that the CPU has not been told of? */
+static int tick_waiting(void)
+{
+    outb(0x20, 0x0A);           /* the PIC's next answer is on requests */
+    return inb(0x20) & 0x01;
+}
+
+/* Read both clocks at the same time. Something can come in between, so
+ * take the closest of several pairs. */
+static uint32_t read_both(uint32_t *tsc)
+{
+    uint32_t left = 0, best = 0xFFFFFFFF;
+    *tsc = 0;
+    for (int i = 0; i < 5; i++) {
+        uint32_t before = (uint32_t)rdtsc();
+        uint32_t l = pit_left();
+        uint32_t took = (uint32_t)rdtsc() - before;
+        if (took < best) {
+            best = took;
+            left = l;
+            *tsc = before;
+        }
+    }
+    return left;
+}
+
+/* CPU clocks in a tick, measured for as long as one takes. */
+static uint32_t measure(void)
+{
+    uint32_t start, end, rest;
+    pit_start(BIOS_DIV);
+    uint32_t left = read_both(&start);
+    while (left - pit_left() < DIVISOR)
+        ;
+    uint32_t went = left - read_both(&end);
+    return div64((uint64_t)(end - start) * DIVISOR, went ? went : 1, &rest);
+}
+
+void timer_measure(void)
+{
+    uint32_t eax = 1, edx;
+    __asm__ volatile ("cpuid" : "+a"(eax), "=d"(edx) : : "ebx", "ecx");
+    if (!(edx & 0x10))          /* no such clock: time will stand still */
+        return;
+
+    uint32_t flags = irq_save();
+    timer_lend();
+    uint32_t last = 0, now = measure();
+    for (int i = 0; i < 20 && now - last + now / 256 > now / 128; i++) {
+        last = now;
+        now = measure();        /* until two agree */
+    }
+    per_tick = now;
+    timer_take_back();
+    irq_restore(flags);
+}
+
+void timer_lend(void)
+{
+    uint32_t rest;
+    /* The BIOS would take a tick that is waiting for one of its own. */
+    while (tick_waiting())
+        __asm__ volatile ("sti; nop; cli");
+    uncounted += div64((uint64_t)per_tick * (DIVISOR - pit_left()), DIVISOR,
+                       &rest);
+    lent_at = rdtsc();
+    pit_start(BIOS_DIV);
+}
+
+void timer_take_back(void)
+{
+    /* In this order: the PIT counts from when it is started, and in a
+     * virtual machine that takes long enough to add up. */
+    uint64_t lent = rdtsc() - lent_at;
+    pit_start(DIVISOR);
+    if (!per_tick)
+        return;
+    uint32_t rest, n = div64(uncounted + lent, per_tick, &rest);
+    uncounted = rest;
+    if (!n || n == 0xFFFFFFFF)  /* that is if the clock was changed */
+        return;
+    ticks += n - 1;
+    /* The last one is the interrupt's, with all that is to be done at every
+     * tick. It might not come by itself for as long as a program keeps the
+     * disk busy, since the PIT starts anew every time. */
+    if (!tick_waiting())
+        __asm__ volatile ("int $32" : : : "memory");
 }

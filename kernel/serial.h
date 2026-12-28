@@ -6,5 +6,6 @@
 void serial_init(void);
 void serial_putc(char c);
 void serial_irq(void);          /* pass received bytes to the console */
+void serial_hold(int on);       /* ask the other side to wait, or go on */
 
 #endif

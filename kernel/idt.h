@@ -13,4 +13,9 @@ struct regs {
 
 void idt_init(void);
 
+/* While the BIOS runs, the interrupts are as it had them. With interrupts
+ * disabled; irq_take_back gets what irq_lend returned. */
+uint16_t irq_lend(void);
+void irq_take_back(uint16_t masks);
+
 #endif
