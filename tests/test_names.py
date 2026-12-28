@@ -676,6 +676,19 @@ def test_a_clock_that_makes_no_sense(image):
         check(v)
 
 
+def test_the_century_of_the_clock(image):
+    """Some machines don't keep it, and old ones still say 19."""
+    with VM(image, args=CLOCK) as v:
+        v.monitor("o /b 0x70 0x0b")
+        v.monitor("o /b 0x71 0x82")             # stop it, then change it
+        for century, year, want in ((0x19, 0x31, 2031), (0x00, 0x31, 2031),
+                                    (0xFF, 0x99, 1999), (0x21, 0x07, 2107)):
+            for register, value in ((0x32, century), (0x09, year)):
+                v.monitor(f"o /b 0x70 {register}")
+                v.monitor(f"o /b 0x71 {value}")
+            assert v.cmd("date").startswith(f"{want}-02-03 14:5"), century
+
+
 def test_files_without_a_date(image):
     def setup(v):
         v.put("/NODATE.TXT", b"x")

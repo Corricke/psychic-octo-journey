@@ -98,9 +98,8 @@ int rtc_read(struct datetime *t)
     t->month = v[4];
     if (v[5] < 0 || v[5] > 99)
         goto fail;
-    if (v[6] >= 19 && v[6] <= 21)
-        t->year = v[6] * 100 + v[5];
-    else                        /* not a century: guess */
+    t->year = v[6] * 100 + v[5];
+    if (t->year < 1980 || t->year > 2107)       /* no century, or an old one */
         t->year = v[5] + (v[5] < 80 ? 2000 : 1900);
     if (datetime_ok(t))
         return 0;
