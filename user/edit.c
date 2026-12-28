@@ -438,14 +438,15 @@ static int pasting;             /* the terminal is sending a paste */
  * terminal, which looks like typing, it is one with all its lines. */
 static int continues(int kind, int n, int newline)
 {
-    if (kind == doing)          /* a paste gets a newline at its end */
-        return 1;
-    if (kind != did || kind == PASTED || done == 0)
+    /* A paste gets a newline at its end. */
+    if (done == 0 || (kind != doing && (kind != did || kind == PASTED)))
         return 0;
-    if (kind == TYPED)
-        return pasting || (!newline && at(cur - 1) != '\n');
-    /* Not if leave_char has just moved the cursor. */
-    return steps[done - 1].pos == (kind == BACKSPACED ? cur + n : cur);
+    /* Not if leave_char has moved the cursor away from it. */
+    const struct step *s = &steps[done - 1];
+    if (cur != (kind == BACKSPACED ? s->pos - n :
+                kind > BACKSPACED ? s->pos : s->pos + s->len))
+        return 0;
+    return kind != TYPED || pasting || (!newline && at(cur - 1) != '\n');
 }
 
 /* Remember that n bytes are about to be put in or taken out here. */
@@ -622,12 +623,14 @@ static void cut_line(int more)  /* more: add to the lines already cut */
  * one when it is put in front of other text. */
 static void paste(void)
 {
-    int more = cur < size;
+    int more = cur < size, end = cur + cut_len;
     if (cut_len == 0 || reserve(cut_len + 2) < 0)
         return;
     insert(PASTED, cut, cut_len);
-    if (more && cut[cut_len - 1] != '\n')
+    if (more && cut[cut_len - 1] != '\n') {
+        go_to(end);             /* see leave_char */
         split_line(PASTED);
+    }
 }
 
 /* ---- the screen --------------------------------------------------------- */

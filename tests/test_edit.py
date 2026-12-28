@@ -500,6 +500,31 @@ def test_bytes_that_meet_and_make_a_character(image):
         assert v.disk_file("/B.TXT") == b"aY\xc3\xa4b\nZ\xc3\xa4\n\xe2\x82\xac"
 
 
+def test_undo_where_the_cursor_moved(image):
+    """What is typed in the middle of a broken character completes it, and
+    the cursor goes back to its beginning. What comes next goes there, and
+    not with the last step."""
+    with disk_with(image, {"b.txt": b"a\xe2\xacz\n\xe2\xacz\n\x82"}) as img, \
+            VM(img) as v:
+        e = Editor(v, "b.txt")
+        e.type(RIGHT * 2, "\x82x")
+        assert e.at(1, 3)[0] == "ax?z"
+        e.type(UNDO)
+        assert e.at(1, 2)[0] == "a?z"
+        e.type(UNDO)
+        assert e.at(1, 3)[0] == "a??z"
+        # The newline after a paste goes behind it all the same.
+        e.type(DOWN * 2, CUT, UP, RIGHT, PASTE)
+        assert e.at(3, 1)[:4] == ["a??z", "??", "?z", ""]
+        e.type(UNDO)
+        assert e.at(2, 2)[:3] == ["a??z", "??z", ""]
+        e.type(REDO)
+        e.save()
+        e.quit()
+        v.poweroff()
+        assert v.disk_file("/B.TXT") == b"a\xe2\xacz\n\xe2\x82\n\xacz\n"
+
+
 def test_find(image):
     with VM(image) as v:
         e = Editor(v, "lorem.txt")
@@ -1175,6 +1200,8 @@ class Model:
 
     def press(self, key):
         text, cur = self.text, self.cur
+        if key == "\t" or key >= " " and key != BACKSPACE:
+            key, typed = "typed", key.encode("latin1")
         run = key == self.last and cur == self.edge
         self.edge = None
         if key == LEFT:
@@ -1201,6 +1228,7 @@ class Model:
             more = cur < len(text) and not self.kill.endswith(b"\n")
             self.change(key, cur, cur, self.kill)
             if more:
+                self.cur = cur + len(self.kill)
                 self.change(key, self.cur, self.cur, self.newline(), True)
         elif key == UNDO and self.done > 0:
             self.done -= 1
@@ -1214,10 +1242,9 @@ class Model:
             self.saved = self.done
         elif key == "\r":
             self.change(key, cur, cur, self.newline())
-        elif key == "\t" or key >= " " and key != BACKSPACE:
-            self.change("typed", cur, cur, key.encode("latin1"),
-                        self.last == "typed")
-            key = "typed"
+        elif key == "typed":
+            self.edge = cur + len(typed)
+            self.change(key, cur, cur, typed, run)
         self.last = key
 
     def shown(self, top):
@@ -1258,7 +1285,8 @@ def random_undo(image, seed):
     files["utf8.txt"] = b"".join(
         b"".join(rng.choices(pieces, k=30)) + b"\n" for _ in range(40))
     edits = [BACKSPACE, DELETE, CUT, PASTE, "\r", "x", "\t", "\xe9", "word ",
-             "\xc3", utf8("\u00f6"), utf8("\u20ac"), utf8("\U0001f419")]
+             "\xc3", "\xe2", "\x82", utf8("\u00f6"), utf8("\u20ac"),
+             utf8("\U0001f419")]
     with disk_with(image, files) as img, VM(img) as v:
         want = {}
         for name, text in files.items():
@@ -1270,9 +1298,12 @@ def random_undo(image, seed):
                                       RIGHT, HOME, END, *edits, *edits])
                     # Many keys at once look like a paste, where an Enter
                     # belongs to the text around it, so keep them apart.
+                    # And the first bytes of a character from those that
+                    # would complete it: that would be one key.
+                    times = rng.randrange(1, 5)
                     keys += [NOTHING, key, NOTHING] if key == "\r" else \
-                        [*key] * rng.randrange(1, 5) if key == "word " else \
-                        [key] * rng.randrange(1, 5)
+                        [*key] * times if key == "word " else \
+                        [key] * times + [NOTHING] * (key in "\xc3\xe2\xe9")
                 for key in keys + [HOME]:       # not scrolled to the right
                     m.press(key)
                 e.type(*keys)
