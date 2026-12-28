@@ -293,7 +293,7 @@ def test_long_paste_into_a_program(image):
         v.send(text)
         time.sleep(0.5)
         v.send(CTRL_C)
-        v.expect("^C")
+        v.expect("^C\r\nocto:/> ")
         assert v.cmd("echo fine") == "fine\n"
         v.poweroff()
         for name, sent in (("/A.TXT", text), ("/B.TXT", text[:7000] + "\n")):
