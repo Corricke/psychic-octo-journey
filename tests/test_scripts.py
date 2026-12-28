@@ -202,6 +202,23 @@ def test_stopping_a_script(image):
         assert usage(v) == before
 
 
+def test_stopping_a_script_of_short_programs(image):
+    """Ctrl-C can come when one has just ended, and the shell has to wait for
+    its turn before it can start the next one."""
+    with with_files(image, short="hello\n" * 5000) as v:
+        pid = re.search(r"\[(\d+)\]", v.cmd("sleep 1000 &"))[1]
+        for _ in range(3):
+            v.cmd("test/spin.elf &")
+        v.cmd("kill " + pid)            # so hello runs right before these
+        for _ in range(5):
+            v.mark = len(v.out)
+            v.send("do short\r")
+            v.expect("Hello from ring 3!\r\n")
+            v.send(CTRL_C)
+            v.expect(re.compile(rb"\^C\r\nshort: stopped at line \d+\r\n"))
+            v.expect(PROMPT)
+
+
 def test_programs_in_a_script_read_the_keyboard(image):
     with with_files(image, ask="greet\nsort > sorted\nsnake -t\necho end\n",
                     jobs="sleep 1000 &\nhello &\nsleep .1\nps\n") as v:
@@ -287,6 +304,25 @@ def test_getting_around_startup(image):
         v.expect("Skipped.\r\n")
         v.expect(PROMPT)
         assert v.cmd("echo fine") == "fine\n"
+        v.poweroff()
+
+        # One that is held down from now on: it repeats after half a second.
+        for _ in range(5):
+            v.start(wait=False)
+            v.expect(RUNNING.replace("\n", "\r\n"), 30)
+            v.send("x")
+            v.expect("Skipped.\r\n")
+            longest, t = 0, time.time()
+            for _ in range(4):
+                time.sleep(0.45)
+                v.send("x")
+                longest, t = max(longest, time.time() - t), time.time()
+            v.expect(PROMPT)
+            typed = v.cmd("echo fine")
+            if longest < 0.6:               # else the computer was too slow
+                break
+            v.poweroff()
+        assert typed == "fine\n"
         assert v.cmd("rm startup") == ""
 
 
@@ -310,13 +346,12 @@ def test_a_startup_file_that_goes_wrong(image):
         assert start(b"do /startup").count(end + "1\n") == 8
 
         # What never ends can be stopped.
-        for line, key in ((b"echo a\ntest/spin.elf", CTRL_C), (b"wc", CTRL_C),
+        for line, key in ((b"test/spin.elf", CTRL_C), (b"wc", CTRL_C),
                           (b"test/raw.elf < hello.txt", KILL)):
             v.poweroff()
-            v.put("/startup", line + b"\necho never\n")
+            v.put("/startup", b"echo begin\n" + line + b"\necho never\n")
             v.start(wait=False)
-            v.expect(RUNNING.replace("\n", "\r\n"), 30)
-            time.sleep(1.5)
+            v.expect("\nbegin\r\n", 30)
             v.send(key)
             v.expect("^C\r\n" + end)
             assert "never" not in v.expect(PROMPT)

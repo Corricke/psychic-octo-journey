@@ -247,11 +247,15 @@ void task_kill(struct task *t, enum task_kill why)
     task_resched = 1;
 }
 
-void task_kill_job(int job)
+int task_kill_job(int job)
 {
+    int any = 0;
     for (int i = 0; i < MAX_TASKS; i++)
-        if (tasks[i].job == job)
+        if (tasks[i].job == job && tasks[i].state != TASK_ZOMBIE) {
             task_kill(&tasks[i], KILL_USER);
+            any = 1;
+        }
+    return any;
 }
 
 void task_wait(struct task *t)

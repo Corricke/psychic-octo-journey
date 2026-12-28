@@ -80,7 +80,7 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
 /* Ask a task to exit: it does so the next time it would return to ring 3,
  * and is woken if it was asleep. Both are safe in interrupts. */
 void task_kill(struct task *t, enum task_kill why);
-void task_kill_job(int job);    /* KILL_USER */
+int task_kill_job(int job);     /* KILL_USER; 0 if all have exited already */
 
 void task_wait(struct task *t); /* sleep until it has exited */
 void task_reap(struct task *t); /* free everything it still holds */

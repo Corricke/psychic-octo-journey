@@ -83,10 +83,12 @@ int console_room(void)
 
 void console_input(char c)
 {
-    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !fg_raw()))) {
+    /* If the job has just ended by itself, this is for the shell, which may
+     * be running a script. */
+    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !fg_raw())) &&
+        task_kill_job(fg_job)) {
         in_tail = in_head;      /* typed ahead for the dying job */
         lost = 0;
-        task_kill_job(fg_job);
         return;
     }
 

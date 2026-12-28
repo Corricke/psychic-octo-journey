@@ -419,7 +419,8 @@ static void run_startup(void)
     console_puts("Running /startup. Any key now skips it, Ctrl-C stops it.\n");
     if (console_waiting(TIMER_HZ)) {
         console_puts("Skipped.\n");
-        while (console_waiting(TIMER_HZ / 5))   /* until it is released */
+        /* Until it is released: it repeats, first after half a second. */
+        while (console_waiting(TIMER_HZ * 7 / 10))
             console_getc();
         return;
     }
