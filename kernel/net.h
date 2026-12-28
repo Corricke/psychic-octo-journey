@@ -118,7 +118,7 @@ uint32_t net_checksum(uint32_t src, uint32_t dst, uint8_t proto,
  * before the next one, without sleeping in between. */
 uint8_t *ip_data(void);
 /* Send it. -1 if it couldn't be sent right now. It is lost without a word
- * if nobody has the address; net_unreachable then comes later. */
+ * if nobody has the address; whoever waits for an answer is told later. */
 int ip_send(uint32_t dst, uint8_t proto, uint32_t len);
 int ip_is_host(uint32_t ip);    /* can one computer have that address? */
 int ip_has_route(uint32_t dst);

@@ -15,26 +15,11 @@ static uint32_t rotate(uint32_t x, int n)
     return x << n | x >> (32 - n);
 }
 
-/* The CPU's clock counter. Every Pentium has one, but a virtual machine
- * may hide it. */
-static uint32_t clocks(void)
-{
-    static int have = -1;
-    uint32_t eax = 1, edx;
-    if (have < 0) {
-        __asm__ volatile ("cpuid" : "+a"(eax), "=d"(edx) : : "ebx", "ecx");
-        have = edx >> 4 & 1;
-    }
-    if (!have)
-        return 0;
-    __asm__ volatile ("rdtsc" : "=a"(eax), "=d"(edx));
-    return eax ^ edx;
-}
-
 void random_stir(uint32_t x)
 {
+    uint64_t now = rdtsc();
     uint32_t *p = &pool[stirred++ % POOL];
-    *p = rotate(*p, 7) + (x ^ clocks());
+    *p = rotate(*p, 7) + (x ^ (uint32_t)now ^ (uint32_t)(now >> 32));
 }
 
 static void quarter(uint32_t *s, int a, int b, int c, int d)

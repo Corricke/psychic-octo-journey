@@ -3,7 +3,6 @@
 #include "timer.h"
 
 #define ATA_DATA    0x1F0
-#define ATA_ERROR   0x1F1
 #define ATA_COUNT   0x1F2
 #define ATA_LBA0    0x1F3
 #define ATA_LBA1    0x1F4

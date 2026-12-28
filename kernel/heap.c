@@ -7,8 +7,8 @@
  * First-fit kernel heap at the start of the largest usable E820 region
  * above 1 MiB (everything below 1 MiB is the kernel image, stacks, BIOS
  * and MMIO areas). Programs get the rest of the region, so on a small
- * machine the heap takes no more than half. Blocks carry a header and form a singly linked list;
- * adjacent free blocks are coalesced on free.
+ * machine the heap takes no more than half. Blocks carry a header and form
+ * a singly linked list; adjacent free blocks are coalesced on free.
  */
 
 #define HEAP_MAX_SIZE  (8u * 1024 * 1024)

@@ -9,7 +9,6 @@ void timer_init(void);
 void timer_tick(void);
 uint32_t timer_ticks(void);
 uint32_t timer_us(void);        /* microseconds; starts again after 71 min */
-uint32_t timer_us(void);        /* microseconds; starts again after 71 min */
 
 /* The PC speaker hangs on the same chip. */
 #define TONE_MIN 20             /* Hz; the chip can't go below 19 */

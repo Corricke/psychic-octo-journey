@@ -9,9 +9,9 @@
  * Scheduling rule: the kernel is not preemptible. A timeslice that ends
  * inside the kernel takes effect on the way back to ring 3; until then a
  * syscall (or the shell, which never leaves the kernel) keeps the CPU,
- * unless it calls task_sleep or schedule. The FAT, ATA, heap, frame and
- * task code therefore needs no locks, as long as nothing sleeps halfway
- * through an update.
+ * unless it calls task_sleep or schedule. The FAT, disk, network, heap,
+ * frame and task code therefore needs no locks, as long as nothing sleeps
+ * halfway through an update.
  *
  * Interrupt handlers still run at any time. They may only touch the tick
  * counter, the console input buffer, the cursor, task states and the pool

@@ -22,7 +22,7 @@ CFLAGS  := -m32 -march=i586 -mtune=generic -ffreestanding -fno-pie \
            -fno-stack-protector -fno-builtin \
            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
            --param min-pagesize=0 -fno-asynchronous-unwind-tables \
-           -Wall -Wextra -O2 -g -MMD
+           -Wall -Wextra -Wredundant-decls -O2 -g -MMD
 # User programs may use floating point, but only the x87 instructions that
 # every machine has. A double has more digits while it is in a register;
 # excess-precision makes storing it in a variable cut it to its size.

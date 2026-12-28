@@ -3,7 +3,7 @@
 
 /* The battery-backed clock on the mainboard. */
 
-struct datetime {
+struct datetime {               /* a part of struct fat_entry, see there */
     int year, month, day;       /* 1980 to 2107, as in a FAT date */
     int hour, minute, second;
 };
