@@ -114,9 +114,14 @@ static int hex_digit(char c)
     return c && d ? (int)(d - digits) : -1;
 }
 
+static int is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r';
+}
+
 static char next_char(void)
 {
-    while (*pos == ' ' || *pos == '\t' || *pos == '\r')
+    while (is_space(*pos))
         pos++;
     return *pos;
 }
@@ -135,22 +140,41 @@ static void expect(char c)
         fdprintf(2, "missing %c\n", c);
 }
 
+/* The digits after 0x. */
+static double hex_number(void)
+{
+    unsigned long long v = 0;
+    long double unit = 1;
+    for (; hex_digit(*pos) >= 0; pos++) {
+        if (v >> 60 == 0) {
+            v = v * 16 + (unsigned)hex_digit(*pos);
+        } else {
+            /* No room for more. They only matter for the rounding: is it
+             * exactly in the middle between two doubles, or more? */
+            v |= hex_digit(*pos) != 0;
+            unit *= 16;
+        }
+    }
+    return (double)(v * unit);
+}
+
 static double number(void)
 {
     const char *start = pos;
-    long double v = 0;          /* room for 16 digits after 0x */
+    double v;
     if (pos[0] == '0' && (pos[1] == 'x' || pos[1] == 'X') &&
-        hex_digit(pos[2]) >= 0)
-        for (pos += 2; hex_digit(*pos) >= 0; pos++)
-            v = v * 16 + hex_digit(*pos);
-    else
+        hex_digit(pos[2]) >= 0) {
+        pos += 2;
+        v = hex_number();
+    } else {
         v = strtod(pos, &pos);
-    if (isinf((double)v))
+    }
+    if (isinf(v))
         return error(start, "this number is too big");
     if (pos == start)
         return error(start, *start ? "expected a number"
                                    : "something is missing here");
-    return (double)v;
+    return v;
 }
 
 static void read_name(char name[NAME_SIZE])
@@ -316,6 +340,9 @@ static void print_result(double v)
 /* Returns 1 if the line was all right. */
 static int do_line(void)
 {
+    /* Nothing after the last word, not even the \r of a DOS text file. */
+    for (int n = (int)strlen(line); n && is_space(line[n - 1]); )
+        line[--n] = '\0';
     pos = line;
     failed = depth = 0;
     next_char();
@@ -345,17 +372,17 @@ static int do_line(void)
 static int get_line(struct reader *r)
 {
     const int max = sizeof(line) - 1;
-    int n = 0, c = read_byte(r);
-    if (c < 0)
-        return -1;
-    for (; c >= 0 && c != '\n'; c = read_byte(r)) {
+    int n = 0, c;
+    while ((c = read_byte(r)) >= 0 && c != '\n') {
         if (n < max)
             line[n] = (char)(c ? c : ' ');      /* a 0 would end it */
         if (n <= max)
             n++;
     }
     line[n < max ? n : max] = '\0';
-    return n <= max;
+    if (c < 0 && console)
+        fdprintf(0, "\n");      /* Ctrl-D leaves the cursor in the line */
+    return c < 0 && !n ? -1 : n <= max;
 }
 
 int main(const char *args)
@@ -387,8 +414,6 @@ int main(const char *args)
         if (console)
             fdprintf(0, "> ");
     }
-    if (console)
-        fdprintf(0, "\n");      /* Ctrl-D leaves the cursor in the line */
     /* At the console the user has seen the errors and gone on. */
     return close(1) < 0 || !(ok || console);
 }

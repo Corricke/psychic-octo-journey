@@ -24,7 +24,11 @@ def test_expressions(image):
                 ("10^15", "1000000000000000"), ("3^33", "5559060566555523"),
                 ("0x1f + 0XfF", "286"), ("0x20000000000003-2^53",
                 "4"), ("0xffffffffffffffff",
-                "1.84467440737096e+19"), ("0x1e+2", "32"), ("1e-3", "0.001"),
+                "1.84467440737096e+19"),
+                # A bit more than the middle between two doubles.
+                ("0x20000000000001000001 - 2^77", "33554432"),
+                ("0x20000000000001000000 - 2^77", "0"),
+                ("0x1e+2", "32"), ("1e-3", "0.001"),
                 ("1.5E3", "1500"), (".5 + 5.", "5.5"), ("1e-400", "0"),
                 ("0*-1", "0"), ("pi", "3.14159265358979"),
                 ("e", "2.71828182845905"), ("ans", "0"),
@@ -96,8 +100,14 @@ def test_at_the_console(image):
                 ("z", "  ^ unknown name z"), ("X", "  ^ unknown name X")):
             v.send(line + "\r")
             assert v.expect("\n> ") == f"{line}\n{want}\n> ", line
-        v.send("help\r")
-        assert "ln is base e, log base 10" in v.expect("\n> ")
+        for line in ("help\r", " help \r"):
+            v.send(line)
+            assert "ln is base e, log base 10" in v.expect("\n> ")
+        # A result never ends up right behind what was typed.
+        v.send("1+1" + CTRL_D)
+        v.expect("1+1")
+        v.send(CTRL_D)
+        assert v.expect("> ") == "\n2\n> "
         v.send("   \r")
         v.expect(PROMPT)
         # Ctrl-D ends it too. The prompt doesn't go into the file.
@@ -113,11 +123,13 @@ def test_at_the_console(image):
 
 def test_input_from_files_and_pipes(image):
     long = b"1+" * 499 + b"1"           # 999 characters
-    data = b"x = 2\r\n\r\n   \n1/0\r\nx^10\n" + long + b"\n1" + long + \
+    data = b"x = 2\r\n\r\n   \n1/0\r\nx^10\nhelp\r\n" + long + b"\n1" + long + \
         b"\n\0 1\0+1\n1\t+ 2\nans*2"
     with vm_with(image, sums_txt=data) as v:
+        help = v.cmd("calc help")
+        assert "log base 10" in help
         assert v.cmd("calc < sums.txt") == \
-            "2\n1/0 \n ^ division by zero\n1024\n500\n" \
+            f"2\n1/0\n ^ division by zero\n1024\n{help}500\n" \
             "calc: line too long\n2\n3\n6\nexit code 1\n"
         assert v.cmd("echo 6*7 | calc") == "42\n"
         assert v.cmd("write one.txt 2+2") == "ok\n"
