@@ -11,6 +11,11 @@ extern __bss_start
 extern __bss_end
 
 _start:
+    jmp short start
+    align 4
+    dd 'Octo'                   ; the boot sector looks for this
+
+start:
     mov esp, 0x90000
     cld
 
