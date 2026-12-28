@@ -787,6 +787,7 @@ def test_playing_on_the_keyboard(image):
     with VM(image) as v:
         v.keys(*"snake", "spc", "minus", "s", "spc", "7", "spc", "minus", "t",
                "ret")
+        v.wait_for(lambda: b"\x1b[?1049h" in v.out)
         g = Game.__new__(Game)
         g.v, g.t, g.fed = v, Terminal(), v.out.index(b"\x1b[?1049h")
         model = Snake(7)

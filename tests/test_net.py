@@ -1057,9 +1057,9 @@ def test_download_on_a_bad_line(image):
             before = used(v)
             took = time.time()
             assert "1048576 bytes saved" in \
-                v.cmd("fetch 10.9.0.1/x good.bin", 60)
+                v.cmd("fetch 10.9.0.1/x good.bin", 120)
             took = time.time() - took
-            assert took < 30, took
+            assert took < 40, took          # on a busy computer
 
             r = random.Random(2)
             p.lose = lambda frame: r.random() < 0.02

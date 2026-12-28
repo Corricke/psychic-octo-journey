@@ -57,7 +57,7 @@ def check(v, keys, chars, dead):
     for i in range(0, len(keys), 13):
         some, want = keys[i:i + 13], "".join(chars[i:i + 13])
         for key, char in zip(some, want):
-            v.keys(key, *["spc"] * (char in dead))
+            v.keys(key, *["spc"] * (char in dead), pause=0.02)
         try:
             shows(v, want)
         except AssertionError:

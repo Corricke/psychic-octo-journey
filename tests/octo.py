@@ -193,11 +193,11 @@ class VM:
             data += chunk
         return data.decode("latin1")
 
-    def keys(self, *names):
+    def keys(self, *names, pause=0.05):
         """Press PS/2 keys by QEMU name ('a', 'ret', 'ctrl-c', 'up')."""
         for name in names:
-            self.monitor(f"sendkey {name} 20")
-            time.sleep(0.05)
+            self.monitor(f"sendkey {name} {pause * 400:.0f}")
+            time.sleep(pause)
 
     def screen(self):
         """The VGA text screen as 25 strings."""

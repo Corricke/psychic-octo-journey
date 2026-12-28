@@ -18,6 +18,15 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 
+# These take long, most of them because they wait for something. They come
+# first, or one of them would still run when all others are done.
+LONG = """net.silence_ends_it games.winning_snake storage.broken_off
+net.download_on_a_bad_line fetch.big_files usb.an_odd_bios
+robust.disk_survives_concurrent_writers fetch.a_server_falls_silent
+net.lease_is_extended_and_lost usb.a_stick_that_refuses_to_write
+complete.random_lines complete.more_random_lines net.nonsense""".split()
+
+
 def annotate(kind, title, text):
     """Show something on the page of the GitHub run, not only in its log."""
     if "GITHUB_ACTIONS" not in os.environ:
@@ -58,6 +67,7 @@ def main():
     tests = [t for t in tests if want in t[0]]
     if not tests:
         sys.exit(f"no tests match {want!r}")
+    tests.sort(key=lambda t: not t[0].startswith(tuple(LONG)))
 
     def run(fn):
         t0 = time.time()

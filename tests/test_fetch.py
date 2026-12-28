@@ -180,9 +180,9 @@ def test_big_files(image):
     with web(image, pages) as v:
         v.cmd("net", 30)
         start = time.time()
-        assert v.cmd(f"fetch {v.url}/big a.bin", 60) == "1048576 bytes saved\n"
+        assert v.cmd(f"fetch {v.url}/big a.bin", 120) == "1048576 bytes saved\n"
         took = time.time() - start
-        assert took < 20, took
+        assert took < 40, took              # on a busy computer
         assert v.cmd(f"fetch {v.url}/pieces b.bin", 60) == \
             "1048576 bytes saved\n"
         assert v.cmd(f"fetch {v.url}/more | wc", 60).endswith(

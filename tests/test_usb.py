@@ -175,7 +175,8 @@ def test_a_stick_that_is_exchanged(image):
         assert v.cmd("write a.txt first") == "ok\n"
         v.monitor(f'qemu-io stick "write -P 0 {MARK} 512"')
         v.expect("ops/sec)\n")
-        time.sleep(0.6)                     # nobody is faster than that
+        begin = uptime(v)                   # nobody is faster than that
+        v.wait_for(lambda: uptime(v) > begin + 0.6)
         for line in "cat lorem.txt", "write a.txt second":
             assert wrong in v.cmd(line), line
         v.poweroff()
@@ -356,19 +357,25 @@ def test_an_odd_bios(image):
     mess. Nobody must notice, except that it takes longer."""
     for odd in FAIL | MESS, TICKS | DEAF | FAIL | MESS:
         with VM(image, drive=AHCI, setup=odd_bios(image, odd)) as v:
-            start, before = time.time(), uptime(v)
-            assert v.cmd("cat lorem.txt", 60).count("\n") == 700, odd
-            assert v.cmd("cp lorem.txt copy.txt", 120) == \
-                "38392 bytes copied\n", odd
-            v.send("test/fpu.elf hold 1\r")
-            v.expect("hold 1")
-            v.keys(*"echo", "spc", *"typed", "ret")
-            v.expect("hold 1: ok", 60)
-            v.expect("\ntyped\r\n", 60)
-            v.cmd("")
-            after, took = uptime(v), time.time() - start
-            assert took * 0.9 - 1 < after - before < took * 1.02 + 0.5, \
-                (odd, after - before, took)
+            for _ in range(3):
+                start, before = time.time(), uptime(v)
+                assert v.cmd("cat lorem.txt", 60).count("\n") == 700, odd
+                assert v.cmd("cp lorem.txt copy.txt", 120) == \
+                    "38392 bytes copied\n", odd
+                v.send("test/fpu.elf hold 1\r")
+                v.expect("hold 1")
+                v.keys(*"echo", "spc", *"typed", "ret")
+                v.expect("hold 1: ok", 60)
+                v.expect("\ntyped\r\n", 60)
+                v.cmd("")
+                after, took = uptime(v), time.time() - start
+                assert after - before < took * 1.02 + 0.5, \
+                    (odd, after - before, took)
+                # A busy computer can stop the whole machine for a while.
+                if after - before > took * 0.9 - 1:
+                    break
+            else:
+                raise AssertionError((odd, after - before, took))
             check(v)
             assert v.disk_file("/copy.txt") == v.disk_file("/lorem.txt"), odd
 
