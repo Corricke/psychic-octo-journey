@@ -642,11 +642,11 @@ def test_a_program_that_takes_the_end_of_a_paste(image):
         abandon(v)
 
         v.send(PASTE + "edit NEW.TXT\r")
-        v.wait_for(lambda: "^S" in v.screen()[24])
+        v.wait_for(lambda: "^S" in v.screen()[23])
         v.send("a\tb" + PASTED)
         time.sleep(QUIET)
         v.send("c\x13")
-        v.wait_for(lambda: "Saved" in v.screen()[23])
+        v.wait_for(lambda: "Saved" in v.screen()[22])
         v.mark = len(v.out)
         v.send("\x11")
         v.expect(PROMPT)
