@@ -654,28 +654,36 @@ def test_broken_off_mv_to_a_longer_name(image):
 
 def test_broken_off_mv_to_another_case(image):
     """Then the new name can come first in the directory, and is what the
-    same command finds under the old one."""
-    def setup(v):
-        directory(v, "D", 20)
-        v.put("/D/READ.ME", b"data" * 999)
-        v.mtools("mdel", "::/D/F3", "::/D/F4")
+    same command finds under the old one. That of other letters is a harder
+    case, as there can also be two files with such names."""
+    for old, new, data in (("READ.ME", "Read.Me", b"data" * 999),
+                           ("R\u00c9AD.ME", "r\u00c9ad.me", b"data" * 999),
+                           ("r\u00e9ad.me", "r\u00c9ad.me", b"data" * 999),
+                           ("r\u00e9ad.me", "r\u00c9ad.me", b"")):
+        command = utf8(f"mv d/{old.lower()} d/{new}")
 
-    def again(v, done, n):
-        with open(v.dir + "/rules", "w"):
-            pass
-        v.start()
-        assert v.cmd("mv d/read.me d/Read.Me") == "", n
-        listing = v.cmd("ls d")
-        assert "\nRead.Me  3996 bytes\n" in listing, (n, listing)
-        assert listing.lower().count("read.me") == 1, (n, listing)
-        v.poweroff()
-        assert v.disk_file("/D/READ.ME") == b"data" * 999, n
-        assert "share" not in v.fsck()[1], n
+        def setup(v):
+            directory(v, "D", 20)
+            v.put("/D/" + old, data)
+            v.mtools("mdel", *(f"::/D/F{i}" for i in range(3, 7)))
 
-    assert break_off(image, setup, "mv d/read.me d/Read.Me", again,
-                     TWO_NAMES + r"|  Duplicate directory entry\.|"
-                     r"\s+(First|Second) .*|  Auto-renaming second\.|"
-                     r"  Renamed to .*") > 2
+        def again(v, done, n):
+            with open(v.dir + "/rules", "w"):
+                pass
+            v.start()
+            assert v.cmd(command) == "", n
+            listing = v.cmd("ls d")
+            assert utf8(f"\n{new}  {len(data)} bytes\n") in listing, \
+                (n, listing)
+            assert listing.lower().count("ad.me") == 1, (n, listing)
+            v.poweroff()
+            assert v.disk_file("/D/" + new) == data, n
+            assert "share" not in v.fsck()[1], n
+
+        assert break_off(image, setup, command, again, TWO_NAMES +
+                         r"|  Duplicate directory entry\.|"
+                         r"\s+(First|Second) .*|  Auto-renaming second\.|"
+                         r"  Renamed to .*") > 2
 
 
 def test_broken_off_mv_to_another_directory(image):
