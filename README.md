@@ -1,8 +1,8 @@
 # OctoOS
 
 A tiny command-line operating system for x86, written from scratch in C and
-NASM assembly. It boots from a raw disk image on real hardware or in QEMU —
-no GRUB, no libc, no dependencies beyond a compiler.
+NASM assembly: no GRUB, no libc, no dependencies beyond a compiler. It boots
+from a raw disk image, so far only tried in QEMU.
 
 ```
   OctoOS 0.4 -- x86 command-line operating system
@@ -28,6 +28,16 @@ free frames: 16375 (65500 KiB)
 octo:/> kill 4
 [4] ticker killed
 ```
+
+To try it on Debian or Ubuntu, in this directory:
+
+```sh
+sudo apt install gcc make nasm dosfstools mtools qemu-system-x86
+make run
+```
+
+`help` lists the commands, and `shutdown` ends it. [Running](#running) tells
+the rest.
 
 ## Design
 
@@ -132,16 +142,16 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   can't be moved or removed, and neither can one with a file that is still
   being written.
 - **Network**: drivers for Intel's 8254x cards, which QEMU, VirtualBox and
-  VMware offer, and for the Realtek RTL8139 (both tried only in QEMU so
-  far). On top of them Ethernet, ARP, IPv4, ICMP, UDP, a DHCP client, and
-  TCP with retransmission, congestion control and listening ports. Nothing
-  is sent, not even to ask for an address, before a program uses the
-  network. From then on a task in the kernel handles all packets and
-  timeouts; the interrupt handler only wakes it. Answers don't wait for
-  programs that compute, and a flood of packets leaves programs their
-  turns. Whatever arrives is checked before it is used, and port and
-  sequence numbers can't be guessed. In a computer with several cards, the
-  first of those that it knows is used.
+  VMware offer, and for the Realtek RTL8139 (both tried only in QEMU so far).
+  On top of them Ethernet, ARP, IPv4, ICMP, UDP, a DHCP client, and TCP with
+  retransmission, congestion control and listening ports. Nothing is sent, not
+  even to ask for an address, before a program uses the network. From then on
+  a task in the kernel handles all packets and timeouts; the interrupt handler
+  only wakes it. Programs that compute hold up an answer for no more than one
+  turn each (10 ms), and a flood of packets leaves them their turns. Whatever
+  arrives is checked before it is used, and port and sequence numbers can't be
+  guessed. In a computer with several cards, the first of those that it knows
+  is used.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
@@ -233,9 +243,9 @@ other. There are no variables, conditions or loops, and `do` itself can't be
 used with `|`, `>` or `&`; the lines of the script can.
 
 A line with a mistake ends the script, and those that it was run from, with
-the number of the line: an unknown command, a syntax error, missing
+the number of the line: an unknown command, a syntax error, missing or wrong
 arguments of a built-in, a program or an input file that isn't there, more
-than 255 characters. So does Ctrl-C, or Ctrl-\\ while a program uses Ctrl-C
+than 255 bytes. So does Ctrl-C, or Ctrl-\\ while a program uses Ctrl-C
 for itself. A command that was run and failed does not: `mkdir logs`, for
 example, may find that there is one.
 
@@ -248,10 +258,12 @@ starts.
 ## Building
 
 Requires `gcc` (with 32-bit codegen, standard on x86-64 Linux), `nasm`,
-GNU `make`, `dosfstools` (`mkfs.fat`), and `mtools` (`mcopy`):
+GNU `make`, `dosfstools` (`mkfs.fat`), and `mtools` (`mcopy`); running and
+testing also need QEMU (`qemu-system-i386`).
 
 ```sh
 make            # produces os.img
+make clean      # removes what was built, but not disk.img with your files
 ```
 
 ## Running
@@ -272,8 +284,18 @@ Delete it to start afresh. Only one OctoOS at a time can run from it.
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
 round nobody can reach OctoOS, except with `make run-web`: then type `serve`,
-and a browser on the same computer shows the files at http://127.0.0.1:8080/
-(`make run-web WEB_PORT=9000` takes another port).
+and a browser on the same computer shows the files at http://127.0.0.1:8080/.
+If QEMU says that it could not set up a "host forwarding rule", another
+program has that port: `make run-web WEB_PORT=9000` takes another one.
+
+There are two ways to exchange files with OctoOS:
+
+- While it runs, over the network. In a directory with files for OctoOS, type
+  `python3 -m http.server --bind 127.0.0.1 8000` on your computer, and in
+  OctoOS `fetch http://10.0.2.2:8000/a.txt a.txt`: 10.0.2.2 is your computer.
+  For the other direction there are `make run-web` and `serve`.
+- While it is off, with mtools: `mcopy -i disk.img@@1M a.txt ::` copies a file
+  to its disk, and `mcopy -i disk.img@@1M ::a.txt .` gets one from there.
 
 ### On a real PC
 
@@ -284,8 +306,9 @@ right device (`lsblk` lists them), and not a partition of it:
 sudo dd if=os.img of=/dev/sdX bs=1M conv=fsync
 ```
 
-Then start the PC from it. The files you save are kept on the stick, and no
-other disk is touched. The PC needs
+Then start the PC from it. The files you save are kept on the stick, in an
+ordinary FAT16 partition, and no other disk is touched. (Writing a newer
+`os.img` to the stick later erases them: copy them first.) The PC needs
 
 - a Pentium or anything after it;
 - a BIOS, or a UEFI with "CSM" or "legacy boot" turned on and Secure Boot
@@ -322,6 +345,9 @@ What to know:
 make test           # everything
 make test T=robust  # only tests whose name contains "robust"
 ```
+
+As many tests run at the same time as there are processors;
+`TEST_JOBS=2 make test` runs only two.
 
 The tests (`tests/`, Python 3) boot a test image in headless QEMU, type at
 the shell over serial and the PS/2 keyboard, read the VGA screen, and check
@@ -390,12 +416,12 @@ knows: `+ - * / % ^` (`-2^2` is -4), functions such as `sqrt(2)`, `ln` and
 names (`x = 3`), and numbers such as `1e-3` and `0x1f`. Results have 15
 significant digits, and whole numbers up to 2^53 all of them.
 
-`fetch http://example.com/` prints a page, `fetch http://example.com/ | grep
-title` looks for something in it, and `fetch http://example.com/a.txt a.txt`
-saves it; if that fails, a file that was there before stays. A file can have
-1 MiB at most, and so can a download that is saved. There is no encryption,
-so addresses with `https://` don't work, and that includes most sites today.
-Only IPv4 is known, and only addresses given out by DHCP.
+`fetch http://example.com/` prints a page, and with a name behind it, such as
+`page.html`, saves it there; if that fails, a file that was there before
+stays. `fetch http://example.com/ | grep title` looks for something in it. A
+file can have 1 MiB at most, and so can a download that is saved. There is no
+encryption, so addresses with `https://` don't work, and that includes most
+sites today. Only IPv4 is known, and only addresses given out by DHCP.
 
 `serve` can't change any file, but shows all of them to everybody who can
 reach the machine. It takes care of five visitors at a time. In QEMU, `ping`
@@ -423,10 +449,13 @@ nothing moves without a key, for slow connections and for thinking. The five
 best scores are in `/snake.hi` and `/blocks.hi`; those of games with `-t`
 don't count. Remove the file to begin again.
 
-The sound comes from the PC speaker. QEMU plays it only if it is told where:
-`make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine
-pcspk-audiodev=a"`, with `pa`, `pipewire`, `alsa` or whatever `-audiodev
-help` lists.
+The sound comes from the PC speaker. QEMU plays it only if it is told where,
+with `pa`, `pipewire`, `alsa` or whatever `qemu-system-i386 -audiodev help`
+lists:
+
+```sh
+make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
+```
 
 ## Layout
 
