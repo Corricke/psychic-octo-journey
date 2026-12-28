@@ -18,13 +18,28 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 
-def annotate(name, error):
-    """Show a failure on the page of the GitHub run, not only in its log."""
-    text = error if len(error) < 3000 else error[:1000] + "\n[...]\n" + \
-        error[-2000:]
+def annotate(kind, title, text):
+    """Show something on the page of the GitHub run, not only in its log."""
+    if "GITHUB_ACTIONS" not in os.environ:
+        return
+    if len(text) > 3500:
+        text = text[:1000] + "\n[...]\n" + text[-2500:]
     for char, code in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
         text = text.replace(char, code)
-    print(f"::error title={name}::{text}")
+    print(f"::{kind} title={title}::{text}")
+
+
+def explain(error):
+    """The exception, and what the machine in the test has printed last."""
+    text, tb = "".join(traceback.format_exception(error)), error.__traceback__
+    while tb:
+        machine = tb.tb_frame.f_locals.get("v")
+        tb = tb.tb_next
+        if hasattr(machine, "tail"):
+            text += "\nthe machine's last output:\n" + \
+                machine.tail(1000).replace("\x1b", "^[")
+            break
+    return text
 
 
 def main():
@@ -49,23 +64,23 @@ def main():
         try:
             fn(image)
             return None, time.time() - t0
-        except Exception:
-            return traceback.format_exc(), time.time() - t0
+        except Exception as error:
+            return explain(error), time.time() - t0
 
-    start, failed = time.time(), 0
+    start, failed, times = time.time(), 0, []
     with ThreadPoolExecutor(int(os.environ.get("TEST_JOBS") or
                                 os.cpu_count() or 2)) as pool:
         jobs = {pool.submit(run, fn): name for name, fn in tests}
         try:
             for job in as_completed(jobs):
                 error, took = job.result()
+                times.append((took, jobs[job]))
                 print(f"{'FAIL' if error else 'ok  '} {jobs[job]} "
                       f"({took:.1f}s)", flush=True)
                 if error:
                     failed += 1
                     print("    " + error.replace("\n", "\n    ").rstrip())
-                    if "GITHUB_ACTIONS" in os.environ:
-                        annotate(jobs[job], error)
+                    annotate("error", jobs[job], error)
         except KeyboardInterrupt:       # the QEMUs have been told as well
             print("stopping", flush=True)
             sys.modules["octo"].stopping = True
@@ -73,6 +88,9 @@ def main():
             sys.exit(130)
     print(f"{len(tests) - failed}/{len(tests)} passed "
           f"in {time.time() - start:.1f}s")
+    annotate("notice", f"{sum(t for t, _ in times):.0f}s in all, most of it in",
+             "\n".join(f"{took:6.1f}s {name}"
+                       for took, name in sorted(times)[:-31:-1]))
     sys.exit(1 if failed else 0)
 
 
