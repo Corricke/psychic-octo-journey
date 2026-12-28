@@ -5,6 +5,7 @@
 #define COM1 0x3F8
 
 static int present;
+static int fifo = 1;            /* bytes an empty transmitter has room for */
 
 void serial_init(void)
 {
@@ -23,19 +24,26 @@ void serial_init(void)
     outb(COM1 + 1, 0x00);
     outb(COM1 + 3, 0x03);       /* 8N1, DLAB off */
     outb(COM1 + 2, 0xC7);       /* FIFO on, clear, 14-byte threshold */
+    if ((inb(COM1 + 2) & 0xC0) == 0xC0)
+        fifo = 16;              /* a 16550A, not something older */
     outb(COM1 + 4, 0x0B);       /* DTR + RTS + OUT2 (OUT2 gates the IRQ) */
     outb(COM1 + 1, 0x01);       /* interrupt on received data */
 }
 
 void serial_putc(char c)
 {
+    static int room;
     if (!present)
         return;
     if (c == '\n')
         serial_putc('\r');
-    while (!(inb(COM1 + 5) & 0x20))
-        ;
+    if (!room) {
+        while (!(inb(COM1 + 5) & 0x20))
+            ;
+        room = fifo;
+    }
     outb(COM1, (uint8_t)c);
+    room--;
 }
 
 void serial_irq(void)

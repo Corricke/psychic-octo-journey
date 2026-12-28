@@ -63,3 +63,22 @@ def test_keyboard_and_screen(image):
         v.keys("up", "ret")
         v.expect("octo:/> ")
         assert v.screen().count("Hi") == 2
+
+        def cursor():
+            """The position the VGA has for it, as (row, column)."""
+            pos = 0
+            for index in (0x0E, 0x0F):
+                v.monitor(f"o /b 0x3d4 {index}")
+                pos = pos << 8 | int(v.monitor("i /b 0x3d5").split("= ")[1]
+                                     .split()[0], 16)
+            return divmod(pos, 80)
+
+        def after_prompt():
+            row = max(i for i, line in enumerate(v.screen()) if line)
+            return row, len("octo:/> ")
+
+        v.wait_for(lambda: cursor() == after_prompt())
+        v.cmd("cat lorem.txt")              # scrolls
+        v.wait_for(lambda: cursor() == after_prompt())
+        assert v.screen()[23] == \
+            "line 700 of a file big enough to span several clusters"

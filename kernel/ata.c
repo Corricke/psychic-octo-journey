@@ -95,8 +95,7 @@ int ata_init(void)
         return -1;
 
     uint16_t id[256];
-    for (int i = 0; i < 256; i++)
-        id[i] = inw(ATA_DATA);
+    insw(ATA_DATA, id, 256);
 
     /* Model string: words 27-46, big-endian byte pairs. */
     for (int i = 0; i < 20; i++) {
@@ -133,8 +132,8 @@ int ata_read(uint32_t lba, uint32_t count, void *buf)
     while (count--) {
         if (ata_start(CMD_READ, lba++) < 0)
             return -1;
-        for (int i = 0; i < 256; i++)
-            *out++ = inw(ATA_DATA);
+        insw(ATA_DATA, out, 256);
+        out += 256;
     }
     return 0;
 }
@@ -146,8 +145,8 @@ int ata_write(uint32_t lba, uint32_t count, const void *buf)
     while (count--) {
         if (ata_start(CMD_WRITE, lba++) < 0)
             return -1;
-        for (int i = 0; i < 256; i++)
-            outw(ATA_DATA, *in++);
+        outsw(ATA_DATA, in, 256);
+        in += 256;
         ata_settle();
         if (ata_wait(0) < 0)
             return -1;

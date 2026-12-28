@@ -11,8 +11,8 @@
  * locks, as long as nothing sleeps halfway through an update.
  *
  * Interrupt handlers still run at any time. They may only touch the tick
- * counter, the console input buffer and task states; code sharing those
- * with them disables interrupts around the access.
+ * counter, the console input buffer, the cursor and task states; code
+ * sharing those with them disables interrupts around the access.
  */
 
 #define MAX_TASKS 16

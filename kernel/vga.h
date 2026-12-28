@@ -9,6 +9,7 @@
 void vga_init(void);
 void vga_clear(void);
 void vga_putc(char c);
+void vga_tick(void);            /* from the timer interrupt */
 int vga_column(void);           /* of the cursor; VGA_COLS after a full line */
 void vga_set_color(uint8_t fg, uint8_t bg);
 
