@@ -863,7 +863,9 @@ def random_lines(image, seed):
             return "".join(rng.choice((c, c.lower())) for c in path)
 
         cwd, seen = "/", {"same": 0, "one": 0, "more": 0, "list": 0, "ran": 0}
-        for _ in range(60):
+        for i in range(200):
+            if i >= 60 and all(seen.values()):
+                break
             if rng.random() < 0.1:
                 cwd = rng.choice(sorted(tree))
                 assert v.cmd(f'cd "{cwd}"' if "'" in cwd
@@ -922,7 +924,7 @@ def random_lines(image, seed):
                 assert got == want + "\n", (before, got, want)
             else:
                 abandon(v)
-        assert all(seen.values()), seen     # else it tests too little
+        assert all(seen.values()), seen
 
 
 def test_random_lines(image):

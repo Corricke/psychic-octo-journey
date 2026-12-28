@@ -52,8 +52,10 @@ def test_background_program_stays_in_its_directory(image):
         v.mark = len(v.out)
         v.send("cp hello.txt copy.txt &\rcd docs\r")
         v.expect("34 bytes copied")
+        # After either one the shell may say that cp has ended.
         assert v.cmd("cat /docs/copy.txt").startswith("mine\n")
-        assert v.cmd("cat /copy.txt") == "Hello from the OctoOS filesystem!\n"
+        assert v.cmd("cat /copy.txt").startswith(
+            "Hello from the OctoOS filesystem!\n")
         assert v.cmd("cp hello.txt copy.txt") == "6 bytes copied\n"
         assert v.cmd("cat copy.txt") == "other\n"
 
