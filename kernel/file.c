@@ -1,6 +1,7 @@
 #include "file.h"
 #include "fat.h"
 #include "heap.h"
+#include "net.h"
 #include "console.h"
 #include "string.h"
 #include "task.h"
@@ -273,7 +274,7 @@ int file_read(struct file *f, void *dst, uint32_t n)
 static int has_input(struct file *f)
 {
     if (f->type == F_SOCKET)
-        return f->ops->ready(f->socket) & POLL_READ;
+        return (f->ops->ready(f->socket) & POLL_READ) != 0;
     return f->pipe->head != f->pipe->tail || !f->pipe->writers;
 }
 
@@ -289,6 +290,10 @@ int file_wait(struct file *f, uint32_t ticks)
         while (!has_input(f) && !r)
             r = task_sleep_until(f->type == F_SOCKET ? f->socket : f->pipe,
                                  start, ticks);
+        if (r > 0 && f->type == F_SOCKET) {
+            r = net_catch_up();
+            return r < 0 ? -1 : has_input(f);
+        }
         return r < 0 ? -1 : !r;
     case F_READ:
         return 1;

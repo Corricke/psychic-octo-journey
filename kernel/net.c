@@ -36,7 +36,7 @@ static int seen_all;            /* it has seen all packets there were */
  * to wait for something can be over, though it has come long ago: only the
  * network task hasn't seen it yet. Let it look before saying so. -1 if the
  * program was killed. */
-static int catch_up(void)
+int net_catch_up(void)
 {
     int rc = 0;
     seen_all = !nic;
@@ -75,7 +75,7 @@ int net_poll(uint32_t want, uint32_t ticks)
         int rc = task_sleep_until(&any_socket, start, ticks);
         if (rc > 0 && want) {
             late = 1;
-            rc = catch_up();
+            rc = net_catch_up();
         } else if (rc > 0) {
             return 0;
         }
@@ -389,7 +389,7 @@ int net_ping(uint32_t ip, uint32_t ticks)
     while (!g->done && !rc)
         rc = task_sleep_until(g, start, ticks);
     if (rc > 0)
-        rc = catch_up();
+        rc = net_catch_up();
     if (rc < 0)
         g->result = NET_FAILED;
     g->ip = 0;

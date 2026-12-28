@@ -6,7 +6,7 @@ import socket
 import struct
 import time
 
-from netpeer import Peer, checksum, seq_diff
+from netpeer import ACK, RST, Peer, checksum, seq_diff
 from octo import PROMPT, VM, utf8
 from test_fetch import page, web
 from test_net import echo_reply, first_numbers
@@ -165,6 +165,11 @@ def test_the_network_while_the_shell_waits_after_a_tab(image):
         assert sorted(took)[4] < 0.01, took
 
 
+class Neighbour(Peer):
+    """With the address that test/timing.elf connects to."""
+    IP, GUEST = "10.0.2.2", "10.0.2.15"
+
+
 def test_an_answer_that_comes_while_the_disk_is_busy(image):
     """Nobody can run then. If the time to wait is over afterwards, it still
     counts that the answer was there before."""
@@ -172,20 +177,39 @@ def test_an_answer_that_comes_while_the_disk_is_busy(image):
         return frame[12:14] == b"\x08\x00" and frame[23] == 1 and frame
 
     big = BIG + BIG[:340_000]
-    with Peer(ping=False) as p, \
+    with Neighbour(ping=False) as p, \
             VM(image, args=p.args, fds=p.fds, drive=SLOW,
                setup=lambda v: v.put("/BIG", big)) as v:
+        # The network's task gets a later place than the programs below. So
+        # they have their turn before it when the disk is done.
+        idle = [re.search(r"\[(\d+)\]", v.cmd("sleep 1000 &"))[1]
+                for _ in range(2)]
         v.cmd("net", 30)
-        for _ in range(3):
-            start = len(p.frames)
-            v.cmd("ping 10.9.0.1 -n 1 > said &")
+        for pid in idle:
+            v.cmd("kill " + pid)
+        p.listen(9)
+        for i in range(2):
+            # Each of them waits for two seconds, and the disk takes four.
+            start, began = len(p.frames), time.time()
+            v.cmd("test/tcp.elf 10.0.2.2 9 p200 > said0 &")
+            callers = [p.accept(9, skip=2 * i).handshake()]
+            v.cmd("test/timing.elf n 200 9 > said1 &")
+            callers.append(p.accept(9, skip=2 * i + 1).handshake())
+            v.cmd("ping 10.0.2.2 -n 1 > said2 &")
             question = p.wait(is_ping, start=start)
-            v.send("cp big again\r")
-            time.sleep(1.5)
+            v.send("cat big > again\r")
+            time.sleep(0.3)
             data = b"\0\0\0\0" + question[38:]
             p.send(p.ipv4(1, data[:2] + struct.pack(">H", checksum(data)) +
                           data[4:]))
-            v.expect("1040000 bytes copied", 60)
-            v.expect(PROMPT)
-            out = v.cmd("cat said")
-            assert "1 of 1 answered" in out, out
+            for t in callers:
+                t.send(ACK, b"hi")
+            in_time = time.time() - began < 2
+            v.expect(PROMPT, 60)
+            v.wait_for(lambda: v.cmd("ps").count("\n") == 4)       # all gone
+            for n, want in enumerate(("connected\nready\n", "waitkey 1 after",
+                                      "1 of 1 answered")):
+                out = v.cmd(f"cat said{n}")
+                assert want in out or not in_time, out
+            for t in callers:
+                t.send(RST | ACK)

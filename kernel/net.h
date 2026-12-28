@@ -127,6 +127,9 @@ void ip_doubt(uint32_t dst);    /* no answers: ask for its MAC again */
 
 int net_link(void);
 void net_wake(const void *sock);        /* it can be read or written now */
+/* Let the network's task look at what has come before saying that nothing
+ * has. -1 if the caller was killed. */
+int net_catch_up(void);
 
 /* Our address isn't ours any longer: end everything that uses it. */
 void net_lost(void);
