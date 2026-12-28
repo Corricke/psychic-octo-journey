@@ -66,6 +66,8 @@ int net_poll(uint32_t want, uint32_t ticks);
 struct file;
 int tcp_connect(uint32_t ip, uint32_t port, struct file **f);
 int tcp_listen(uint32_t port, struct file **f);
+/* NET_NOT_YET if nobody has called. Even if net_poll has just said that
+ * somebody did, he may have hung up again. */
 int tcp_accept(struct file *listener, struct file **f, uint32_t *from);
 int udp_open(uint32_t ip, uint32_t port, struct file **f);
 

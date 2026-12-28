@@ -8,9 +8,11 @@ import re
 import signal
 import socket
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
+from netpeer import ACK, FIN, RST, SYN, Peer
 from octo import QEMU, QEMU_ARGS, VM, PROMPT
 from test_make import Project
 
@@ -186,6 +188,38 @@ def test_slow_readers(image):
             while part := slow.recv(65536):
                 out += part
             assert out.endswith(BIG)
+
+
+def test_somebody_hangs_up_before_his_turn(image):
+    """While serve is busy with another one. It doesn't wait for him then,
+    but goes on with those who are there."""
+    question = b"HEAD /big.bin HTTP/1.0\r\n\r\n"
+    with Peer() as p, VM(image, args=p.args, fds=p.fds,
+                         setup=lambda v: v.put("/big.bin", BIG)) as v:
+        def call():
+            t = p.connect(80)
+            t.send(SYN)
+            return t.handshake()
+
+        def answered(t):
+            t.expect(ACK | FIN)
+            t.send(ACK | FIN)
+
+        v.mark = len(v.out)
+        v.send("serve\r")
+        v.expect("the files are at", 30)
+        r = random.Random(9)
+        for _ in range(10):             # each has a good chance to hit it
+            first, last, gone = call(), call(), p.connect(80)
+            gone.send(SYN)
+            gone.expect(SYN | ACK)
+            first.send(ACK, question)
+            gone.send(ACK)
+            time.sleep(r.random() * 0.02)
+            gone.send(RST)
+            answered(first)
+            last.send(ACK, question)
+            answered(last)
 
 
 def test_make_run_web(image):

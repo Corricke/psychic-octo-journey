@@ -72,7 +72,9 @@ static inline int net_udp(unsigned ip, unsigned port)
     return _sys(24, (int)ip, (int)port, 0);
 }
 
-/* Wait for connections to a port, and take the next one. */
+/* Let others connect to a port, and take the next one who has. net_wait
+ * tells when; if there is nobody, or not any more, net_accept returns
+ * NET_NOT_YET. */
 static inline int net_listen(unsigned port)
 {
     return _sys(25, (int)port, 0, 0);

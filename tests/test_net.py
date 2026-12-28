@@ -859,6 +859,25 @@ def test_listening(image):
         t = p.connect(7)
         t.send(SYN)
         t.expect(RST | ACK)
+
+        # Somebody who has hung up again isn't waited for.
+        v.send("test/tcp.elf listen 7 k t n c\r")
+        v.expect("listening")
+        callers = [p.connect(7) for _ in range(3)]
+        for t in callers:
+            t.send(SYN)
+            t.handshake()
+            if t == callers[1]:
+                t.send(RST)
+                n = len(p.frames)
+                p.ping_guest(77, 1)     # so it has seen that before
+                echo_reply(p, 1, n)
+                v.send(" ")
+                v.expect("not ready")
+        v.expect(PROMPT)
+        for t in callers[0], callers[2]:
+            t.expect(ACK | FIN)
+            t.send(ACK | FIN)
         nothing_leaked(v, before)
 
 

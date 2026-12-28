@@ -980,12 +980,11 @@ int tcp_accept(struct file *listener, struct file **f, uint32_t *from)
     struct conn *l = file_get_socket(listener, &listen_ops), *c;
     if (!l)
         return NET_FAILED;
-    while (!(c = next_waiting(l))) {
-        if (l->state == DEAD)
-            return l->error;
-        if (net_wait(l) < 0)
-            return NET_FAILED;
-    }
+    if (l->state == DEAD)
+        return l->error;
+    c = next_waiting(l);
+    if (!c)
+        return NET_NOT_YET;
     *f = file_socket(&tcp_ops, c);
     if (!*f)
         return NET_NO_ROOM;

@@ -11,6 +11,7 @@
  *   p50    can something be read within so many ticks?
  *   c      close it
  *   n      take the next connection (after listen)
+ *   t      the same, but don't wait for one
  *   x      compute forever
  */
 
@@ -22,6 +23,16 @@ static int number(const char *s)
     while (*s >= '0' && *s <= '9')
         n = n * 10 + (*s++ - '0');
     return n;
+}
+
+static int next_call(int listener)
+{
+    unsigned from;
+    int fd;
+    do
+        net_wait(CAN_READ(listener), 1000);
+    while ((fd = net_accept(listener, &from)) == NET_NOT_YET);
+    return fd;
 }
 
 int main(const char *args)
@@ -37,7 +48,7 @@ int main(const char *args)
         rc = listener = net_listen((unsigned)number(port));
         if (rc >= 0) {
             printf("listening\n");
-            rc = fd = net_accept(listener, &from);
+            rc = fd = next_call(listener);
         }
     } else if (rc == 0 && (rc = net_lookup(word, &ip)) == 0) {
         rc = fd = net_connect(ip, (unsigned)number(port));
@@ -99,7 +110,9 @@ int main(const char *args)
             printf("closed %d\n", close(fd));
             break;
         case 'n':
-            fd = net_accept(listener, &from);
+        case 't':
+            fd = word[0] == 'n' ? next_call(listener)
+                                : net_accept(listener, &from);
             printf("%s\n", fd < 0 ? net_error(fd) : "connected");
             break;
         case 'x':

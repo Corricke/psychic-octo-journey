@@ -376,15 +376,16 @@ static int serve(int listener)
             else if (c->state == LISTING && ready & CAN_WRITE(c->fd))
                 send_row(c);
         }
-        if (place && ready & CAN_READ(listener)) {
+        if (place && place->state <= ASKING &&  /* or it has asked just now */
+            ready & CAN_READ(listener)) {
             unsigned ip;
-            if (place->state == ASKING)
-                hang_up(place);
-            else if (place->state != FREE)
-                continue;       /* it has asked just now */
             int fd = net_accept(listener, &ip);
+            if (fd == NET_NOT_YET)
+                continue;       /* he has hung up again */
             if (fd < 0)
                 return fd;
+            if (place->state == ASKING)
+                hang_up(place);
             memset(place, 0, sizeof(*place));
             place->fd = fd;
             place->file = -1;
