@@ -81,7 +81,7 @@ low_start:
     mov fs, ax
     mov gs, ax
     mov ss, ax
-    mov sp, STACK
+    mov esp, STACK
     lidt [low(real_idt)]
 
     ; Interrupts keep the numbers that idt.c gave them, 0x20 and up, which
@@ -95,17 +95,20 @@ low_start:
     add ax, irqs.second - irqs
     loop .vector
 
-    mov ax, [regs]
-    mov bx, [regs + 2]
-    mov cx, [regs + 4]
-    mov dx, [regs + 6]
-    mov si, [regs + 8]
+    ; Clear the high halves, too. A BIOS may use ESP or ESI for an address.
+    movzx eax, word [regs]
+    xor ebx, ebx
+    xor ecx, ecx
+    movzx edx, word [regs + 2]
+    movzx esi, word [regs + 4]
+    xor edi, edi
+    xor ebp, ebp
     sti
     int 0x13
     cli                         ; from here to SETC the carry flag stays
     mov ds, [cs:low(zero)]
     mov [regs], ax
-    setc [regs + 10]
+    setc [regs + 6]
 
     o32 lgdt [old_gdt]
     o32 lidt [old_idt]

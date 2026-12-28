@@ -6,7 +6,7 @@
 /* The BIOS's disk services, for disks that OctoOS has no driver for. */
 
 struct bios_regs {
-    uint16_t ax, bx, cx, dx, si;
+    uint16_t ax, dx, si;
     uint16_t carry;             /* afterwards: it failed */
 };
 

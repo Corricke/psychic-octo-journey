@@ -127,6 +127,16 @@ hook:
     push 0
     pop es
 
+    mov dl, 'H'                 ; high halves of the registers
+    or eax, esp
+    or eax, ebx
+    or eax, ecx
+    or eax, edx
+    or eax, esi
+    or eax, edi
+    or eax, ebp
+    shr eax, 16
+    jnz .wrong
     mov dl, 'V'                 ; vectors
     call sum
     cmp eax, [vectors]
