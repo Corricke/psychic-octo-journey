@@ -371,6 +371,18 @@ def test_who_sends_is_asked_to_wait(image):
         v.expect(PROMPT)
 
 
+def test_ctrl_c_after_a_lot_of_input(image):
+    """There is no room for it, and the program in front keeps the disk busy
+    all the time. That would take more than a minute, but it is stopped."""
+    slow = "-drive format=raw,file={},throttling.iops-total=50"
+    with VM(image, drive=slow) as v:
+        v.send("test/storm.elf\r")
+        v.expect("storm.elf")
+        v.send("x" * 4500 + "\x03")
+        said = v.expect(PROMPT, 120)
+        assert "storm: " not in said, said
+
+
 def test_everything_at_once(image):
     """Programs that write in the background, copying, typing on both
     keyboards, and the clock stays right."""

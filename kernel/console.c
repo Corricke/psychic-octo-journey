@@ -15,7 +15,9 @@
 
 static volatile uint16_t inbuf[INBUF_SIZE];
 static volatile uint32_t in_head, in_tail;      /* running totals */
-static volatile uint32_t full_since;    /* and no key taken: in timer_own() */
+/* since when inbuf is nearly full and nobody takes a key, by two clocks:
+ * timer_ticks() and timer_own() */
+static volatile uint32_t full_since, full_own;
 
 static volatile int lost;       /* input was lost since the last key in inbuf */
 static int gap;                 /* a key with GAP has been taken */
@@ -79,14 +81,22 @@ static int nearly_full(void)
     return in_head - in_tail > INBUF_SIZE - SPARE_ROOM;
 }
 
+static void count_from_now(void)
+{
+    full_since = timer_ticks();
+    full_own = timer_own();
+}
+
 int console_room(void)
 {
     /* What there is no room for can wait. But if the program in front
      * hasn't made any for a second, it may never do so: then keep looking
      * at what comes in, as it might be Ctrl-C. The time that a slow disk
-     * took doesn't count: nobody can run then. */
+     * took doesn't count: nobody can run then. But if that goes on for ten
+     * seconds, Ctrl-C matters more, as it's how to stop such a program. */
     if (nearly_full() && fg_job &&
-        (int32_t)(timer_own() - full_since) > TIMER_HZ)
+        ((int32_t)(timer_own() - full_own) > TIMER_HZ ||
+         timer_ticks() - full_since > 10 * TIMER_HZ))
         return INBUF_SIZE;
     return (int)(INBUF_SIZE - (in_head - in_tail));
 }
@@ -112,7 +122,7 @@ void console_input(char c)
                                              (pause ? PAUSE : 0));
     lost = 0;
     if (!nearly_full())
-        full_since = timer_own();
+        count_from_now();
     in_head++;
     task_wakeup(inbuf);
 }
@@ -126,7 +136,7 @@ static int take_key(void)
         gap = 1;
     if (in_head - in_tail == INBUF_SIZE)
         last_input = timer_ticks();     /* waiting in the UART is no pause */
-    full_since = timer_own();
+    count_from_now();
     in_tail++;
     serial_irq();               /* now there is room for more */
     return (uint8_t)c;
