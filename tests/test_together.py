@@ -127,6 +127,24 @@ def test_editing_a_page_while_it_is_looked_at(image):
         assert v.disk_file("/p.htm").decode().split("\n") == lines
 
 
+def test_a_script_does_not_stop_the_server(image):
+    """Nothing in it waits for anything."""
+    def setup(v):
+        v.put("/long", b"echo x >> log\n" * 300 + b"echo ov''er\n")
+
+    with VM(image, args=["-nic", "user,restrict=on,"
+                         "hostfwd=tcp:127.0.0.1:0-:80"], setup=setup) as v:
+        v.port = int(re.findall(r"127\.0\.0\.1 +(\d+)",
+                                v.monitor("info usernet"))[0])
+        v.send("serve &\r")
+        v.expect("the files are at", 30)
+        v.send("do long\r")
+        answers = 0
+        while b"ov''er" not in v.out:
+            answers += get(v, "/hello.txt")[0] == 200
+        assert answers > 2
+
+
 def slowly(data):
     def answer(handler):
         handler.wfile.write(page(b"", f"Content-Length: {len(data)}",

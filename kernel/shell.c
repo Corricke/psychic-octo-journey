@@ -1420,10 +1420,12 @@ static void run_pipeline(struct pipeline *p)
 
     if (!job)
         return;
-    if (p->background)
+    if (p->background) {
         kprintf("[%d] %s\n", pid, p->stage[p->count - 1].name);
-    else
+        task_resched = 1;       /* let it run before the next line */
+    } else {
         wait_job(job);
+    }
 }
 
 /* ---- Tab completion ------------------------------------------------------ */
@@ -1800,6 +1802,10 @@ void shell_run(void)
     out = file_console();
     run_startup();
     for (;;) {
+        /* A script, or lines that are waiting, must not keep the others from
+         * running. No longer than they need, though: with schedule() each
+         * line would cost whole turns of a program that computes. */
+        task_yield();
         reap_zombies();
         if (!nscripts)
             read_line(line);

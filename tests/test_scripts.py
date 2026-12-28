@@ -154,6 +154,15 @@ def test_mistakes_in_a_script(image):
         assert usage(v) == before
 
 
+def test_others_run_during_a_script(image):
+    """More programs than there can be at the same time. Each one is over
+    before the script needs it, as if a person had typed the lines."""
+    many = "".join(f"hello > o{i} &\n" for i in range(30))
+    with with_files(image, many=many + "cat o0\necho over\n") as v:
+        out = v.cmd("do many", 30)
+        assert "Hello from ring 3!\n" in out and "\nover\n" in out, out
+
+
 def test_scripts_in_scripts(image):
     files = {f"S{i}": f"echo in {i}\ndo s{i + 1}\necho out {i}\n"
              for i in range(1, 9)}
