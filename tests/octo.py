@@ -18,7 +18,7 @@ QEMU_ARGS = os.environ.get("QEMU_ARGS", "").split()     # -accel kvm
 FAT_OFFSET = 2048 * 512         # must match FAT_START in the Makefile
 UTF8 = {**os.environ, "LC_ALL": "C.UTF-8"}      # for the names in mtools
 stopping = False                # after Ctrl-C: no test starts another VM
-LINE_LEN = 255                  # the longest command line, in bytes
+LINE_END = "\x1b[?2004l"        # the terminal stops marking what is pasted
 # The shell wraps a long one, as it does with the command.
 PROMPT = re.compile(rb"octo:(?:[^\r\n>]|\r\n)*>(?:\r\n)? ")
 
@@ -43,6 +43,8 @@ class VM:
         self.args = [*drive.format(self.img, dir=self.dir).split(), "-serial", serial,
                      "-display", "none", "-no-reboot", *QEMU_ARGS, *args]
         self.proc = self.mon = None
+        self.out = bytearray()  # what comes from the machine
+        self.mark = 0           # everything before this has been consumed
         self.fds = fds          # more files for QEMU, such as sockets
         try:
             if setup:
@@ -59,7 +61,7 @@ class VM:
         if stopping:
             raise InterruptedError("the tests are being stopped")
         self.out = bytearray()
-        self.mark = 0           # everything before this has been consumed
+        self.mark = 0
         mon = os.path.join(self.dir, "mon")
         if os.path.exists(mon):
             os.unlink(mon)
@@ -145,13 +147,14 @@ class VM:
             time.sleep(0.01)
 
     def cmd(self, line, timeout=10):
-        """Run a shell command; returns its output without echo or prompt."""
-        prompts = PROMPT.findall(self.out)
+        """Run a shell command; returns its output without echo or prompt.
+        The shell shows its prompt and the line again if something in the
+        background has printed, so the command begins where the line ends."""
         self.mark = len(self.out)
         self.send(line + "\r")
+        self.expect(LINE_END, timeout)
         text = self.expect(PROMPT, timeout)
-        text = text[:text.rindex("octo:")]
-        return text.split("\n", self._echo_lines(prompts[-1], line))[-1]
+        return text[text.index("\n") + 1:text.rindex("octo:")]
 
     def spin(self):
         """Start a program that only computes, in the background, and wait
@@ -162,15 +165,6 @@ class VM:
                       PROMPT.search(self.out, start), 30)
         self.mark = len(self.out)
         return re.search(rb"\n\[(\d+)\]", self.out[start:])[1].decode()
-
-    @staticmethod
-    def _echo_lines(prompt, line):
-        """How many newlines the echo of a command contains: the shell
-        starts a new one whenever it reaches the edge of the screen, and
-        one at the end, even if that is at the edge."""
-        start = len(prompt.replace(b"\r\n", b"").decode())
-        end = start + sum(not "\x80" <= c < "\xc0" for c in line[:LINE_LEN])
-        return (start % 80 == 0) + end // 80 - start // 80 + 1
 
     # ---- keyboard and screen -------------------------------------------
 
