@@ -206,6 +206,33 @@ def test_a_stick_with_errors(image):
         assert v.cmd("cat lorem.txt").count("\n") == 700
 
 
+def test_a_bad_sector_that_recovers(image):
+    """Before that, its neighbours were read one by one. Afterwards nothing
+    may be kept twice: only one of the two would be changed by a write."""
+    for n in 14, 15, 16:            # OctoOS keeps 16 pieces of the disk
+        def setup(v):
+            v.mtools("mmd", "::/D")
+            for i in range(2 * n):
+                v.put(f"/D/{i}", b"x")
+            for i in range(0, 2 * n, 2):
+                v.mtools("mdel", f"::/D/{i}")
+            for i in range(12):     # the directory has two sectors
+                v.put(f"/{i}", b"")
+            v.put("/PIECES", b"." * n * layout(v)[3])   # goes to the gaps
+            bad = 2048 + layout(v)[1] // 512 // 8 * 8 + 7
+            with open(v.dir + "/rules", "w") as f:
+                f.write('[inject-error]\nevent = "read_aio"\nerrno = "5"\n'
+                        f'sector = "{bad}"\nonce = "on"\n' * 3)
+
+        with VM(image, drive=FAULTY, setup=setup) as v:
+            assert "PIECES" in v.cmd("ls", 60)
+            assert v.cmd("write hello.txt new") == "ok\n"
+            v.cmd("ls")
+            v.cmd("cat pieces")     # so these are kept, and little else
+            assert v.cmd("cat hello.txt") == "new\n", n
+            check(v)
+
+
 def test_a_stick_that_refuses_to_write(image):
     def setup(v):
         shutil.copyfile(v.img, v.dir + "/before")

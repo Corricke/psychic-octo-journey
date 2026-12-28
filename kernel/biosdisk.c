@@ -44,12 +44,12 @@ static uint32_t total;          /* sectors */
  * them, and what was read last is kept. The lines always have the same data
  * as the disk; after an error nobody knows, so they are forgotten.
  */
-#define LINE  8
-#define LINES 16
+#define LINE   8                /* sectors; each starts at a multiple */
+#define LINES  16
+#define UNUSED 0xFFFFFFFF
 
 static struct line {
-    uint32_t lba;
-    uint32_t count;             /* sectors in it, 0 if unused */
+    uint32_t lba;               /* where it starts, or UNUSED */
     uint32_t used;              /* when it was last read */
     uint8_t data[LINE * SECTOR_SIZE];
 } *lines;
@@ -57,7 +57,7 @@ static struct line {
 static void forget_lines(void)
 {
     for (int i = 0; i < LINES; i++)
-        lines[i].count = 0;
+        lines[i].lba = UNUSED;
 }
 
 /* ---- commands ----------------------------------------------------------- */
@@ -138,35 +138,36 @@ static int transfer(uint32_t lba, uint32_t count, const void *src)
 static struct line *find_line(uint32_t lba)
 {
     for (int i = 0; i < LINES; i++)
-        if (lba - lines[i].lba < lines[i].count)
+        if (lines[i].lba == lba - lba % LINE)
             return &lines[i];
     return 0;
 }
 
-/* Get the line with this sector from the disk, in place of the one that
- * wasn't needed for the longest time. */
-static struct line *load_line(uint32_t lba)
+/* Read a sector from its line. If that isn't there, it is read from the
+ * disk, in place of the one that wasn't needed for the longest time.
+ * Returns what transfer does. */
+static int line_read(uint32_t lba, void *out)
 {
-    struct line *l = lines;
-    for (int i = 1; i < LINES; i++)
-        if ((int32_t)(lines[i].used - l->used) < 0)
-            l = &lines[i];
+    static uint32_t clock;
+    struct line *l = find_line(lba);
 
-    uint32_t start = lba - lba % LINE;
-    uint32_t count = total - start < LINE ? total - start : LINE;
-    l->count = 0;
-    int r = transfer(start, count, 0);
-    if (r == -1) {
-        start = lba;            /* is it only one of the neighbours? */
-        count = 1;
-        r = transfer(start, count, 0);
+    if (!l) {
+        uint32_t start = lba - lba % LINE;
+        if (total - start < LINE)
+            return -1;          /* the disk ends in the middle */
+        l = lines;
+        for (int i = 1; i < LINES; i++)
+            if ((int32_t)(lines[i].used - l->used) < 0)
+                l = &lines[i];
+        int r = transfer(start, LINE, 0);
+        if (r < 0)
+            return r;
+        memcpy(l->data, BUFFER, sizeof(l->data));
+        l->lba = start;
     }
-    if (r < 0)
-        return 0;
-    memcpy(l->data, BUFFER, count * SECTOR_SIZE);
-    l->lba = start;
-    l->count = count;
-    return l;
+    l->used = ++clock;
+    memcpy(out, l->data + lba % LINE * SECTOR_SIZE, SECTOR_SIZE);
+    return 0;
 }
 
 /* ---- the driver ---------------------------------------------------------- */
@@ -206,6 +207,7 @@ int biosdisk_init(void)
         return -1;
     }
     memset(lines, 0, LINES * sizeof(*lines));
+    forget_lines();
 
     for (int i = 0; i < TRIES; i++) {
         if (command(FN_READ, MARK_LBA, 1) == 0) {
@@ -225,20 +227,16 @@ static int in_range(uint32_t lba, uint32_t count)
 
 int biosdisk_read(uint32_t lba, uint32_t count, void *buf)
 {
-    static uint32_t clock;
     uint8_t *out = buf;
 
     if (!in_range(lba, count))
         return -1;
     while (count) {
         uint32_t n = 1;
-        if (count < LINE) {
-            struct line *l = find_line(lba);
-            if (!l && !(l = load_line(lba)))
-                return -1;
-            l->used = ++clock;
-            memcpy(out, l->data + (lba - l->lba) * SECTOR_SIZE, SECTOR_SIZE);
-        } else {
+        int r = count < LINE ? line_read(lba, out) : -1;
+        if (r == NO_DISK)
+            return -1;
+        if (r < 0) {            /* a line can have a bad sector elsewhere */
             n = count < MAX_COUNT ? count : MAX_COUNT;
             if (transfer(lba, n, 0) < 0)
                 return -1;
@@ -264,7 +262,7 @@ int biosdisk_write(uint32_t lba, uint32_t count, const void *buf)
         for (uint32_t i = 0; i < n; i++) {
             struct line *l = find_line(lba + i);
             if (l)
-                memcpy(l->data + (lba + i - l->lba) * SECTOR_SIZE,
+                memcpy(l->data + (lba + i) % LINE * SECTOR_SIZE,
                        in + i * SECTOR_SIZE, SECTOR_SIZE);
         }
         lba += n;
