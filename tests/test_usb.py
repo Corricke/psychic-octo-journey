@@ -163,7 +163,8 @@ def test_a_stick_that_is_exchanged(image):
         v.monitor(f'qemu-io stick "write -P 0 {MARK} 512"')
         v.expect("ops/sec)\n")
         time.sleep(0.6)                     # nobody is faster than that
-        assert wrong in v.cmd("write a.txt second")
+        for line in "cat lorem.txt", "write a.txt second":
+            assert wrong in v.cmd(line), line
         v.poweroff()
         assert v.disk_file("/a.txt") == b"first\n"
 
