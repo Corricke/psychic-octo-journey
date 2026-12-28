@@ -5,6 +5,7 @@
 #define COM1 0x3F8
 
 static int present;
+static int held;                /* RTS is off */
 static int fifo = 1;            /* bytes an empty transmitter has room for */
 
 void serial_init(void)
@@ -57,12 +58,15 @@ void serial_irq(void)
             console_input(c);
         last = c;
     }
+    serial_hold(console_room() < SPARE_ROOM);
 }
 
 /* A real line doesn't wait: what doesn't fit into the UART is lost. But a
- * terminal program with hardware flow control stops without RTS. */
+ * terminal program with hardware flow control stops without RTS. It may still
+ * send what its own UART has, up to 16 bytes, or more with a USB adapter. */
 void serial_hold(int on)
 {
-    if (present)
+    if (present && on != held)
         outb(COM1 + 4, on ? 0x09 : 0x0B);
+    held = on;
 }

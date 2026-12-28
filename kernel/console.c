@@ -15,7 +15,9 @@
 
 static volatile uint16_t inbuf[INBUF_SIZE];
 static volatile uint32_t in_head, in_tail;      /* running totals */
-static volatile uint32_t full_since;    /* when inbuf last became full */
+/* since when inbuf is nearly full and nobody takes a key, by two clocks:
+ * timer_ticks() and timer_own() */
+static volatile uint32_t full_since, full_own;
 
 static volatile int lost;       /* input was lost since the last key in inbuf */
 static int gap;                 /* a key with GAP has been taken */
@@ -73,13 +75,30 @@ static int fg_raw(void)
     return 0;
 }
 
+/* Is there so little room left that the serial port asks for a pause? */
+static int nearly_full(void)
+{
+    return in_head - in_tail > INBUF_SIZE - SPARE_ROOM;
+}
+
+static void count_from_now(void)
+{
+    full_since = timer_ticks();
+    full_own = timer_own();
+}
+
 int console_room(void)
 {
     /* What there is no room for can wait. But if the program in front
      * hasn't made any for a second, it may never do so: then keep looking
-     * at what comes in, as it might be Ctrl-C. */
-    return in_head - in_tail < INBUF_SIZE ||
-           (fg_job && timer_ticks() - full_since > TIMER_HZ);
+     * at what comes in, as it might be Ctrl-C. The time that a slow disk
+     * took doesn't count: nobody can run then. But if that goes on for ten
+     * seconds, Ctrl-C matters more, as it's how to stop such a program. */
+    if (nearly_full() && fg_job &&
+        ((int32_t)(timer_own() - full_own) > TIMER_HZ ||
+         timer_ticks() - full_since > 10 * TIMER_HZ))
+        return INBUF_SIZE;
+    return (int)(INBUF_SIZE - (in_head - in_tail));
 }
 
 void console_input(char c)
@@ -102,9 +121,9 @@ void console_input(char c)
     inbuf[in_head % INBUF_SIZE] = (uint16_t)((uint8_t)c | (lost ? GAP : 0) |
                                              (pause ? PAUSE : 0));
     lost = 0;
+    if (!nearly_full())
+        count_from_now();
     in_head++;
-    if (in_head - in_tail == INBUF_SIZE)
-        full_since = timer_ticks();
     task_wakeup(inbuf);
 }
 
@@ -117,6 +136,7 @@ static int take_key(void)
         gap = 1;
     if (in_head - in_tail == INBUF_SIZE)
         last_input = timer_ticks();     /* waiting in the UART is no pause */
+    count_from_now();
     in_tail++;
     serial_irq();               /* now there is room for more */
     return (uint8_t)c;
@@ -286,10 +306,10 @@ int console_pause(void)
 
 int console_waiting(uint32_t ticks)
 {
-    uint32_t start = timer_ticks();
-    while (in_head == in_tail && timer_ticks() - start < ticks)
-        __asm__ volatile ("hlt");
-    return in_head != in_tail;
+    uint32_t flags = irq_save();
+    int r = wait_input(0, ticks);
+    irq_restore(flags);
+    return r;
 }
 
 int console_read(char *dst, uint32_t n)

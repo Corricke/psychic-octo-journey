@@ -1,12 +1,16 @@
 """Disks that OctoOS reaches only through the BIOS, such as USB sticks."""
 
+import array
+import fcntl
 import os
 import random
 import re
 import shutil
+import termios
 import time
 
 from octo import FAT_OFFSET, PROMPT, VM, Timeout
+from test_net import total
 from test_storage import check, layout, rules_from
 
 STICK = "-drive if=none,id=stick,format=raw,file={} "
@@ -18,6 +22,7 @@ UHCI = STICK + "-device piix3-usb-uhci " + PLUG
 EHCI = STICK + "-device usb-ehci " + PLUG
 XHCI = STICK + "-device qemu-xhci " + PLUG
 SLOW = XHCI.replace("{}", "{},throttling.bps-total=500000")
+MANY_WAITS = XHCI.replace("{}", "{},throttling.iops-total=50")
 AHCI = (STICK + "-device ich9-ahci,id=ahci "
         "-device ide-hd,drive=stick,bus=ahci.0,bootindex=1")
 DISKS = {
@@ -40,6 +45,12 @@ def read(path):
         return f.read()
 
 
+def may_send(v):
+    """Does the serial port ask for more input? (That is RTS, which QEMU
+    doesn't care about.)"""
+    return int(v.monitor("i /b 0x3fc").split("= ")[1].split()[0], 16) & 2
+
+
 def test_every_kind_of_disk(image):
     for name, drive in DISKS.items():
         try:
@@ -55,6 +66,7 @@ def use_a_disk(image, name, drive):
     with VM(image, drive=drive, setup=lambda v: v.put("/BIG", big)) as v:
         assert v.cmd("disk") == \
             "model: BIOS drive 80h\nsectors: 32768 (16 MiB)\n", name
+        assert may_send(v), name        # not while the BIOS works, but again
         assert v.cmd("hello") == "Hello from ring 3!\n", name
         assert v.cmd("cp big docs", 30) == f"{len(big)} bytes copied\n", name
         assert v.cmd("mkdir 'a directory'") == "", name
@@ -303,6 +315,73 @@ def test_input_that_waits_for_the_bios(image):
         said = v.expect("\nend\r\n", 60)
         for i in range(6):
             assert f"\n{'x' * i}.{text}\n" in said, (i, said)
+
+
+def test_a_paste_while_a_slow_disk_is_busy(image):
+    """What there is no room for waits for longer than a second. It isn't the
+    program's fault that it can't read then."""
+    text = "".join(f"line {i} of the paste\r" for i in range(250))
+    ide = "-drive format=raw,file={},throttling.bps-total=500000"
+    for drive in MANY_WAITS, ide:
+        with VM(image, drive=drive) as v:
+            # If this computer stalls for a second, that does count.
+            for _ in range(3):
+                v.send("test/timing.elf w 1000\r")
+                v.expect("waiting", 30)
+                v.send(text)
+                v.expect("written", 60)
+                v.send("\x04")
+                said = v.expect(PROMPT)
+                if total(text.encode()) in said:
+                    break
+            assert total(text.encode()) in said, said
+
+
+def test_who_sends_is_asked_to_wait(image):
+    """When there is room for only a few bytes, also between two calls of the
+    BIOS. And to go on when there is more, or if the program in front never
+    makes any: it might be Ctrl-C that comes."""
+    def unsent():
+        n = array.array("i", [0])
+        fcntl.ioctl(v.proc.stdin, termios.FIONREAD, n)
+        return n[0]
+
+    with VM(image, drive=MANY_WAITS,
+            setup=lambda v: v.put("/BIG", bytes(600_000))) as v:
+        def type_ahead(line, says):
+            v.mark = len(v.out)
+            v.send(line + "\r")
+            v.expect(says)
+            v.send("x" * 4070)          # of 4096
+            v.wait_for(lambda: not unsent())
+
+        type_ahead("cat big > copy", "> copy")
+        for _ in range(1000):
+            if may_send(v):
+                time.sleep(0.2)         # maybe the shell has just read it
+                assert PROMPT.search(v.out, v.mark)
+                break
+        v.expect(PROMPT, 30)
+        v.wait_for(lambda: may_send(v))
+        v.send("\x03")
+        v.expect(PROMPT)
+
+        type_ahead("test/spin.elf", "spinning")
+        v.wait_for(lambda: may_send(v))
+        v.send("\x03")
+        v.expect(PROMPT)
+
+
+def test_ctrl_c_after_a_lot_of_input(image):
+    """There is no room for it, and the program in front keeps the disk busy
+    all the time. That would take more than a minute, but it is stopped."""
+    slow = "-drive format=raw,file={},throttling.iops-total=50"
+    with VM(image, drive=slow) as v:
+        v.send("test/storm.elf\r")
+        v.expect("storm.elf")
+        v.send("x" * 4500 + "\x03")
+        said = v.expect(PROMPT, 120)
+        assert "storm: " not in said, said
 
 
 def test_everything_at_once(image):

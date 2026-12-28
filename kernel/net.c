@@ -29,14 +29,6 @@ static const uint8_t broadcast_mac[6] = { 255, 255, 255, 255, 255, 255 };
 
 static const char any_socket;   /* its address is what net_poll waits for */
 
-int net_wait(const void *chan)
-{
-    uint32_t flags = irq_save();
-    int rc = task_sleep(chan);
-    irq_restore(flags);
-    return rc;
-}
-
 static const char work;         /* what the network task waits for */
 static int seen_all;            /* it has seen all packets there were */
 
@@ -44,9 +36,8 @@ static int seen_all;            /* it has seen all packets there were */
  * to wait for something can be over, though it has come long ago: only the
  * network task hasn't seen it yet. Let it look before saying so. -1 if the
  * program was killed. */
-static int catch_up(void)
+int net_catch_up(void)
 {
-    uint32_t flags = irq_save();
     int rc = 0;
     seen_all = !nic;
     /* If there are always more, it's a flood, and no reason to wait. */
@@ -54,7 +45,6 @@ static int catch_up(void)
         task_wakeup(&work);
         rc = task_sleep(&seen_all);
     }
-    irq_restore(flags);
     return rc;
 }
 
@@ -82,12 +72,10 @@ int net_poll(uint32_t want, uint32_t ticks)
         }
         if (ready || late)
             return (int)ready;
-        uint32_t flags = irq_save();
         int rc = task_sleep_until(&any_socket, start, ticks);
-        irq_restore(flags);
         if (rc > 0 && want) {
             late = 1;
-            rc = catch_up();
+            rc = net_catch_up();
         } else if (rc > 0) {
             return 0;
         }
@@ -396,13 +384,12 @@ int net_ping(uint32_t ip, uint32_t ticks)
     g->sent = timer_us();
     ip_send(ip, PROTO_ICMP, 8 + PING_DATA);
 
-    uint32_t start = timer_ticks(), flags = irq_save();
+    uint32_t start = timer_ticks();
     rc = 0;
     while (!g->done && !rc)
         rc = task_sleep_until(g, start, ticks);
     if (rc > 0)
-        rc = catch_up();
-    irq_restore(flags);
+        rc = net_catch_up();
     if (rc < 0)
         g->result = NET_FAILED;
     g->ip = 0;
@@ -561,7 +548,7 @@ static int udp_read(void *s, uint8_t *dst, uint32_t n)
 {
     struct udp *u = s;
     while (u->head == u->tail && !u->error)
-        if (net_wait(u) < 0)
+        if (task_sleep(u) < 0)
             return NET_FAILED;
     if (u->head == u->tail) {
         int error = u->error;

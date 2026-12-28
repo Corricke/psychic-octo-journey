@@ -6,6 +6,8 @@
 #define BIOS_DIV 0x10000        /* 18.2 Hz, as a BIOS has it */
 
 static volatile uint32_t ticks;
+static volatile uint32_t waited;        /* of these, waiting for a disk */
+static volatile int waiting_now;
 
 static void pit_start(uint32_t divisor)
 {
@@ -22,6 +24,13 @@ void timer_init(void)
 void timer_tick(void)
 {
     ticks++;
+    if (waiting_now)
+        waited++;
+}
+
+void timer_disk_waits(int on)
+{
+    waiting_now = on;
 }
 
 uint32_t timer_ticks(void)
@@ -50,17 +59,11 @@ void timer_tone(uint32_t hz)
  * to the next.
  */
 
-static uint32_t per_tick;       /* CPU clocks in a tick, 0 if not known */
+static uint32_t per_tick;       /* CPU clocks in a tick, 0 until measured */
 static uint64_t uncounted;      /* CPU clocks that are not in ticks yet */
 static uint64_t lent_at;
 static uint32_t lent_from, lent_until;  /* the last time, in ticks */
-
-static uint64_t rdtsc(void)
-{
-    uint64_t t;
-    __asm__ volatile ("rdtsc" : "=A"(t));
-    return t;
-}
+static uint64_t lent_time;      /* CPU clocks that the BIOS had in all */
 
 /* n / d for a quotient of 32 bits, or all ones if it has more. */
 static uint32_t div64(uint64_t n, uint32_t d, uint32_t *rest)
@@ -111,9 +114,15 @@ static uint32_t read_both(uint32_t *tsc)
 
 uint32_t timer_us(void)
 {
-    uint32_t flags = irq_save(), rest;
-    uint32_t left = pit_left();
-    int waiting = tick_waiting();
+    static uint32_t last;
+    uint32_t flags = irq_save(), rest, left;
+    int waiting;
+    /* In a virtual machine the count can begin anew a moment before there is
+     * a tick to be seen. Wait for that, but no longer than 0.3 ms. */
+    do {
+        left = pit_left();
+        waiting = tick_waiting();
+    } while (!waiting && left > DIVISOR - DIVISOR / 32);
     uint32_t now = ticks, past = left < DIVISOR ? DIVISOR - left : 0;
     if (per_tick)               /* what the last loan has left over */
         past += div64(uncounted * DIVISOR, per_tick, &rest);
@@ -121,7 +130,14 @@ uint32_t timer_us(void)
 
     if (waiting && left > DIVISOR / 2)
         now++;                  /* it began anew before it was read */
-    return now * (1000000 / TIMER_HZ) + past * (1000000 / TIMER_HZ) / DIVISOR;
+    uint32_t us = now * (1000000 / TIMER_HZ) +
+                  past * (1000000 / TIMER_HZ) / DIVISOR;
+    /* The tick can be later than that. But TCP needs a higher number every
+     * time, not even the same one. (If it is lower by more than a second,
+     * that comes from a long pause.) */
+    while (last - us < 1000000)
+        us += 1000000 / TIMER_HZ;
+    return last = us;
 }
 
 /* CPU clocks in a tick, measured for as long as one takes. */
@@ -138,11 +154,6 @@ static uint32_t measure(void)
 
 void timer_measure(void)
 {
-    uint32_t eax = 1, edx;
-    __asm__ volatile ("cpuid" : "+a"(eax), "=d"(edx) : : "ebx", "ecx");
-    if (!(edx & 0x10))          /* no such clock: time will stand still */
-        return;
-
     uint32_t flags = irq_save();
     timer_lend();
     uint32_t last = 0, now = measure();
@@ -174,11 +185,12 @@ void timer_take_back(void)
      * virtual machine that takes long enough to add up. */
     uint64_t lent = rdtsc() - lent_at;
     pit_start(DIVISOR);
-    if (!per_tick)
-        return;
     uint32_t rest, n = div64(uncounted + lent, per_tick, &rest);
     uncounted = rest;
-    if (!n || n == 0xFFFFFFFF)  /* that is if the clock was changed */
+    if (n == 0xFFFFFFFF)        /* somebody has changed the clock */
+        return;
+    lent_time += lent;
+    if (!n)
         return;
     lent_until = ticks + n;
     ticks += n - 1;
@@ -187,6 +199,13 @@ void timer_take_back(void)
      * disk busy, since the PIT starts anew every time. */
     if (!tick_waiting())
         __asm__ volatile ("int $32" : : : "memory");
+}
+
+uint32_t timer_own(void)
+{
+    uint32_t rest;
+    uint32_t lent = per_tick ? div64(lent_time, per_tick, &rest) : 0;
+    return ticks - waited - lent;
 }
 
 uint32_t timer_arrival(void)

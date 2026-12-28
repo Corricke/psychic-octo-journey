@@ -118,7 +118,7 @@ uint32_t net_checksum(uint32_t src, uint32_t dst, uint8_t proto,
  * before the next one, without sleeping in between. */
 uint8_t *ip_data(void);
 /* Send it. -1 if it couldn't be sent right now. It is lost without a word
- * if nobody has the address; net_unreachable then comes later. */
+ * if nobody has the address; whoever waits for an answer is told later. */
 int ip_send(uint32_t dst, uint8_t proto, uint32_t len);
 int ip_is_host(uint32_t ip);    /* can one computer have that address? */
 int ip_has_route(uint32_t dst);
@@ -126,8 +126,10 @@ uint32_t ip_next_hop(uint32_t dst);     /* itself, or the gateway, or 0 */
 void ip_doubt(uint32_t dst);    /* no answers: ask for its MAC again */
 
 int net_link(void);
-int net_wait(const void *chan); /* sleep; -1 if the task was killed */
 void net_wake(const void *sock);        /* it can be read or written now */
+/* Let the network's task look at what has come before saying that nothing
+ * has. -1 if the caller was killed. */
+int net_catch_up(void);
 
 /* Our address isn't ours any longer: end everything that uses it. */
 void net_lost(void);

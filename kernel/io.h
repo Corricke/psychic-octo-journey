@@ -64,6 +64,15 @@ static inline void irq_restore(uint32_t flags)
     __asm__ volatile ("push %0; popf" : : "r"(flags) : "memory", "cc");
 }
 
+/* The CPU's clock counter. The boot sector has used it already, so there is
+ * one. */
+static inline uint64_t rdtsc(void)
+{
+    uint64_t t;
+    __asm__ volatile ("rdtsc" : "=A"(t));
+    return t;
+}
+
 static inline void io_wait(void)
 {
     outb(0x80, 0);

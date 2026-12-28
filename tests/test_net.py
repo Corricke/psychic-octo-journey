@@ -549,6 +549,22 @@ def test_numbers_are_hard_to_guess(image):
         assert sum(abs(a - b) < 2 for a, b in zip(ports, ports[1:])) < 2
 
 
+def first_numbers(p, port, n=1):
+    """Call the guest's port 7 n times from the same port, up to 20 times in a
+    row, and hang up at once. Returns the first numbers of its answers."""
+    before = len(p.frames)
+    p.ping_guest(77, 1)                 # then it knows our address
+    echo_reply(p, 1, before)
+    t, found = p.connect(7, port), []
+    while len(found) < n:
+        some = min(20, n - len(found))
+        for _ in range(some):
+            t.send(SYN)
+            t.send(RST)
+        found += [t.expect(SYN | ACK).seq for _ in range(some)]
+    return found
+
+
 def test_the_same_ports_again(image):
     """The numbers of a new connection come after those of the last one with
     the same ports, or the other side would take it for that one."""
@@ -556,19 +572,52 @@ def test_the_same_ports_again(image):
         v.send("test/tcp.elf listen 7 c\r")
         v.expect("listening", 30)
 
-        def call(port):
-            t = p.connect(7, port)
-            t.send(SYN)
-            first = t.expect(SYN | ACK).seq
-            t.send(RST | ACK)
-            return first
-
-        same = [call(40001) for _ in range(12)]
-        steps = [(b - a) % 2 ** 32 for a, b in zip(same, same[1:])]
-        assert all(0 < step < 2 ** 31 for step in steps), same
-        others = [call(41000 + i) for i in range(12)]
+        same = first_numbers(p, 40001, 3000)
+        steps = [seq_diff(b, a) for a, b in zip(same, same[1:])]
+        assert min(steps) > 0, [s for s in steps if s <= 0]
+        others = [first_numbers(p, 41000 + i)[0] for i in range(12)]
         steps = [(b - a) % 2 ** 32 for a, b in zip(others, others[1:])]
         assert max(steps) > 2 ** 31, others     # these are unrelated
+
+
+def test_numbers_have_a_secret(image):
+    """Two starts, and the same ports. Without a secret only the time would be
+    another one, and everybody could compute the numbers."""
+    def numbers():
+        with machine(image) as (p, v):
+            v.send("test/tcp.elf listen 7 c\r")
+            v.expect("listening", 30)
+            return [first_numbers(p, 40001 + i)[0] for i in range(8)]
+
+    steps = [seq_diff(b, a) for a, b in zip(numbers(), numbers())]
+    # That is 8 seconds.
+    assert any(abs(seq_diff(s, steps[0])) > 2 ** 27 for s in steps), steps
+
+
+def test_the_card_says_when_a_packet_comes(image):
+    """The network's task looks by itself in every tick, too. But if that were
+    all, each packet would be handled at the same point between two ticks.
+    TCP's first numbers tell the time: 16 for each microsecond."""
+    r = random.Random(7)
+    for card in "e1000", "rtl8139":
+        with machine(image, card=card) as (p, v):
+            v.send("test/tcp.elf listen 7 c\r")
+            v.expect("listening", 30)
+            found = []
+            for _ in range(40):
+                time.sleep(r.random() * 0.01)
+                found += first_numbers(p, 40001)
+            points = [(n - found[0]) % 2 ** 32 // 16 % 10000 for n in found]
+            assert sum(2500 < us < 7500 for us in points) > 5, (card, points)
+
+
+def test_waiting_ends_when_something_comes(image):
+    """And not only when the time is over, which here is half a minute."""
+    with machine(image) as (p, v):
+        t = start(p, v, "p3000")
+        time.sleep(0.3)
+        t.send(ACK, b"hi")
+        v.expect("ready", 15)
 
 
 def test_data_in_any_order(image):
@@ -966,16 +1015,67 @@ def test_listening(image):
         for t in callers[0], callers[2]:
             t.expect(ACK | FIN)
             t.send(ACK | FIN)
+
+        # We end one, and they use the same port again for the next.
+        v.send("test/tcp.elf listen 7 c n w3 c\r")
+        v.expect("listening")
+        t = p.connect(7)
+        t.send(SYN)
+        t.handshake()
+        t.expect(ACK | FIN)
+        t.send(ACK | FIN)
+        t.expect(ACK, ack=t.seq)
+        t.send(SYN, seq=t.seq - 1000)           # that is from before
+        t.expect(ACK, ack=t.seq)
+        t.seq += 1000
+        t.send(SYN)
+        t.expect(SYN | ACK, ack=t.seq)
+        t.send(ACK)
+        assert t.data(3) == b"\0\1\2"
+        t.expect(ACK | FIN)
+        t.send(ACK | FIN)
+        v.expect(PROMPT)
         nothing_leaked(v, before)
+
+
+def test_two_ports_share_the_table(image):
+    """Many calls to both from addresses that don't exist keep nobody out.
+    And those who wait for the program don't need much memory."""
+    with machine(image) as (p, v):
+        def used():
+            v.send("heap\r")            # the others print something, too
+            n = v.expect("bytes, free").split()[-3]
+            v.expect(PROMPT)
+            return int(n)
+
+        for port in 7, 8:
+            v.send(f"test/tcp.elf listen {port} s30000 &\r")
+            v.expect("listening", 30)
+        p.ping_guest(77, 1)             # so it knows our address
+        echo_reply(p, 1, 0)
+        for i in range(60):
+            p.send(p.tcp(5000, 7 + i % 2, i, 0, SYN, src=f"1.2.3.{i + 1}"))
+        start(p, v, "c")
+        v.expect(PROMPT)
+        before = used()
+        for i in range(16):
+            t = p.connect(7 + i % 2)
+            t.send(SYN)
+            t.handshake()
+        n = len(p.frames)
+        p.ping_guest(77, 2)             # so it has seen the last one, too
+        echo_reply(p, 2, n)
+        # Only the two that have been taken have a buffer for each direction.
+        assert used() - before < 20 * 32768
 
 
 def test_limits(image):
     with machine(image) as (p, v):
         v.cmd("net", 30)
         before = used(v)
-        # Everybody leaves without a word from the other side. Of 32 such
+        # Everybody leaves without a word from the other side. Of 48 such
         # connections the oldest is forgotten when there is a new one.
-        for i in range(40):
+        for i in range(56):
             start(p, v, "c")
             v.expect(PROMPT)
         t = start(p, v, "a")

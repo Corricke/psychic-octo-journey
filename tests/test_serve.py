@@ -17,6 +17,7 @@ from urllib.parse import quote
 from netpeer import ACK, FIN, RST, SYN, Peer
 from octo import QEMU, QEMU_ARGS, VM, PROMPT
 from test_make import Project
+from test_net import echo_reply
 
 BIG = random.Random(8).randbytes(1 << 20)
 
@@ -238,6 +239,55 @@ def test_somebody_hangs_up_before_his_turn(image):
             answered(first)
             last.send(ACK, question)
             answered(last)
+
+
+def test_many_visitors_at_once(image):
+    """More than serve can take care of have to wait, and nobody is sent
+    away. It takes them some time to confirm a connection."""
+    r = random.Random(10)
+    with Peer() as p, VM(image, args=p.args, fds=p.fds) as v:
+        def call():
+            t = p.connect(80)
+            t.send(SYN)
+            return t
+
+        def forged(n):
+            for _ in range(n):
+                p.send(p.tcp(r.randrange(1024, 65536), 80, r.randrange(2**32),
+                             0, SYN, src=f"1.2.3.{r.randrange(1, 255)}"))
+
+        def ask(t):
+            t.send(ACK, b"GET /hello.txt HTTP/1.0\r\n\r\n")
+
+        def answered(t):
+            said = b""
+            while b"filesystem!\n" not in said:
+                s = t.expect()
+                assert not s.flags & RST, (said, s)
+                said += s.data
+            t.send(ACK | FIN)
+
+        v.mark = len(v.out)
+        v.send("serve\r")
+        v.expect("the files are at", 30)
+        p.ping_guest(77, 1)             # so it knows our address
+        echo_reply(p, 1, 0)
+        for _ in range(3):
+            callers = [call() for _ in range(16)]
+            for t in callers:
+                t.ack = t.expect(SYN | ACK).seq + 1
+            for t in callers:
+                ask(t)
+            for t in callers:
+                answered(t)
+        # Somebody floods it with calls from addresses that don't exist.
+        for _ in range(5):
+            forged(30)
+            t = call()
+            t.ack = t.expect(SYN | ACK).seq + 1
+            forged(15)
+            ask(t)
+            answered(t)
 
 
 def test_make_run_web(image):

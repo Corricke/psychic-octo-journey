@@ -1,5 +1,4 @@
 #include "net.h"
-#include "io.h"
 #include "nic.h"
 #include "random.h"
 #include "string.h"
@@ -107,9 +106,7 @@ int dhcp_up(uint32_t ticks)
         id = random_u32();
     }
     while (state != OFF && !net.ip) {
-        uint32_t flags = irq_save();
         int rc = task_sleep_until(&state, start, ticks);
-        irq_restore(flags);
         if (rc)
             return rc < 0 ? NET_FAILED : NET_NOT_YET;
     }

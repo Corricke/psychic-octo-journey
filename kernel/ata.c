@@ -3,7 +3,6 @@
 #include "timer.h"
 
 #define ATA_DATA    0x1F0
-#define ATA_ERROR   0x1F1
 #define ATA_COUNT   0x1F2
 #define ATA_LBA0    0x1F3
 #define ATA_LBA1    0x1F4
@@ -58,16 +57,19 @@ static int ata_reset(void)
 static int ata_wait(uint8_t want)
 {
     uint32_t start = timer_ticks();
-    while (timer_ticks() - start < TIMEOUT) {
+    int rc = 1;                         /* not yet */
+    timer_disk_waits(1);
+    while (rc > 0 && timer_ticks() - start < TIMEOUT) {
         uint8_t st = inb(ATA_STATUS);
         if (st & ST_BSY)
             continue;
         if (st & (ST_ERR | ST_DF))      /* some want to go on nevertheless */
-            return st & ST_DRQ ? ata_reset() : -1;
-        if ((st & want) == want)
-            return 0;
+            rc = st & ST_DRQ ? ata_reset() : -1;
+        else if ((st & want) == want)
+            rc = 0;
     }
-    return ata_reset();
+    timer_disk_waits(0);
+    return rc > 0 ? ata_reset() : rc;
 }
 
 /* Wait for the previous command to be over, whatever became of it. If it

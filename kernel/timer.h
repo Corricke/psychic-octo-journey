@@ -8,8 +8,8 @@
 void timer_init(void);
 void timer_tick(void);
 uint32_t timer_ticks(void);
-uint32_t timer_us(void);        /* microseconds; starts again after 71 min */
-uint32_t timer_us(void);        /* microseconds; starts again after 71 min */
+/* Microseconds. More with every call, but it starts again after 71 minutes. */
+uint32_t timer_us(void);
 
 /* The PC speaker hangs on the same chip. */
 #define TONE_MIN 20             /* Hz; the chip can't go below 19 */
@@ -26,5 +26,11 @@ void timer_take_back(void);
 /* When did the input come that is there now? What is found right after the
  * BIOS has had the machine can be as old as the beginning of that. */
 uint32_t timer_arrival(void);
+
+/* Ticks without those in which no program could run, because the BIOS had
+ * the machine or the kernel waited for a disk. It can go back by one, so
+ * look at the sign of a difference. */
+uint32_t timer_own(void);
+void timer_disk_waits(int on);
 
 #endif

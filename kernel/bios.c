@@ -42,7 +42,7 @@ int bios_int13(struct bios_regs *r)
     *r = REGS;
     irq_take_back(masks);
     timer_take_back();
-    serial_hold(0);
+    serial_irq();               /* and who sends may go on, if there is room */
 
     if (t->pgdir)
         fpu_restore(t->fpu);

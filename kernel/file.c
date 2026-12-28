@@ -1,11 +1,11 @@
 #include "file.h"
 #include "fat.h"
 #include "heap.h"
+#include "net.h"
 #include "console.h"
 #include "string.h"
 #include "task.h"
 #include "timer.h"
-#include "io.h"
 
 #define FILE_MAX   (1024u * 1024)       /* largest file a program can write */
 #define PIPE_SIZE  4096u
@@ -214,21 +214,12 @@ void file_discard(struct file *f, const char *why)
     f->no_save = why;
 }
 
-/* Sleep until the pipe changes. -1 if the task was killed meanwhile. */
-static int pipe_wait(struct pipe *p)
-{
-    uint32_t flags = irq_save();
-    int rc = task_sleep(p);
-    irq_restore(flags);
-    return rc;
-}
-
 static int pipe_read(struct pipe *p, uint8_t *dst, uint32_t n)
 {
     while (p->head == p->tail) {
         if (!p->writers || !n)
             return 0;
-        if (pipe_wait(p) < 0)
+        if (task_sleep(p) < 0)
             return -1;
     }
     uint32_t got = 0;
@@ -248,7 +239,7 @@ static int pipe_write(struct pipe *p, const uint8_t *src, uint32_t n)
             return -1;
         }
         if (p->head - p->tail == PIPE_SIZE) {
-            if (pipe_wait(p) < 0)
+            if (task_sleep(p) < 0)
                 return -1;
             continue;
         }
@@ -283,24 +274,26 @@ int file_read(struct file *f, void *dst, uint32_t n)
 static int has_input(struct file *f)
 {
     if (f->type == F_SOCKET)
-        return f->ops->ready(f->socket) & POLL_READ;
+        return (f->ops->ready(f->socket) & POLL_READ) != 0;
     return f->pipe->head != f->pipe->tail || !f->pipe->writers;
 }
 
 int file_wait(struct file *f, uint32_t ticks)
 {
-    uint32_t start = timer_ticks(), flags;
+    uint32_t start = timer_ticks();
     int r = 0;
     switch (f->type) {
     case F_CONSOLE:
         return console_ready(ticks);
     case F_PIPE_RD:
     case F_SOCKET:
-        flags = irq_save();
         while (!has_input(f) && !r)
             r = task_sleep_until(f->type == F_SOCKET ? f->socket : f->pipe,
                                  start, ticks);
-        irq_restore(flags);
+        if (r > 0 && f->type == F_SOCKET) {
+            r = net_catch_up();
+            return r < 0 ? -1 : has_input(f);
+        }
         return r < 0 ? -1 : !r;
     case F_READ:
         return 1;

@@ -17,8 +17,9 @@
  * put where it belongs at once, and pieces[] says which these are.
  */
 
-#define CONNS         32
+#define CONNS         48
 #define WAITING       8         /* connections nobody has accepted, per port */
+#define HALF_OPEN     24        /* that the caller must confirm, in all */
 #define IN_SIZE       32768u    /* both must be powers of two */
 #define OUT_SIZE      32768u
 #define MSS           1460u     /* what fits in an Ethernet frame */
@@ -57,6 +58,7 @@ static struct conn {
     int error;                  /* why it is DEAD */
     int open;                   /* a program has a descriptor for it */
     struct conn *listener;      /* where it came in, until it is accepted */
+    uint32_t call;              /* a number, in the order they called */
     uint32_t ip, port, our_port;
 
     uint8_t *out;               /* bytes from snd_una to snd_end */
@@ -163,13 +165,6 @@ static struct conn *conn_new(void)
     if (found)
         conn_free(found);
     return found;
-}
-
-static int buffers(struct conn *c)
-{
-    c->in = kmalloc(IN_SIZE);
-    c->out = kmalloc(OUT_SIZE);
-    return c->in && c->out ? 0 : -1;
 }
 
 static void start_timer(struct conn *c)
@@ -371,10 +366,11 @@ static void enter_time_wait(struct conn *c)
     c->leave_at = timer_ticks() + TIME_WAIT_FOR;
 }
 
-/* Both sides know their first numbers now. */
+/* Both sides know their first numbers now. A caller can send already, but
+ * there is nothing to tell him before a program has accepted him. */
 static int established(struct conn *c, const struct segment *s)
 {
-    if (!c->in && buffers(c) < 0)
+    if (!c->in && !(c->in = kmalloc(IN_SIZE)))
         return -1;
     c->state = ESTABLISHED;
     c->snd_una = s->ack;
@@ -422,25 +418,32 @@ static void open_conn(struct conn *c, enum state state)
  * for them until we know that they really are where they say. */
 static void listen_input(struct conn *l, const struct segment *s)
 {
+    static uint32_t calls;
     struct conn *oldest = 0;
-    int waiting = 0;
+    int waiting = 0, half_open = 0;
     for (struct conn *c = conns; c < conns + CONNS; c++) {
-        if (c->listener != l)
+        if (!c->listener)
             continue;
-        waiting++;
-        if (c->state == SYN_RCVD &&
-            (!oldest || before(c->progress, oldest->progress)))
+        if (c->state != SYN_RCVD) {
+            waiting += c->listener == l;
+            continue;
+        }
+        half_open++;            /* on any port, as they share the table */
+        if (!oldest || before(c->call, oldest->call))
             oldest = c;
     }
-    if (waiting >= WAITING) {
-        if (!oldest)
-            return;             /* they will ask again */
+    if (waiting >= WAITING)
+        return;                 /* they will ask again */
+    /* So many are probably a flood from made-up addresses. A real caller
+     * has confirmed his long before it would be the oldest, and must be let
+     * in, however many of the others there are. */
+    if (half_open >= HALF_OPEN)
         conn_free(oldest);
-    }
     struct conn *c = conn_new();
     if (!c)
         return;
     c->listener = l;
+    c->call = calls++;
     c->ip = s->src;
     c->port = s->from;
     c->our_port = s->to;
@@ -815,7 +818,7 @@ static int tcp_read(void *sock, uint8_t *dst, uint32_t n)
             return 0;
         if (c->state == DEAD)
             return c->error;
-        if (net_wait(c) < 0)
+        if (task_sleep(c) < 0)
             return NET_FAILED;
     }
     n = min(n, rcv_end(c) - c->rd);
@@ -835,7 +838,7 @@ static int tcp_write(void *sock, const uint8_t *src, uint32_t n)
             return c->error;
         uint32_t room = OUT_SIZE - (c->snd_end - c->snd_una);
         if (!room) {
-            if (net_wait(c) < 0)
+            if (task_sleep(c) < 0)
                 return NET_FAILED;
             continue;
         }
@@ -899,7 +902,9 @@ int tcp_connect(uint32_t ip, uint32_t port, struct file **f)
     struct conn *c = conn_new();
     if (!c)
         return NET_NO_ROOM;
-    if (buffers(c) < 0 || !(*f = file_socket(&tcp_ops, c))) {
+    c->in = kmalloc(IN_SIZE);
+    c->out = kmalloc(OUT_SIZE);
+    if (!c->in || !c->out || !(*f = file_socket(&tcp_ops, c))) {
         conn_free(c);
         return NET_NO_ROOM;
     }
@@ -912,7 +917,7 @@ int tcp_connect(uint32_t ip, uint32_t port, struct file **f)
     open_conn(c, SYN_SENT);
 
     while (rc == 0 && (c->state == SYN_SENT || c->state == SYN_RCVD))
-        rc = net_wait(c);
+        rc = task_sleep(c);
     if (rc == 0 && c->state != DEAD)
         return 0;
     if (rc == 0)
@@ -928,7 +933,7 @@ static struct conn *next_waiting(const struct conn *l)
     struct conn *first = 0;
     for (struct conn *c = conns; c < conns + CONNS; c++)
         if (c->listener == l && c->state >= ESTABLISHED &&
-            (!first || before(c->progress, first->progress)))
+            (!first || before(c->call, first->call)))
             first = c;
     return first;
 }
@@ -999,6 +1004,10 @@ int tcp_accept(struct file *listener, struct file **f, uint32_t *from)
     c = next_waiting(l);
     if (!c)
         return NET_NOT_YET;
+    if (!c->out && !(c->out = kmalloc(OUT_SIZE))) {
+        conn_reset(c);          /* the program can go on with the next one */
+        return NET_NOT_YET;
+    }
     *f = file_socket(&tcp_ops, c);
     if (!*f)
         return NET_NO_ROOM;
