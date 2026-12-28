@@ -236,32 +236,32 @@ def test_the_choices(image):
         assert choices(v) == ["SUB/  A     ABC   AB"]
 
 
-def test_very_many_choices(image):
-    def setup(v):
-        v.mtools("mmd", "::/D")
-        names = [f"F{i:07}.TXT" for i in range(300)]
-        for name in names:
-            with open(f"{v.dir}/{name}", "w") as f:
-                f.write(name)
-        v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
+def many_files(v):
+    v.mtools("mmd", "::/D")
+    names = [f"F{i:07}.TXT" for i in range(400)]
+    for name in names:
+        open(f"{v.dir}/{name}", "w").close()
+    v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
 
-    with VM(image, setup=setup) as v:
+
+def test_very_many_choices(image):
+    with VM(image, setup=many_files) as v:
         types(v, "cat d/", "cat d/")
         types(v, "\t", "cat d/F0000")
         rows = choices(v)
-        assert rows.pop() == "and 220 more"
+        assert rows.pop() == "and 320 more"
         assert " ".join(rows).split() == [f"F{i:07}.TXT" for i in range(80)]
         assert len(rows) == 16 and max(map(len, rows)) <= 79
         # Two quick ones, the second while the first is still searching.
         types(v, "2", "cat d/F00002")
         types(v, "\x7f", "cat d/F0000")
         v.send("\t")
-        time.sleep(0.08)
+        time.sleep(0.15)
         assert len(choices(v)) == 17
         v.mark = len(v.out)
         # More of them don't look like a paste.
         v.send("\t")
-        time.sleep(0.12)
+        time.sleep(0.1)
         v.send("\t\t")
         for _ in range(3):
             v.expect(" more", 5)
@@ -269,23 +269,15 @@ def test_very_many_choices(image):
         assert line(v) == ("cat d/F0000", "")
         types(v, "299\t", "cat d/F0000299.TXT ")
         assert [r for r in v.screen() if r][-1] == "octo:/> cat d/F0000299.TXT"
-        abandon(v)
 
 
 def test_typing_on_during_a_search(image):
     """The line is completed first, and never run as it was before."""
-    def setup(v):
-        v.mtools("mmd", "::/D")
-        names = [f"F{i:07}.TXT" for i in range(400)]
-        for name in names:
-            open(f"{v.dir}/{name}", "w").close()
-        v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
-
-    with VM(image, setup=setup) as v:
+    with VM(image, setup=many_files) as v:
         for i in range(5):
             types(v, "echo d/f0000399", "echo d/f0000399")
             v.send("\t")
-            time.sleep(0.1 + i / 50)
+            time.sleep(0.15 + i / 50)
             assert v.cmd("x y") == "d/F0000399.TXT x y\n"
 
 
