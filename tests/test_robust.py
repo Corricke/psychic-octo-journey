@@ -28,6 +28,12 @@ def test_faulting_programs_are_killed(image):
                          ("p", "general protection")):
             out = v.cmd("run test/crash.elf " + how)
             assert why in out and "killed" in out, (how, out)
+        # One with its own screen: the message is on the one that stays.
+        v.cmd("clear")
+        v.cmd("test/crash.elf g")
+        s = v.screen()
+        assert any("page fault in" in row for row in s), s
+        assert not any("GAME" in row for row in s), s
         assert v.cmd("echo alive") == "alive\n"
 
 

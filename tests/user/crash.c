@@ -14,6 +14,11 @@ int main(const char *args)
         __asm__ volatile ("inb %%dx, %%al" : : "d"(0x1F7) : "eax");
         break;
     case 'f': __asm__ volatile ("fldz"); break;         /* no FPU */
+    case 'g':                                           /* full-screen */
+        conmode(1);
+        puts("\x1b[?1049h\x1b[?25l\x1b[1;31;47mGAME");
+        *(volatile int *)0 = 1;
+        break;
     case 's':                                           /* stack overflow */
         for (volatile char *p = (char *)&args; ; p -= 512)
             *p = 1;
