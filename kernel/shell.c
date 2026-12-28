@@ -308,6 +308,125 @@ static void read_line(char *buf)
     }
 }
 
+/* ---- scripts ------------------------------------------------------------- */
+
+#define SCRIPTS_MAX 8           /* one can run another, but not forever */
+
+/* The scripts that are running, the innermost one last. The next line comes
+ * from that one, so "do" has nothing more to do than to add its file here,
+ * and nesting takes no room on the stack. */
+static struct script {
+    char name[PATH_ARG];
+    char *text;                 /* kmalloc'd */
+    uint32_t size, pos;
+    int line;                   /* the number of the last one taken */
+} scripts[SCRIPTS_MAX];
+static int nscripts;
+
+/* About the line that was run last. Both end a script. A command that only
+ * failed doesn't: it has said why, and mkdir, for example, may well fail. */
+static int wrong;               /* it makes no sense, or can't be started */
+static int interrupted;         /* by Ctrl-C */
+
+static void cmd_do(char *args)
+{
+    struct script *s = &scripts[nscripts];
+    wrong = 1;
+    if (nscripts == SCRIPTS_MAX) {
+        kprintf("%s: too many scripts in each other (at most %d)\n", args,
+                SCRIPTS_MAX);
+        return;
+    }
+    s->text = fat_read_file(args, &s->size);
+    if (!s->text)
+        return;
+    memcpy(s->name, args, strlen(args) + 1);
+    /* Some editors put a mark at the start of UTF-8 text. */
+    s->pos = s->size >= 3 && memcmp(s->text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+    s->line = 0;
+    nscripts++;
+    wrong = 0;
+}
+
+/* End all scripts, and say where. */
+static void stop_scripts(void)
+{
+    while (nscripts) {
+        struct script *s = &scripts[--nscripts];
+        kprintf("%s: stopped at line %d\n", s->name, s->line);
+        kfree(s->text);
+    }
+}
+
+/* Take the next line of the innermost script. Returns 0 if there is none to
+ * run now, because that script or all of them have come to their end. */
+static int script_line(char *buf)
+{
+    struct script *s = &scripts[nscripts - 1];
+    const char *bad = 0;
+    int n = 0;
+
+    if (s->pos == s->size) {
+        kfree(s->text);
+        nscripts--;
+        return 0;
+    }
+    s->line++;
+    if (console_interrupted()) {
+        console_puts("^C\n");
+        stop_scripts();
+        return 0;
+    }
+
+    while (s->pos < s->size) {
+        char c = s->text[s->pos++];
+        if (c == '\n')
+            break;
+        if (c == '\r' && (s->pos == s->size || s->text[s->pos] == '\n'))
+            continue;
+        if (c == '\t')
+            c = ' ';            /* as in what is pasted */
+        if ((uint8_t)c < ' ' || c == 0x7F)
+            bad = "this is not text";
+        else if (n == LINE_MAX - 1)
+            bad = "line too long";
+        else
+            buf[n++] = c;
+    }
+    buf[n] = '\0';
+
+    while (*buf == ' ')
+        buf++;
+    if (bad && *buf != '#') {
+        kprintf("%s: not run\n", bad);
+        stop_scripts();
+        return 0;
+    }
+    return 1;
+}
+
+/* Run /startup if there is one, before the first prompt. If it does harm,
+ * there has to be a way around it. Any key will do: on a PS/2 keyboard one
+ * can be held down while the machine starts, and it repeats. */
+static void run_startup(void)
+{
+    char path[] = "/startup";
+    int found = fat_is_file(path);
+    if (found < 0)
+        kprintf("read error: %s\n", path);
+    if (found <= 0)
+        return;
+    console_puts("Running /startup. Any key now skips it, Ctrl-C stops it.\n");
+    if (console_waiting(TIMER_HZ)) {
+        console_puts("Skipped.\n");
+        /* Until it is released: it repeats, first after half a second. */
+        while (console_waiting(TIMER_HZ * 7 / 10))
+            console_getc();
+        return;
+    }
+    cmd_do(path);
+}
+
 /* ---- helpers for commands ------------------------------------------------ */
 
 /* Where the running command's output goes: the console, a file or a pipe.
@@ -336,6 +455,7 @@ static int stopped(void)
     task_yield();               /* a killed reader has to run to exit */
     if (console_interrupted()) {
         console_puts("^C\n");
+        interrupted = 1;
         return 1;
     }
     return out_failed;
@@ -373,6 +493,13 @@ static void plain_spaces(char *s)
     for (; *s; s++)
         if (*s == QUOTED_SPACE)
             *s = ' ';
+}
+
+/* The arguments make no sense. */
+static void usage(const char *s)
+{
+    kprintf("usage: %s\n", s);
+    wrong = 1;
 }
 
 static int parse_hex(const char *s, uint32_t *out)
@@ -515,7 +642,7 @@ static void cmd_write(char *args)
 {
     char *text = split_quoted(args);
     if (!*args || !*text) {
-        console_puts("usage: write <file> <text>\n");
+        usage("write <file> <text>");
         return;
     }
     plain_spaces(args);
@@ -535,8 +662,7 @@ static void cmd_mv(char *args)
 {
     char *to = split_args(args);
     if (!*to || strchr(to, ' ')) {
-        console_puts("usage: mv <from> <to>   (a name with spaces needs "
-                     "quotes)\n");
+        usage("mv <from> <to>   (a name with spaces needs quotes)");
         return;
     }
     plain_spaces(args);
@@ -547,8 +673,7 @@ static void cmd_mv(char *args)
 static void cmd_mkdir(char *args)
 {
     if (strchr(args, ' ')) {    /* or "mkdir a b" would make one "a b" */
-        console_puts("usage: mkdir <dir>   (a name with spaces needs "
-                     "quotes)\n");
+        usage("mkdir <dir>   (a name with spaces needs quotes)");
         return;
     }
     plain_spaces(args);
@@ -621,7 +746,6 @@ static void wait_job(int job)
 {
     struct task *tasks = task_table();
     struct task *last = 0;
-    int interrupted = 0;
 
     console_set_fg(job);
     for (int i = 0; i < MAX_TASKS; i++)
@@ -640,8 +764,12 @@ static void wait_job(int job)
     }
     if (interrupted)
         console_puts("^C\n");
-    else if (last && last->exit_code && !last->killed)
+    else if (last && last->exit_code && !last->killed) {
+        if (nscripts)
+            kprintf("%s line %d: ", scripts[nscripts - 1].name,
+                    scripts[nscripts - 1].line);
         kprintf("exit code %d\n", last->exit_code);
+    }
     reap_job(job);
 }
 
@@ -748,7 +876,7 @@ static void cmd_peek(char *args)
 
     if (parse_hex(args, &addr) < 0 ||
         (*len_arg && parse_dec(len_arg, &len) < 0)) {
-        console_puts("usage: peek <hex-addr> [len]\n");
+        usage("peek <hex-addr> [len]");
         return;
     }
     if (len > 4096)
@@ -785,7 +913,7 @@ static void cmd_color(char *args)
 
     if (parse_dec(args, &fg) < 0 || parse_dec(bg_arg, &bg) < 0 ||
         fg > 15 || bg > 15) {
-        console_puts("usage: color <fg 0-15> <bg 0-15>\n");
+        usage("color <fg 0-15> <bg 0-15>");
         return;
     }
     vga_set_color((uint8_t)fg, (uint8_t)bg);
@@ -852,6 +980,8 @@ static const struct command {
       "rename or move a file or directory" },
     { "mkdir",    cmd_mkdir,    1, "<dir>",          "create a directory" },
     { "cd",       cmd_cd,       0, "[dir]",          "change directory" },
+    { "do",       cmd_do,       1, "<file>",
+      "run the lines of a file as commands" },
     { "ps",       cmd_ps,       0, "",               "list processes" },
     { "kill",     cmd_kill,     1, "<pid>",          "stop a process" },
     { "fg",       cmd_fg,       0, "[pid]",
@@ -902,10 +1032,12 @@ static void run_builtin(const struct command *c, char *args)
     if (c->fn != cmd_mv && c->fn != cmd_mkdir && c->fn != cmd_ls &&
         c->fn != cmd_write)     /* they need to know */
         plain_spaces(args);
-    if (c->min_args && !*args)
+    if (c->min_args && !*args) {
         kprintf("usage: %s %s\n", c->name, c->usage);
-    else
+        wrong = 1;
+    } else {
         c->fn(args);
+    }
 }
 
 /* ---- command lines ------------------------------------------------------- */
@@ -1113,6 +1245,13 @@ static void run_pipeline(struct pipeline *p)
             console_puts("fg can't be part of a pipeline\n");
             return;
         }
+        /* Its lines run later, one by one, and are the shell's own. */
+        if (p->stage[i].builtin && p->stage[i].builtin->fn == cmd_do &&
+            (p->count > 1 || p->out[0] || p->background)) {
+            console_puts("do can't be used with | > or &, but the lines of "
+                         "the script can\n");
+            return;
+        }
     }
 
     struct file *in = p->in[0] ? file_open(p->in, O_RDONLY)
@@ -1157,6 +1296,7 @@ static void run_pipeline(struct pipeline *p)
     if (in)
         file_close(in);
 
+    wrong = pid < 0;
     if (pid < 0) {              /* undo what was started */
         if (builtin_out)
             file_close(builtin_out);
@@ -1533,24 +1673,38 @@ static void reap_zombies(void)
     }
 }
 
-void shell_run(void)
+static void run_line(char *line)
 {
     static struct pipeline pipeline;
+
+    while (*line == ' ')
+        line++;
+    wrong = interrupted = 0;
+    if (!*line || *line == '#')
+        return;
+    if (strncmp(line, "write ", 6) == 0) {
+        cmd_write(split_args(line));
+        return;
+    }
+    wrong = 1;                  /* unless run_pipeline can start it */
+    if (parse(line, &pipeline) == 0)
+        run_pipeline(&pipeline);
+}
+
+void shell_run(void)
+{
     char line[LINE_MAX];
 
     out = file_console();
+    run_startup();
     for (;;) {
         reap_zombies();
-        read_line(line);
-
-        char *cmd = line;
-        while (*cmd == ' ')
-            cmd++;
-        if (!*cmd)
+        if (!nscripts)
+            read_line(line);
+        else if (!script_line(line))
             continue;
-        if (strncmp(cmd, "write ", 6) == 0)
-            cmd_write(split_args(cmd));
-        else if (parse(cmd, &pipeline) == 0)
-            run_pipeline(&pipeline);
+        run_line(line);
+        if (wrong || interrupted)
+            stop_scripts();
     }
 }

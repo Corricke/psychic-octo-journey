@@ -21,6 +21,7 @@ static int gap;                 /* a key with GAP has been taken */
 static uint32_t last_input;     /* when the last key came */
 
 static volatile int fg_job;
+static struct task *sounding;   /* who has the speaker on, or 0 */
 
 static int muted;
 static uint32_t printed;        /* characters, a running total */
@@ -82,10 +83,12 @@ int console_room(void)
 
 void console_input(char c)
 {
-    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !fg_raw()))) {
+    /* If the job has just ended by itself, this is for the shell, which may
+     * be running a script. */
+    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !fg_raw())) &&
+        task_kill_job(fg_job)) {
         in_tail = in_head;      /* typed ahead for the dying job */
         lost = 0;
-        task_kill_job(fg_job);
         return;
     }
 
@@ -214,6 +217,9 @@ void console_set_fg(int job)
     uint32_t flags = irq_save();
     if (job != fg_job) {
         fg_job = job;
+        if (sounding)           /* its job isn't in front any more */
+            timer_tone(0);
+        sounding = 0;
         line_reset();
         task_wakeup(&fg_job);
         serial_irq();           /* see console_room: this may change it */
@@ -225,22 +231,42 @@ void console_set_fg(int job)
     irq_restore(flags);
 }
 
-/* Sleep until this task may have a key to take. -1 if killed. */
-static int wait_key(void)
+/* Add what has been typed to the line, until that is complete. */
+static void fill_line(void)
 {
+    /* Not if this task has just been killed: what follows the Ctrl-C is for
+     * the shell. */
+    while (!line_done && in_head != in_tail && !task_current()->killed) {
+        line_key(take_key());
+        if (line_done)
+            task_wakeup(inbuf);
+    }
+}
+
+/* Sleep until this task may have a key to take, or a line if it isn't in raw
+ * mode. Returns 1, 0 if that takes more than so many ticks, -1 if killed. */
+static int wait_input(int whole_line, uint32_t ticks)
+{
+    struct task *t = task_current();
+    uint32_t start = timer_ticks();
     for (;;) {
-        int mine = task_current()->job == fg_job;
-        if (mine && in_head != in_tail && !task_current()->killed)
-            return 0;
-        if (task_sleep(mine ? (const volatile void *)inbuf : &fg_job) < 0)
-            return -1;
+        int mine = t->job == fg_job;
+        if (mine && whole_line)
+            fill_line();
+        if (mine && !t->killed && (whole_line ? line_done
+                                              : in_head != in_tail))
+            return 1;
+        int r = task_sleep_until(mine ? (const volatile void *)inbuf : &fg_job,
+                                 start, ticks);
+        if (r)
+            return r < 0 ? -1 : 0;
     }
 }
 
 int console_getc(void)
 {
     uint32_t flags = irq_save();
-    int c = wait_key() < 0 ? -1 : take_key();
+    int c = wait_input(0, FOREVER) < 0 ? -1 : take_key();
     irq_restore(flags);
     return c;
 }
@@ -273,29 +299,12 @@ int console_read(char *dst, uint32_t n)
         return 0;
 
     uint32_t flags = irq_save();
-    if (t->raw) {
-        if (wait_key() < 0)
-            got = -1;
-        else
-            while ((uint32_t)got < n && in_head != in_tail && !t->killed)
-                dst[got++] = (char)take_key();
+    if (wait_input(!t->raw, FOREVER) < 0) {
+        got = -1;
+    } else if (t->raw) {
+        while ((uint32_t)got < n && in_head != in_tail && !t->killed)
+            dst[got++] = (char)take_key();
     } else {
-        /* Whenever this task sleeps, another program of the job may finish
-         * the line, or read it, or both. */
-        while (!(line_done && t->job == fg_job)) {
-            /* Not if it has just been killed: what follows the Ctrl-C is
-             * for the shell. */
-            if (t->job == fg_job && in_head != in_tail && !t->killed) {
-                line_key(take_key());
-                if (line_done)
-                    task_wakeup(inbuf);
-            } else if (task_sleep(t->job == fg_job
-                                  ? (const volatile void *)inbuf
-                                  : &fg_job) < 0) {
-                irq_restore(flags);
-                return -1;
-            }
-        }
         while ((uint32_t)got < n && line_pos < line_len)
             dst[got++] = line[line_pos++];
         if (line_pos == line_len)
@@ -303,6 +312,14 @@ int console_read(char *dst, uint32_t n)
     }
     irq_restore(flags);
     return got;
+}
+
+int console_ready(uint32_t ticks)
+{
+    uint32_t flags = irq_save();
+    int r = wait_input(!task_current()->raw, ticks);
+    irq_restore(flags);
+    return r;
 }
 
 int console_set_raw(int on)
@@ -314,11 +331,26 @@ int console_set_raw(int on)
     return 0;
 }
 
+int console_tone(uint32_t hz)
+{
+    struct task *t = task_current();
+    if (t->job != fg_job || (hz && (hz < TONE_MIN || hz > TONE_MAX)))
+        return -1;
+    timer_tone(hz);
+    sounding = hz ? t : 0;
+    return 0;
+}
+
 void console_release(struct task *t)
 {
-    if (t->raw)
+    if (t == sounding)
+        console_tone(0);
+    if (t->raw) {
         /* Plain text, a visible cursor, no marks around a paste. */
         console_puts("\x1b[0m\x1b[?25h\x1b[?2004l");
+        if (vga_other())
+            console_puts("\x1b[?1049l");
+    }
     t->raw = 0;
 }
 

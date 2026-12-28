@@ -23,7 +23,7 @@ octo:/> ticker &
 octo:/> [tick]ps
 pid  state    name
 1    ready    shell *
-4    ready    ticker
+4    blocked  ticker
 free frames: 16375 (65500 KiB)
 octo:/> kill 4
 [4] ticker killed
@@ -63,7 +63,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   from the PS/2 keyboard and serial RX feeds one shared ring buffer, with
   special keys as the escape sequences a terminal sends, so the machine is
   equally usable from a monitor+keyboard or a serial terminal. Programs
-  read whole lines, or single keys in raw mode. Up to 4 KiB of input can
+  read whole lines, or single keys in raw mode, and can draw on a second
+  screen, so that the first one comes back afterwards. Up to 4 KiB of input can
   wait to be read, and serial input beyond that waits in the UART. Only
   when a program hasn't read for a second is more dropped, to look for a
   Ctrl-C in it. The shell doesn't run a line that lost a part this way, nor
@@ -88,6 +89,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   with characters outside ASCII is kept, but the file is listed by its
   short one, where `:d8` stands for a byte that can't be typed.
 - **Clock**: files get the date and time of the mainboard's clock.
+- **Sound**: a program in the foreground can sound the PC speaker, one tone
+  at a time. It falls silent when the program ends.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets
   its own page directory with a 4 MiB user window at `0x40000000`: image
@@ -115,8 +118,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   that in the meantime. Until it ends, that directory can't be moved or
   removed, and neither can one with a file that is still being written.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
-  open/close/read/write, getargs for the command-line tail, sbrk, and
-  conmode for raw console input. User wrappers live in `user/syscall.h`.
+  open/close/read/write, getargs for the command-line tail, sbrk,
+  conmode for raw console input, sleep, waitkey (is there input within so
+  many ticks?), and tone. User wrappers live in `user/syscall.h`.
   Pointers from user programs are checked against the process's page
   tables before use; a bad one makes the call return -1.
 - **Shell**: line editor with history and Tab completion, a parser for
@@ -135,6 +139,7 @@ line or a path can have up to 255 characters.
 | `a > file`, `a >> file` | write the output of the last command to a file, or add it to the end |
 | `'a \| b'`, `"a > b"` | quotes at the start of a word keep it as it is, for example a file name with spaces |
 | `a &` | run a program in the background (a built-in at the front of a pipeline still finishes first) |
+| `# text` | a comment, if the line begins with it |
 
 | key | |
 |---|---|
@@ -163,6 +168,7 @@ more input right behind it; one at the very end is still taken for the key.)
 | `mkdir <dir>` | create a directory |
 | `cd <dir>` | change directory |
 | `run <file> [args]` | run a program even if a built-in has the same name |
+| `do <file>` | run the lines of a text file as commands |
 | `ps` | list processes and free frames |
 | `kill <pid>` | stop a process |
 | `fg [pid]` | bring a background program to the front, where it can read the console |
@@ -176,6 +182,28 @@ more input right behind it; one at the very end is still taken for the key.)
 | `color <fg> <bg>` | set VGA text color |
 | `reboot` | reset via the 8042 controller |
 | `shutdown` | ACPI-style power off on QEMU/Bochs/VirtualBox |
+
+### Scripts
+
+`do <file>` runs the lines of a text file as if they had been typed, but
+without showing them. Empty lines and comments do nothing. Programs that
+read the console read the keyboard and not the script, and a `cd` still
+counts when the script is over. A script can run others, up to 8 inside each
+other. There are no variables, conditions or loops, and `do` itself can't be
+used with `|`, `>` or `&`; the lines of the script can.
+
+A line with a mistake ends the script, and those that it was run from, with
+the number of the line: an unknown command, a syntax error, missing
+arguments of a built-in, a program or an input file that isn't there, more
+than 255 characters. So does Ctrl-C, or Ctrl-\\ while a program uses Ctrl-C
+for itself. A command that was run and failed does not: `mkdir logs`, for
+example, may find that there is one.
+
+If there is a file `/startup`, the shell runs it before the first prompt.
+It says so and waits for a second. **Any key then skips it**, such as Enter
+(but not one like Shift or F1, which types nothing), and Ctrl-C stops it
+later. A key of the PS/2 keyboard can also be held down while the machine
+starts.
 
 ## Building
 
@@ -259,6 +287,9 @@ filesystem image:
 | `more.elf` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |
 | `edit.elf` | `edit <file>`: full-screen text editor |
 | `calc.elf` | `calc [expression]`: calculator, such as `calc 2*(3+4.5)^2` |
+| `sleep.elf` | `sleep <seconds>`: wait, for example 0.5 seconds |
+| `snake.elf` | `snake [-l level] [-s number] [-t] [-q]`: eat, and don't run into anything |
+| `blocks.elf` | `blocks [-l level] [-s number] [-t] [-q]`: fill rows with falling pieces |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
 
@@ -282,6 +313,20 @@ run. A new edit takes the place of what was undone. The editor remembers up
 to 2000 actions and 1 MiB of erased text; beyond that it forgets the oldest,
 and all of them if the text needs the memory.
 
+The games are played with the arrow keys or W, A, S and D, on the screen or
+in a terminal of at least 80x24 characters. P pauses, M switches the sound on
+and off, Q pressed twice or Ctrl-C quits, and Ctrl-L draws the screen again
+if a program in the background has written on it. `-l 5` begins at level 5 of
+10, `-q` without sound, and `-s 7` gives the same game every time. With `-t`
+nothing moves without a key, for slow connections and for thinking. The five
+best scores are in `/snake.hi` and `/blocks.hi`; those of games with `-t`
+don't count. Remove the file to begin again.
+
+The sound comes from the PC speaker. QEMU plays it only if it is told where:
+`make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine
+pcspk-audiodev=a"`, with `pa`, `pipewire`, `alsa` or whatever `-audiodev
+help` lists.
+
 ## Layout
 
 ```
@@ -304,7 +349,7 @@ kernel/vga.c       VGA text mode driver with ANSI escapes
 kernel/serial.c    COM1 UART driver
 kernel/console.c   VGA+serial mux, input ring buffer, kprintf
 kernel/keyboard.c  PS/2 keyboard (scancode set 1)
-kernel/timer.c     PIT at 100 Hz
+kernel/timer.c     PIT at 100 Hz, and the PC speaker on it
 kernel/rtc.c       date and time from the CMOS clock
 kernel/ata.c       ATA PIO driver (primary master, LBA28 read/write)
 kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/move/mkdir
@@ -318,6 +363,7 @@ user/lib.c         malloc, printf, strings, line reading
 user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/edit.c        the text editor
+user/game.c        what the games share: screen, keys, sound, high scores
 user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, screen, disk
 tests/run.py       test runner

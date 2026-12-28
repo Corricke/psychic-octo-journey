@@ -4,6 +4,7 @@
 #include "console.h"
 #include "string.h"
 #include "task.h"
+#include "timer.h"
 #include "io.h"
 
 #define FILE_MAX   (1024u * 1024)       /* largest file a program can write */
@@ -244,6 +245,30 @@ int file_read(struct file *f, void *dst, uint32_t n)
         memcpy(dst, f->buf + f->pos, n);
         f->pos += n;
         return (int)n;
+    default:
+        return -1;
+    }
+}
+
+static int pipe_ready(struct pipe *p, uint32_t ticks)
+{
+    uint32_t start = timer_ticks(), flags = irq_save();
+    int r = 0;
+    while (p->head == p->tail && p->writers && !r)
+        r = task_sleep_until(p, start, ticks);
+    irq_restore(flags);
+    return r < 0 ? -1 : !r;
+}
+
+int file_wait(struct file *f, uint32_t ticks)
+{
+    switch (f->type) {
+    case F_CONSOLE:
+        return console_ready(ticks);
+    case F_PIPE_RD:
+        return pipe_ready(f->pipe, ticks);
+    case F_READ:
+        return 1;
     default:
         return -1;
     }

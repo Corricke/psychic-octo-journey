@@ -81,6 +81,8 @@ static void dispatch(struct regs *r)
     if (r->int_no < 32) {
         if ((r->cs & 3) == 3) {
             __asm__ volatile ("sti");   /* to miss no input meanwhile */
+            /* First: its own screen would take the message along. */
+            console_release(task_current());
             kprintf("\n%s in '%s' (pid %d) at %p -- killed\n",
                     exception_names[r->int_no], task_current()->name,
                     task_current()->pid, r->eip);
@@ -90,6 +92,7 @@ static void dispatch(struct regs *r)
         uint32_t cr2;
         __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
         console_mute(0);
+        timer_tone(0);
         kprintf("\nPANIC: exception %u (%s), err=%x, eip=%p\n",
                 r->int_no, exception_names[r->int_no], r->err_code, r->eip);
         kprintf("eax=%p ebx=%p ecx=%p edx=%p\nesi=%p edi=%p ebp=%p esp=%p\n"
@@ -108,6 +111,7 @@ static void dispatch(struct regs *r)
     switch (r->int_no) {
     case 32:
         timer_tick();
+        task_tick();
         vga_tick();
         serial_irq();           /* for input that had to wait there */
         task_resched = 1;

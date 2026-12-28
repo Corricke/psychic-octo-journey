@@ -38,6 +38,10 @@ void file_discard(struct file *f, const char *why);
 int file_read(struct file *f, void *dst, uint32_t n);
 int file_write(struct file *f, const void *src, uint32_t n);
 
+/* Would file_read return at once, or does it come to that within so many
+ * ticks? 1 if so, which includes the end of the data; 0 or -1 if not. */
+int file_wait(struct file *f, uint32_t ticks);
+
 int file_is_console(const struct file *f);
 
 #endif
