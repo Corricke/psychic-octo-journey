@@ -343,9 +343,12 @@ void console_release(struct task *t)
 {
     if (t == sounding)
         console_tone(0);
-    if (t->raw)
+    if (t->raw) {
         /* Plain text, a visible cursor, no marks around a paste. */
         console_puts("\x1b[0m\x1b[?25h\x1b[?2004l");
+        if (vga_other())
+            console_puts("\x1b[?1049l");
+    }
     t->raw = 0;
 }
 

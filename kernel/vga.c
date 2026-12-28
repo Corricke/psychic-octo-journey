@@ -11,6 +11,12 @@ static int wrapped;             /* the text began in a row further up */
 static uint8_t base_attr = 0x07;        /* light grey on black */
 static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
 
+/* A full-screen program can have a second screen, from ESC [ ?1049h to l.
+ * What is on the first one is kept here meanwhile. */
+static uint16_t aside[VGA_COLS * VGA_ROWS];
+static int aside_row, aside_col, aside_wrapped;
+static int other;               /* the second one is shown */
+
 /* Escape sequence being received: ESC [ param ; param final */
 #define MAX_PARAMS 8
 static enum { TEXT, GOT_ESC, IN_CSI } state;
@@ -107,6 +113,31 @@ static void set_graphics(void)
     }
 }
 
+static void switch_screen(int second)
+{
+    if (second == other)
+        return;
+    other = second;
+    if (other) {
+        memcpy(aside, cells, sizeof(cells));
+        aside_row = cur_row;
+        aside_col = cur_col;
+        aside_wrapped = wrapped;
+        erase(0, VGA_COLS * VGA_ROWS);
+    } else {
+        for (int i = 0; i < VGA_COLS * VGA_ROWS; i++)
+            set_cell(i, aside[i]);
+        cur_row = aside_row;
+        cur_col = aside_col;
+        wrapped = aside_wrapped;
+    }
+}
+
+int vga_other(void)
+{
+    return other;
+}
+
 /* The subset of ANSI control sequences that OctoOS programs use. */
 static void control(char final)
 {
@@ -144,6 +175,8 @@ static void control(char final)
                                   (final == 'l' ? 0x20 : 0)));
             irq_restore(flags);
         }
+        if (private && param[0] == 1049)
+            switch_screen(final == 'h');
         break;
     }
 }
