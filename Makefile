@@ -21,6 +21,11 @@ CFLAGS  := -m32 -ffreestanding -fno-pie -fno-stack-protector -fno-builtin \
            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
            --param min-pagesize=0 -fno-asynchronous-unwind-tables \
            -Wall -Wextra -O2 -g -MMD
+# User programs may use floating point, but only the x87 instructions that
+# every machine has. A double has more digits while it is in a register;
+# excess-precision makes storing it in a variable cut it to its size.
+USER_CFLAGS := $(filter-out -mno-80387,$(CFLAGS)) -ffunction-sections \
+               -fexcess-precision=standard
 LDFLAGS := -m elf_i386 -T kernel/linker.ld --oformat binary -nostdlib
 
 BUILD   := build
@@ -91,7 +96,7 @@ $(BUILD)/fat.img: README.md $(USER_BINS) Makefile | $(BUILD)
 # User programs: static ELF executables linked at USER_BASE.
 $(BUILD)/user/%.o: user/%.c | $(BUILD)
 	@mkdir -p $(BUILD)/user
-	$(CC) $(CFLAGS) -ffunction-sections -c $< -o $@
+	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
 	    --no-warn-rwx-segments $(filter %.o,$^) -o $@
@@ -101,7 +106,7 @@ $(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
 
 $(BUILD)/test/%.o: tests/user/%.c | $(BUILD)
 	@mkdir -p $(BUILD)/test
-	$(CC) $(CFLAGS) -ffunction-sections -Iuser -c $< -o $@
+	$(CC) $(USER_CFLAGS) -Iuser -c $< -o $@
 
 $(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)

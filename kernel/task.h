@@ -2,6 +2,7 @@
 #define TASK_H
 
 #include <stdint.h>
+#include "fpu.h"
 
 /*
  * Scheduling rule: the kernel is not preemptible. A timeslice that ends
@@ -51,6 +52,8 @@ struct task {
     struct file *fds[TASK_FDS]; /* 0 stdin, 1 stdout, 2 console */
     char name[16];
     char args[TASK_ARGS];
+    /* Floating-point registers, while another task runs. */
+    uint8_t fpu[FPU_STATE] __attribute__((aligned(16)));
 };
 
 void task_init(void);

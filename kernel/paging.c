@@ -37,9 +37,6 @@ void paging_init(void)
     uint32_t cr0;
     __asm__ volatile ("mov %%cr0, %0" : "=r"(cr0));
     cr0 |= 0x80000000;          /* PG */
-    /* EM: programs that use the FPU are killed. Its registers aren't
-     * switched between tasks, so they would get each other's numbers. */
-    cr0 |= 0x00000004;
     __asm__ volatile ("mov %0, %%cr0" : : "r"(cr0) : "memory");
 }
 

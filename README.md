@@ -85,11 +85,16 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   the filesystem, preemptively scheduled round-robin from the timer
   interrupt. Each task has its own kernel stack; the TSS switches stacks
   on ring transitions. A process that faults is killed and reaped — the
-  kernel keeps running. There is no floating point: using the FPU counts
-  as a fault. The kernel itself is not preemptible: a timeslice that ends
-  during a syscall takes effect on the way back to ring 3, so the
+  kernel keeps running. The kernel itself is not preemptible: a timeslice
+  that ends during a syscall takes effect on the way back to ring 3, so the
   filesystem, disk and allocator code needs no locks. Waiting tasks sleep
   until an interrupt or another task wakes them.
+- **Floating point**: each process has its own x87, MMX and SSE registers,
+  which start out clean and are exchanged at every task switch, with
+  `fxsave` or on older CPUs `fnsave`. The kernel doesn't use them itself.
+  An error that a program has unmasked, such as a division by zero, kills
+  that program. Without an FPU, a program is killed when it calculates with
+  floating point; all others run normally.
 - **Files and pipes**: each process has a table of up to 16 descriptors: 0
   input, 1 output, 2 the console. Behind one is the console, a file or a
   pipe. Files are read into memory when opened, and written to disk when
@@ -244,6 +249,7 @@ kernel/syscall.c   int 0x80 syscall handlers
 kernel/file.c      open files: console, FAT16 files, pipes
 kernel/frame.c     physical 4 KiB frame allocator
 kernel/paging.c    kernel identity map + per-process address spaces
+kernel/fpu.c       floating-point registers: detect, save, restore
 kernel/heap.c      kmalloc/kfree over usable E820 memory
 kernel/vga.c       VGA text mode driver with ANSI escapes
 kernel/serial.c    COM1 UART driver

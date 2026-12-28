@@ -128,6 +128,7 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
     }
     t->name[n] = '\0';
     memcpy(t->args, args, strlen(args) + 1);
+    fpu_new(t->fpu);
     t->state = TASK_READY;
     return t->pid;
 }
@@ -172,6 +173,11 @@ void schedule(void)
         tss_set_esp0((uint32_t)to->kstack + KSTACK_SIZE);
     if (to->cr3 != prev->cr3)
         __asm__ volatile ("mov %0, %%cr3" : : "r"(to->cr3) : "memory");
+    /* Not for the shell: the kernel doesn't use these registers. */
+    if (prev->pgdir)
+        fpu_save(prev->fpu);
+    if (to->pgdir)
+        fpu_restore(to->fpu);
     ctx_switch(&prev->esp, to->esp);
 }
 
