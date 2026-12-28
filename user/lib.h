@@ -7,6 +7,8 @@
 
 /* A little of what a C library provides, linked into every program. */
 
+#define SECOND 100              /* in ticks, see ticks() and sleep() */
+
 /* Memory. Exhausted memory gives a null pointer, and leaves the old block
  * alone in the case of realloc. Don't call sbrk in a program that uses
  * these (or read_line): they need all of it in one piece. */
@@ -21,6 +23,7 @@ int memcmp(const void *a, const void *b, size_t n);
 size_t strlen(const char *s);
 int strcmp(const char *a, const char *b);
 char *strchr(const char *s, int c);
+char lower(char c);             /* A to Z only; for others see utf8_small */
 
 /* %s %c %d %u %x %f %g and %%. A width, as in %8d, puts spaces in front, but
  * not for %c, and counts characters; %.3f and %.3g set the precision.
@@ -29,6 +32,10 @@ char *strchr(const char *s, int c);
 void printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void fdprintf(int fd, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
+
+/* The digits of v and a NUL, written so that they stop at end. Returns where
+ * they begin. */
+char *uint_text(char *end, unsigned v, unsigned base);
 
 /* What %f or %g (kind 'f' or 'g') prints: v rounded to that many decimals
  * or significant digits, at most 80. For math functions, see math.h. */
@@ -45,6 +52,10 @@ double strtod(const char *s, const char **end);
  * word with spaces together. An empty word means there was none; the
  * result is null if the word doesn't fit. */
 const char *next_word(const char *args, char *word, size_t max);
+
+/* A whole number, or -1 if the word is anything else. One that is too big
+ * loses digits at its end, but is still a hundred million or more. */
+int parse_count(const char *word);
 
 /* Buffered reading from a descriptor. */
 struct reader {

@@ -1,29 +1,13 @@
 #include "lib.h"
 
-/* head [-n N] [FILE]: print the first N lines. */
+/* head [-n N] [file]: print the first N lines. */
 
 static char buf[4096];
 
 static int usage(void)
 {
-    fdprintf(2, "usage: head [-n N] [FILE]   (N lines, normally 10)\n");
+    fdprintf(2, "usage: head [-n N] [file]   (N lines, normally 10)\n");
     return 1;
-}
-
-/* A number of lines, or -1. Digits that would overflow are ignored: what
- * is left is still more lines than fit on the disk. */
-static int parse_count(const char *s)
-{
-    int n = 0;
-    if (!*s)
-        return -1;
-    for (; *s; s++) {
-        if (*s < '0' || *s > '9')
-            return -1;
-        if (n < 100000000)
-            n = n * 10 + (*s - '0');
-    }
-    return n;
 }
 
 int main(const char *args)

@@ -22,7 +22,9 @@ static inline void exit(int code)
 }
 
 static inline void putc(char c)     { _sys(2, c, 0, 0); }
-/* One key (or byte of redirected input), without echo; -1 at the end. */
+/* One byte of input, a key without echo; -1 at the end. A letter outside ASCII
+ * has 2 or 3 of them, and a key like an arrow is an escape sequence, such as
+ * ESC [ A. */
 static inline int getc(void)        { return _sys(3, 0, 0, 0); }
 static inline void puts(const char *s) { _sys(4, (int)s, 0, 0); }
 static inline unsigned ticks(void)  { return (unsigned)_sys(5, 0, 0, 0); }
@@ -42,6 +44,10 @@ static inline int open(const char *path, int mode)
 {
     return _sys(7, (int)path, mode, 0);
 }
+/* What was written to a file goes to the disk only here (or when the program
+ * ends, but then it can't know whether that worked). -1 if something has gone
+ * wrong, now or in a write() before: the kernel has said what, and the file
+ * is as it was. */
 static inline int close(int fd) { return _sys(8, fd, 0, 0); }
 static inline int read(int fd, void *buf, int n)
 {
@@ -68,7 +74,10 @@ static inline int getargs(char *buf, int max)
 static inline void *sbrk(unsigned n) { return (void *)_sys(12, (int)n, 0, 0); }
 
 /* Raw console input for full-screen programs: every key at once, no echo,
- * Ctrl-C is an ordinary key. */
+ * Ctrl-C is an ordinary key. Until conmode(0) the screen is the program's own
+ * as well. What others print is shown after that, so put the screen in order
+ * first. In the background there is no raw input: conmode returns -1 there,
+ * and conmode(0) can be used to find that out. */
 static inline int conmode(int raw)  { return _sys(13, raw, 0, 0); }
 
 /* Sleep until ticks() has gone up by n. There are 100 in a second. */
@@ -88,7 +97,7 @@ static inline int waitkey(unsigned n) { return _sys(15, (int)n, 0, 0); }
 static inline int tone(unsigned hz) { return _sys(16, (int)hz, 0, 0); }
 
 /* What is in a directory. */
-struct dir_entry {
+struct dir_entry {              /* also in kernel/fat.h: struct fat_entry */
     char name[256];
     int is_dir;
     unsigned size;
@@ -101,27 +110,6 @@ static inline int list_dir(const char *path, unsigned *pos,
                            struct dir_entry *e)
 {
     return _sys(29, (int)path, (int)pos, (int)e);
-}
-
-/* Small conveniences for demo programs. */
-static inline int str_len(const char *s)
-{
-    int n = 0;
-    while (s[n])
-        n++;
-    return n;
-}
-
-static inline void put_uint(unsigned v)
-{
-    char tmp[12];
-    int i = 0;
-    do {
-        tmp[i++] = (char)('0' + v % 10);
-        v /= 10;
-    } while (v);
-    while (i--)
-        putc(tmp[i]);
 }
 
 #endif

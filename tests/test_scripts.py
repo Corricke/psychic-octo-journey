@@ -92,7 +92,7 @@ def test_mistakes_in_a_script(image):
         "ls" + " | wc" * 6: "too many commands (at most 6)",
         "ls < hello.txt": "ls does not read any input",
         "wc < gone": "no such file or directory: /gone",
-        "echo x > gone/x": "bad path: /gone/x",
+        "echo x > gone/x": "no such directory in the path: /gone/x",
         "hello.txt": "hello.txt is not a program (to run it as a script: "
                      "do hello.txt)",
         "hello | ./hello.txt": "./hello.txt is not a program (to run it as "
@@ -102,8 +102,8 @@ def test_mistakes_in_a_script(image):
         "write x": "usage: write <file> <text>",
         "mkdir a b": "usage: mkdir <dir>   (a name with spaces needs quotes)",
         "mv a": "usage: mv <from> <to>   (a name with spaces needs quotes)",
-        "peek x": "usage: peek <hex-addr> [len]",
-        "color 1": "usage: color <fg 0-15> <bg 0-15>",
+        "peek x": "usage: peek <hex> [len]",
+        "color 1": "usage: color <fg> <bg>   (0 to 15)",
         "fg | wc": "fg can't be part of a pipeline",
         "echo " + "x" * 251: "line too long: not run",
         "echo \0": "this is not text: not run",
@@ -125,7 +125,7 @@ def test_mistakes_in_a_script(image):
         "cat gone": "no such file or directory: /gone",
         "cd gone": "no such file or directory: gone",
         "kill 99": "no such process: 99",
-        "wc a b": "usage: wc [FILE]\nfails line 7: exit code 1",
+        "wc a b": "usage: wc [file]\nfails line 7: exit code 1",
         "wc gone": "no such file or directory: /gone\n"
                    "fails line 8: exit code 1",
         "test/crash.elf n": "\npage fault in 'test/crash.elf' (pid ",

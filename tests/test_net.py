@@ -115,8 +115,15 @@ def test_no_cable(image):
         assert "cable" in out and p.frames == [], out
         v.monitor("set_link n0 on")
         assert "4 of 4 answered" in v.cmd("ping 10.9.0.1", 60)
+        # Later it is named as the reason why nobody answers.
         v.monitor("set_link n0 off")
         assert "cable        not connected\n" in v.cmd("net")
+        for line in ("ping 10.9.0.1 -n 1", "fetch 10.9.0.7",
+                     "fetch www.example.test"):
+            assert "the network cable is not connected" in v.cmd(line, 60), \
+                line
+        v.monitor("set_link n0 on")
+        assert "1 of 1 answered" in v.cmd("ping 10.9.0.1 -n 1", 60)
 
 
 def test_strange_dhcp_answers(image):

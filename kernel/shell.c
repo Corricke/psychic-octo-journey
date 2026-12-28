@@ -990,7 +990,7 @@ static void cmd_peek(char *args)
 
     if (parse_hex(args, &addr) < 0 ||
         (*len_arg && parse_dec(len_arg, &len) < 0)) {
-        usage("peek <hex-addr> [len]");
+        usage("peek <hex> [len]");
         return;
     }
     if (len > 4096)
@@ -1027,7 +1027,7 @@ static void cmd_color(char *args)
 
     if (parse_dec(args, &fg) < 0 || parse_dec(bg_arg, &bg) < 0 ||
         fg > 15 || bg > 15) {
-        usage("color <fg 0-15> <bg 0-15>");
+        usage("color <fg> <bg>   (0 to 15)");
         return;
     }
     vga_set_color((uint8_t)fg, (uint8_t)bg);

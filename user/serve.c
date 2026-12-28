@@ -1,31 +1,50 @@
 #include "lib.h"
 #include "inet.h"
 
-/* serve [PORT]: a tiny web server that shows the files on the disk, and
+/* serve [port]: a tiny web server that shows the files on the disk, and
  * can't change any. It takes care of a few clients at the same time, so
  * that one that is slow or says nothing doesn't keep the others waiting. */
 
-#define SECOND     100          /* in ticks */
 #define CLIENTS    5            /* two descriptors each; there are 16 */
 #define PIECE      4096         /* CAN_WRITE promises room for that much */
 #define PATH_LEN   (255 * 3 + 1)        /* 255 characters, as the kernel */
 #define HEAD_MAX   65536        /* of a request */
+
+/* The kernel has a file in its memory as long as it is open, and others need
+ * that too. So the files that are sent at the same time have this many bytes
+ * together, not counting small ones. A bigger one is sent alone. */
+#define OPEN_MAX   (3 * 1024 * 1024)
+#define SMALL      (64 * 1024)
+
+/* How long one can take to ask, and then to get the answer. And for how long
+ * nothing may happen before others can have his place, or his memory. */
 #define ASK_TIME   (10 * SECOND)
 #define SEND_TIME  (300 * SECOND)
+#define ASK_IDLE   (2 * SECOND)
+#define SEND_IDLE  (20 * SECOND)
 
 #define TEXT       "text/plain; charset=utf-8"
 #define HTML       "text/html; charset=utf-8"
 
 static struct client {
-    enum { FREE, ASKING, SENDING, LISTING } state;
+    enum {
+        FREE,
+        ASKING,
+        WAITING,                /* for a file, until it's his turn */
+        SENDING,                /* a file */
+        LISTING,                /* a directory */
+    } state;
     int fd, file;               /* file: -1 for none */
     unsigned ip;
     unsigned since;             /* in this state */
+    unsigned moved;             /* when he last took a piece */
     char line[3 * PATH_LEN];    /* the first line of the request */
     int len, got_line;
     int ends;                   /* newlines in a row */
     unsigned head;              /* all bytes of it */
     char path[PATH_LEN];
+    unsigned size;              /* of the file */
+    unsigned number;            /* of his request */
     unsigned pos;               /* in the directory */
 } clients[CLIENTS];
 
@@ -40,12 +59,8 @@ static void add(const char *s)
 
 static void add_number(unsigned n)
 {
-    char digits[12], *p = digits + sizeof(digits);
-    *--p = '\0';
-    do
-        *--p = (char)('0' + n % 10);
-    while (n /= 10);
-    add(p);
+    char digits[12];
+    add(uint_text(digits + sizeof(digits), n, 10));
 }
 
 /* Text in a page: < and the like mean something there. */
@@ -75,19 +90,20 @@ static void add_path(const char *s)
     }
 }
 
-static char lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
-
+/* Is that the same name, but for the case of its letters? Then it has as
+ * many bytes, too. */
 static int same(const char *a, const char *b)
 {
-    while (*a && lower(*a) == lower(*b))
-        a++, b++;
+    unsigned c, d;
+    int n;
+    while (*a && (n = utf8_get(a, 4, &c)) && utf8_get(b, 4, &d) == n &&
+           utf8_small(c) == utf8_small(d))
+        a += n, b += n;
     return !*a && !*b;
 }
 
-/* What browsers want to know to show a file instead of saving it. */
+/* What browsers want to know to show a file instead of saving it. 0 if the
+ * name doesn't tell. */
 static const char *type_of(const char *name)
 {
     static const char *const types[][2] = {
@@ -104,7 +120,22 @@ static const char *type_of(const char *name)
     for (unsigned i = 0; i < sizeof(types) / sizeof(types[0]); i++)
         if (same(end, types[i][0]))
             return types[i][1];
-    return "application/octet-stream";
+    return 0;
+}
+
+/* Does a file that begins like this have text in it? The last character may
+ * be cut off. */
+static int is_text(const char *s, int n)
+{
+    unsigned c;
+    for (int i = 0, len; i < n; i += len) {
+        len = utf8_get(s + i, (unsigned)(n - i), &c);
+        if (!len)
+            return n - i <= utf8_rest((unsigned char)s[i]);
+        if (c < ' ' && c != '\t' && c != '\n' && c != '\r')
+            return 0;
+    }
+    return 1;
 }
 
 static void hang_up(struct client *c)
@@ -115,7 +146,8 @@ static void hang_up(struct client *c)
     c->state = FREE;
 }
 
-/* The beginning of an answer, and a line on the screen about it. */
+/* The beginning of an answer, and a line on the screen about it. The type is
+ * 0 if it isn't known. */
 static void begin(struct client *c, const char *status, const char *type)
 {
     char ip[16];
@@ -128,8 +160,11 @@ static void begin(struct client *c, const char *status, const char *type)
     add("HTTP/1.1 ");
     add(status);
     add("\r\nServer: OctoOS\r\nConnection: close\r\n"
-        "X-Content-Type-Options: nosniff\r\nContent-Type: ");
-    add(type);
+        "X-Content-Type-Options: nosniff");
+    if (type) {
+        add("\r\nContent-Type: ");
+        add(type);
+    }
 }
 
 /* Refuse, in a few words. */
@@ -179,6 +214,25 @@ static int read_path(const char *s, char *path)
     return 0;
 }
 
+/* Look for a name in a directory. On a disk from Linux there can be two that
+ * differ only in case: then the exact one counts. -1 if there is none. */
+static int find_name(const char *dir, const char *name, struct dir_entry *e)
+{
+    struct dir_entry next;
+    unsigned pos = 0;
+    int found = 0;
+    while (list_dir(dir, &pos, &next) > 0) {
+        int exact = strcmp(next.name, name) == 0;
+        if (exact || (!found && same(next.name, name))) {
+            *e = next;
+            found = 1;
+        }
+        if (exact)
+            break;
+    }
+    return found ? 0 : -1;
+}
+
 /* Look for a path, one name after the other from / on. So .. finds nothing,
  * and neither does anything else that isn't in the list of a directory. path
  * gets the names as they are on the disk. -1 if there is no such thing. */
@@ -203,23 +257,63 @@ static int find(char *path, struct dir_entry *e)
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
             return -1;
 
-        char after = path[n];   /* always a / */
-        unsigned pos = 0;
-        int rc;
-        path[n] = '\0';
-        while ((rc = list_dir(n ? path : "/", &pos, e)) > 0)
-            if (same(e->name, name))
-                break;
-        path[n] = after;
-        if (rc <= 0)
+        path[n] = '\0';         /* it was a / */
+        if (find_name(n ? path : "/", name, e) < 0)
             return -1;
+        path[n] = '/';
         memcpy(path + n + 1, e->name, (size_t)len);
         n = end;
     }
     return 0;
 }
 
-/* The whole request is here. */
+/* Can he have his file now? Whoever has asked first gets his first, so that
+ * nobody waits for ever, not even for a file that has to go alone. */
+static int his_turn(const struct client *c)
+{
+    unsigned sent = 0;          /* bytes of those that are being sent */
+    if (c->size <= SMALL)
+        return 1;
+    for (const struct client *o = clients; o < clients + CLIENTS; o++) {
+        if (o->size <= SMALL)
+            continue;
+        if (o->state == WAITING && o->number < c->number)
+            return 0;
+        if (o->state == SENDING)
+            sent += o->size;
+    }
+    return !sent || sent + c->size <= OPEN_MAX;
+}
+
+/* The beginning of a file. */
+static void send_file(struct client *c, unsigned size, int only_head)
+{
+    const char *type = type_of(c->path);
+    char first[1024];
+    int n = 0;
+
+    /* It is read as a whole here, which takes time and memory. For the head
+     * alone that would be a waste. */
+    if (!only_head) {
+        c->file = open(c->path, O_RDONLY);
+        if (c->file < 0 || (n = read(c->file, first, sizeof(first))) < 0) {
+            refuse(c, "500 Internal Server Error", "");
+            return;
+        }
+        if (!type)
+            type = is_text(first, n) ? TEXT : "application/octet-stream";
+    }
+    begin(c, "200 OK", type);
+    add("\r\nContent-Length: ");
+    add_number(size);
+    add("\r\n\r\n");
+    memcpy(piece + used, first, (size_t)n);
+    used += n;
+    c->state = SENDING;
+}
+
+/* The whole request is here, and the client WAITING. That's what he stays if
+ * it isn't his turn yet: then this has to be called again when it is. */
 static void answer(struct client *c)
 {
     struct dir_entry e;
@@ -252,18 +346,14 @@ static void answer(struct client *c)
         c->state = LISTING;
         c->pos = 0;
     } else {
-        c->file = open(c->path, O_RDONLY);
-        if (c->file < 0) {
-            refuse(c, "500 Internal Server Error", "");
+        c->size = only_head ? 0 : e.size;
+        if (!his_turn(c))
             return;
-        }
-        begin(c, "200 OK", type_of(c->path));
-        add("\r\nContent-Length: ");
-        add_number(e.size);
-        add("\r\n\r\n");
-        c->state = SENDING;
+        send_file(c, e.size, only_head);
+        if (c->state != SENDING)
+            return;
     }
-    c->since = ticks();
+    c->since = c->moved = ticks();
     if (write(c->fd, piece, used) != used || only_head)
         hang_up(c);
 }
@@ -271,6 +361,7 @@ static void answer(struct client *c)
 /* Take what a client has sent. Only the first line matters. */
 static void listen_to(struct client *c)
 {
+    static unsigned requests;
     int n = read(c->fd, piece, sizeof(piece));
     if (n <= 0) {               /* gone, or never wanted anything */
         hang_up(c);
@@ -284,6 +375,8 @@ static void listen_to(struct client *c)
         if (ch == '\n') {
             c->got_line = 1;
             if (++c->ends == 2) {
+                c->state = WAITING;
+                c->number = ++requests;
                 answer(c);
                 return;
             }
@@ -342,58 +435,104 @@ static void send_piece(struct client *c)
         hang_up(c);
 }
 
+/* What has to happen before this client can go on. */
+static unsigned waits_for(const struct client *c)
+{
+    return c->state == FREE ? 0
+         : c->state <= WAITING ? CAN_READ(c->fd) : CAN_WRITE(c->fd);
+}
+
+/* That has happened. */
+static void go_on(struct client *c)
+{
+    c->moved = ticks();
+    if (c->state == ASKING)
+        listen_to(c);
+    else if (c->state == SENDING)
+        send_piece(c);
+    else if (c->state == LISTING)
+        send_row(c);
+    else if (read(c->fd, piece, sizeof(piece)) <= 0)
+        hang_up(c);             /* he doesn't want his file any more */
+}
+
+/* Was `since` more than `limit` ticks before `now`? It can also be later. */
+static int is_over(unsigned since, int limit, unsigned now)
+{
+    return (int)(now - since) > limit;
+}
+
+/* Some browsers connect long before they ask for something, and some people
+ * don't take what they have asked for. That mustn't keep others out. */
+static int is_idle(const struct client *c, unsigned now)
+{
+    return c->state == ASKING ? is_over(c->since, ASK_IDLE, now)
+         : c->state > WAITING && is_over(c->moved, SEND_IDLE, now);
+}
+
+/* Has he had all of his time? It's shorter if others need his memory. */
+static int is_too_slow(const struct client *c, unsigned now, int needed)
+{
+    return c->state == ASKING ? is_over(c->since, ASK_TIME, now)
+         : c->state > WAITING && (is_over(c->since, SEND_TIME, now) ||
+              (needed && c->size > SMALL && is_idle(c, now)));
+}
+
 /* Serve until something goes wrong, and return what. */
 static int serve(int listener)
 {
+    int full = 0;               /* was there no memory for a new one? */
     for (;;) {
         unsigned want = 0, now = ticks();
         struct client *place = 0;       /* for a new one */
+        int needed = 0;                 /* does somebody wait for memory? */
         for (struct client *c = clients; c < clients + CLIENTS; c++) {
-            if (c->state != FREE &&
-                now - c->since > (c->state == ASKING ? ASK_TIME : SEND_TIME))
-                hang_up(c);
-            if (c->state == FREE)
+            if (c->state == WAITING && his_turn(c))
+                answer(c);
+            if (c->state == FREE && !place)
                 place = c;
-            else
-                want |= c->state == ASKING ? CAN_READ(c->fd)
-                                           : CAN_WRITE(c->fd);
+            needed |= c->state == WAITING;
+            want |= waits_for(c);
         }
-        /* Some browsers connect long before they ask for something. That
-         * mustn't keep others out. */
         for (struct client *c = clients; !place && c < clients + CLIENTS; c++)
-            if (c->state == ASKING && now - c->since > 2 * SECOND)
+            if (is_idle(c, now))
                 place = c;
-        if (place)              /* else let them wait */
+        if (place && !full)     /* else let them wait */
             want |= CAN_READ(listener);
 
         int got = net_wait(want, SECOND);
         if (got < 0)
             return got;
         unsigned ready = (unsigned)got;
-        for (struct client *c = clients; c < clients + CLIENTS; c++) {
-            if (c->state == ASKING && ready & CAN_READ(c->fd))
-                listen_to(c);
-            else if (c->state == SENDING && ready & CAN_WRITE(c->fd))
-                send_piece(c);
-            else if (c->state == LISTING && ready & CAN_WRITE(c->fd))
-                send_row(c);
-        }
-        if (place && place->state <= ASKING &&  /* or it has asked just now */
-            ready & CAN_READ(listener)) {
+        now = ticks();
+
+        full = 0;
+        if (ready & CAN_READ(listener) && !(ready & waits_for(place))) {
             unsigned ip;
             int fd = net_accept(listener, &ip);
-            if (fd == NET_NOT_YET)
-                continue;       /* he has hung up again */
-            if (fd < 0)
+            if (fd == NET_NO_ROOM) {
+                full = 1;       /* look after the others first */
+            } else if (fd >= 0) {
+                if (place->state != FREE)
+                    hang_up(place);
+                memset(place, 0, sizeof(*place));
+                place->fd = fd;
+                place->file = -1;
+                place->ip = ip;
+                place->since = ticks();
+                place->state = ASKING;
+            } else if (fd != NET_NOT_YET) {     /* he has hung up again */
                 return fd;
-            if (place->state == ASKING)
-                hang_up(place);
-            memset(place, 0, sizeof(*place));
-            place->fd = fd;
-            place->file = -1;
-            place->ip = ip;
-            place->since = ticks();
-            place->state = ASKING;
+            }
+        }
+
+        /* The time is checked after the work, and against that before it: the
+         * disk can take longer than they have, and it isn't their fault. */
+        for (struct client *c = clients; c < clients + CLIENTS; c++) {
+            if (ready & waits_for(c))
+                go_on(c);
+            if (is_too_slow(c, now, needed))
+                hang_up(c);
         }
     }
 }
@@ -412,7 +551,7 @@ int main(const char *args)
                 ? port * 10 + (unsigned)(*s - '0') : 65536;
     }
     if (!args || *args || !port || port > 65535) {
-        fdprintf(2, "usage: serve [PORT]   (normally 80)\n");
+        fdprintf(2, "usage: serve [port]   (normally 80)\n");
         return 1;
     }
 
@@ -429,7 +568,9 @@ int main(const char *args)
         printf("the files are at http://%s", net_text(info.ip, ip));
         if (port != 80)
             printf(":%u", port);
-        printf("/ now, until you press Ctrl-C\n");
+        /* conmode says whether we are in front, where the keys go. */
+        printf("/ now, until you %s\n",
+               conmode(0) < 0 ? "stop serve with kill" : "press Ctrl-C");
         rc = serve(listener);
         for (struct client *c = clients; c < clients + CLIENTS; c++)
             if (c->state != FREE)

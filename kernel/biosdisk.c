@@ -256,6 +256,11 @@ int biosdisk_read(uint32_t lba, uint32_t count, void *buf)
     return 0;
 }
 
+int biosdisk_writable(void)
+{
+    return writable;
+}
+
 int biosdisk_write(uint32_t lba, uint32_t count, const void *buf)
 {
     const uint8_t *in = buf;

@@ -177,6 +177,11 @@ char *strchr(const char *s, int c)
     return (char *)s;
 }
 
+char lower(char c)
+{
+    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
 /* ---- output ---------------------------------------------------------------- */
 
 struct out {
@@ -202,8 +207,7 @@ static void out_text(struct out *o, const char *s, int width)
         out_char(o, *s++);
 }
 
-/* Write the digits of v so that they stop at end, and return the start. */
-static char *uint_text(char *end, unsigned v, unsigned base)
+char *uint_text(char *end, unsigned v, unsigned base)
 {
     *--end = '\0';
     do {
@@ -311,6 +315,20 @@ const char *next_word(const char *args, char *word, size_t max)
     while (*args == ' ')
         args++;
     return args;
+}
+
+int parse_count(const char *s)
+{
+    int n = 0;
+    if (!*s)
+        return -1;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9')
+            return -1;
+        if (n < 100000000)
+            n = n * 10 + (*s - '0');
+    }
+    return n;
 }
 
 void reader_init(struct reader *r, int fd)

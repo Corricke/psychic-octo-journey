@@ -93,14 +93,28 @@ def test_directories_grow(image):
         check(v)
 
 
+BAD_NAME = "a name can't contain \"*:<>?\\| or what can't be typed, " \
+           "or end in a dot or a space"
+
+
 def test_names_and_paths(image):
-    with VM(image) as v:
-        for bad in ("//", "x/y", "...", "dot.", "a*b", "a:b", "a?b", "a\\b",
-                    "a|b", "a<b", "a>b", 'a"b'):
-            assert "bad path" in v.cmd(f"write {bad} text"), bad
+    def setup(v):
+        v.put("/bin/script", "write 日本.txt x\n".encode())
+
+    with VM(image, setup=setup) as v:
+        for bad in ("...", "dot.", "a*b", "a:b", "a?b", "a\\b", "a|b", "a<b",
+                    "a>b", 'a"b', "bin/a:b"):
+            assert v.cmd(f"write {bad} text") == f"{BAD_NAME}: {bad}\n"
         for bad in ("' '", "'space '", "'a. '", "'a|b'", "'a<b'"):
-            assert "bad path" in v.cmd(f"echo text > {bad}"), bad
-            assert "bad path" in v.cmd(f"mkdir {bad}"), bad
+            assert BAD_NAME in v.cmd(f"echo text > {bad}"), bad
+            assert BAD_NAME in v.cmd(f"mkdir {bad}"), bad
+        assert v.cmd("do bin/script").startswith(BAD_NAME)
+        for bad, why in (("//", "bad path"), ("..", "bad path"),
+                         ("bin/.", "bad path"),
+                         ("x/y", "no such directory in the path"),
+                         ("x/../y", "no such directory in the path"),
+                         ("hello.txt/y", "no such directory in the path")):
+            assert v.cmd(f"mkdir {bad}") == f"{why}: {bad}\n"
         assert v.cmd("ls").count("\n") == 5         # and none were made
         v.cmd("mkdir sub")
         assert v.cmd("write //sub//a.txt one") == "ok\n"

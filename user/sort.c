@@ -1,7 +1,7 @@
 #include "lib.h"
 
 /*
- * sort [-r] [-n] [FILE]: sort lines by their bytes, or with -n by the
+ * sort [-r] [-n] [file]: sort lines by their bytes, or with -n by the
  * whole number they start with. Lines that compare equal stay in order,
  * with -r too.
  */
@@ -154,7 +154,7 @@ static const char **sort(const char **from, const char **to, unsigned n)
 
 static int usage(void)
 {
-    fdprintf(2, "usage: sort [-r] [-n] [FILE]   "
+    fdprintf(2, "usage: sort [-r] [-n] [file]   "
                 "(-r: backwards, -n: by number)\n");
     return 1;
 }

@@ -1,6 +1,6 @@
 #include "lib.h"
 
-/* cp SRC DST: copy a file. */
+/* cp <from> <to>: copy a file. */
 
 #define CHUNK 16384             /* how much memory to ask for at a time */
 #define LIMIT (1024 * 1024)     /* the kernel saves no larger file */
@@ -12,7 +12,7 @@ int main(const char *args)
     if (rest)
         rest = next_word(rest, dst, sizeof(dst));
     if (!rest || *rest || !*dst || *src == '-' || *dst == '-') {
-        fdprintf(2, "usage: cp SRC DST\n");
+        fdprintf(2, "usage: cp <from> <to>\n");
         return 1;
     }
 
@@ -23,8 +23,8 @@ int main(const char *args)
     }
 
     /*
-     * Read everything before opening DST, so that the kernel never holds
-     * two copies. The data is all there is on the heap (malloc is not
+     * Read everything before opening the other, so that the kernel never
+     * holds two copies. The data is all there is on the heap (malloc is not
      * used), so each sbrk continues it in place.
      */
     char *data = sbrk(0);
@@ -53,7 +53,7 @@ int main(const char *args)
         fdprintf(2, "cp: cannot write %s\n", dst);
         return 1;
     }
-    /* If either fails, the kernel says why and leaves DST as it was. */
+    /* If either fails, the kernel says why and leaves the old file. */
     int written = write(out, data, (int)total);
     if (close(out) < 0 || written != (int)total) {
         fdprintf(2, "cp: cannot save %s\n", dst);

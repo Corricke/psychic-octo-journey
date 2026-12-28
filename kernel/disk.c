@@ -49,6 +49,11 @@ int disk_flush(void)
     return driver == ATA ? ata_flush() : 0;
 }
 
+int disk_writable(void)
+{
+    return driver == ATA || biosdisk_writable();
+}
+
 const char *disk_model(void)
 {
     return driver == ATA ? ata_model() : biosdisk_model();

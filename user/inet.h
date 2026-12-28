@@ -11,7 +11,7 @@
  * connection is read and written like a file or a pipe, and closing it
  * sends the rest; read returns 0 when the other side is done. From UDP,
  * each read returns one packet. Everything returns one of these when it
- * fails, read and write too:
+ * fails, read and write too. (The numbers are in kernel/net.h, too.)
  */
 #define NET_FAILED    -1        /* bad argument */
 #define NET_NO_CARD   -3
@@ -42,7 +42,7 @@ int net_lookup(const char *host, unsigned *ip);
 /* "10.0.2.2" in text; returns text. */
 char *net_text(unsigned ip, char text[16]);
 
-struct net_info {
+struct net_info {               /* also in kernel/net.h */
     char card[32];
     unsigned char mac[6];
     unsigned char link, up;     /* a cable? an address? */

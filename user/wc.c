@@ -1,6 +1,6 @@
 #include "lib.h"
 
-/* wc [FILE]: count lines, words, and bytes. */
+/* wc [file]: count lines, words, and bytes. */
 
 static char buf[4096];
 
@@ -9,7 +9,7 @@ int main(const char *args)
     char path[ARGS_MAX];
     const char *rest = next_word(args, path, sizeof(path));
     if (!rest || *rest || *path == '-') {
-        fdprintf(2, "usage: wc [FILE]\n");
+        fdprintf(2, "usage: wc [file]\n");
         return 1;
     }
 

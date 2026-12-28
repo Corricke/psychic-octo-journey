@@ -1,28 +1,12 @@
 #include "lib.h"
 #include "inet.h"
 
-/* ping [-n N] HOST: how long does it take to get there and back? */
-
-#define SECOND 100              /* in ticks */
+/* ping <host> [-n N]: how long does it take to get there and back? */
 
 static int usage(void)
 {
-    fdprintf(2, "usage: ping HOST [-n N]   (N times, normally 4)\n");
+    fdprintf(2, "usage: ping <host> [-n N]   (N times, normally 4)\n");
     return 1;
-}
-
-static int parse_count(const char *s)
-{
-    int n = 0;
-    if (!*s)
-        return -1;
-    for (; *s; s++) {
-        if (*s < '0' || *s > '9')
-            return -1;
-        if (n < 100000000)
-            n = n * 10 + (*s - '0');
-    }
-    return n;
 }
 
 /* Microseconds as milliseconds: programs shouldn't need an FPU for that. */

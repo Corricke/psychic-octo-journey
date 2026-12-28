@@ -385,6 +385,8 @@ int main(const char *args)
     static struct reader in;
     int ok = 1, got;
 
+    if (strcmp(args, "-h") == 0)
+        args = "help";
     if (*args) {
         for (char *to = line; (*to = *args); to++, args++)
             if (*to == QUOTED_SPACE)

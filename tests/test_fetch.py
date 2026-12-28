@@ -203,6 +203,23 @@ def test_big_files(image):
             assert v.disk_file(f"/{name}.BIN") == big, name
 
 
+def test_in_the_background(image):
+    """It doesn't write over what is being typed."""
+    def drip(handler):
+        handler.wfile.write(page(TEXT)[:-4])
+        time.sleep(2.5)                 # it would report that every second
+        handler.wfile.write(page(TEXT)[-4:])
+
+    with web(image, {"/": drip}) as v:
+        v.cmd("net", 30)
+        v.cmd(f"fetch {v.url}/ got &")
+        start = len(v.out)
+        v.send("echo mine")
+        v.expect("14 bytes saved", 30)
+        assert b"KiB" not in v.out[start:]
+        assert any(row.startswith("octo:/> echo mine") for row in v.screen())
+
+
 def test_a_small_machine(image):
     """The network, 1 MiB for the program and 1 MiB for the file."""
     big = random.Random(9).randbytes(1 << 20)

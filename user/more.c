@@ -1,7 +1,7 @@
 #include "lib.h"
 
 /*
- * more [FILE]: show text a screenful at a time. The text may come from a
+ * more [file]: show text a screenful at a time. The text may come from a
  * pipe, so keys are read from fd 2, which is always the console.
  */
 
@@ -141,7 +141,7 @@ int main(const char *args)
     char path[ARGS_MAX];
     const char *rest = next_word(args, path, sizeof(path));
     if (!rest || *rest || *path == '-') {
-        fdprintf(2, "usage: more [FILE]\n");
+        fdprintf(2, "usage: more [file]\n");
         return 1;
     }
 
