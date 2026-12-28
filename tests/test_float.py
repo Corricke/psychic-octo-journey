@@ -1,6 +1,12 @@
-"""Floating point: every program has its own FPU registers."""
+"""Floating point: every program has its own FPU registers, and numbers and
+math functions come out as in Python."""
+
+import math
+import random
+import struct
 
 from octo import QEMU_ARGS, VM
+from test_tools import vm_with
 
 REAL_CPU = any("kvm" in arg for arg in QEMU_ARGS)
 # The kernel saves the registers in another way if there is no fxsave.
@@ -83,3 +89,170 @@ def test_no_fpu(image):
         assert v.cmd("wc lorem.txt") == "700 lines, 7700 words, 38392 bytes\n"
         assert v.cmd("ls | sort | head -n 1").startswith("BIN")
         assert v.cmd("echo alive") == "alive\n"
+
+
+# ---- numbers ---------------------------------------------------------------
+
+def bits(x):
+    return struct.pack(">d", x).hex()
+
+
+def unbits(text):
+    return struct.unpack(">d", bytes.fromhex(text))[0]
+
+
+def ask(image, questions):
+    """The answers of numbers.elf."""
+    data = "".join(q + "\n" for q in questions).encode()
+    with vm_with(image, ask_txt=data) as v:
+        assert v.cmd("test/numbers.elf < ask.txt > answer.txt", 60) == ""
+        v.poweroff()
+        answers = v.disk_file("/ANSWER.TXT").decode().split("\n")
+    assert len(answers) == len(questions) + 1
+    return answers
+
+
+def some_doubles(rnd, n):
+    special = [0.0, -0.0, math.inf, -math.inf, math.nan, 5e-324,
+               2.2250738585072014e-308, 2.225073858507201e-308,
+               1.7976931348623157e308, 0.5, 1.5, 2.5, 0.125, 0.375, 1e15,
+               999999.5, 0.0001, 0.00009999995, 1e22, 1e23, 2.0**53, 0.1]
+    return special + [rnd.choice([
+        lambda: struct.unpack("<d", rnd.randbytes(8))[0],
+        lambda: rnd.uniform(-1000, 1000),
+        lambda: rnd.randrange(-10**6, 10**6) / 1000,
+        # Often exactly in the middle between two results.
+        lambda: rnd.randrange(1, 10**6) / 2.0**rnd.randrange(1, 12),
+        lambda: float(f"{rnd.randrange(10**9)}e{rnd.randrange(-330, 300)}"),
+    ])() for _ in range(n)]
+
+
+def test_printf_rounds_correctly(image):
+    rnd = random.Random(1)
+    questions, wanted = [], []
+    for x in some_doubles(rnd, 3000):
+        form = "%" + rnd.choice(["", "", "12", "30"]) + rnd.choice(
+            ["", ".0", ".1", ".2", ".3", ".15", ".17", ".50"]) + \
+            rnd.choice("fg")
+        questions.append(f"{form} {bits(x)}")
+        wanted.append(form % x)
+    for q, got, want in zip(questions, ask(image, questions), wanted):
+        assert got == want, (q, got, want)
+
+
+def test_the_rest_of_printf(image):
+    assert ask(image, ["others", "%% 0", "%5q 0"])[:3] == [
+        "-120, -120,-120,4000000000,  4000000000,beef,     beef,"
+        "abc,  abc,abc,x,%,-2147483648,0", "%", "q"]
+
+
+def halfway(rnd):
+    """All digits of the number exactly between two doubles, or a little
+    more or less."""
+    x = abs(rnd.choice([rnd.uniform(0, 10), rnd.uniform(0, 1e30),
+                        math.ldexp(rnd.random(), rnd.randrange(-1074, -900))]))
+    m, e = math.frexp(x)
+    unit = max(e - 53, -1074)
+    odd = int(math.ldexp(x, -unit)) * 2 + 1             # times 2^(unit - 1)
+    if unit > 0:
+        text = str(odd << unit - 1) + "."
+    else:
+        text = str(odd * 5**(1 - unit)).zfill(2 - unit)
+        text = text[:unit - 1] + "." + text[unit - 1:]
+    more = rnd.choice(["", "0" * rnd.randrange(900) + "1"])
+    if not more and rnd.random() < 0.5 and text[-1] == "5":
+        return text[:-1] + "4" + "9" * rnd.randrange(900)
+    return text + more
+
+
+def test_strtod_rounds_correctly(image):
+    rnd = random.Random(2)
+    texts = ["1.7976931348623158e308", "1.7976931348623159e308", "1e400",
+             "2.4703282292062327e-324", "2.4703282292062328e-324", "1e-400",
+             "-0", "0e999999999999", "000123.4500", ".5", "5.", "1e+5x", "1e",
+             "1e-x", "1.2.3", "-.5e1", "+7", ".", "", "-", "x", "e5", "0x10",
+             "0." + "0" * 400 + "1e401", "1" + "0" * 400 + "e-400"]
+    texts += [repr(x) for x in some_doubles(rnd, 300) if math.isfinite(x)]
+    texts += [f"{rnd.randrange(10**rnd.randrange(1, 40))}"
+              f"e{rnd.randrange(-360, 320)}" for _ in range(300)]
+    texts += [halfway(rnd) for _ in range(500)]
+    answers = ask(image, ["strtod " + t for t in texts])
+    for text, answer in zip(texts, answers):
+        got, used = answer.split()
+        want = 0.0
+        for end in range(min(len(text), int(used) + 3), 0, -1):
+            try:
+                want = float(text[:end])
+                break
+            except ValueError:
+                pass
+        else:
+            end = 0
+        assert (got, int(used)) == (bits(want), end), (text, answer)
+
+
+def test_math_functions(image):
+    """Not one unit in the last place off, special cases included."""
+    rnd = random.Random(3)
+
+    def any_size():
+        return rnd.choice([rnd.uniform(-10, 10), rnd.uniform(-1e6, 1e6),
+                           rnd.choice([-1, 1]) *
+                           math.ldexp(rnd.uniform(1, 2),
+                                      rnd.randrange(-1000, 1020))])
+
+    def near_pi():
+        x = rnd.randrange(1, 10**rnd.randrange(1, 15)) * math.pi / 2
+        return math.nextafter(x, rnd.choice([0, x, math.inf]))
+
+    def positive():
+        return rnd.choice([abs(any_size()), 1 + rnd.uniform(-1, 1) / 10**9,
+                           5e-324, 1e-310])
+
+    ranges = {
+        "sqrt": positive, "log": positive, "log10": positive,
+        "log2": positive, "exp": lambda: rnd.uniform(-745, 709),
+        "sin": lambda: rnd.choice([any_size, near_pi])(),
+        "asin": lambda: rnd.uniform(-1, 1), "atan": any_size,
+        "floor": any_size,
+    }
+    ranges["cos"] = ranges["tan"] = ranges["sin"]
+    ranges["acos"], ranges["ceil"] = ranges["asin"], ranges["floor"]
+
+    special = [0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 2.0, -2.0, 3.0, -3.0, 2.5,
+               1e300, -1e300, math.pi, math.inf, -math.inf, math.nan]
+    cases = [(name, (x,)) for name in ranges for x in special] + \
+        [(name, (ranges[name](),)) for name in ranges for _ in range(200)] + \
+        [("sin", (x,)) for x in (1e22, 6381956970095103 * 2.0**797)] + \
+        [(name, (x, y)) for name in ("fmod", "pow", "atan2")
+         for x in special for y in special] + \
+        [(name, (any_size(), any_size())) for name in ("fmod", "atan2")
+         for _ in range(200)] + \
+        [("pow", (positive(), rnd.uniform(-20, 20))) for _ in range(300)] + \
+        [("pow", (float(rnd.randrange(-9, 10)), float(rnd.randrange(-20, 20))))
+         for _ in range(100)]
+
+    answers = ask(image, [" ".join([name, *map(bits, args)])
+                          for name, args in cases])
+    for (name, args), answer in zip(cases, answers):
+        got = unbits(answer)
+        try:
+            want = float(getattr(math, name)(*args))
+            if name in ("floor", "ceil"):       # Python has no -0 here
+                want = math.copysign(want, args[0])
+        except OverflowError:                   # a result, or floor(inf)
+            want = math.copysign(math.inf, args[0]) \
+                if name != "pow" or args[1] % 2 == 1 else math.inf
+        except ValueError:                      # nan, or log(0) and 0^-1
+            want = math.nan
+            if args[0] == 0 and name[:3] == "log":
+                want = -math.inf
+            elif args[0] == 0 and name == "pow":
+                want = math.copysign(math.inf, args[0]) \
+                    if args[1] % 2 == 1 else math.inf
+        if name in ("sqrt", "floor", "ceil", "fmod") or \
+                not math.isfinite(want) or want == 0:
+            assert got == want and bits(got) == bits(want) or \
+                math.isnan(got) and math.isnan(want), (name, args, got, want)
+        else:
+            assert abs(got - want) <= math.ulp(want), (name, args, got, want)

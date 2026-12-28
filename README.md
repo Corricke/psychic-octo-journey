@@ -209,7 +209,17 @@ User programs are static ELF executables linked at `0x40000000` (see
 command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
 `int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
-reading lines. To add a program, write `user/name.c` and add its name to
+reading lines.
+
+Programs can use `float`, `double` and `long double`. They are compiled for
+the x87 FPU, not for SSE, so they run on old machines too. `printf` knows
+`%f` and `%g` with a width and a precision (`%8.3f`), and `strtod` reads a
+number from text; both round correctly, to the last digit. `user/math.h` has
+`sqrt`, `pow`, `exp`, logarithms, `sin`, `atan2` and the like. They are never
+off by more than one unit in the last place of a double, not even for the
+sine of 1e300.
+
+To add a program, write `user/name.c` and add its name to
 `USER_PROGS` in the Makefile. The build copies them into `/BIN` on the
 filesystem image:
 
@@ -264,6 +274,8 @@ kernel/linker.ld   links the kernel as a flat binary at 0x10000
 user/syscall.h     user-mode syscall wrappers
 user/crt0.c        user program entry (fetches args, calls main)
 user/lib.c         malloc, printf, strings, line reading
+user/decimal.c     doubles to decimal text and back
+user/math.c        sqrt, pow, sin and other math functions
 user/edit.c        the text editor
 user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, screen, disk

@@ -21,11 +21,22 @@ size_t strlen(const char *s);
 int strcmp(const char *a, const char *b);
 char *strchr(const char *s, int c);
 
-/* %s %c %d %u %x and %%. fdprintf(2, ...) reaches the console even when
- * the output is redirected: use it for error messages. */
+/* %s %c %d %u %x %f %g and %%. A width, as in %8d, puts spaces in front, but
+ * not for %c; %.3f and %.3g set the precision. fdprintf(2, ...) reaches the
+ * console even when the output is redirected: use it for error messages. */
 void printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void fdprintf(int fd, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
+
+/* What %f or %g (kind 'f' or 'g') prints: v rounded to that many decimals
+ * or significant digits, at most 80. For math functions, see math.h. */
+#define DOUBLE_TEXT 400
+void double_text(char text[DOUBLE_TEXT], double v, char kind, int precision);
+
+/* The decimal number at the start of s, such as -1.5e3, and in *end (unless
+ * end is null) what follows it: s itself if there is no number. Too big a
+ * number gives infinity. */
+double strtod(const char *s, const char **end);
 
 /* Copy the first word of args into word (max bytes with the NUL) and
  * return what follows it and any spaces. An empty word means there was
