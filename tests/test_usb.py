@@ -253,6 +253,26 @@ def test_a_stick_that_refuses_to_write(image):
                 read(v.dir + "/before")[FAT_OFFSET:]
 
 
+def test_a_stick_without_a_mark(image):
+    """If the boot sector can't write it, nothing else is written, either:
+    the next stick would look the same."""
+    def setup(v):
+        with open(v.dir + "/rules", "w") as f:
+            f.write('[inject-error]\nevent = "write_aio"\n'
+                    'iotype = "write"\nerrno = "5"\n')
+        shutil.copyfile(image, v.dir + "/other")    # zeros where it is
+
+    drive = FAULTY.replace(PLUG, PLUG + ",removable=on")
+    with VM(image, drive=drive, setup=setup) as v:
+        assert b"disk: can't write to it, only read" in v.out
+        assert v.cmd("cat hello.txt").startswith("Hello")
+        assert "error" in v.cmd("write new.txt x", 60)
+        v.monitor(f"change stick {v.dir}/other raw")
+        assert "error" in v.cmd("write new.txt x", 60)
+        v.poweroff()
+        assert read(v.dir + "/other") == read(image)
+
+
 # ---- a long day -------------------------------------------------------------
 
 def test_input_that_waits_for_the_bios(image):

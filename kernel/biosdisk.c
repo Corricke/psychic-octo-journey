@@ -83,6 +83,7 @@ static int command(uint16_t fn, uint32_t lba, uint32_t count)
  * the mark that it had at the start. And nothing is ever written without.
  */
 static uint8_t mark[SECTOR_SIZE];
+static int writable;            /* the boot sector could write the mark */
 static int in_doubt;
 static uint32_t last_use;
 
@@ -213,6 +214,11 @@ int biosdisk_init(void)
     for (int i = 0; i < TRIES; i++) {
         if (command(FN_READ, MARK_LBA, 1) == 0) {
             memcpy(mark, BUFFER, SECTOR_SIZE);
+            /* Without the mark of this boot, another disk can look like
+             * this one: most have nothing but zeros there. */
+            writable = memcmp(mark, BOOT_SECTOR, MARK_SIZE) == 0;
+            if (!writable)
+                console_puts("disk: can't write to it, only read\n");
             return 0;
         }
         command(FN_RESET, 0, 0);
@@ -254,7 +260,7 @@ int biosdisk_write(uint32_t lba, uint32_t count, const void *buf)
 {
     const uint8_t *in = buf;
 
-    if (!in_range(lba, count))
+    if (!writable || !in_range(lba, count))
         return -1;
     while (count) {
         uint32_t n = count < MAX_COUNT ? count : MAX_COUNT;
