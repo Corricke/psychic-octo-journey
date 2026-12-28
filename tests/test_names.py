@@ -250,6 +250,9 @@ def test_the_listed_name_comes_first(image):
         v.poke(at, b"ALONGF~1")
         v.start()
         assert v.cmd("cat alongf~1.txt") == "short"
+        for same in ("alongf~1.txt", ".", "AlongF~1.txt"):
+            assert v.cmd(f"mv alongf~1.txt {same}") == ""
+            assert v.cmd("cat 'a long file name.txt'") == "long", same
         assert v.cmd("rm alongf~1.txt") == ""
         assert v.cmd("cat 'a long file name.txt'") == "long"
         assert v.cmd("cat alongf~1.txt") == "long"
@@ -363,6 +366,24 @@ def test_a_full_root_directory(image):
         assert v.disk_file("/Two") == b"2\n"
         assert v.disk_file("/bin/f4") == b"x\n"
         assert v.disk_file("/b.txt") == b"y\n"
+
+
+def test_room_left_by_a_lost_file(image):
+    """The parts of a long name that has no file any more, as a power cut
+    can leave them, don't take up a full root directory for ever."""
+    def setup(v):
+        new_filesystem(v, 30720, "-a", "-r", "32")
+        v.put("/a file with a long name.txt", b"")
+        v.put("/the next file.txt", b"next")
+        v.poke(dirent_offset(v, b"AFILEW~1TXT"), b"\xe5")
+
+    with VM(image, setup=setup) as v:
+        assert v.cmd("write 'its three entries fit here' x") == "ok\n"
+        for i in range(25):                 # and label, bin, 3 and 3
+            assert v.cmd(f"write f{i} x") == \
+                ("ok\n" if i < 24 else "directory full\n"), i
+        assert v.cmd("cat 'the next file.txt'") == "next"
+        check(v)
 
 
 def test_other_cluster_and_directory_sizes(image):

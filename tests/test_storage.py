@@ -389,6 +389,18 @@ def directory(v, name, count):
     v.mtools("mcopy", *(f"{v.dir}/{file}" for file in names), "::/" + name)
 
 
+def test_broken_off_rm_over_a_sector_border(image):
+    """The first parts of the name go last. If that fails, it says so."""
+    def verify(v, done, n):
+        assert not done or "Orphaned" not in v.fsck()[1], n
+        assert v.disk_file("/D/F11") == b"F11", n
+
+    for once in (False, True):
+        break_off(image, lambda v: (directory(v, "D", 12),
+                                    v.put("/D/A long file name.txt", b"x")),
+                  "rm 'd/a long file name.txt'", verify, once=once)
+
+
 def test_broken_off_mkdir(image):
     """In a directory that is full, so that it has to grow as well."""
     def verify(v, done, n):
@@ -487,6 +499,32 @@ def test_broken_off_mv_to_a_longer_name(image):
     for files, also in ((3, r""), (20, TWO_NAMES), (11, TWO_NAMES)):
         broken_off_mv(image, lambda v: directory(v, "D", files),
                       "D/F2", "D/" + new, b"F2", also=also)
+
+
+def test_broken_off_mv_to_another_case(image):
+    """Then the new name can come first in the directory, and is what the
+    same command finds under the old one."""
+    def setup(v):
+        directory(v, "D", 20)
+        v.put("/D/READ.ME", b"data" * 999)
+        v.mtools("mdel", "::/D/F3", "::/D/F4")
+
+    def again(v, done, n):
+        with open(v.dir + "/rules", "w"):
+            pass
+        v.start()
+        assert v.cmd("mv d/read.me d/Read.Me") == "", n
+        listing = v.cmd("ls d")
+        assert "\nRead.Me  3996 bytes\n" in listing, (n, listing)
+        assert listing.lower().count("read.me") == 1, (n, listing)
+        v.poweroff()
+        assert v.disk_file("/D/READ.ME") == b"data" * 999, n
+        assert "share" not in v.fsck()[1], n
+
+    assert break_off(image, setup, "mv d/read.me d/Read.Me", again,
+                     TWO_NAMES + r"|  Duplicate directory entry\.|"
+                     r"\s+(First|Second) .*|  Auto-renaming second\.|"
+                     r"  Renamed to .*") > 2
 
 
 def test_broken_off_mv_to_another_directory(image):

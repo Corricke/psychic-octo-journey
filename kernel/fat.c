@@ -737,7 +737,7 @@ static int find_slots(uint16_t dir, int need, struct dir_iter *start)
             return -1;
         }
         if (r == 0) {
-            if (run == need)
+            if (run >= need)
                 return 0;
             if (dir == 0 ||
                 (it.visited + 1) * entries_per_cluster() >= DIR_MAX_ENTRIES) {
@@ -761,15 +761,18 @@ static int find_slots(uint16_t dir, int need, struct dir_iter *start)
                 return -1;
             }
         }
-        if (run == need)
+        if (ended && run >= need)
             return 0;
-        if (!ended && d.name[0] != DELETED) {
+        /* Parts of a long name are as good as free, unless a file comes
+         * after them: a power cut has left them here. */
+        if (!ended && d.name[0] != DELETED &&
+            (d.attr & ATTR_MASK) != ATTR_LFN) {
             run = 0;
             continue;
         }
         if (!run++)
             *start = here;
-        if (run == need && !ended)
+        if (d.name[0] == DELETED && run >= need)
             return 0;
     }
 }
@@ -795,26 +798,29 @@ static int delete_entry(const struct found *f)
     return change(f->at.lba);
 }
 
-/* Delete n entries that no file needs any more, as far as that works. */
+/* Delete n entries that no file needs any more. */
 static void tidy(struct dir_iter it, int n)
 {
     struct dirent d;
     struct loc l;
     uint32_t lba = 0;           /* of what is in sector_buf */
-    for (; n > 0 && dir_next(&it, &d, &l) > 0; n--) {
+    for (; n > 0; n--) {
+        if (dir_next(&it, &d, &l) <= 0)
+            goto fail;
         if (d.name[0] == DELETED)
             continue;
         if (l.lba != lba) {
-            if (lba)
-                disk_write(lba, 1, sector_buf);
+            if ((lba && disk_write(lba, 1, sector_buf) < 0) ||
+                ata_read(l.lba, 1, sector_buf) < 0)
+                goto fail;
             lba = l.lba;
-            if (ata_read(lba, 1, sector_buf) < 0)
-                return;
         }
         sector_buf[l.off] = DELETED;
     }
-    if (lba)
-        disk_write(lba, 1, sector_buf);
+    if (!lba || disk_write(lba, 1, sector_buf) == 0)
+        return;
+fail:
+    console_puts("disk error: some space was not freed\n");
 }
 
 /*
@@ -1172,6 +1178,14 @@ static int is_inside(uint16_t dir, uint16_t other)
     return -1;
 }
 
+/* Are two entries names of one file? Empty files have no clusters. */
+static int same_file(const struct found *a, const struct found *b)
+{
+    return a->d.cluster_lo == b->d.cluster_lo &&
+           (a->d.cluster_lo ||
+            memcmp(a->d.name, b->d.name, sizeof(a->d.name)) == 0);
+}
+
 /* What speaks against moving src to dir, where dst exists or not? */
 static const char *move_problem(const struct found *src,
                                 const struct found *dir, int exists,
@@ -1278,6 +1292,14 @@ int fat_rename(const char *from, const char *to)
     }
 
     int exists = dir_find(dir.d.cluster_lo, &src, &dst);
+
+    /* If src only gets its name in another case, a second one like it can
+     * be left from a mv that was cut short. Any other file that was found
+     * is one with this as its short name, on an odd disk: leave it alone. */
+    int same_dir = src.dir == dir.d.cluster_lo;
+    int same_name = same_dir && name_equal(&wanted, &own);
+    if (exists > 0 && same_name && !same_file(&src, &dst))
+        exists = 0;
     if (!exists && !into && !name_ok(&wanted)) {
         kprintf("bad path: %s\n", to);
         return -1;
@@ -1291,10 +1313,14 @@ int fat_rename(const char *from, const char *to)
         return -1;
     }
 
-    int same_dir = src.dir == dir.d.cluster_lo;
-    if (!exists && same_dir && wanted.len == own.len &&
-        memcmp(wanted.text, own.text, (uint32_t)own.len * 2) == 0)
-        return 0;               /* that is what it's called */
+    if (same_name &&
+        memcmp(wanted.text, own.text, (uint32_t)own.len * 2) == 0) {
+        if (!exists)
+            return 0;           /* that is what it's called */
+        struct found other = dst;
+        dst = src;              /* it is here twice: keep the new name */
+        src = other;
+    }
 
     struct dirent d = src.d;
     int parts = 0, left = src.parts + 1;
