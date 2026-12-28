@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from contextlib import contextmanager
 
-from octo import FAT_OFFSET, VM
+from octo import FAT_OFFSET, VM, utf8
 
 CTRL_C, CTRL_D = "\x03", "\x04"
 MORE = "-- more -- (space: page, Enter: line, q: quit)"
@@ -125,6 +125,26 @@ def test_grep(image):
             'no such file or directory: /fox\n' \
             'grep: if fox belongs to the pattern, put that in quotes\n' \
             'exit code 1\n'
+
+
+def test_grep_with_other_letters(image):
+    lines = ["\u00c4rger \u00fcber \u00d6l", "\u00c3rger", "\u039f\u03b4\u03cc\u03c2", "\u041c\u041e\u0421\u041a\u0412\u0410",
+             "stra\u00dfe", "\u20ac 5", "\u20a4 5"]
+    raw = b"caf\xe9 \xc3\x84\xc3 \xc3\n"
+    with vm_with(image, t_txt="\n".join(lines + [""]).encode() + raw) as v:
+        for args, want in (("\u00c4r", [0]), ("\u00e4r", []), ("-i \u00c4RGER", [0]),
+                           ("-i '\u00e4rger \u00dcBER \u00f6L'", [0]),
+                           ("-i \u00e3", [1]), ("-i \u03bf\u0394\u038c\u03a3", [2]),
+                           ("-i \u043c\u043e\u0441\u043a\u0432\u0430", [3]),
+                           ("-i STRASSE", []), ("-i STRA\u00df", [4]),
+                           ("-i \u20ac", [5]), ("-i \u00c3\u00c4", []),
+                           ("-iv r", [2, 3, 5, 6])):
+            out = v.cmd(utf8(f"grep {args} t.txt")).splitlines()
+            if args == "-iv r":
+                assert out.pop() == raw.decode("latin1").strip()
+            assert out == [utf8(lines[i]) for i in want], args
+        assert v.cmd("grep -i CAF t.txt") == raw.decode("latin1")
+        assert v.cmd(utf8("grep -ci \u00e4 t.txt")) == "2\n"
 
 
 def test_head(image):

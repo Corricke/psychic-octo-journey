@@ -112,18 +112,26 @@ static int get_line(char **line)
     return len ? len : -1;
 }
 
-static char fold(char c)
+/* How many bytes at a and b are the same, 0 if they differ: one, or a whole
+ * character if its case is to be ignored. A capital letter has as many
+ * bytes as a small one. */
+static int same_part(const char *a, const char *b, int max)
 {
-    return ignore_case && c >= 'A' && c <= 'Z' ? (char)(c + 'a' - 'A') : c;
+    unsigned c, d;
+    int len = ignore_case ? utf8_get(a, (unsigned)max, &c) : 0;
+    if (!len || utf8_get(b, (unsigned)max, &d) != len)
+        return *a == *b;
+    return utf8_small(c) == utf8_small(d) ? len : 0;
 }
 
 static int contains(const char *line, int len, const char *pattern)
 {
     int want = (int)strlen(pattern);
     for (int i = 0; i + want <= len; i++) {
-        int n = 0;
-        while (n < want && fold(line[i + n]) == fold(pattern[n]))
-            n++;
+        int n = 0, more;
+        while (n < want &&
+               (more = same_part(line + i + n, pattern + n, want - n)))
+            n += more;
         if (n == want)
             return 1;
     }
