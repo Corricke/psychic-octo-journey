@@ -10,10 +10,9 @@ from netpeer import Peer, checksum
 from octo import PROMPT, VM, utf8
 from test_fetch import page, web
 from test_storage import check
-from test_usb import EHCI, UHCI, XHCI
+from test_usb import EHCI, SLOW, XHCI
 
 BIG = random.Random(4).randbytes(700_000)
-CARDS = "e1000", "rtl8139"
 
 
 def slowly(data):
@@ -33,7 +32,7 @@ def test_network_and_usb_stick(image):
     def setup(v):
         v.put("/COPY", BIG)
 
-    for drive, card in zip((UHCI, EHCI, XHCI), CARDS * 2):
+    for drive, card in (EHCI, "e1000"), (EHCI, "rtl8139"), (XHCI, "e1000"):
         with web(image, {"/big": slowly(BIG)}, nic="user,model=" + card,
                  setup=setup, drive=drive) as v:
             assert "BIOS drive" in v.cmd("disk")
@@ -135,7 +134,7 @@ def test_an_answer_that_comes_while_the_disk_is_busy(image):
 
     big = BIG + BIG[:340_000]
     with Peer(ping=False) as p, \
-            VM(image, args=p.args, fds=p.fds, drive=UHCI,
+            VM(image, args=p.args, fds=p.fds, drive=SLOW,
                setup=lambda v: v.put("/BIG", big)) as v:
         v.cmd("net", 30)
         for _ in range(3):

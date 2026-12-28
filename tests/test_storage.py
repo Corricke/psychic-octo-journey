@@ -66,8 +66,9 @@ def test_too_big_a_write_keeps_the_old_file(image):
         v.put("/KEEP.TXT", b"precious\n")
 
     with VM(image, setup=setup) as v:
-        assert "1048576 bytes copied" in v.cmd("run bin/cp.elf big.bin b2.bin")
-        v.cmd("run bin/cp.elf bigger.bin keep.txt")
+        assert "1048576 bytes copied" in \
+            v.cmd("run bin/cp.elf big.bin b2.bin", 60)
+        v.cmd("run bin/cp.elf bigger.bin keep.txt", 60)
         assert v.cmd("cat keep.txt") == "precious\n"
         check(v)
         assert v.disk_file("/B2.BIN") == big

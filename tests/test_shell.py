@@ -350,6 +350,7 @@ class Terminal:
         self.row = self.col = 0
 
     def feed(self, text):
+        text = re.sub(r"\x1b(\[[?\d]*)?$", "", text)     # its end is to come
         for m in re.finditer(r"\x1b\[(\??\d*)([A-Za-z])|(.)", text, re.S):
             count, final, char = m.groups()
             if count == "?2004":
