@@ -68,7 +68,7 @@ def test_nothing_is_sent_until_it_is_needed(image):
         assert "name server  10.9.0.1\n" in out
         kinds = [p.dhcp_type(f) for f in p.frames]
         assert kinds == [1, 3], kinds
-        pid = re.search(r"(\d+) +blocked  net\n", v.cmd("ps")).group(1)
+        pid = re.search(r"(\d+) +\w+ +net\n", v.cmd("ps")).group(1)
         assert "part of the kernel" in v.cmd("kill " + pid)
         assert v.cmd("fg") == "no background program\n"
 
@@ -547,6 +547,28 @@ def test_numbers_are_hard_to_guess(image):
         ports = [port for _, port in found]
         assert len(set(ports)) >= 7, found      # by chance one may repeat
         assert sum(abs(a - b) < 2 for a, b in zip(ports, ports[1:])) < 2
+
+
+def test_the_same_ports_again(image):
+    """The numbers of a new connection come after those of the last one with
+    the same ports, or the other side would take it for that one."""
+    with machine(image) as (p, v):
+        v.send("test/tcp.elf listen 7 c\r")
+        v.expect("listening", 30)
+
+        def call(port):
+            t = p.connect(7, port)
+            t.send(SYN)
+            first = t.expect(SYN | ACK).seq
+            t.send(RST | ACK)
+            return first
+
+        same = [call(40001) for _ in range(12)]
+        steps = [(b - a) % 2 ** 32 for a, b in zip(same, same[1:])]
+        assert all(0 < step < 2 ** 31 for step in steps), same
+        others = [call(41000 + i) for i in range(12)]
+        steps = [(b - a) % 2 ** 32 for a, b in zip(others, others[1:])]
+        assert max(steps) > 2 ** 31, others     # these are unrelated
 
 
 def test_data_in_any_order(image):

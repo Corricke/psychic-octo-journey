@@ -45,23 +45,17 @@ static void quarter(uint32_t *s, int a, int b, int c, int d)
     s[c] += s[d]; s[b] = rotate(s[b] ^ s[c], 7);
 }
 
-/* ChaCha20: 16 numbers from the key and the pool that say nothing about
- * either. Half of them are the next key, so that the numbers handed out
- * can't be found out later. */
-static void refill(void)
+/* ChaCha20: makes a key of 8 numbers and 4 others into 16 that say nothing
+ * about the key. */
+static void chacha(const uint32_t k[8], const uint32_t other[4],
+                   uint32_t out[16])
 {
-    uint32_t in[16] = { 0x61707865, 0x3320646e, 0x79622d32, 0x6b206574 };
-    uint32_t s[16];
+    uint32_t in[16] = { 0x61707865, 0x3320646E, 0x79622D32, 0x6B206574 };
+    uint32_t *s = out;
 
-    uint32_t flags = irq_save();
-    random_stir(left);
-    for (int i = 0; i < 8; i++) {
-        in[4 + i] = key[i] ^ pool[i];
-        in[12 + i % 4] += pool[i] ^ stirred;
-    }
-    irq_restore(flags);
-
-    memcpy(s, in, sizeof(s));
+    memcpy(in + 4, k, 8 * sizeof(*k));
+    memcpy(in + 12, other, 4 * sizeof(*other));
+    memcpy(s, in, sizeof(in));
     for (int i = 0; i < 10; i++) {
         quarter(s, 0, 4, 8, 12);
         quarter(s, 1, 5, 9, 13);
@@ -72,10 +66,27 @@ static void refill(void)
         quarter(s, 2, 7, 8, 13);
         quarter(s, 3, 4, 9, 14);
     }
+    for (int i = 0; i < 16; i++)
+        s[i] += in[i];
+}
+
+/* Half of what comes out is the next key, so that the numbers handed out
+ * can't be found out later. */
+static void refill(void)
+{
+    uint32_t k[8], other[4] = { 0 }, out[16];
+
+    uint32_t flags = irq_save();
+    random_stir(left);
     for (int i = 0; i < 8; i++) {
-        key[i] = s[i] + in[i];
-        ready[i] = s[8 + i] + in[8 + i];
+        k[i] = key[i] ^ pool[i];
+        other[i % 4] += pool[i] ^ stirred;
     }
+    irq_restore(flags);
+
+    chacha(k, other, out);
+    memcpy(key, out, sizeof(key));
+    memcpy(ready, out + 8, sizeof(ready));
     left = 8;
 }
 
@@ -84,4 +95,15 @@ uint32_t random_u32(void)
     if (!left)
         refill();
     return ready[--left];
+}
+
+uint32_t random_for(uint32_t a, uint32_t b)
+{
+    static uint32_t secret[8];
+    static int have;
+    uint32_t other[4] = { a, b }, out[16];
+    for (; have < 8; have++)
+        secret[have] = random_u32();
+    chacha(secret, other, out);
+    return out[0];
 }

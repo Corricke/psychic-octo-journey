@@ -34,10 +34,10 @@ def test_network_and_usb_stick(image):
         v.put("/COPY", BIG)
 
     for drive, card in zip((UHCI, EHCI, XHCI), CARDS * 2):
-        with web(image, {"/big": slowly(BIG)}, args=["-nic", "none"],
-                 setup=setup, drive=drive + " -device " + card +
-                 ",netdev=n -netdev user,id=n") as v:
+        with web(image, {"/big": slowly(BIG)}, nic="user,model=" + card,
+                 setup=setup, drive=drive) as v:
             assert "BIOS drive" in v.cmd("disk")
+            assert ("8139" in v.cmd("net", 30)) == (card == "rtl8139")
             for i in range(3):
                 v.cmd(f"fetch {v.url}/big got{i} > said{i} &")
             for _ in range(2):

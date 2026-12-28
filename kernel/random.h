@@ -14,4 +14,7 @@ void random_stir(uint32_t x);
 
 uint32_t random_u32(void);
 
+/* Always the same for the same a and b, until OctoOS is started again. */
+uint32_t random_for(uint32_t a, uint32_t b);
+
 #endif

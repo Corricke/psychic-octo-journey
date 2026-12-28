@@ -398,10 +398,19 @@ static void their_first(struct conn *c, const struct segment *s)
         c->mss = MSS_MIN;
 }
 
+/* Nobody else may guess the first number. But if the same two ports are used
+ * again soon, it has to be higher than all those of the last time, or the
+ * other side takes our SYN for an old one and doesn't answer. So it grows
+ * with the time, from another random number for every pair (RFC 6528). */
+static uint32_t first_number(const struct conn *c)
+{
+    return random_for(c->ip, c->port << 16 | c->our_port) + timer_us() * 16;
+}
+
 static void open_conn(struct conn *c, enum state state)
 {
     c->state = state;
-    c->iss = c->snd_una = random_u32();
+    c->iss = c->snd_una = first_number(c);
     c->snd_nxt = c->snd_max = c->snd_end = c->iss + 1;
     c->rto = RTO_FIRST;
     c->progress = timer_ticks();
