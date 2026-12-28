@@ -472,6 +472,12 @@ static void cmd_mv(char *args)
 
 static void cmd_mkdir(char *args)
 {
+    if (strchr(args, ' ')) {    /* or "mkdir a b" would make one "a b" */
+        console_puts("usage: mkdir <dir>   (a name with spaces needs "
+                     "quotes)\n");
+        return;
+    }
+    plain_spaces(args);
     fat_mkdir(args);
 }
 
@@ -819,7 +825,7 @@ static void cmd_help(char *args)
 
 static void run_builtin(const struct command *c, char *args)
 {
-    if (c->fn != cmd_mv)        /* it has to tell its two names apart */
+    if (c->fn != cmd_mv && c->fn != cmd_mkdir)  /* they need to know */
         plain_spaces(args);
     if (c->min_args && !*args)
         kprintf("usage: %s %s\n", c->name, c->usage);

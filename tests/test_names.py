@@ -541,6 +541,9 @@ def test_names_with_spaces(image):
         assert v.cmd("'a longer name' hello.txt") == \
             "1 lines, 5 words, 34 bytes\n"
         assert "usage: cp" in v.cmd("cp my copy.txt x")
+        before = v.cmd("ls")
+        assert "a name with spaces needs quotes" in v.cmd("mkdir two words")
+        assert v.cmd("ls") == before
         v.send("edit 'my copy.txt'\r")
         v.expect("my copy.txt")
         v.send("Oh. \x13")
