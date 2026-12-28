@@ -9,7 +9,9 @@ int main(const char *args)
     printf("width [%4s]\n", "\xC3\xA4\xE2\x82\xAC");    /* two characters */
     unsigned first = 0;
     char big[5], small[5];
-    for (unsigned c = 0; c <= 0x110000; c++) {
+    /* The tables end before 0x10000. After that a few are enough: a slow
+     * computer would take long for a million. */
+    for (unsigned c = 0; c <= 0x110000; c += c < 0x10000 ? 1 : 0x100) {
         if (utf8_plain(c) && !first)
             first = c;
         if (!utf8_plain(c) && first) {
