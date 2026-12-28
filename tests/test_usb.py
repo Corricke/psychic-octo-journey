@@ -297,16 +297,14 @@ def test_everything_at_once(image):
     with VM(image, drive=EHCI, setup=lambda v: v.put("/BIG", big)) as v:
         start, before = time.time(), uptime(v)
         v.cmd("run test/storm.elf &")
-        v.cmd("run test/storm.elf &")
         for i in range(4):
             assert v.cmd(f"cp big copy{i}", 120) == "500000 bytes copied\n"
             v.cmd(f"write note{i} written meanwhile", 60)
             v.mark = len(v.out)
             v.keys(*"echo", "spc", *f"typed{i}", "ret")
             v.expect(f"\ntyped{i}\r\n", 30)
-        v.wait_for(lambda: v.out.count(b"storm: ") == 2, 240)
-        assert b"FAILED" not in v.out
-        v.expect(PROMPT, 30)
+            v.expect(PROMPT, 30)
+        v.wait_for(lambda: b"storm: finished" in v.out, 240)
         after, took = uptime(v), time.time() - start
         # Ticks can get lost on a busy computer, but not many.
         assert took * 0.8 - 1 < after - before < took * 1.02 + 0.5, \

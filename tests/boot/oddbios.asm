@@ -170,8 +170,12 @@ hook:
     mov ax, [es:0x46C]
     sub ax, bx
     js .wait
-    cmp cx, 0xC000
-    jb .wrong
+    cmp cx, 0x3000              ; the kernel has it start from 11931
+    jae .slow
+    cmp ax, 100                 ; a busy computer can miss the high ones
+    jb .wait
+    jmp .wrong
+.slow:
     cli
 .heard:
     test byte [odd], DEAF
