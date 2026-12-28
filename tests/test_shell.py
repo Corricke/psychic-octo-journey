@@ -80,7 +80,7 @@ def test_ctrl_c_stops_the_foreground_program(image):
         assert v.cmd("ps").count("\n") == 3         # header, shell, frames
         # At the prompt it abandons the line.
         v.send("echo no" + CTRL_C)
-        v.expect("^C")
+        v.expect("^C\r\nocto:/> ")
         assert v.cmd("echo yes") == "yes\n"
 
 
