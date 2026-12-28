@@ -5,7 +5,7 @@
 
 static int usage(void)
 {
-    fdprintf(2, "usage: ping HOST [-n N]   (N times, normally 4)\n");
+    fdprintf(2, "usage: ping <host> [-n N]   (N times, normally 4)\n");
     return 1;
 }
 

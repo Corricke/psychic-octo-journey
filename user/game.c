@@ -493,7 +493,7 @@ int game_run(const char *name, const char *args, int (*play)(void))
         }
     }
     if (!args || level < 1 || level > LEVELS) {
-        fdprintf(2, "usage: %s [-l <level>] [-s <number>] [-t] [-q]\n"
+        fdprintf(2, "usage: %s [-l level] [-s number] [-t] [-q]\n"
                  "  -l  begin at a level from 1 to %d\n"
                  "  -s  the same game for the same number\n"
                  "  -t  turn by turn: nothing moves without a key\n"

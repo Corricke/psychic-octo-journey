@@ -1,12 +1,12 @@
 #include "lib.h"
 
-/* head [-n N] [FILE]: print the first N lines. */
+/* head [-n N] [file]: print the first N lines. */
 
 static char buf[4096];
 
 static int usage(void)
 {
-    fdprintf(2, "usage: head [-n N] [FILE]   (N lines, normally 10)\n");
+    fdprintf(2, "usage: head [-n N] [file]   (N lines, normally 10)\n");
     return 1;
 }
 

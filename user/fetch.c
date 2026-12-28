@@ -1,7 +1,7 @@
 #include "lib.h"
 #include "inet.h"
 
-/* fetch URL [FILE]: get something from a web server and print it, or save
+/* fetch <url> [file]: get something from a web server and print it, or save
  * it in a file. */
 
 #define PATIENCE  (30 * SECOND) /* without a single byte */
@@ -386,7 +386,8 @@ int main(const char *args)
     if (rest)
         rest = next_word(rest, name, sizeof(name));
     if (!rest || *rest || !*address || *address == '-' || *name == '-') {
-        fdprintf(2, "usage: fetch URL [FILE]   (without FILE it prints it)\n");
+        fdprintf(2, "usage: fetch <url> [file]   "
+                    "(without a file it is printed)\n");
         return 1;
     }
     file = *name ? name : 0;

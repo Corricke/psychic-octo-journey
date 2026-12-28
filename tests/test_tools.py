@@ -9,6 +9,7 @@ import tempfile
 from contextlib import contextmanager
 
 from octo import FAT_OFFSET, VM, utf8
+from test_make import ROOT
 
 CTRL_C, CTRL_D = "\x03", "\x04"
 MORE = "-- more -- (space: page, Enter: line, q: quit)"
@@ -64,6 +65,16 @@ def test_usage(image):
             assert out.startswith("usage: " + line.split()[0]), (line, out)
             assert out.endswith("exit code 1\n"), (line, out)
             assert v.cmd("cat out.txt") == "", line
+        # It says the same as the README.
+        with open(ROOT / "README.md", encoding="utf-8") as f:
+            table = re.findall(r"^\| `(\w+)\.elf` \| `(.+?)`", f.read(), re.M)
+        assert len(table) > 10
+        for name, usage in table:
+            if name != "calc":
+                out = v.cmd(name + " -h")
+                assert re.match("usage: " + re.escape(usage) + "(   |\n)",
+                                out), (usage, out)
+        assert v.cmd("calc -h") == v.cmd("calc help") != ""
         for line in ("wc gone", "head gone", "sort gone", "more gone",
                      "grep x gone"):
             assert v.cmd(line) == "no such file or directory: /gone\nexit code 1\n", line

@@ -1317,7 +1317,7 @@ static int edit(void)
 int main(const char *args)
 {
     const char *rest = next_word(args, name, sizeof(name));
-    if (!rest || !name[0] || *rest) {
+    if (!rest || !name[0] || *rest || name[0] == '-') {
         fdprintf(2, "usage: edit <file>\n");
         return 1;
     }

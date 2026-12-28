@@ -1,10 +1,10 @@
 #include "lib.h"
 
 /*
- * grep [-i] [-v] [-n] [-c] PATTERN [FILE]: print the lines that contain
- * PATTERN, which is plain text.
+ * grep [-i] [-v] [-n] [-c] <text> [file]: print the lines that contain a
+ * text.
  *
- * A pattern with spaces needs quotes, or "\ " for each space; then "\\" is
+ * One with spaces needs quotes, or "\ " for each space; then "\\" is
  * a backslash.
  *
  * Finding nothing is not an error: the shell would report the exit code.
@@ -28,10 +28,10 @@ static void fail(const char *why)
 static int usage(void)
 {
     fdprintf(2,
-        "usage: grep [-i] [-v] [-n] [-c] PATTERN [FILE]\n"
-        "  -i ignore case   -v lines without PATTERN   -n line numbers\n"
+        "usage: grep [-i] [-v] [-n] [-c] <text> [file]\n"
+        "  -i ignore case   -v lines without the text   -n line numbers\n"
         "  -c only count    -- end of options\n"
-        "Put a PATTERN with spaces in quotes, or write \"\\ \" for a space\n"
+        "Put a text with spaces in quotes, or write \"\\ \" for a space\n"
         "and \"\\\\\" for a backslash: grep 'two words' notes.txt\n");
     return 1;
 }
