@@ -738,11 +738,9 @@ int net_link(void)
 
 int net_up(uint32_t ticks)
 {
-    static int looked, started;
-    if (!looked) {
-        looked = 1;
-        pci_scan(try_card);
-    }
+    static int started;
+    if (!nic)
+        pci_scan(try_card);     /* again, if memory was short last time */
     if (!nic)
         return NET_NO_CARD;
     if (!started) {

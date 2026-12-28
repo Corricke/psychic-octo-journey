@@ -270,11 +270,15 @@ const struct nic *e1000_start(const struct pci_dev *d)
     if ((bar & 1) || !(bar & ~0xFu) ||
         ((bar & 6) == 4 && pci_read(d, PCI_BAR0 + 4)))
         return 0;
+    static uint8_t *mem;        /* kept for the next card or attempt */
+    if (!mem)
+        mem = kmalloc_aligned(RX_COUNT * (sizeof(*rx) + RX_SIZE) +
+                              TX_COUNT * (sizeof(*tx) + TX_SIZE), 16);
+    if (!mem)
+        return 0;
     pci_enable(d, PCI_CMD_MEMORY | PCI_CMD_MASTER);
     regs = paging_map_device(bar & ~0xFu, REGS_SIZE);
-    uint8_t *mem = kmalloc_aligned(RX_COUNT * (sizeof(*rx) + RX_SIZE) +
-                                   TX_COUNT * (sizeof(*tx) + TX_SIZE), 16);
-    if (!regs || !mem)
+    if (!regs)
         return 0;
     rx = (volatile struct rx_desc *)mem;
     tx = (volatile struct tx_desc *)(rx + RX_COUNT);

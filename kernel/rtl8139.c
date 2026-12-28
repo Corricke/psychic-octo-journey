@@ -146,13 +146,15 @@ const struct nic *rtl8139_start(const struct pci_dev *d)
     if ((id != 0x10EC8139 && id != 0x11861300 && id != 0x11131211) ||
         !(bar & 1) || !(bar & 0xFFFC))
         return 0;
-    pci_enable(d, PCI_CMD_IO | PCI_CMD_MASTER);
-    base = (uint16_t)(bar & 0xFFFC);
-
-    rx = kmalloc_aligned(RX_RING + 16, 16);     /* it asks for those 16 */
-    tx = kmalloc_aligned(TX_COUNT * TX_SIZE, 16);
+    /* What there is already is from an earlier attempt. */
+    if (!rx)
+        rx = kmalloc_aligned(RX_RING + 16, 16); /* it asks for those 16 */
+    if (!tx)
+        tx = kmalloc_aligned(TX_COUNT * TX_SIZE, 16);
     if (!rx || !tx)
         return 0;
+    pci_enable(d, PCI_CMD_IO | PCI_CMD_MASTER);
+    base = (uint16_t)(bar & 0xFFFC);
 
     outb(base + CONFIG_1, 0);   /* wake up */
     outb(base + COMMAND, CMD_RESET);

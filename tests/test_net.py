@@ -80,6 +80,19 @@ def test_no_card(image):
             assert "no network card" in v.cmd(line), line
 
 
+def test_no_memory_for_the_card(image):
+    """Later, when there is some again, it works."""
+    for card in ("e1000", "rtl8139"):
+        with Peer(card=card) as p, VM(
+                image, args=p.args, fds=p.fds,
+                setup=lambda v: v.put("/hold", bytes(8150 << 10))) as v:
+            v.cmd("test/spin.elf < hold &", 30)
+            assert "no network card" in v.cmd("net", 30)
+            pid, = re.findall(r"(\d+) .*spin", v.cmd("ps"))
+            v.cmd("kill " + pid)
+            assert "10.9.0.2/24" in v.cmd("net", 30)
+
+
 def test_nobody_gives_us_an_address(image):
     with machine(image, dhcp=False) as (p, v):
         out = v.cmd("fetch http://10.9.0.1/", 60)
