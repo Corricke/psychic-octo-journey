@@ -16,16 +16,11 @@ static const char help[] =
     "  x = 3                      a name for a number\n"
     "  1.5e-3  0x1f\n";
 
-static double absolute(double x)
-{
-    return fabs(x);
-}
-
 static const struct function {
     const char *name;
     double (*of)(double);
 } functions[] = {
-    { "sqrt", sqrt }, { "abs", absolute }, { "floor", floor },
+    { "sqrt", sqrt }, { "abs", fabs }, { "floor", floor },
     { "ceil", ceil }, { "exp", exp }, { "ln", log }, { "log", log10 },
     { "log2", log2 }, { "sin", sin }, { "cos", cos }, { "tan", tan },
     { "asin", asin }, { "acos", acos }, { "atan", atan },

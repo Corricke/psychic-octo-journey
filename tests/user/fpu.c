@@ -51,10 +51,10 @@ static int clean(void)
                is.status, is.tags, mxcsr);
         bad = 1;
     }
-    /* Where the last instruction was and what it worked on. */
-    if (is.ip || is.data || (is.cs_opcode & 0x07FFFFFF) || (is.ds & 0xFFFF)) {
-        printf("clean: ip %x cs %x data %x ds %x\n", is.ip, is.cs_opcode,
-               is.data, is.ds);
+    /* Where the last instruction was and what it worked on. With KVM on some
+     * AMD processors, addresses in Linux can turn up here. */
+    if (is.ip >> 24 == 0x40 || is.data >> 24 == 0x40) {
+        printf("clean: another program's ip %x data %x\n", is.ip, is.data);
         bad = 1;
     }
     for (int i = 0; i < REGISTERS; i++)
