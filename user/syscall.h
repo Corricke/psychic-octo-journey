@@ -77,7 +77,8 @@ static inline void sleep(unsigned n) { _sys(14, (int)n, 0, 0); }
 /* Is there input on fd 0 that read() returns at once, or does some come
  * within n ticks? 1 if so, and at the end of the input; 0 if not; -1 if fd 0
  * is closed. waitkey(0) just looks, waitkey(FOREVER) takes its time. Unless
- * the console is in raw mode, read() returns whole lines. */
+ * the console is in raw mode, read() returns whole lines, and getc() doesn't
+ * get what waitkey() has collected for one. */
 #define FOREVER 0xFFFFFFFFu
 static inline int waitkey(unsigned n) { return _sys(15, (int)n, 0, 0); }
 

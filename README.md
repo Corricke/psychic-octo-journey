@@ -195,13 +195,15 @@ used with `|`, `>` or `&`; the lines of the script can.
 A line with a mistake ends the script, and those that it was run from, with
 the number of the line: an unknown command, a syntax error, missing
 arguments of a built-in, a program or an input file that isn't there, more
-than 255 characters. So does Ctrl-C. A command that was run and failed does
-not: `mkdir logs`, for example, may find that there is one.
+than 255 characters. So does Ctrl-C, or Ctrl-\\ while a program uses Ctrl-C
+for itself. A command that was run and failed does not: `mkdir logs`, for
+example, may find that there is one.
 
 If there is a file `/startup`, the shell runs it before the first prompt.
-It says so and waits for a second. **Any key then skips it**, and Ctrl-C
-stops it later. A key of the PS/2 keyboard can also be held down while the
-machine starts.
+It says so and waits for a second. **Any key then skips it**, such as Enter
+(but not one like Shift or F1, which types nothing), and Ctrl-C stops it
+later. A key of the PS/2 keyboard can also be held down while the machine
+starts.
 
 ## Building
 
@@ -312,12 +314,13 @@ to 2000 actions and 1 MiB of erased text; beyond that it forgets the oldest,
 and all of them if the text needs the memory.
 
 The games are played with the arrow keys or W, A, S and D, on the screen or
-in a terminal of at least 80x24 characters. P pauses, M switches the sound
-on and off, and Q quits. `-l 5` begins at level 5 of 10, `-q` without sound,
-and `-s 7` gives the same game every time. With `-t` nothing moves without a
-key, for slow connections and for thinking. The five best scores are in
-`/snake.hi` and `/blocks.hi`; those of games with `-t` don't count. Remove
-the file to begin again.
+in a terminal of at least 80x24 characters. P pauses, M switches the sound on
+and off, Q pressed twice or Ctrl-C quits, and Ctrl-L draws the screen again
+if a program in the background has written on it. `-l 5` begins at level 5 of
+10, `-q` without sound, and `-s 7` gives the same game every time. With `-t`
+nothing moves without a key, for slow connections and for thinking. The five
+best scores are in `/snake.hi` and `/blocks.hi`; those of games with `-t`
+don't count. Remove the file to begin again.
 
 The sound comes from the PC speaker. QEMU plays it only if it is told where:
 `make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine
