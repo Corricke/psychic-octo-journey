@@ -259,6 +259,18 @@ static void read_line(char *buf)
         case CTRL('u'):
             replace(&e, "");
             break;
+        case '\t':
+            /* Not every terminal marks a paste, but nobody types as fast.
+             * After a Tab that was typed, so was this one. */
+            if (pasting || (!again && console_waiting(PASTE_TICKS))) {
+                insert(&e, ' ');
+                break;
+            }
+            undecided = complete(&e, again);
+            if (undecided >= 0)
+                break;
+            /* It was Ctrl-C that ended the search. */
+            /* fall through */
         case CTRL('c'):
             move_to(&e, e.len);
             console_puts("^C" PASTE_OFF "\n");
@@ -274,13 +286,6 @@ static void read_line(char *buf)
             } else if (e.len > 0)
                 hist_push(buf);
             return;
-        case '\t':
-            /* Not every terminal marks a paste, but nobody types as fast. */
-            if (pasting || console_waiting(PASTE_TICKS))
-                insert(&e, ' ');
-            else
-                undecided = complete(&e, again);
-            break;
         default:
             if (c >= ' ' && c <= '~')
                 insert(&e, (char)c);
@@ -1277,8 +1282,8 @@ static void offer_builtins(const struct word *w)
         offer(w, "run", 0);
 }
 
-/* Offer what is in a directory. Returns -1 if it can't be read to its end:
- * then what looks like the only match may not be. */
+/* Offer what is in a directory. Returns 0, or -1 if it can't be read to its
+ * end: then what looks like the only match may not be. 1 after Ctrl-C. */
 static int offer_files(const struct word *w, const char *dir, int commands)
 {
     static struct fat_entry e;
@@ -1291,7 +1296,7 @@ static int offer_files(const struct word *w, const char *dir, int commands)
         console_mute(1);
         r = fat_list(dir, &pos, &e);
         console_mute(0);
-        if (r <= 0 || console_waiting(0))
+        if (r <= 0 || console_interrupted())
             return r;
         task_yield();
 
@@ -1342,9 +1347,9 @@ static void show_choices(struct edit *e)
 
 /*
  * Complete the word before the cursor as far as there is only one way to go
- * on. Returns whether there are several after that. If the next key is Tab
- * too, again is set: then they are listed if nothing can be added. Typing
- * on stops a long search, but a second Tab still counts as one.
+ * on. Returns whether there are several after that, or -1 after Ctrl-C. If
+ * the next key is Tab too, again is set: then they are listed if nothing can
+ * be added.
  */
 static int complete(struct edit *e, int again)
 {
@@ -1360,12 +1365,13 @@ static int complete(struct edit *e, int again)
     memset(&found, 0, sizeof(found));
     if (make_path(&w, "", 0, path) < 0)
         return 0;
-    if (offer_files(&w, commands ? "/BIN" : path, commands) < 0)
+    int r = offer_files(&w, commands ? "/BIN" : path, commands);
+    if (r > 0)
+        return -1;
+    if (r < 0)
         memset(&found, 0, sizeof(found));
     if (commands)
         offer_builtins(&w);
-    if (console_waiting(0))
-        return 1;
     if (!found.count)
         return 0;
     if (found.count > 1 && found.same == (int)strlen(w.name)) {

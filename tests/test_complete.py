@@ -241,7 +241,8 @@ def test_very_many_choices(image):
         v.mtools("mmd", "::/D")
         names = [f"F{i:07}.TXT" for i in range(300)]
         for name in names:
-            open(f"{v.dir}/{name}", "w").close()
+            with open(f"{v.dir}/{name}", "w") as f:
+                f.write(name)
         v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
 
     with VM(image, setup=setup) as v:
@@ -257,8 +258,35 @@ def test_very_many_choices(image):
         v.send("\t")
         time.sleep(0.08)
         assert len(choices(v)) == 17
+        v.mark = len(v.out)
+        # More of them don't look like a paste.
+        v.send("\t")
+        time.sleep(0.12)
+        v.send("\t\t")
+        for _ in range(3):
+            v.expect(" more", 5)
+        time.sleep(QUIET)
+        assert line(v) == ("cat d/F0000", "")
         types(v, "299\t", "cat d/F0000299.TXT ")
         assert [r for r in v.screen() if r][-1] == "octo:/> cat d/F0000299.TXT"
+        abandon(v)
+
+
+def test_typing_on_during_a_search(image):
+    """The line is completed first, and never run as it was before."""
+    def setup(v):
+        v.mtools("mmd", "::/D")
+        names = [f"F{i:07}.TXT" for i in range(400)]
+        for name in names:
+            open(f"{v.dir}/{name}", "w").close()
+        v.mtools("mcopy", *(f"{v.dir}/{name}" for name in names), "::/D")
+
+    with VM(image, setup=setup) as v:
+        for i in range(5):
+            types(v, "echo d/f0000399", "echo d/f0000399")
+            v.send("\t")
+            time.sleep(0.1 + i / 50)
+            assert v.cmd("x y") == "d/F0000399.TXT x y\n"
 
 
 # ---- names that need quotes -------------------------------------------------
@@ -431,7 +459,7 @@ def test_damaged_directories(image):
         silent(v, "cat half/f5")            # F5 to F59 are in the first half
         assert "read error" in v.cmd("ls half")
 
-        # Other programs run on during a long search, and typing ends it.
+        # Other programs run on during a long search, and Ctrl-C ends it.
         v.cmd("ticker &")
         types(v, "cat circle/f5", "cat circle/f5")
         before = len(v.out)
