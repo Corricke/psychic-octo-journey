@@ -3,4 +3,11 @@
 
 void keyboard_irq(void);
 
+/* Use the layout of that name, like "de"; -1 if there is none. */
+int keyboard_set(const char *name);
+
+/* The layouts one after the other: returns the name of number i and what
+ * country it is for, or 0 after the last. *used: is it the one in use? */
+const char *keyboard_layout(int i, const char **country, int *used);
+
 #endif

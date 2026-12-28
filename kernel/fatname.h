@@ -40,31 +40,42 @@ struct dirent {
     uint32_t size;
 } __attribute__((packed));
 
-/* A name as long ones are on the disk, in 16-bit characters. */
+/* A name as long ones are on the disk, in UTF-16. */
 struct name {
     int len;
     uint16_t text[MAX_PARTS * PART_CHARS];
 };
 
-/* Fails if the text is longer than a name can be. */
+/* Turn text in UTF-8 into a name. */
+enum { NAME_TOO_LONG = -2, NAME_NOT_UTF8 = -1 };
 int name_set(struct name *n, const char *text, uint32_t len);
 
-/* May a new file be called this? */
+/* May a new file be called this? Only what can also be typed. */
 int name_ok(const struct name *n);
 int name_is_dots(const struct name *n);         /* "." or ".." */
-/* Without regard to the case of ASCII letters. */
-int name_equal(const struct name *a, const struct name *b);
-int name_equal_text(const struct name *n, const char *text);
 
-/* What a file is called here: by its long name if that can be typed, else
- * by the short one. out has room for NAME_LEN + 1, or for SHORT_SHOWN. */
-#define SHORT_SHOWN 36
+/*
+ * Are two names the same? A directory can't have two files whose names
+ * differ only in the case of ASCII letters, so those are surely the SAME.
+ * Of other letters that is not so sure: Windows sees no difference there,
+ * but Linux may, and can have made two files whose names are ALIKE.
+ */
+enum { ALIKE = 1, SAME = 2 };                   /* 0 if they are not */
+int name_same(const struct name *a, const struct name *b);
+int name_same_text(const struct name *n, const char *text);
+
+/* What a file is called here, in UTF-8: by its long name if that can be
+ * typed and leaves room on a command line for a command, else by the short
+ * one. out has room for NAME_LEN and the NUL, or for SHORT_SHOWN. */
+#define LONGEST_SHOWN 240       /* bytes */
+#define SHORT_SHOWN   36
 void name_show(const struct name *long_name, const struct dirent *d,
                char *out);
 void short_show(const struct dirent *d, char *out);
 
 /* Turn a name into a short one, if it has that form. Returns whether it
- * has; *exact says whether that shows it just as it was. */
+ * has; *exact says whether that shows it just as it was. Short names made
+ * here are always in ASCII, as other systems disagree about the rest. */
 int short_from_name(const struct name *n, struct dirent *d, int *exact);
 /* The number-th short name to try for a long one, LONGNA~1.TXT. And what
  * the number was, 0 if d has no such name. */

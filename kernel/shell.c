@@ -6,6 +6,7 @@
 #include "timer.h"
 #include "string.h"
 #include "io.h"
+#include "keyboard.h"
 #include "e820.h"
 #include "heap.h"
 #include "ata.h"
@@ -15,8 +16,9 @@
 #include "task.h"
 #include "frame.h"
 #include "paging.h"
+#include "utf8.h"
 
-#define LINE_MAX   256
+#define LINE_MAX   256          /* in bytes, with the NUL */
 #define HIST_MAX   8
 #define MAX_STAGES 6
 #define PATH_ARG   LINE_MAX     /* a path is part of a line */
@@ -42,14 +44,27 @@ static void hist_push(const char *line)
     memcpy(history[hist_len++], line, strlen(line) + 1);
 }
 
-/* The line being edited. The screen cursor is always at text[cur], except
- * inside the functions below. */
+/* The line being edited, in UTF-8. The screen cursor is always at text[cur],
+ * except inside the functions below. */
 struct edit {
     char *text;
-    int len, cur;
-    int start;                  /* screen column where the text begins */
+    int len, cur;               /* in bytes, */
+    int col;                    /* and the characters before the cursor: */
+    int start;                  /* each has a column, from this one on */
     const char *bad;            /* why not to run it, or 0 */
 };
+
+static int next_char(const struct edit *e, int pos)
+{
+    return pos + 1 + utf8_rest((uint8_t)e->text[pos]);
+}
+
+static int prev_char(const struct edit *e, int pos)
+{
+    while ((e->text[--pos] & 0xC0) == 0x80)
+        ;
+    return pos;
+}
 
 /*
  * Lines can be longer than the screen is wide. Terminals disagree about
@@ -58,34 +73,47 @@ struct edit {
  */
 static int at_edge(const struct edit *e)
 {
-    return (e->start + e->cur) % VGA_COLS == 0;
+    return (e->start + e->col) % VGA_COLS == 0;
 }
 
-static void put(struct edit *e, char c)
+/* Show a character of n bytes. */
+static void put(struct edit *e, const char *c, int n)
 {
-    console_putc(c);
-    e->cur++;
+    while (n--)
+        console_putc(*c++);
+    e->col++;
     if (at_edge(e))
         console_putc('\n');
+}
+
+static void back(struct edit *e)
+{
+    if (at_edge(e))
+        kprintf("\x1b[A\x1b[%dC", VGA_COLS - 1);
+    else
+        console_putc('\b');
+    e->col--;
 }
 
 static void move_to(struct edit *e, int pos)
 {
     while (e->cur > pos) {
-        if (at_edge(e))
-            kprintf("\x1b[A\x1b[%dC", VGA_COLS - 1);
-        else
-            console_putc('\b');
-        e->cur--;
+        back(e);
+        e->cur = prev_char(e, e->cur);
     }
-    while (e->cur < pos)
-        put(e, e->text[e->cur]);
+    while (e->cur < pos) {
+        int next = next_char(e, e->cur);
+        put(e, e->text + e->cur, next - e->cur);
+        e->cur = next;
+    }
 }
 
-/* Put text in place of the n characters before the cursor. */
+/* Put text in place of the n bytes before the cursor. */
 static void change(struct edit *e, int n, const char *text, int len)
 {
-    int old_len = e->len;
+    int old_end = e->col;       /* the column where the line ends */
+    for (int i = e->cur; i < e->len; i = next_char(e, i))
+        old_end++;
     move_to(e, e->cur - n);
     int pos = e->cur;
     e->len += len - n;
@@ -93,12 +121,15 @@ static void change(struct edit *e, int n, const char *text, int len)
             (uint32_t)(e->len - pos - len));
     memcpy(e->text + pos, text, (uint32_t)len);
     move_to(e, e->len);
-    while (e->cur < old_len)
-        put(e, ' ');
+    int end = e->col;
+    while (e->col < old_end)
+        put(e, " ", 1);
+    while (e->col > end)
+        back(e);
     move_to(e, pos + len);
 }
 
-/* Remove the n characters before the cursor. */
+/* Remove the n bytes before the cursor. */
 static void delete_back(struct edit *e, int n)
 {
     change(e, n, "", 0);
@@ -106,20 +137,59 @@ static void delete_back(struct edit *e, int n)
         e->bad = 0;             /* they have seen what is there */
 }
 
-static void insert(struct edit *e, char c)
+/* Insert one character of n bytes. */
+static void insert(struct edit *e, const char *c, int n)
 {
-    if (e->len == LINE_MAX - 1)
+    if (e->len + n > LINE_MAX - 1)
         e->bad = "line too long";
     else
-        change(e, 0, &c, 1);
+        change(e, 0, c, n);
 }
 
 static void replace(struct edit *e, const char *text)
 {
     move_to(e, e->len);
     delete_back(e, e->len);
-    while (*text)
-        insert(e, *text++);
+    while (*text) {
+        int n = 1 + utf8_rest((uint8_t)*text);
+        insert(e, text, n);
+        text += n;
+    }
+}
+
+/* What is typed is not in UTF-8, or no plain character: show something in
+ * its place, and don't run the line. */
+static void refuse(struct edit *e, const char *why)
+{
+    insert(e, "?", 1);
+    if (!e->bad)
+        e->bad = why;
+}
+
+/* Take a byte that isn't ASCII. The character is inserted when all of it has
+ * come. Returns 0 if c is a key that comes too early for that. */
+static int take_part(struct edit *e, char *part, int *have, int c)
+{
+    static const char not_utf8[] = "what was typed is not in UTF-8";
+    uint32_t code;
+    if (*have && (c < 0x80 || c >= 0xC0)) {
+        *have = 0;
+        refuse(e, not_utf8);
+        return take_part(e, part, have, c);
+    }
+    if (c < 0x80 || c > 0xFF)
+        return 0;
+    part[(*have)++] = (char)c;
+    if (*have <= utf8_rest((uint8_t)part[0]))
+        return 1;
+    if (!utf8_get(part, (uint32_t)*have, &code))
+        refuse(e, not_utf8);
+    else if (!utf8_plain(code))
+        refuse(e, "emoji and some other characters can't be typed here");
+    else
+        insert(e, part, *have);
+    *have = 0;
+    return 1;
 }
 
 /* A long one is wrapped here and not by the terminal, like the line. */
@@ -131,13 +201,13 @@ static void show_prompt(struct edit *e)
     for (int i = 0; i < 3; i++) {
         for (const char *s = parts[i]; *s; s++) {
             console_putc(*s);
-            if (vga_column() == VGA_COLS)
+            if (vga_column() == VGA_COLS && !vga_partial())
                 console_putc('\n');
         }
     }
     console_puts(PASTE_ON);
     e->start = vga_column();
-    e->cur = 0;
+    e->cur = e->col = 0;
 }
 
 /* Go below the line. PASTE_OFF has to come before the newline, or it would
@@ -147,7 +217,7 @@ static void end_line(struct edit *e)
 {
     move_to(e, e->len);
     if (e->len && at_edge(e))
-        move_to(e, e->len - 1);
+        move_to(e, prev_char(e, e->len));
     console_puts(PASTE_OFF);
     if (e->cur < e->len)
         move_to(e, e->len);
@@ -201,11 +271,13 @@ static int read_key(void)
 
 static void read_line(char *buf)
 {
-    struct edit e = { buf, 0, 0, 0, 0 };
+    struct edit e = { buf, 0, 0, 0, 0, 0 };
     int browse = hist_len;      /* hist_len: the line being typed, */
     static char draft[LINE_MAX];        /* kept here while browsing */
     const char *draft_bad = 0;
     int undecided = 0;          /* has the last key, a Tab, left a choice? */
+    char part[4];               /* a character that is still coming */
+    int have = 0;
 
     show_prompt(&e);
     console_gap();
@@ -220,6 +292,8 @@ static void read_line(char *buf)
         undecided = 0;
         if (console_gap())
             e.bad = "some input was lost";
+        if (take_part(&e, part, &have, c))
+            continue;
         switch (c) {
         case KEY_UP:
         case KEY_DOWN:
@@ -237,11 +311,11 @@ static void read_line(char *buf)
             break;
         case KEY_LEFT:
             if (e.cur > 0)
-                move_to(&e, e.cur - 1);
+                move_to(&e, prev_char(&e, e.cur));
             break;
         case KEY_RIGHT:
             if (e.cur < e.len)
-                move_to(&e, e.cur + 1);
+                move_to(&e, next_char(&e, e.cur));
             break;
         case KEY_HOME:
         case CTRL('a'):
@@ -254,12 +328,13 @@ static void read_line(char *buf)
         case '\b':
         case 0x7F:
             if (e.cur > 0)
-                delete_back(&e, 1);
+                delete_back(&e, e.cur - prev_char(&e, e.cur));
             break;
         case KEY_DELETE:
             if (e.cur < e.len) {
-                move_to(&e, e.cur + 1);
-                delete_back(&e, 1);
+                int n = next_char(&e, e.cur) - e.cur;
+                move_to(&e, e.cur + n);
+                delete_back(&e, n);
             }
             break;
         case CTRL('u'):
@@ -271,7 +346,7 @@ static void read_line(char *buf)
              * was typed, so was this one. */
             if (pasting || (!again && console_waiting(PASTE_TICKS) &&
                             !console_pause())) {
-                insert(&e, ' ');
+                insert(&e, " ", 1);
                 break;
             }
             undecided = complete(&e, again);
@@ -296,13 +371,8 @@ static void read_line(char *buf)
             return;
         default:
             if (c >= ' ' && c <= '~') {
-                insert(&e, (char)c);
-            } else if (c >= 0x80 && c <= 0xFF) {
-                /* One for each character: the rest of it is below 0xC0. */
-                if (c >= 0xC0 || !e.bad)
-                    insert(&e, '?');
-                if (!e.bad)
-                    e.bad = "only ASCII can be typed here";
+                char ascii = (char)c;
+                insert(&e, &ascii, 1);
             }
         }
     }
@@ -394,6 +464,12 @@ static int script_line(char *buf)
             buf[n++] = c;
     }
     buf[n] = '\0';
+    for (int i = 0, len; i < n && !bad; i += len) {
+        uint32_t code;
+        len = utf8_get(buf + i, (uint32_t)(n - i), &code);
+        if (!len)
+            bad = "this is not in UTF-8";
+    }
 
     while (*buf == ' ')
         buf++;
@@ -920,6 +996,24 @@ static void cmd_color(char *args)
     console_puts("color set\n");
 }
 
+static void cmd_keys(char *args)
+{
+    const char *name, *country;
+    int used;
+    if (*args && keyboard_set(args) < 0) {
+        kprintf("no such keyboard layout: %s (see 'keys')\n", args);
+        return;
+    }
+    for (int i = 0; (name = keyboard_layout(i, &country, &used)); i++) {
+        if (*args && !used)
+            continue;           /* say only what it is now */
+        outf("%s%s", *args ? "" : used ? "* " : "  ", name);
+        for (uint32_t n = strlen(name); n < 9; n++)
+            outf(" ");
+        outf("%s\n", country);
+    }
+}
+
 /* End all programs, so that their redirected output gets saved. */
 static void stop_programs(void)
 {
@@ -995,6 +1089,8 @@ static const struct command {
     { "peek",     cmd_peek,     1, "<hex> [len]",
       "hex dump of physical memory" },
     { "color",    cmd_color,    1, "<fg> <bg>",      "set text color (0-15)" },
+    { "keys",     cmd_keys,     0, "[layout]",
+      "show or change the keyboard layout" },
     { "reboot",   cmd_reboot,   0, "",               "reboot the machine" },
     { "shutdown", cmd_shutdown, 0, "",
       "power off (QEMU/Bochs/VirtualBox)" },
@@ -1356,22 +1452,23 @@ static struct {
     char first[sizeof(((struct fat_entry *)0)->name)];
     int is_dir;                 /* the first one */
     int same;                   /* how much of it the others share */
-    char list[LIST_ROWS * VGA_COLS];    /* as many as fit, one after another */
-    int listed, used, longest;
+    char list[LIST_ROWS * VGA_COLS * 3];    /* as many as fit in these rows, */
+    int listed, used, longest;  /* one after another; longest: in columns */
 } found;
 
-static char lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
-
-/* How many characters at the start are the same, apart from their case. */
+/* How many bytes at the start are the same, apart from the case of letters:
+ * a capital one has as many bytes as a small one. */
 static int same_start(const char *a, const char *b)
 {
     int n = 0;
-    while (a[n] && lower(a[n]) == lower(b[n]))
-        n++;
-    return n;
+    for (;;) {
+        uint32_t c, d;
+        int len = utf8_get(a + n, 4, &c);
+        if (!a[n] || !len || utf8_get(b + n, 4, &d) != len ||
+            utf8_small(c) != utf8_small(d))
+            return n;
+        n += len;
+    }
 }
 
 /* The role of the word that comes after this one. */
@@ -1494,8 +1591,8 @@ static void offer(const struct word *w, const char *name, int is_dir)
         s[n] = '\0';
         found.used += n + 1;
         found.listed++;
-        if (n > found.longest)
-            found.longest = n;
+        if (utf8_count(s) > found.longest)
+            found.longest = utf8_count(s);
     }
 }
 
@@ -1507,8 +1604,10 @@ static int to_command(struct fat_entry *e)
     if (e->is_dir || n <= 0 || same_start(e->name + n, ".elf") < 4)
         return 0;
     e->name[n] = '\0';
-    for (char *s = e->name; *s; s++)
-        *s = lower(*s);
+    uint32_t c;
+    int len;
+    for (char *s = e->name; (len = utf8_get(s, 4, &c)) && c; s += len)
+        utf8_put(utf8_small(c), s);
     return is_program_name(e->name);
 }
 
@@ -1561,14 +1660,14 @@ static void show_choices(struct edit *e)
 
     end_line(e);
     while (shown < found.listed) {
-        int n = (int)strlen(s);
+        int n = utf8_count(s);
         if (shown % per_row == 0) {
             rows += (n + VGA_COLS - 1) / VGA_COLS;
             if (rows > LIST_ROWS)
                 break;
         }
         console_puts(s);
-        s += n + 1;
+        s += strlen(s) + 1;
         if (++shown % per_row == 0 || shown == found.listed)
             console_putc('\n');
         else

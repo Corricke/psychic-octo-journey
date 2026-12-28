@@ -130,6 +130,8 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
         t->name[n] = name[n];
         n++;
     }
+    while (n && (name[n] & 0xC0) == 0x80)       /* not half a character */
+        n--;
     t->name[n] = '\0';
     memcpy(t->args, args, strlen(args) + 1);
     fpu_new(t->fpu);

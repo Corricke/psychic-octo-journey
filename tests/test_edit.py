@@ -1,5 +1,6 @@
 """The full-screen editor, on the VGA screen and on a serial terminal."""
 
+import codecs
 import os
 import random
 import re
@@ -7,9 +8,11 @@ import shutil
 import subprocess
 import tempfile
 import time
+import unicodedata
 from contextlib import contextmanager
 
-from octo import FAT_OFFSET, VM
+from octo import FAT_OFFSET, VM, utf8
+from test_shell import FONT
 
 UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
 HOME, END, DELETE = "\x1b[H", "\x1b[F", "\x1b[3~"
@@ -29,12 +32,14 @@ class Terminal:
         self.row = self.col = 0
 
     def feed(self, data):
-        text = data.decode("latin1")
-        for m in re.finditer(r"\x1b\[([\d;?]*)([@-~])|([ -~])|(.)", text,
-                             re.S):
+        text = codecs.getincrementaldecoder("utf-8")().decode(data)
+        for m in re.finditer(r"\x1b\[([\d;?]*)([@-~])|([^\0-\x1f\x7f-\x9f])|(.)",
+                             text, re.S):
             params, final, char, other = m.groups()
             if char:
                 assert self.col < 79, f"wrote {char!r} in the last column"
+                assert unicodedata.category(char)[0] not in "MC" and \
+                    unicodedata.east_asian_width(char) not in "WF", hex(ord(char))
                 self.cells[self.row][self.col] = char
                 self.col += 1
             elif other == "\r":     # only in messages of the kernel
@@ -129,7 +134,14 @@ class Editor:
         return t.screen()
 
     def same_on_serial(self):
-        return self.wait(lambda s: s == self.serial())
+        return self.wait(lambda s: s == [on_vga(r) for r in self.serial()])
+
+
+def on_vga(text):
+    """The font of the screen doesn't have every letter, but some have
+    others that look like them."""
+    alike = {"\u00c2": "A", "\u00d0": "D", "\u00d9": "U"}
+    return "".join(c if c in FONT else alike.get(c, "?") for c in text)
 
 
 @contextmanager
@@ -368,8 +380,11 @@ def test_unusual_bytes_survive(image):
         e.quit()
 
         e = Editor(v, "utf8.txt")
-        e.type(DOWN, END, "\xe9")               # typed on the terminal
-        assert e.at(2, 5)[:2] == ["gr????e ???", "end?"]
+        e.type(DOWN, END, "\xe9")               # from a terminal without UTF-8:
+        e.type(LEFT)                            # what comes next shows that
+        assert e.at(2, 4)[:2] == ["gr\u00fc\u00dfe ?", "end?"]
+        e.same_on_serial()
+        assert e.serial()[0] == "gr\u00fc\u00dfe \u2603"
         e.save()
         e.quit()
 
@@ -387,6 +402,130 @@ def test_unusual_bytes_survive(image):
         assert v.disk_file("/UTF8.TXT") == files["utf8.txt"] + b"\xe9"
         assert v.disk_file("/EMPTY.TXT") == b""
         assert v.fsck()[0]
+
+
+def test_letters_of_several_bytes(image):
+    long = "".join(chr(0x410 + i % 32) for i in range(200))
+    text = (f"Gr\u00fc\u00dfe, \u03ba\u03cc\u03c3\u03bc\u03b5\n{long}\n\u00e4\t\u20ac\u20ac\t|\n"
+            "\u65e5\u672c \U0001f419 e\u0301 \u05d0.\n")
+    with disk_with(image, {"u.txt": text.encode()}) as img, VM(img) as v:
+        e = Editor(v, "u.txt")
+        e.at(1, 1)
+        e.same_on_serial()
+        s = e.serial()
+        assert s[:4] == ["Gr\u00fc\u00dfe, \u03ba\u03cc\u03c3\u03bc\u03b5", long[:78] + ">",
+                         "\u00e4       \u20ac\u20ac      |", "?? ? e? ?."], s
+        # The cursor moves by characters, and they are erased as a whole.
+        e.type(RIGHT * 4, BACKSPACE, DELETE, utf8("\u1ebf\u20ac"))
+        assert e.at(1, 6)[0] == "Gr\u00fc??, " + on_vga("\u03ba\u03cc\u03c3\u03bc\u03b5")
+        e.type(END)
+        e.at(1, 13)
+        e.type(DOWN)
+        e.at(2, 13)
+        e.type(END)
+        s = e.at(2, 201)
+        e.same_on_serial()
+        assert e.serial()[1] == "<" + long[-(len(s[1]) - 1):]
+        e.type(BACKSPACE, HOME, DOWN, RIGHT * 2)
+        assert e.at(3, 9)[1] == on_vga(long[:78]) + ">"
+        e.type(RIGHT, "x", DOWN)
+        e.at(4, 11)
+        e.type(HOME, RIGHT, DELETE, RIGHT * 2, "+", END, LEFT, BACKSPACE)
+        assert e.at(4, 9)[3] == "? ?+ e? ."
+        e.type(utf8("\U0001f419"), LEFT, RIGHT)
+        assert e.at(4, 10)[3] == "? ?+ e? ?."
+        e.type(UNDO * 3)
+        e.type(REDO)
+        e.save()
+        # Finding, in any case; and the pattern in the question.
+        e.type(FIND, utf8("\u039a\u038c\u03a3\r"))
+        e.at(1, 8)
+        e.type(FIND, utf8("\u20ac\u20ac"), BACKSPACE, utf8("X\r"))
+        e.at(3, 9)
+        e.type(FIND, utf8(long[25:55].lower()), "\r")
+        e.at(2, 26)
+        e.type(FIND)
+        e.says("Find [" + on_vga(long[25:45].lower()) + "...]:")
+        e.type(utf8("\U0001f419\r"))
+        e.at(4, 3)
+        e.type(NEXT)
+        e.says("No other match")
+        # Names, too.
+        e.type(SAVE_AS, "\x15", utf8("\u0424\u0430\u0439\u043bx"), BACKSPACE,
+               utf8(" \u2116 1.txt\r"))
+        e.says("Saved ")
+        e.same_on_serial()
+        assert " \u0424\u0430\u0439\u043b \u2116 1.txt " in e.serial()[STATUS]
+        e.type("y", SAVE_AS, "\x15bad\xc3\r")
+        e.says("NOT SAVED: can't write to that name")
+        e.quit("n")
+        v.poweroff()
+        want = text.replace("\u00fc\u00dfe,", "\u00fc\u1ebf\u20ac,") \
+            .replace(long, long[:-1]).replace("\t\u20ac\u20ac", "\t\u20acx\u20ac") \
+            .replace("\u65e5\u672c \U0001f419 e\u0301 \u05d0.", "\u65e5 \U0001f419+ e\u0301 \u05d0.")
+        want = want.encode()
+        got = v.disk_file("/u.txt")
+        assert got == want, got.decode()
+        assert v.disk_file("/\u0424\u0430\u0439\u043b \u2116 1.txt") == want
+        assert v.fsck()[0]
+
+
+def test_bytes_that_meet_and_make_a_character(image):
+    """The cursor doesn't stay in the middle of it, and undo takes them
+    apart again."""
+    with disk_with(image, {"b.txt": b"a\xc3x\xa4b\n\xa4\n\xe2x\x82\xac"}) as img, \
+            VM(img) as v:
+        e = Editor(v, "b.txt")
+        assert e.at(1, 1)[:3] == ["a?x?b", "?", "?x??"]
+        e.type(RIGHT * 3, BACKSPACE)
+        assert e.at(1, 2)[0] == "a\u00e4b"
+        e.type("Y")
+        assert e.at(1, 3)[0] == "aY\u00e4b"
+        e.type(UNDO)
+        e.at(1, 2)
+        e.type(UNDO)
+        assert e.at(1, 4)[0] == "a?x?b"
+        e.type(REDO, REDO)
+        assert e.at(1, 3)[0] == "aY\u00e4b"
+        # The same with Delete, and with a byte that is typed.
+        e.type(DOWN * 2, HOME, RIGHT, DELETE)
+        assert e.at(3, 1)[2] == "?"
+        e.same_on_serial()
+        assert e.serial()[2] == "\u20ac"
+        e.type(BACKSPACE, "\xc3", BACKSPACE, "\r")
+        e.type(UNDO * 4)
+        e.at(3, 1)
+        e.type(UP, "\xc3", "Z")
+        assert e.at(2, 2)[1] == "Z\u00e4"
+        e.save()
+        e.quit()
+        v.poweroff()
+        assert v.disk_file("/B.TXT") == b"aY\xc3\xa4b\nZ\xc3\xa4\n\xe2\x82\xac"
+
+
+def test_undo_where_the_cursor_moved(image):
+    """What is typed in the middle of a broken character completes it, and
+    the cursor goes back to its beginning. What comes next goes there, and
+    not with the last step."""
+    with disk_with(image, {"b.txt": b"a\xe2\xacz\n\xe2\xacz\n\x82"}) as img, \
+            VM(img) as v:
+        e = Editor(v, "b.txt")
+        e.type(RIGHT * 2, "\x82x")
+        assert e.at(1, 3)[0] == "ax?z"
+        e.type(UNDO)
+        assert e.at(1, 2)[0] == "a?z"
+        e.type(UNDO)
+        assert e.at(1, 3)[0] == "a??z"
+        # The newline after a paste goes behind it all the same.
+        e.type(DOWN * 2, CUT, UP, RIGHT, PASTE)
+        assert e.at(3, 1)[:4] == ["a??z", "??", "?z", ""]
+        e.type(UNDO)
+        assert e.at(2, 2)[:3] == ["a??z", "??z", ""]
+        e.type(REDO)
+        e.save()
+        e.quit()
+        v.poweroff()
+        assert v.disk_file("/B.TXT") == b"a\xe2\xacz\n\xe2\x82\n\xacz\n"
 
 
 def test_find(image):
@@ -642,7 +781,7 @@ def test_undo_and_redo(image):
     ]
 
     def where(s):
-        return s[STATUS][s[STATUS].index(" Line "):]
+        return s[STATUS].rpartition(" Line ")[2]    # it may still be coming
 
     def comes_to(text, place):
         return e.wait(lambda s: s[:STATUS] == text and where(s) == place)
@@ -1020,6 +1159,21 @@ class Model:
     def crlf(self, pos):
         return pos >= 0 and self.text[pos:pos + 2] == b"\r\n"
 
+    def next(self, pos):
+        """Where the next character begins: what isn't UTF-8 is one byte."""
+        if self.crlf(pos):
+            return pos + 2
+        for n in range(2, 5):
+            char = self.text[pos:pos + n].decode("utf-8", "replace")
+            if len(char) == 1 and char != "\ufffd":
+                return pos + len(char.encode())
+        return min(pos + 1, len(self.text))
+
+    def begin(self, pos):
+        """The beginning of the character that has the byte at pos."""
+        return next((p for p in range(max(pos - 3, 0), pos)
+                     if self.next(p) > pos), pos)
+
     def start(self):
         return self.text.rfind(b"\n", 0, self.cur) + 1
 
@@ -1036,8 +1190,7 @@ class Model:
     def change(self, key, start, stop, new, more=False):
         before = self.cur
         self.text = self.text[:start] + new + self.text[stop:]
-        self.cur = start + len(new)
-        self.cur -= self.crlf(self.cur - 1)
+        self.cur = self.begin(start + len(new))
         if self.saved > self.done:
             self.saved = -1
         if more:                                # the last step goes on
@@ -1050,22 +1203,24 @@ class Model:
 
     def press(self, key):
         text, cur = self.text, self.cur
+        if key == "\t" or key >= " " and key != BACKSPACE:
+            key, typed = "typed", key.encode("latin1")
         run = key == self.last and cur == self.edge
         self.edge = None
         if key == LEFT:
-            self.cur -= (cur > 0) + self.crlf(cur - 2)
+            self.cur = self.begin(cur - 1) if cur else 0
         elif key == RIGHT:
-            self.cur += (cur < len(text)) + self.crlf(cur)
+            self.cur = self.next(cur)
         elif key == HOME:
             self.cur = self.start()
         elif key == END:
             self.cur = self.end()
         elif key == BACKSPACE and cur > 0:
-            self.edge = start = cur - 1 - self.crlf(cur - 2)
+            self.edge = start = self.begin(cur - 1)
             self.change(key, start, cur, b"", run)
         elif key == DELETE and cur < len(text):
             self.edge = cur
-            self.change(key, cur, cur + 1 + self.crlf(cur), b"", run)
+            self.change(key, cur, self.next(cur), b"", run)
         elif key == CUT and self.start() < len(text):
             self.edge = start = self.start()
             stop = text.find(b"\n", cur) + 1 or len(text)
@@ -1076,6 +1231,7 @@ class Model:
             more = cur < len(text) and not self.kill.endswith(b"\n")
             self.change(key, cur, cur, self.kill)
             if more:
+                self.cur = cur + len(self.kill)
                 self.change(key, self.cur, self.cur, self.newline(), True)
         elif key == UNDO and self.done > 0:
             self.done -= 1
@@ -1089,10 +1245,9 @@ class Model:
             self.saved = self.done
         elif key == "\r":
             self.change(key, cur, cur, self.newline())
-        elif key == "\t" or key >= " " and len(key) == 1 and key != BACKSPACE:
-            self.change("typed", cur, cur, key.encode("latin1"),
-                        self.last == "typed")
-            key = "typed"
+        elif key == "typed":
+            self.edge = cur + len(typed)
+            self.change(key, cur, cur, typed, run)
         self.last = key
 
     def shown(self, top):
@@ -1100,21 +1255,24 @@ class Model:
         screen = []
         for line in self.text.replace(b"\r\n", b"\n").split(b"\n")[
                 top:top + STATUS]:
-            row = ""
-            for c in line.decode("latin1"):
+            row, line, pos = "", Model(line), 0
+            while pos < len(line.text):
+                c = line.text[pos:line.next(pos)].decode("utf-8", "replace")
+                pos = line.next(pos)
                 if len(row) >= 79:
                     row = row[:78] + ">"
                     break
-                if c == "\t":
-                    row += " " * (8 - len(row) % 8)
-                else:
-                    row += c if " " <= c <= "~" else "?"
+                row += " " * (8 - len(row) % 8) if c == "\t" else on_vga(c)
             screen.append(row[:79].rstrip())
         return rows(*screen)
 
 
 def test_random_undo(image):
-    rng = random.Random(2)
+    random_undo(image, 2)
+
+
+def random_undo(image, seed):
+    rng = random.Random(seed)
     line = "some words to edit, in line"
     files = {
         "lf.txt": "".join(f"{line} {n}\n" for n in range(60)),
@@ -1124,7 +1282,14 @@ def test_random_undo(image):
             for n in range(60)) + "\r",
     }
     files = {name: text.encode() for name, text in files.items()}
-    edits = [BACKSPACE, DELETE, CUT, PASTE, "\r", "x", "\t", "\xe9", "word "]
+    # Characters of up to 4 bytes, and parts of some that can meet others.
+    pieces = [b"a", b"\t", *(c.encode() for c in "\u00e4\u03c0\u0436\u20ac\u65e5\U0001f419"),
+              b"\xc3", b"\xa4", b"\xe2\x82", b"\xac", b"\xf0\x9f", b"\x90\x99", b"\r"]
+    files["utf8.txt"] = b"".join(
+        b"".join(rng.choices(pieces, k=30)) + b"\n" for _ in range(40))
+    edits = [BACKSPACE, DELETE, CUT, PASTE, "\r", "x", "\t", "\xe9", "word ",
+             "\xc3", "\xe2", "\x82", utf8("\u00f6"), utf8("\u20ac"),
+             utf8("\U0001f419")]
     with disk_with(image, files) as img, VM(img) as v:
         want = {}
         for name, text in files.items():
@@ -1136,9 +1301,12 @@ def test_random_undo(image):
                                       RIGHT, HOME, END, *edits, *edits])
                     # Many keys at once look like a paste, where an Enter
                     # belongs to the text around it, so keep them apart.
+                    # And the first bytes of a character from those that
+                    # would complete it: that would be one key.
+                    times = rng.randrange(1, 5)
                     keys += [NOTHING, key, NOTHING] if key == "\r" else \
-                        [*key] * rng.randrange(1, 5) if key == "word " else \
-                        [key] * rng.randrange(1, 5)
+                        [*key] * times if key == "word " else \
+                        [key] * times + [NOTHING] * (key in "\xc3\xe2\xe9")
                 for key in keys + [HOME]:       # not scrolled to the right
                     m.press(key)
                 e.type(*keys)

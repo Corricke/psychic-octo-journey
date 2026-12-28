@@ -3,7 +3,7 @@
 import re
 import time
 
-from octo import PROMPT, Timeout, VM
+from octo import PROMPT, Timeout, VM, utf8
 
 CTRL_C, KILL = "\x03", "\x1c"
 RUNNING = "Running /startup. Any key now skips it, Ctrl-C stops it.\n"
@@ -13,7 +13,7 @@ def with_files(image, **files):
     """A VM with files in the root directory: name=contents."""
     def setup(v):
         for name, data in files.items():
-            v.put("/" + name, data.encode())
+            v.put("/" + name, data.encode("utf-8", "surrogateescape"))
     return VM(image, setup=setup)
 
 
@@ -40,12 +40,16 @@ cat 'out.txt'
 mkdir docs
 cd docs
 echo x > here
+# In another encoding: \udcfc
+echo "grün 日本 🎉"
+write Übung.txt ä
+cat übung.txt
 echo the end"""
     with with_files(image, script=script.replace("cat < hello", "wc < hello"),
                     dos="\ufeffecho a\r\necho b\r\n\r\n", empty="",
                     returns="echo a\rb\n") as v:
         before = usage(v)
-        assert v.cmd("do script") == """\
+        assert v.cmd("do script") == utf8("""\
 one
 two
 tabs
@@ -54,8 +58,11 @@ ok
 a | b > c  'd' # e
 1 lines, 5 words, 34 bytes
 1 lines, 5 words, 34 bytes
+grün 日本 🎉
+ok
+ä
 the end
-"""
+""")
         # It is the shell itself that has run it: that is where it is now.
         assert "octo:/docs> " in v.tail(20)
         assert "here  2 bytes" in v.cmd("ls")
@@ -100,6 +107,8 @@ def test_mistakes_in_a_script(image):
         "echo \0": "this is not text: not run",
         "echo a\x1fb": "this is not text: not run",
         "echo \x1b[2J": "this is not text: not run",
+        "echo gr\udcfcn": "this is not in UTF-8: not run",
+        "echo x > z\udcc3": "this is not in UTF-8: not run",
         "do gone": "no such file or directory: gone",
         "do bin": "bin is a directory",
         "do": "usage: do <file>",

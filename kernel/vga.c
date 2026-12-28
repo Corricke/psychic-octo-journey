@@ -1,6 +1,7 @@
 #include "vga.h"
 #include "io.h"
 #include "string.h"
+#include "utf8.h"
 
 static volatile uint16_t *const vmem = (uint16_t *)0xB8000;
 static uint16_t cells[VGA_COLS * VGA_ROWS];     /* the same: reading vmem is
@@ -35,6 +36,29 @@ static const char latin1[] =
     "D\245OOOO\231xOUUU\232Y?\341"
     "\205\240\203a\204\206\221\207\212\202\210\211\215\241\214\213"
     "?\244\225\242\223o\224\366o\227\243\226\201y?\230";
+
+/* The other characters that it has, from 0x9E on (0 for one in latin1). */
+static const uint16_t signs[] = {
+    0x20A7, 0x0192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2310, 0, 0, 0, 0, 0, 0,
+    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+    0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510,
+    0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F,
+    0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567,
+    0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B,
+    0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580,
+    0x03B1, 0, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0, 0x03C4,
+    0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
+    0x2261, 0, 0x2265, 0x2264, 0x2320, 0x2321, 0, 0x2248,
+    0, 0x2219, 0, 0x221A, 0x207F, 0, 0x25A0,
+};
+
+/* And some that texts are full of: dashes, quotes, dots and arrows. */
+static const struct { uint16_t code; char shown; } near[] = {
+    { 0x2013, '-' }, { 0x2014, '-' }, { 0x2018, '\'' }, { 0x2019, '\'' },
+    { 0x201A, ',' }, { 0x201C, '"' }, { 0x201D, '"' }, { 0x201E, '"' },
+    { 0x2022, 7 }, { 0x202F, ' ' }, { 0x2190, 27 }, { 0x2191, 24 },
+    { 0x2192, 26 }, { 0x2193, 25 },
+};
 
 static void set_cell(int i, uint16_t v)
 {
@@ -222,9 +246,18 @@ static int escape(char c)
     return 0;
 }
 
-int utf8_rest(uint8_t c)
+/* The character of the font for one that isn't ASCII. */
+static uint8_t glyph(uint32_t c)
 {
-    return c < 0xC2 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : c < 0xF5 ? 3 : 0;
+    if (c - 0xA0 < sizeof(latin1) - 1)
+        return (uint8_t)latin1[c - 0xA0];
+    for (uint32_t i = 0; i < sizeof(signs) / sizeof(signs[0]); i++)
+        if (signs[i] == c && c)
+            return (uint8_t)(0x9E + i);
+    for (uint32_t i = 0; i < sizeof(near) / sizeof(near[0]); i++)
+        if (near[i].code == c)
+            return (uint8_t)near[i].shown;
+    return '?';
 }
 
 /* Text is in UTF-8: a character of several bytes gets one cell. Returns 1
@@ -233,11 +266,9 @@ static int utf8(uint8_t c)
 {
     if (utf8_left && (c & 0xC0) == 0x80) {
         utf8_code = utf8_code << 6 | (c & 0x3F);
-        if (--utf8_left == 0) {
-            uint32_t i = utf8_code - 0xA0;
-            set_cell(cur_row * VGA_COLS + cur_col - 1, (uint16_t)(attr << 8) |
-                     (uint8_t)(i < sizeof(latin1) - 1 ? latin1[i] : '?'));
-        }
+        if (--utf8_left == 0)
+            set_cell(cur_row * VGA_COLS + cur_col - 1,
+                     (uint16_t)(attr << 8) | glyph(utf8_code));
         return 1;
     }
     utf8_left = utf8_rest(c);

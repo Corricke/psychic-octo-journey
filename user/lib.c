@@ -196,7 +196,7 @@ static void out_char(struct out *o, char c)
 /* With spaces in front if it is shorter than width. */
 static void out_text(struct out *o, const char *s, int width)
 {
-    for (int n = (int)strlen(s); n < width; n++)
+    for (int n = width ? utf8_count(s) : 0; n < width; n++)
         out_char(o, ' ');
     while (*s)
         out_char(o, *s++);

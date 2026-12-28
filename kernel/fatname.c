@@ -1,5 +1,6 @@
 #include "fatname.h"
 #include "string.h"
+#include "utf8.h"
 
 /* Where a part keeps its characters. */
 static const uint8_t part_at[PART_CHARS] = {
@@ -8,32 +9,71 @@ static const uint8_t part_at[PART_CHARS] = {
 
 #define PART_LAST 0x40          /* in a part's number: the end of the name */
 
-static uint16_t capital(uint16_t c)
-{
-    return c >= 'a' && c <= 'z' ? (uint16_t)(c - 'a' + 'A') : c;
-}
+/*
+ * What the bytes from 0x80 on mean in a short name. That depends on the
+ * country whose DOS, Windows or Linux has made it, and nothing on the disk
+ * says so. This is code page 850, for Western Europe, which mtools and
+ * fsck.fat take them for as well. Where 437, that of the USA, has Latin
+ * letters, they are the same.
+ */
+static const uint16_t cp850[128] = {
+    0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
+    0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
+    0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
+    0x00FF, 0x00D6, 0x00DC, 0x00F8, 0x00A3, 0x00D8, 0x00D7, 0x0192,
+    0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA,
+    0x00BF, 0x00AE, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
+    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x00C1, 0x00C2, 0x00C0,
+    0x00A9, 0x2563, 0x2551, 0x2557, 0x255D, 0x00A2, 0x00A5, 0x2510,
+    0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x00E3, 0x00C3,
+    0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x00A4,
+    0x00F0, 0x00D0, 0x00CA, 0x00CB, 0x00C8, 0x0131, 0x00CD, 0x00CE,
+    0x00CF, 0x2518, 0x250C, 0x2588, 0x2584, 0x00A6, 0x00CC, 0x2580,
+    0x00D3, 0x00DF, 0x00D4, 0x00D2, 0x00F5, 0x00D5, 0x00B5, 0x00FE,
+    0x00DE, 0x00DA, 0x00DB, 0x00D9, 0x00FD, 0x00DD, 0x00AF, 0x00B4,
+    0x00AD, 0x00B1, 0x2017, 0x00BE, 0x00B6, 0x00A7, 0x00F7, 0x00B8,
+    0x00B0, 0x00A8, 0x00B7, 0x00B9, 0x00B3, 0x00B2, 0x25A0, 0x00A0,
+};
 
 /* ---- names --------------------------------------------------------------- */
 
 int name_set(struct name *n, const char *text, uint32_t len)
 {
-    if (len > NAME_LEN)
-        return -1;
-    n->len = (int)len;
-    for (uint32_t i = 0; i < len; i++)
-        n->text[i] = (uint8_t)text[i];
+    n->len = 0;
+    while (len) {
+        uint32_t c;
+        uint32_t used = (uint32_t)utf8_get(text, len, &c);
+        if (!used)
+            return NAME_NOT_UTF8;
+        if (n->len + 1 + (c > 0xFFFF) > NAME_LEN)
+            return NAME_TOO_LONG;
+        if (c > 0xFFFF) {       /* takes a pair in UTF-16 */
+            c -= 0x10000;
+            n->text[n->len++] = (uint16_t)(0xD800 | c >> 10);
+            c = 0xDC00 | (c & 0x3FF);
+        }
+        n->text[n->len++] = (uint16_t)c;
+        text += used;
+        len -= used;
+    }
     return 0;
 }
 
 static int can_be_typed(uint16_t c)
 {
-    return c >= ' ' && c <= '~' && c != '/';
+    return utf8_plain(c) && c != '/';   /* no half of a pair is plain */
+}
+
+/* strchr for a character that may be more than a char. */
+static int is_one_of(const char *set, uint16_t c)
+{
+    return c && c < 0x80 && strchr(set, c);
 }
 
 int name_ok(const struct name *n)
 {
     for (int i = 0; i < n->len; i++)
-        if (!can_be_typed(n->text[i]) || strchr("\"*:<>?\\|", n->text[i]))
+        if (!can_be_typed(n->text[i]) || is_one_of("\"*:<>?\\|", n->text[i]))
             return 0;
     /* Other systems drop dots and spaces at the end. */
     return n->len && n->text[n->len - 1] != '.' && n->text[n->len - 1] != ' ';
@@ -45,32 +85,46 @@ int name_is_dots(const struct name *n)
            n->text[n->len - 1] == '.';
 }
 
-int name_equal(const struct name *a, const struct name *b)
+static int same_char(uint16_t a, uint32_t b)
 {
-    if (a->len != b->len)
+    if (a == b)
+        return SAME;
+    if (utf8_small(a) != utf8_small(b))
         return 0;
-    for (int i = 0; i < a->len; i++)
-        if (capital(a->text[i]) != capital(b->text[i]))
-            return 0;
-    return 1;
+    return a < 0x80 ? SAME : ALIKE;
 }
 
-int name_equal_text(const struct name *n, const char *text)
+int name_same(const struct name *a, const struct name *b)
 {
-    for (int i = 0; i < n->len; i++)
-        if (!text[i] || capital(n->text[i]) != capital((uint8_t)text[i]))
-            return 0;
-    return !text[n->len];
+    int same = SAME;
+    if (a->len != b->len)
+        return 0;
+    for (int i = 0; i < a->len && same; i++) {
+        int s = same_char(a->text[i], b->text[i]);
+        if (s < same)
+            same = s;
+    }
+    return same;
+}
+
+int name_same_text(const struct name *n, const char *text)
+{
+    struct name other;
+    return name_set(&other, text, strlen(text)) == 0 ? name_same(n, &other)
+                                                     : 0;
 }
 
 void name_show(const struct name *long_name, const struct dirent *d,
                char *out)
 {
     int i;
-    for (i = 0; i < long_name->len && can_be_typed(long_name->text[i]); i++)
-        out[i] = (char)long_name->text[i];
-    out[i] = '\0';
-    if (!i || i < long_name->len || name_is_dots(long_name))
+    char *end = out;
+    for (i = 0; i < long_name->len && can_be_typed(long_name->text[i]) &&
+                end - out <= LONGEST_SHOWN; i++)
+        end += utf8_put(long_name->text[i], end);
+    *end = '\0';
+    if (!i || i < long_name->len || end - out > LONGEST_SHOWN ||
+        name_is_dots(long_name))
         short_show(d, out);
 }
 
@@ -81,13 +135,14 @@ static char *show_half(const uint8_t *raw, int len, int small, char *out)
     while (len > 0 && raw[len - 1] == ' ')
         len--;
     for (int i = 0; i < len; i++) {
-        uint8_t c = raw[i];
+        uint8_t b = raw[i];
+        uint16_t c = b < 0x80 ? b : cp850[b - 0x80];
         if (!can_be_typed(c) || (c == ' ' && i == 0)) {
             *out++ = ':';
-            *out++ = "0123456789abcdef"[c >> 4];
-            *out++ = "0123456789abcdef"[c & 0x0F];
+            *out++ = "0123456789abcdef"[b >> 4];
+            *out++ = "0123456789abcdef"[b & 0x0F];
         } else {
-            *out++ = (char)(small && c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+            out += utf8_put(small ? utf8_small(c) : c, out);
         }
     }
     return out;
@@ -108,9 +163,14 @@ void short_show(const struct dirent *d, char *out)
 
 /* ---- short names --------------------------------------------------------- */
 
+static uint8_t capital(uint16_t c)
+{
+    return (uint8_t)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+}
+
 static int fits_short(uint16_t c)
 {
-    return c != ' ' && can_be_typed(c) && !strchr("\"*+,.:;<=>?[\\]|", c);
+    return c > ' ' && c < 0x7F && !is_one_of("\"*+,./:;<=>?[\\]|", c);
 }
 
 int short_from_name(const struct name *n, struct dirent *d, int *exact)
@@ -132,7 +192,7 @@ int short_from_name(const struct name *n, struct dirent *d, int *exact)
             small[half] = 1;
         if (c >= 'A' && c <= 'Z')
             big[half] = 1;
-        d->name[half * 8 + k++] = (uint8_t)capital(c);
+        d->name[half * 8 + k++] = capital(c);
     }
     *exact = !(small[0] && big[0]) && !(small[1] && big[1]);
     d->small = 0;
@@ -149,7 +209,7 @@ static int squeeze(const uint16_t *from, const uint16_t *end, uint8_t *out,
     int n = 0;
     for (; from < end && n < max; from++)
         if (*from != ' ' && *from != '.')
-            out[n++] = fits_short(*from) ? (uint8_t)capital(*from) : '_';
+            out[n++] = fits_short(*from) ? capital(*from) : '_';
     return n;
 }
 
