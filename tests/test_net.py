@@ -549,6 +549,22 @@ def test_numbers_are_hard_to_guess(image):
         assert sum(abs(a - b) < 2 for a, b in zip(ports, ports[1:])) < 2
 
 
+def first_numbers(p, port, n=1):
+    """Call the guest's port 7 n times from the same port, up to 20 times in a
+    row, and hang up at once. Returns the first numbers of its answers."""
+    before = len(p.frames)
+    p.ping_guest(77, 1)                 # then it knows our address
+    echo_reply(p, 1, before)
+    t, found = p.connect(7, port), []
+    while len(found) < n:
+        some = min(20, n - len(found))
+        for _ in range(some):
+            t.send(SYN)
+            t.send(RST)
+        found += [t.expect(SYN | ACK).seq for _ in range(some)]
+    return found
+
+
 def test_the_same_ports_again(image):
     """The numbers of a new connection come after those of the last one with
     the same ports, or the other side would take it for that one."""
@@ -556,17 +572,10 @@ def test_the_same_ports_again(image):
         v.send("test/tcp.elf listen 7 c\r")
         v.expect("listening", 30)
 
-        def call(port):
-            t = p.connect(7, port)
-            t.send(SYN)
-            first = t.expect(SYN | ACK).seq
-            t.send(RST | ACK)
-            return first
-
-        same = [call(40001) for _ in range(12)]
-        steps = [(b - a) % 2 ** 32 for a, b in zip(same, same[1:])]
-        assert all(0 < step < 2 ** 31 for step in steps), same
-        others = [call(41000 + i) for i in range(12)]
+        same = first_numbers(p, 40001, 3000)
+        steps = [seq_diff(b, a) for a, b in zip(same, same[1:])]
+        assert min(steps) > 0, [s for s in steps if s <= 0]
+        others = [first_numbers(p, 41000 + i)[0] for i in range(12)]
         steps = [(b - a) % 2 ** 32 for a, b in zip(others, others[1:])]
         assert max(steps) > 2 ** 31, others     # these are unrelated
 

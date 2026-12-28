@@ -6,10 +6,10 @@ import socket
 import struct
 import time
 
-from netpeer import Peer, checksum
+from netpeer import Peer, checksum, seq_diff
 from octo import PROMPT, VM, utf8
 from test_fetch import page, web
-from test_net import echo_reply
+from test_net import echo_reply, first_numbers
 from test_storage import check
 from test_usb import EHCI, SLOW, XHCI
 
@@ -53,6 +53,23 @@ def test_network_and_usb_stick(image):
             for i in range(3):
                 assert v.disk_file(f"/got{i}") == BIG, (drive, i)
             assert v.disk_file("/again") == BIG, drive
+
+
+def test_the_clock_while_the_bios_has_the_machine(image):
+    """TCP takes its first numbers from the clock, 16 for each microsecond.
+    They never go back, and don't run ahead of the time, either."""
+    with Peer() as p, VM(image, args=p.args, fds=p.fds, drive=XHCI) as v:
+        v.send("test/tcp.elf listen 7 c &\r")
+        v.expect("listening", 30)
+        found, began = first_numbers(p, 40001), time.time()
+        v.send("test/storm.elf\r")      # it writes small files
+        while b"storm: " not in v.out:
+            found += first_numbers(p, 40001, 2)
+        v.expect("storm: finished")
+        took = time.time() - began
+        steps = [seq_diff(b, a) for a, b in zip(found, found[1:])]
+        assert min(steps) > 0, [s for s in steps if s <= 0]
+        assert sum(steps) / 16e6 < took * 1.02 + 0.5
 
 
 def test_a_script_that_uses_everything(image):

@@ -104,9 +104,15 @@ static uint32_t read_both(uint32_t *tsc)
 
 uint32_t timer_us(void)
 {
-    uint32_t flags = irq_save(), rest;
-    uint32_t left = pit_left();
-    int waiting = tick_waiting();
+    static uint32_t last;
+    uint32_t flags = irq_save(), rest, left;
+    int waiting;
+    /* In a virtual machine the count can begin anew a moment before there is
+     * a tick to be seen. Wait for that, but no longer than 0.3 ms. */
+    do {
+        left = pit_left();
+        waiting = tick_waiting();
+    } while (!waiting && left > DIVISOR - DIVISOR / 32);
     uint32_t now = ticks, past = left < DIVISOR ? DIVISOR - left : 0;
     if (per_tick)               /* what the last loan has left over */
         past += div64(uncounted * DIVISOR, per_tick, &rest);
@@ -114,7 +120,13 @@ uint32_t timer_us(void)
 
     if (waiting && left > DIVISOR / 2)
         now++;                  /* it began anew before it was read */
-    return now * (1000000 / TIMER_HZ) + past * (1000000 / TIMER_HZ) / DIVISOR;
+    uint32_t us = now * (1000000 / TIMER_HZ) +
+                  past * (1000000 / TIMER_HZ) / DIVISOR;
+    /* The tick can be later than that. But time never goes back: TCP needs
+     * that. (More than a second isn't back, but after a long pause.) */
+    while (last - us - 1 < 1000000)
+        us += 1000000 / TIMER_HZ;
+    return last = us;
 }
 
 /* CPU clocks in a tick, measured for as long as one takes. */

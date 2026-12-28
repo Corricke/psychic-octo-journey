@@ -8,7 +8,8 @@
 void timer_init(void);
 void timer_tick(void);
 uint32_t timer_ticks(void);
-uint32_t timer_us(void);        /* microseconds; starts again after 71 min */
+/* Microseconds. It never goes back, but starts again after 71 minutes. */
+uint32_t timer_us(void);
 
 /* The PC speaker hangs on the same chip. */
 #define TONE_MIN 20             /* Hz; the chip can't go below 19 */
