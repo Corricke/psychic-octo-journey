@@ -76,33 +76,36 @@ static void move_to(struct edit *e, int pos)
         put(e, e->text[e->cur]);
 }
 
+/* Put text in place of the n characters before the cursor. */
+static void change(struct edit *e, int n, const char *text, int len)
+{
+    int old_len = e->len;
+    move_to(e, e->cur - n);
+    int pos = e->cur;
+    e->len += len - n;
+    memmove(e->text + pos + len, e->text + pos + n,
+            (uint32_t)(e->len - pos - len));
+    memcpy(e->text + pos, text, (uint32_t)len);
+    move_to(e, e->len);
+    while (e->cur < old_len)
+        put(e, ' ');
+    move_to(e, pos + len);
+}
+
 /* Remove the n characters before the cursor. */
 static void delete_back(struct edit *e, int n)
 {
-    move_to(e, e->cur - n);
-    int pos = e->cur;
-    e->len -= n;
-    memmove(e->text + pos, e->text + pos + n, (uint32_t)(e->len - pos));
-    move_to(e, e->len);
-    for (int i = 0; i < n; i++)
-        put(e, ' ');
-    move_to(e, pos);
+    change(e, n, "", 0);
     if (n)
         e->bad = 0;             /* they have seen what is there */
 }
 
 static void insert(struct edit *e, char c)
 {
-    if (e->len == LINE_MAX - 1) {
+    if (e->len == LINE_MAX - 1)
         e->bad = "line too long";
-        return;
-    }
-    int pos = e->cur;
-    memmove(e->text + pos + 1, e->text + pos, (uint32_t)(e->len - pos));
-    e->text[pos] = c;
-    e->len++;
-    move_to(e, e->len);
-    move_to(e, pos + 1);
+    else
+        change(e, 0, &c, 1);
 }
 
 static void replace(struct edit *e, const char *text)
