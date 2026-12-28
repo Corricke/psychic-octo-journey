@@ -168,7 +168,7 @@ static uint32_t partner(const char *s, uint32_t c)
     return 0;
 }
 
-/* ---- keys ------------------------------------------------------------------ */
+/* ---- keys ---------------------------------------------------------------- */
 
 static int shift, ctrl, alt;    /* a bit for each of the two keys */
 static int caps, ext;
