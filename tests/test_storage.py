@@ -6,7 +6,7 @@ import shutil
 import struct
 import time
 
-from octo import FAT_OFFSET, VM
+from octo import FAT_OFFSET, VM, utf8
 
 
 def layout(v):
@@ -585,7 +585,7 @@ def broken_off_mv(image, setup, old, new, data, *, file="", replaced=None,
     """mv old new, which is a file or, with `file`, a directory with that
     file in it. target is what to type if new isn't. The file may also end
     up with only the short name `short`."""
-    command = f"mv '{old}' '{target or new}'"
+    command = utf8(f"mv '{old}' '{target or new}'")
     old, new = f"/{old}{file}", f"/{new}{file}"
 
     def cut(v, done, n):
@@ -597,7 +597,7 @@ def broken_off_mv(image, setup, old, new, data, *, file="", replaced=None,
         again = command
         if short and at_old is None:
             at_old = v.disk_file("/" + short)
-            again = f"mv {short} '{new}'"
+            again = utf8(f"mv {short} '{new}'")
         assert data in (at_old, at_new), (n, at_old, at_new)
         assert at_new in (None, replaced, data), (n, at_new)
         with open(v.dir + "/rules", "w"):
@@ -630,6 +630,16 @@ def test_broken_off_mv_in_place(image):
                                         v.put("/D/" + old, b"data" * 999)),
                       "D/" + old, "D/" + name, b"data" * 999,
                       also=MIXED_NAME, short="D/THEOLD~1.TEX")
+
+
+def test_broken_off_mv_with_other_letters(image):
+    """The same, with names that have more bytes than characters."""
+    old = "der alte Name f\u00fcr diese Datei, sch\u00f6n lang.text"
+    new = "\u043d\u043e\u0432\u043e\u0435 \u0438\u043c\u044f \u2013 5 \u20ac.text"
+    broken_off_mv(image, lambda v: (directory(v, "D", 12),
+                                    v.put("/D/" + old, b"data" * 999)),
+                  "D/" + old, "D/" + new, b"data" * 999,
+                  also=MIXED_NAME, short="D/DERALT~1.TEX")
 
 
 def test_broken_off_mv_to_a_longer_name(image):

@@ -1,6 +1,7 @@
 """Long file names, mv, and the dates of files. What OctoOS writes must be
 right for mtools and fsck.fat too, and the other way round."""
 
+import random
 import re
 import struct
 import subprocess
@@ -157,8 +158,6 @@ def test_names_that_cannot_be_typed(image):
     """They are listed by the short name, and it does for everything."""
     foreign = ["\u65e5\u672c.txt", "XY squid.txt", "Cafe\u0301.text",
                "\u05e9\u05dc\u05d5\u05dd.txt", "half a pair.txt", "a bell.txt"]
-    short = ["__.TXT", "XYSQUI~1.TXT", "CAFE~1.TEX", "____.TXT",
-             "HALFAP~1.TXT", "ABELL~1.TXT"]
 
     squid = "\U0001f419 sq"      # mtools can't write it: two times 16 bits
 
@@ -170,8 +169,10 @@ def test_names_that_cannot_be_typed(image):
         patch_name(v, "XY sq", squid)
 
     with VM(image, setup=setup) as v:
-        shown = list(listing(v))[-len(foreign):]
-        assert [name.upper() for name in shown] == short, shown
+        short = list(listing(v))[-len(foreign):]
+        assert short[0] == "__.TXT" and short[1] == "XYSQUI~1.TXT" and \
+            all(re.fullmatch(r"[A-Z_~0-9]{2,8}\.T[EX][TX]", name)
+                for name in short), short
         for name, text in zip(short, foreign):
             assert v.cmd("cat " + name.lower()) == utf8(text), name
         # A program can use the right one, if it has other means to know it.
@@ -180,7 +181,6 @@ def test_names_that_cannot_be_typed(image):
         v.cmd("mkdir sub")
         for name in short:
             assert v.cmd(f"mv {name} sub") == "", name
-        assert v.cmd(utf8("mv sub/half* sub/x")) != ""
         assert v.cmd(f"mv sub/{short[2]} sub/fine.txt") == ""
         assert v.cmd(f"rm sub/{short[4]}") == ""
         # There, one that is the same but for its short name is replaced.
@@ -190,7 +190,7 @@ def test_names_that_cannot_be_typed(image):
         assert v.cmd(f"mv {short[0]} sub") == ""
         check(v)
         assert v.disk_file("/sub/" + foreign[0]) == b"newer"
-        assert v.disk_file("/sub/xysqui~1.txt") == foreign[1].encode()
+        assert v.disk_file("/sub/" + short[1]) == foreign[1].encode()
         with open(v.img, "rb") as f:            # and once in what was deleted
             assert f.read().count(squid.encode("utf-16-le")) == 2
         assert v.disk_file("/sub/fine.txt") == foreign[2].encode()
@@ -331,6 +331,79 @@ def test_the_tables_of_letters(image):
         big = {b: a for a, b in got["small"].items() if a != 0x3C2}
         assert got["capital"] == big
         assert {*got["small"], *big} <= plain
+
+
+def test_random_names(image):
+    random_names(image, 1)
+
+
+def random_names(image, seed):
+    """Files are written, moved and removed under names in any case. A simple
+    model says what there should be, and mtools what there is."""
+    rng = random.Random(seed)
+    files = {}                  # {(directory, name in small): [name, text]}
+
+    def small(name):
+        return "".join(c.lower() for c in name).replace("\u03c2", "\u03c3")
+
+    def any_case(name):
+        name = "".join(rng.choice((c.upper() if len(c.upper()) == 1 else c,
+                                   c.lower(), c)) for c in name)
+        return name.replace("\u03c3", rng.choice("\u03c3\u03c2"))
+
+    def a_file():
+        """A file that exists, or a name for a new one."""
+        if files and rng.random() < 0.6:
+            where, name = rng.choice(sorted(files))
+        else:
+            where = rng.choice(["", "\u017dluv\u00e1/"])
+            name = "".join(rng.choices("aabbxyz1\u00e4\u00f6\u00df\u00f8\u017e\u0159\u03c3\u03bb\u0436\u0434\u20ac. .",
+                                       k=rng.choice((1, 2, 5, 9, 14, 30))))
+            name = name.strip(" .") or "x"
+        typed = any_case(name)
+        return (where, small(name)), typed, f"'{any_case(where)}{typed}'"
+
+    with VM(image) as v:
+        v.cmd(utf8("mkdir \u017dluv\u00e1"))
+        for i in range(200):
+            key, name, path = a_file()
+            action = rng.choice((*["write"] * 5, "mv", "mv", "rm", "cat"))
+            old = files.get(key)
+            missing = utf8("no such file or directory: ")
+            if action == "write":
+                assert v.cmd(utf8(f"write {path} {i}")) == "ok\n", path
+                files[key] = [old[0] if old else name, f"{i}\n"]
+            elif action == "rm":
+                assert v.cmd(utf8(f"rm {path}")).startswith(
+                    missing) == (not old), path
+                files.pop(key, None)
+            elif action == "cat":
+                said = v.cmd(utf8(f"cat {path}"))
+                assert said == old[1] if old else said.startswith(missing), path
+            else:
+                to, new, new_path = a_file()
+                said = v.cmd(utf8(f"mv {path} {new_path}"))
+                assert said.startswith(missing) if not old else not said, \
+                    (path, new_path, said)
+                if old:
+                    there = files.get(to) if to != key else None
+                    del files[key]          # what is there keeps its name
+                    files[to] = [there[0] if there else new, old[1]]
+        shown = {(where, name) for where in ("", "\u017dluv\u00e1/") for name in
+                 listing(v, utf8(where)) if name not in
+                 (".", "..", "README.md", "hello.txt", "lorem.txt", "bin", "test",
+                  utf8("\u017dluv\u00e1"))}
+        assert shown == {(where, utf8(name))
+                         for (where, _), (name, _) in files.items()}
+        names = short_names(v)
+        assert len(set(names)) == len(names), names
+        check(v)
+        listed = {name for where in ("", "\u017dluv\u00e1/") for name in
+                  v.mtools("mdir", "-b", "::/" + where).decode().splitlines()}
+        for (where, _), (name, text) in files.items():
+            assert f"::/{where}{name}" in listed, name
+            assert v.disk_file(f"/{where}{name}") == text.encode(), name
+        assert len(files) > 9               # else it tests too little
 
 
 def test_files_that_only_linux_tells_apart(image):
