@@ -1,0 +1,17 @@
+#ifndef RTC_H
+#define RTC_H
+
+/* The battery-backed clock on the mainboard. */
+
+struct datetime {
+    int year, month, day;       /* 1980 to 2107, as in a FAT date */
+    int hour, minute, second;
+};
+
+int datetime_ok(const struct datetime *t);
+
+/* The date and time of day. If the clock makes no sense, returns -1 and
+ * gives the first moment that FAT knows, 1980-01-01 00:00:00. */
+int rtc_read(struct datetime *t);
+
+#endif
