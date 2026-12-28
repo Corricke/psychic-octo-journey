@@ -6,7 +6,8 @@
 #include "utf8.h"
 
 /* PS/2 keyboard, scancode set 1. Translated characters are pushed into
- * the console input buffer; special keys become escape sequences. */
+ * the console input buffer, in UTF-8; special keys become escape
+ * sequences. */
 
 /* ---- layouts ------------------------------------------------------------- */
 
