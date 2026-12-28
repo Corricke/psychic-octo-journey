@@ -16,6 +16,11 @@
  * with what is already there, and only the difference is sent. Everything
  * is drawn with absolute positions, which also works in a terminal window
  * that is larger than 80x25.
+ *
+ * Positions in the text count bytes, but the cursor moves by characters. It
+ * is never inside of one, nor between a CR and its LF. A byte that isn't
+ * part of a character in UTF-8 counts as one of its own, and stays what it
+ * is.
  */
 
 #define CTRL(c) ((c) & 0x1F)
@@ -291,14 +296,60 @@ static int line_end(int pos)
     return pos;
 }
 
+/* What a byte that isn't UTF-8 counts as. No character has this number, and
+ * no key either. */
+#define RAW 0x200000
+
+/* The character at a position that isn't the end, and its bytes in *len. */
+static int char_at(int pos, int *len)
+{
+    int c = at(pos);
+    if (c >= 0x80) {
+        char s[4];
+        unsigned code;
+        int n = 0;
+        while (n < 4 && pos + n < size) {
+            s[n] = (char)at(pos + n);
+            n++;
+        }
+        *len = utf8_get(s, (unsigned)n, &code);
+        if (*len)
+            return (int)code;
+        c += RAW;
+    }
+    *len = 1;
+    return c;
+}
+
 static int next_char(int pos)
 {
-    return pos == size ? pos : pos + (is_crlf(pos) ? 2 : 1);
+    int len;
+    if (pos == size)
+        return pos;
+    if (is_crlf(pos))
+        return pos + 2;
+    char_at(pos, &len);
+    return pos + len;
+}
+
+/* Where the character begins that the byte at a position belongs to. */
+static int char_start(int pos)
+{
+    int len;
+    if (is_crlf(pos - 1))
+        return pos - 1;
+    for (int p = pos; p > pos - 4 && p >= 0 && pos < size; p--) {
+        if ((at(p) & 0xC0) != 0x80) {
+            char_at(p, &len);
+            return p + len > pos ? p : pos;
+        }
+    }
+    return pos;
 }
 
 static int prev_char(int pos)
 {
-    return pos == 0 ? pos : pos - (is_crlf(pos - 2) ? 2 : 1);
+    return pos == 0 ? pos : char_start(pos - 1);
 }
 
 static int advance(int col, int c)
@@ -308,18 +359,18 @@ static int advance(int col, int c)
 
 static int column(int pos)
 {
-    int col = 0;
-    for (int p = line_start(pos); p < pos; p++)
-        col = advance(col, at(p));
+    int col = 0, len;
+    for (int p = line_start(pos); p < pos; p += len)
+        col = advance(col, char_at(p, &len));
     return col;
 }
 
 /* The place in a line that is closest to a column, from the left. */
 static int at_column(int line, int col)
 {
-    int end = line_end(line), c = 0;
-    while (line < end && (c = advance(c, at(line))) <= col)
-        line++;
+    int end = line_end(line), c = 0, len;
+    while (line < end && (c = advance(c, char_at(line, &len))) <= col)
+        line += len;
     return line;
 }
 
@@ -342,6 +393,12 @@ static void touch(void)
     move_gap(cur);
 }
 
+/* When bytes meet they can become one character, with the cursor in it. */
+static void leave_char(void)
+{
+    go_to(char_start(cur));
+}
+
 /* Put bytes in where there is room for them already. Undoing Backspaces
  * needs them in reverse. */
 static void put_in(const char *s, int n, int reverse)
@@ -352,16 +409,14 @@ static void put_in(const char *s, int n, int reverse)
     gap += n;
     size += n;
     go_to(cur + n);
-    if (is_crlf(cur - 1))       /* a stray CR got an LF behind it */
-        go_to(cur - 1);
+    leave_char();
 }
 
 static void take_out(int n)
 {
     touch();
     size -= n;                  /* the gap swallows them */
-    if (is_crlf(cur - 1))
-        go_to(cur - 1);
+    leave_char();
 }
 
 /* Keep the n bytes at the cursor for undo; there is room for them. A run
@@ -389,7 +444,7 @@ static int continues(int kind, int n, int newline)
         return 0;
     if (kind == TYPED)
         return pasting || (!newline && at(cur - 1) != '\n');
-    /* Not if the cursor has just been moved out of a CR LF. */
+    /* Not if leave_char has just moved the cursor. */
     return steps[done - 1].pos == (kind == BACKSPACED ? cur + n : cur);
 }
 
@@ -577,11 +632,11 @@ static void paste(void)
 
 /* ---- the screen --------------------------------------------------------- */
 
-#define REVERSE 0x100
+#define REVERSE 0x1000000
 #define BLANK   ' '
 
-static unsigned short want[ROWS][COLS];     /* character and REVERSE */
-static unsigned short shown[ROWS][COLS];
+static int want[ROWS][COLS];    /* character and REVERSE */
+static int shown[ROWS][COLS];
 static int garbled = 1;         /* the screen is not what shown says */
 static int scr_row, scr_col, scr_attr;      /* of the terminal's cursor */
 
@@ -609,7 +664,8 @@ static void send(const char *s)
 
 static void send_cell(int cell)
 {
-    char s[2] = { (char)cell, 0 };
+    char s[5];
+    s[utf8_put((unsigned)(cell & ~REVERSE), s)] = '\0';
     if ((cell & REVERSE) != scr_attr) {
         scr_attr = cell & REVERSE;
         send(scr_attr ? "\x1b[7m" : "\x1b[0m");
@@ -640,8 +696,8 @@ static void clear_screen(void)
 
 static void draw_row(int row)
 {
-    const unsigned short *w = want[row];
-    unsigned short *s = shown[row];
+    const int *w = want[row];
+    int *s = shown[row];
     int end = COLS, stale = 0;
 
     while (end > 0 && w[end - 1] == BLANK)
@@ -669,28 +725,44 @@ static void draw_row(int row)
     }
 }
 
-/* Terminals and the VGA disagree about bytes outside ASCII, and control
- * characters would be obeyed: these stand out as a reversed "?". */
-static unsigned short visible(int c)
+/* Terminals would obey control characters, disagree about what isn't UTF-8,
+ * and need two columns for some characters or none: these stand out as a
+ * reversed "?". */
+static int visible(int c)
 {
-    return (unsigned short)(c >= ' ' && c < 0x7F ? c : '?' | REVERSE);
+    return utf8_plain((unsigned)c) ? c : '?' | REVERSE;
+}
+
+/* The character at the start of a string that isn't empty; moves on. */
+static int take(const char **s)
+{
+    unsigned c;
+    int len = utf8_get(*s, 4, &c);
+    if (!len)
+        c = RAW + (unsigned char)**s;
+    *s += len ? len : 1;
+    return (int)c;
 }
 
 /* Put text on the status line; returns where it ends. */
 static int put(int col, const char *s)
 {
-    for (; *s && col < COLS; s++)
-        want[STATUS][col++] = visible((unsigned char)*s) ^ REVERSE;
+    while (*s && col < COLS)
+        want[STATUS][col++] = visible(take(&s)) ^ REVERSE;
     return col;
 }
 
 /* The same in limited room, leaving out the beginning if necessary. */
 static int put_tail(int col, const char *s, int room)
 {
-    int len = (int)strlen(s);
+    int len = 0;
+    for (const char *p = s; *p; take(&p))
+        len++;
     if (len <= room)
         return put(col, s);
-    return put(put(col, "..."), s + len - (room > 3 ? room - 3 : 0));
+    for (len -= room > 3 ? room - 3 : 0; len > 0; len--)
+        take(&s);
+    return put(put(col, "..."), s);
 }
 
 /* Returns the cursor's column if it is in this line. */
@@ -718,13 +790,13 @@ static int compose_status(int col)
 
 static void compose_line(int row, int pos)
 {
-    unsigned short *w = want[row];
-    int end = line_end(pos), col = 0;
+    int *w = want[row];
+    int end = line_end(pos), col = 0, len;
 
     if (left > 0 && pos < end)
         w[0] = '<' | REVERSE;
-    for (; pos < end; pos++) {
-        int c = at(pos), from = col - left;
+    for (; pos < end; pos += len) {
+        int c = char_at(pos, &len), from = col - left;
         if (from >= COLS) {     /* there is more to the right */
             w[COLS - 1] = '>' | REVERSE;
             return;
@@ -806,8 +878,9 @@ static void refresh(void)
 
 /* ---- keys --------------------------------------------------------------- */
 
+/* A key is a character, or one byte and RAW if that isn't UTF-8, or: */
 enum {
-    KEY_UP = 256, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END,
+    KEY_UP = 0x110000, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END,
     KEY_DELETE, KEY_PGUP, KEY_PGDN, KEY_ESC,
     KEY_OTHER,                  /* one that we have no use for */
     KEY_NONE,                   /* no more input */
@@ -823,6 +896,8 @@ static int get_key(void)
     static unsigned char in[256];
     static int in_len, in_pos;
     static int esc, param;      /* esc: 1 after ESC, 2 inside ESC [ ... */
+    static char part[4];        /* a character of which more has to come, */
+    static int have, bad;       /* or, if bad is set, never will */
 
     if (unread >= 0) {
         int key = unread;
@@ -831,6 +906,12 @@ static int get_key(void)
     }
     late = 0;
     for (;;) {
+        if (bad) {
+            int key = RAW + (unsigned char)part[0];
+            memmove(part, part + 1, (size_t)--have);
+            bad = have > 0;
+            return key;
+        }
         if (in_pos == in_len) {
             refresh();
             unsigned before = ticks();
@@ -838,6 +919,9 @@ static int get_key(void)
             in_len = read(0, in, sizeof(in));
             if (in_len <= 0) {
                 in_len = 0;
+                bad = have > 0;
+                if (bad)
+                    continue;
                 return KEY_NONE;
             }
             /* A sequence may be cut in two by read(), but its bytes come
@@ -864,7 +948,20 @@ static int get_key(void)
         }
 
         int c = in[in_pos++];
-        if (c == 27) {
+        if (have && (c & 0xC0) != 0x80) {
+            bad = 1;
+            in_pos--;
+        } else if (c >= 0x80 && !esc) {
+            unsigned code;
+            part[have++] = (char)c;
+            if (have <= utf8_rest((unsigned char)part[0]))
+                continue;
+            if (utf8_get(part, (unsigned)have, &code)) {
+                have = 0;
+                return (int)code;
+            }
+            bad = 1;
+        } else if (c == 27) {
             esc = 1;
             /* Probably the Esc key. If it is an arrow key after all, the
              * rest is still recognized, and comes back as a late key. */
@@ -885,6 +982,8 @@ static int get_key(void)
             if (c < '@')
                 continue;
             esc = 0;
+            if (c >= 0x80)      /* a character comes in between */
+                in_pos--;
             switch (c) {
             case 'A': return KEY_UP;
             case 'B': return KEY_DOWN;
@@ -910,14 +1009,19 @@ static int get_key(void)
     }
 }
 
-static int lower(int c)
-{
-    return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
-}
-
 static int is_text(int key)
 {
-    return key == '\t' || (key >= ' ' && key < 256 && key != 0x7F);
+    return key == '\t' || key >= RAW ||
+           (key >= ' ' && key < KEY_UP && key != 0x7F);
+}
+
+/* The bytes of a key that is text. Returns how many. */
+static int key_text(int key, char s[4])
+{
+    if (key < RAW)
+        return utf8_put((unsigned)key, s);
+    *s = (char)key;
+    return 1;
 }
 
 /* One key for a question on the status line, KEY_ESC to cancel it. The
@@ -944,14 +1048,19 @@ static int ask(const char *question, char *s, int max)
 {
     int len = (int)strlen(s), key;
     while ((key = get_reply(question, s)) != KEY_ESC) {
+        char typed[4];
+        int n = is_text(key) ? key_text(key, typed) : 0;
         if (key == '\r' || key == '\n')
             return 1;
         if ((key == '\b' || key == 0x7F) && len > 0)
-            len--;
+            while (--len > 0 && (s[len] & 0xC0) == 0x80)
+                ;               /* a character can have several bytes */
         else if (key == CTRL('u'))
             len = 0;
-        else if (is_text(key) && len < max - 1)
-            s[len++] = (char)key;
+        else if (len + n < max) {
+            memcpy(s + len, typed, (size_t)n);
+            len += n;
+        }
         s[len] = '\0';
     }
     return 0;
@@ -962,7 +1071,7 @@ static int ask_yes_no(const char *question)
 {
     int key;
     do
-        key = lower(get_reply(question, 0));
+        key = (int)utf8_small((unsigned)get_reply(question, 0));
     while (key != 'y' && key != 'n' && key != KEY_ESC);
     return key;
 }
@@ -1082,13 +1191,14 @@ static int quit(void)
     return key == 'n' || (key == 'y' && save(name) == 0);
 }
 
-static char pattern[60];
+static char pattern[120];
 
 static int matches(int pos)
 {
-    for (int i = 0; pattern[i]; i++)
-        if (pos + i >= size ||
-            lower(at(pos + i)) != lower((unsigned char)pattern[i]))
+    int len;
+    for (const char *p = pattern; *p; pos += len)
+        if (pos >= size || utf8_small((unsigned)char_at(pos, &len)) !=
+                           utf8_small((unsigned)take(&p)))
             return 0;
     return 1;
 }
@@ -1100,7 +1210,7 @@ static void find_next(void)
     if (!pattern[0])
         return;
     do {
-        pos = pos < size ? pos + 1 : 0;
+        pos = pos < size ? next_char(pos) : 0;
         if (matches(pos)) {
             if (pos <= cur)
                 say(pos == cur ? "No other match" : "Continued at the top");
@@ -1113,15 +1223,16 @@ static void find_next(void)
 
 static void find(void)
 {
-    char question[COLS + 1], word[sizeof(pattern)] = "";
+    char question[2 * COLS], word[sizeof(pattern)] = "";
     char *p = add(question, "Find");
     if (pattern[0]) {           /* Enter alone looks for it again */
+        const char *rest = pattern, *from = pattern;
+        for (int i = 0; *rest && i < 20; i++)
+            take(&rest);
         p = add(p, " [");
-        for (int i = 0; pattern[i] && i < 20; i++) {
-            *p++ = pattern[i];
-            *p = '\0';
-        }
-        p = add(p, strlen(pattern) > 20 ? "...]" : "]");
+        while (from < rest)
+            *p++ = *from++;
+        p = add(p, *rest ? "...]" : "]");
     }
     add(p, ": ");
     if (!ask(question, word, sizeof(word)))
@@ -1192,8 +1303,8 @@ static int edit(void)
             return modified() ? -1 : 0;
         default:
             if (is_text(key)) {
-                char c = (char)key;
-                insert(TYPED, &c, 1);
+                char typed[4];
+                insert(TYPED, typed, key_text(key, typed));
             }
         }
         last = key;
