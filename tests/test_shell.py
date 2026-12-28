@@ -92,6 +92,7 @@ def test_ctrl_c_stops_the_foreground_program(image):
         # At the prompt it abandons the line.
         v.send("echo no" + CTRL_C)
         v.expect("^C")
+        v.expect("octo:/> ")
         assert v.cmd("echo yes") == "yes\n"
 
 
@@ -306,6 +307,7 @@ def test_long_paste_into_a_program(image):
         time.sleep(0.5)
         v.send(CTRL_C)
         v.expect("^C")
+        v.expect("octo:/> ")
         assert v.cmd("echo fine") == "fine\n"
         v.poweroff()
         for name, sent in (("/A.TXT", text), ("/B.TXT", text[:7000] + "\n")):
