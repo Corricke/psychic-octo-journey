@@ -676,10 +676,13 @@ static void conn_input(struct conn *c, const struct segment *s)
             conn_free(c);
             return;
         }
-        if (c->state == FIN_WAIT_1)
+        if (c->state == FIN_WAIT_1) {
             c->state = FIN_WAIT_2;
-        else if (c->state == CLOSING)
+            kfree(c->out);      /* they may take their time */
+            c->out = 0;
+        } else if (c->state == CLOSING) {
             enter_time_wait(c);
+        }
     }
     if (s->len || (flags & FIN)) {
         uint32_t had = c->rcv_nxt;

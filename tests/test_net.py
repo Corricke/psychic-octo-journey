@@ -653,10 +653,13 @@ def test_closing(image):
         v.expect("write: connection broken")
         v.expect(PROMPT)
 
-        # They leave when we do, but without a word about it.
+        # They leave when we do, but without a word about it. While they
+        # only confirm our end, the connection takes no memory.
         t = start(p, v, "c")
         fin = t.expect(ACK | FIN)
         v.expect(PROMPT)
+        t.send(ACK)
+        nothing_leaked(v, before)
         t.send(ACK, b"more", ack=fin.seq + 1)
         t.expect(RST | ACK)
 
