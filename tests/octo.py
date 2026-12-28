@@ -143,10 +143,11 @@ class VM:
     @staticmethod
     def _echo_lines(prompt, line):
         """How many newlines the echo of a command contains: the shell
-        starts a new one whenever it reaches the edge of the screen."""
+        starts a new one whenever it reaches the edge of the screen, and
+        one at the end, even if that is at the edge."""
         start = len(prompt.replace(b"\r\n", b""))
         end = start + min(len(line), LINE_LEN)
-        return (start % 80 == 0) + end // 80 - start // 80 + (end % 80 > 0)
+        return (start % 80 == 0) + end // 80 - start // 80 + 1
 
     # ---- keyboard and screen -------------------------------------------
 

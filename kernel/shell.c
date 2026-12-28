@@ -23,6 +23,13 @@
 
 /* ---- line editor ------------------------------------------------------- */
 
+/* Ask the terminal to put ESC [ 200~ and ESC [ 201~ around what is pasted.
+ * Only at the prompt: programs don't expect that. */
+#define PASTE_ON  "\x1b[?2004h"
+#define PASTE_OFF "\x1b[?2004l"
+
+#define PASTE_TICKS 3           /* more input within this time is a paste */
+
 static char history[HIST_MAX][LINE_MAX];
 static int hist_len;
 
@@ -77,33 +84,36 @@ static void move_to(struct edit *e, int pos)
         put(e, e->text[e->cur]);
 }
 
+/* Put text in place of the n characters before the cursor. */
+static void change(struct edit *e, int n, const char *text, int len)
+{
+    int old_len = e->len;
+    move_to(e, e->cur - n);
+    int pos = e->cur;
+    e->len += len - n;
+    memmove(e->text + pos + len, e->text + pos + n,
+            (uint32_t)(e->len - pos - len));
+    memcpy(e->text + pos, text, (uint32_t)len);
+    move_to(e, e->len);
+    while (e->cur < old_len)
+        put(e, ' ');
+    move_to(e, pos + len);
+}
+
 /* Remove the n characters before the cursor. */
 static void delete_back(struct edit *e, int n)
 {
-    move_to(e, e->cur - n);
-    int pos = e->cur;
-    e->len -= n;
-    memmove(e->text + pos, e->text + pos + n, (uint32_t)(e->len - pos));
-    move_to(e, e->len);
-    for (int i = 0; i < n; i++)
-        put(e, ' ');
-    move_to(e, pos);
+    change(e, n, "", 0);
     if (n)
         e->bad = 0;             /* they have seen what is there */
 }
 
 static void insert(struct edit *e, char c)
 {
-    if (e->len == LINE_MAX - 1) {
+    if (e->len == LINE_MAX - 1)
         e->bad = "line too long";
-        return;
-    }
-    int pos = e->cur;
-    memmove(e->text + pos + 1, e->text + pos, (uint32_t)(e->len - pos));
-    e->text[pos] = c;
-    e->len++;
-    move_to(e, e->len);
-    move_to(e, pos + 1);
+    else
+        change(e, 0, &c, 1);
 }
 
 static void replace(struct edit *e, const char *text)
@@ -114,13 +124,52 @@ static void replace(struct edit *e, const char *text)
         insert(e, *text++);
 }
 
+/* A long one is wrapped here and not by the terminal, like the line. */
+static void show_prompt(struct edit *e)
+{
+    const char *const parts[] = { "octo:", fat_cwd(), "> " };
+    for (int i = 0; i < 3; i++) {
+        for (const char *s = parts[i]; *s; s++) {
+            console_putc(*s);
+            if (vga_column() == VGA_COLS)
+                console_putc('\n');
+        }
+    }
+    console_puts(PASTE_ON);
+    e->start = vga_column();
+    e->cur = 0;
+}
+
+/* Go below the line. PASTE_OFF has to come before the newline, or it would
+ * be part of a command's output. At the edge of the screen the newline is
+ * out already: then the last character is written once more. */
+static void end_line(struct edit *e)
+{
+    move_to(e, e->len);
+    if (e->len && at_edge(e))
+        move_to(e, e->len - 1);
+    console_puts(PASTE_OFF);
+    if (e->cur < e->len)
+        move_to(e, e->len);
+    else
+        console_putc('\n');
+}
+
+/* The Tab key: see below. */
+static int complete(struct edit *e, int again);
+
 enum { KEY_UP = 256, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END,
        KEY_DELETE, KEY_OTHER };
+
+static int pasting;             /* between ESC [ 200~ and ESC [ 201~ */
 
 /* Read a key, turning escape sequences into KEY_ codes. */
 static int read_key(void)
 {
+    uint32_t start = timer_ticks();
     int c = console_getc();
+    if (timer_ticks() - start > TIMER_HZ)
+        pasting = 0;            /* its end must have been lost */
     if (c != 27)
         return c;
     while (c == 27)
@@ -142,6 +191,8 @@ static int read_key(void)
     case 'H': return KEY_HOME;
     case 'F': return KEY_END;
     case '~':
+        if (param == 200 || param == 201)
+            pasting = param == 200;
         return param == 1 ? KEY_HOME : param == 3 ? KEY_DELETE :
                param == 4 ? KEY_END : KEY_OTHER;
     }
@@ -150,19 +201,23 @@ static int read_key(void)
 
 static void read_line(char *buf)
 {
-    struct edit e = { buf, 0, 0, vga_column(), 0 };
+    struct edit e = { buf, 0, 0, 0, 0 };
     int browse = hist_len;      /* hist_len: the line being typed, */
     static char draft[LINE_MAX];        /* kept here while browsing */
     const char *draft_bad = 0;
+    int undecided = 0;          /* has the last key, a Tab, left a choice? */
 
-    if (e.start == VGA_COLS) {
-        console_putc('\n');
-        e.start = 0;
-    }
+    show_prompt(&e);
     console_gap();
 
+    /* A paste can go on over several commands, but a program may have
+     * taken the end of it. */
+    if (pasting && !console_waiting(PASTE_TICKS))
+        pasting = 0;
+
     for (;;) {
-        int c = read_key();
+        int c = read_key(), again = undecided;
+        undecided = 0;
         if (console_gap())
             e.bad = "some input was lost";
         switch (c) {
@@ -210,16 +265,26 @@ static void read_line(char *buf)
         case CTRL('u'):
             replace(&e, "");
             break;
+        case '\t':
+            /* Not every terminal marks a paste, but nobody types as fast.
+             * After a Tab that was typed, so was this one. */
+            if (pasting || (!again && console_waiting(PASTE_TICKS))) {
+                insert(&e, ' ');
+                break;
+            }
+            undecided = complete(&e, again);
+            if (undecided >= 0)
+                break;
+            /* It was Ctrl-C that ended the search. */
+            /* fall through */
         case CTRL('c'):
             move_to(&e, e.len);
-            console_puts("^C\n");
+            console_puts("^C" PASTE_OFF "\n");
             buf[0] = '\0';
             return;
         case '\r':
         case '\n':
-            move_to(&e, e.len);
-            if (!e.len || !at_edge(&e))
-                console_putc('\n');
+            end_line(&e);
             buf[e.len] = '\0';
             if (e.bad) {        /* half a command could do damage */
                 kprintf("%s: not run\n", e.bad);
@@ -228,8 +293,6 @@ static void read_line(char *buf)
                 hist_push(buf);
             return;
         default:
-            if (c == '\t')      /* from a paste */
-                c = ' ';
             if (c >= ' ' && c <= '~')
                 insert(&e, (char)c);
         }
@@ -282,18 +345,17 @@ static char *split_args(char *line)
     return line;
 }
 
-/* Like split_args, but the first word can be in quotes. */
+/* Like split_args, but the first word can begin with a quote: 'my file', or
+ * 'my dir'/file. */
 static char *split_quoted(char *line)
 {
     char quote = *line;
     char *end = quote == '"' || quote == '\'' ? strchr(line + 1, quote) : 0;
     if (!end)
         return split_args(line);
-    memmove(line, line + 1, (uint32_t)(end - line - 1));
-    end[-1] = '\0';
-    for (end++; *end == ' '; end++)
-        ;
-    return end;
+    memmove(end, end + 1, strlen(end));         /* take the quotes out */
+    memmove(line, line + 1, strlen(line));
+    return split_args(end - 1);
 }
 
 /* Turn the spaces that were in quotes back into ordinary ones. */
@@ -820,7 +882,7 @@ static void cmd_help(char *args)
     outf("Anything else runs a program: /bin/<name>.elf, or a path.\n"
          "  a | b   < in   > out   >> out   'quoted | text'   "
          "& at the end: background\n"
-         "Ctrl-C stops the running program.\n");
+         "Tab completes a name. Ctrl-C stops the running program.\n");
 }
 
 static void run_builtin(const struct command *c, char *args)
@@ -860,23 +922,25 @@ static int at_background(const char *s)
     return !*s;
 }
 
-/* Copy one word, honouring quotes. Returns where it ends, 0 on error. */
+/* Copy one word, honouring a quote at its start: 'my dir'/file is one word,
+ * as it is for parse(). Returns where it ends, 0 on error. */
 static const char *take_word(const char *s, char *word)
 {
     int n = 0;
     while (*s == ' ')
         s++;
     char quote = (*s == '"' || *s == '\'') ? *s++ : 0;
-    while (*s && (quote ? *s != quote
-                        : !strchr(" |<>", *s) && !at_background(s))) {
+    for (; *s && (quote || (!strchr(" |<>", *s) && !at_background(s))); s++) {
+        if (*s == quote) {
+            quote = 0;
+            continue;
+        }
         if (n == PATH_ARG - 1)
             return 0;
-        word[n++] = *s++;
+        word[n++] = *s;
     }
     word[n] = '\0';
-    if (quote && *s++ != quote)
-        return 0;
-    return n ? s : 0;
+    return n && !quote ? s : 0;
 }
 
 static int syntax_error(const char *what)
@@ -964,6 +1028,12 @@ static int parse(char *line, struct pipeline *p)
     }
 }
 
+/* Can this be the name of a program in /bin? */
+static int is_program_name(const char *name)
+{
+    return !strchr(name, '/') && !strchr(name, '.');
+}
+
 /* Decide what a stage runs. A plain name means /bin/<name>.elf. That comes
  * before a file here, or "sort x > sort" would be the last sort. */
 static int look_up(struct stage *s)
@@ -983,7 +1053,7 @@ static int look_up(struct stage *s)
     int found, failed = 0;
     uint32_t len = strlen(s->name);
     plain_spaces(s->name);
-    if (!strchr(s->name, '/') && !strchr(s->name, '.')) {
+    if (is_program_name(s->name)) {
         memcpy(s->path, "/bin/", 5);
         memcpy(s->path + 5, s->name, len);
         memcpy(s->path + 5 + len, ".elf", 5);
@@ -1104,6 +1174,326 @@ static void run_pipeline(struct pipeline *p)
         wait_job(job);
 }
 
+/* ---- Tab completion ------------------------------------------------------ */
+
+#define LIST_ROWS 16            /* leaves room for a long line below it */
+
+/* What a word is, going by the words before it. */
+enum role {
+    COMMAND,
+    PIPED,                      /* a command after |, but not a built-in */
+    RUN,                        /* a program after run */
+    FILE_NAME,
+    DIR_NAME,
+    FREE_TEXT,                  /* after write <file> */
+};
+
+struct word {
+    enum role role;
+    int start;                  /* where it begins in the line */
+    char quote;                 /* the quote it begins with, or 0 */
+    int writes;                 /* on a line for write | < > & mean nothing */
+    char text[LINE_MAX];        /* without quotes: a directory, if any, */
+    char *name;                 /* and here the beginning of a name in it */
+};
+
+/* The names that the word could become. */
+static struct {
+    int count;
+    char first[sizeof(((struct fat_entry *)0)->name)];
+    int is_dir;                 /* the first one */
+    int same;                   /* how much of it the others share */
+    char list[LIST_ROWS * VGA_COLS];    /* as many as fit, one after another */
+    int listed, used, longest;
+} found;
+
+static char lower(char c)
+{
+    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
+/* How many characters at the start are the same, apart from their case. */
+static int same_start(const char *a, const char *b)
+{
+    int n = 0;
+    while (a[n] && lower(a[n]) == lower(b[n]))
+        n++;
+    return n;
+}
+
+/* The role of the word that comes after this one. */
+static enum role next_role(const struct word *w)
+{
+    if (w->role >= FILE_NAME)
+        return w->writes ? FREE_TEXT : w->role;
+    if (w->role == RUN)
+        return FILE_NAME;
+    if (strcmp(w->text, "run") == 0)
+        return RUN;
+    const struct command *c = find_command(w->text);
+    return c && (c->fn == cmd_cd || c->fn == cmd_ls || c->fn == cmd_mkdir)
+        ? DIR_NAME : FILE_NAME;
+}
+
+/* Find the word before the cursor, reading the line like parse() does. */
+static void find_word(const char *line, int cur, struct word *w)
+{
+    enum role next = COMMAND;   /* of a word that isn't the file for < or > */
+    int i = 0;
+
+    while (line[i] == ' ')
+        i++;
+    w->writes = strncmp(line + i, "write ", 6) == 0;
+    w->role = COMMAND;
+    for (i = 0;;) {
+        while (i < cur && line[i] == ' ')
+            i++;
+        w->start = i;
+        char quote = 0;
+        if (i < cur && (line[i] == '"' || line[i] == '\''))
+            quote = line[i++];
+        w->quote = quote;
+        int n = 0;
+        for (; i < cur && (quote || !strchr(w->writes ? " " : " |<>",
+                                            line[i])); i++) {
+            if (line[i] == quote)
+                quote = 0;
+            else
+                w->text[n++] = line[i];
+        }
+        w->text[n] = '\0';
+        if (i == cur)
+            break;
+
+        /* This one ends before the cursor. */
+        if (n && w->role == next)
+            next = next_role(w);
+        w->role = next;
+        if (line[i] == '|')
+            w->role = next = PIPED;
+        else if (line[i] != ' ')
+            w->role = FILE_NAME;
+        i++;
+    }
+
+    w->name = w->text;
+    for (char *s = w->text; *s; s++)
+        if (*s == '/')
+            w->name = s + 1;
+}
+
+/* The quote that a path has to be typed in, 0 if it needs none, or -1 if
+ * that can't be done because it has both in it. */
+static int quote_for(const struct word *w, const char *path)
+{
+    char quote = w->quote;
+    if (!quote && (*path == '"' || *path == '\''))
+        quote = '\'';
+    for (const char *s = path; *s && !quote; s++)
+        if (strchr(" |<>&", *s))
+            quote = '\'';
+    if (!quote)
+        return 0;
+    if (strchr(path, quote))
+        quote = quote == '"' ? '\'' : '"';
+    return strchr(path, quote) ? -1 : quote;
+}
+
+/* Copy the word's directory and n characters of a name. -1 if that is more
+ * than a command line can hold. */
+static int make_path(const struct word *w, const char *name, int n, char *path)
+{
+    int dir_len = (int)(w->name - w->text);
+    if (dir_len + n >= PATH_ARG)
+        return -1;
+    memcpy(path, w->text, (uint32_t)dir_len);
+    memcpy(path + dir_len, name, (uint32_t)n);
+    path[dir_len + n] = '\0';
+    return 0;
+}
+
+/* Add a name to those found if it fits what has been typed. */
+static void offer(const struct word *w, const char *name, int is_dir)
+{
+    static char path[PATH_ARG];
+    int n = (int)strlen(name);
+
+    /* In a damaged directory there can be files without a name. */
+    if (!n || same_start(name, w->name) < (int)strlen(w->name) ||
+        make_path(w, name, n, path) < 0 || quote_for(w, path) < 0)
+        return;
+
+    if (!found.count++) {
+        memcpy(found.first, name, (uint32_t)n + 1);
+        found.is_dir = is_dir;
+        found.same = n;
+    }
+    int same = same_start(name, found.first);
+    if (same < found.same)
+        found.same = same;
+
+    if (found.listed == found.count - 1 &&
+        found.used + n + 2 <= (int)sizeof(found.list)) {
+        char *s = found.list + found.used;
+        memcpy(s, name, (uint32_t)n);
+        if (is_dir)
+            s[n++] = '/';
+        s[n] = '\0';
+        found.used += n + 1;
+        found.listed++;
+        if (n > found.longest)
+            found.longest = n;
+    }
+}
+
+/* Turn the name of a file in /bin into that of a command. Returns 0 if it
+ * isn't one. */
+static int to_command(struct fat_entry *e)
+{
+    int n = (int)strlen(e->name) - 4;
+    if (e->is_dir || n <= 0 || same_start(e->name + n, ".elf") < 4)
+        return 0;
+    e->name[n] = '\0';
+    for (char *s = e->name; *s; s++)
+        *s = lower(*s);
+    return is_program_name(e->name);
+}
+
+static void offer_builtins(const struct word *w)
+{
+    for (uint32_t i = 0; w->role == COMMAND && i < NCOMMANDS; i++)
+        offer(w, commands[i].name, 0);
+    if (w->role != RUN)
+        offer(w, "run", 0);
+}
+
+/* Offer what is in a directory. Returns 0, or -1 if it can't be read to its
+ * end: then what looks like the only match may not be. 1 after Ctrl-C. */
+static int offer_files(const struct word *w, const char *dir, int commands)
+{
+    static struct fat_entry e;
+    uint32_t pos = 0;
+    int r;
+
+    if (strcmp(w->name, "..") == 0)
+        offer(w, "..", 1);
+    for (;;) {
+        console_mute(1);
+        r = fat_list(dir, &pos, &e);
+        console_mute(0);
+        if (r <= 0 || console_interrupted())
+            return r;
+        task_yield();
+
+        if (commands) {
+            if (!to_command(&e) ||
+                (w->role != RUN &&
+                 (find_command(e.name) || strcmp(e.name, "run") == 0)))
+                continue;       /* no program, or a built-in hides it */
+        } else if (strcmp(e.name, ".") == 0 || strcmp(e.name, "..") == 0 ||
+                   (w->role == DIR_NAME && !e.is_dir)) {
+            continue;
+        }
+        offer(w, e.name, e.is_dir);
+    }
+}
+
+/* List what was found below the line, and show the line again. */
+static void show_choices(struct edit *e)
+{
+    int width = found.longest + 2;
+    int per_row = width <= VGA_COLS ? VGA_COLS / width : 1;
+    int cur = e->cur, shown = 0, rows = 0;
+    const char *s = found.list;
+
+    end_line(e);
+    while (shown < found.listed) {
+        int n = (int)strlen(s);
+        if (shown % per_row == 0) {
+            rows += (n + VGA_COLS - 1) / VGA_COLS;
+            if (rows > LIST_ROWS)
+                break;
+        }
+        console_puts(s);
+        s += n + 1;
+        if (++shown % per_row == 0 || shown == found.listed)
+            console_putc('\n');
+        else
+            for (; n < width; n++)
+                console_putc(' ');
+    }
+    if (found.count > shown)
+        kprintf("and %d more\n", found.count - shown);
+
+    show_prompt(e);
+    move_to(e, e->len);
+    move_to(e, cur);
+}
+
+/*
+ * Complete the word before the cursor as far as there is only one way to go
+ * on. Returns whether there are several after that, or -1 after Ctrl-C. If
+ * the next key is Tab too, again is set: then they are listed if nothing can
+ * be added.
+ */
+static int complete(struct edit *e, int again)
+{
+    static struct word w;
+    static char path[PATH_ARG], text[PATH_ARG + 4];
+
+    e->text[e->len] = '\0';
+    find_word(e->text, e->cur, &w);
+    if (w.role == FREE_TEXT)
+        return 0;
+
+    int commands = w.role <= RUN && w.name == w.text && *w.text != '.';
+    memset(&found, 0, sizeof(found));
+    if (make_path(&w, "", 0, path) < 0)
+        return 0;
+    int r = offer_files(&w, commands ? "/bin" : path, commands);
+    if (r > 0)
+        return -1;
+    if (r < 0)
+        memset(&found, 0, sizeof(found));
+    if (commands)
+        offer_builtins(&w);
+    if (!found.count)
+        return 0;
+    if (found.count > 1 && found.same == (int)strlen(w.name)) {
+        if (again)
+            show_choices(e);
+        return 1;
+    }
+
+    /* Put the word together again from its real name. A directory gets its
+     * / after the quotes: the line can be run now, or typed on. */
+    make_path(&w, found.first, found.same, path);
+    char quote = (char)quote_for(&w, path);
+    int len = 0, end = e->cur;
+    if (quote)
+        text[len++] = quote;
+    for (const char *s = path; *s; s++)
+        text[len++] = *s;
+    if (found.count == 1) {
+        int i = len;
+        if (quote)
+            text[len++] = quote;
+        text[len++] = found.is_dir ? '/' : ' ';
+        for (; i < len; i++)
+            if (end < e->len && e->text[end] == text[i])
+                end++;          /* that is there already */
+    }
+
+    int room = LINE_MAX - 1 - (e->len - (end - w.start));
+    if (len > room && text[len - 1] == ' ')
+        len--;
+    if (len <= room) {
+        move_to(e, end);
+        change(e, end - w.start, text, len);
+    }
+    return found.count > 1;
+}
+
 /* Reap finished background tasks (the foreground path reaps its own). */
 static void reap_zombies(void)
 {
@@ -1120,19 +1510,6 @@ static void reap_zombies(void)
     }
 }
 
-/* A long one gets wrapped here and not by the terminal: see at_edge. */
-static void print_prompt(void)
-{
-    const char *const parts[] = { "octo:", fat_cwd(), "> " };
-    for (int i = 0; i < 3; i++) {
-        for (const char *s = parts[i]; *s; s++) {
-            console_putc(*s);
-            if (vga_column() == VGA_COLS)
-                console_putc('\n');
-        }
-    }
-}
-
 void shell_run(void)
 {
     static struct pipeline pipeline;
@@ -1141,7 +1518,6 @@ void shell_run(void)
     out = file_console();
     for (;;) {
         reap_zombies();
-        print_prompt();
         read_line(line);
 
         char *cmd = line;
