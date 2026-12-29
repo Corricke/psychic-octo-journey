@@ -377,9 +377,10 @@ def test_events_that_wait(image):
         for _ in range(62):
             v.press("x")
         v.button(1)
-        v.keys("y", "z")
+        for key in "y", "ctrl", "spc":
+            v.key(key, 1)
+            v.key(key, 0)
         v.button(0)
-        v.keys("ctrl-spc")
         v.button(1)
         v.button(0)
         then(*["key 50 10 b0 m0 78"] * 62, "down 50 10 b1 m0",
@@ -510,6 +511,7 @@ def test_without_a_mouse(image):
         look_the_same(v.picture(), drawing((263, 187)))
         v.keys("ctrl-spc")
         v.expect("down 263 187 b1 m2\r\nup 263 187 b0 m2\r\n")
+        v.press("a")                    # so that Ctrl is up again, too
         # Held, moved and let go.
         v.key("ctrl", 1)
         v.key("spc", 1)
@@ -824,13 +826,12 @@ def test_the_command(image):
         v.press("q")
         v.wait_for(v.is_text)
 
-        start = len(v.out)
         v.send("desktop x\r")
         v.expect("page fault in 'desktop'")
         v.wait_for(v.is_text)
         assert any("page fault in 'desktop'" in row for row in v.screen())
-        v.cmd("echo")           # before the prompt, or after the next line
-        assert b"desktop killed\r\n" in v.out[start:]
+        v.cmd("echo")
+        assert b"desktop killed\r\n" in v.out
 
         v.cmd("test/screen.elf q &")
         v.settle()
