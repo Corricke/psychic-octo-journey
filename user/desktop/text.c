@@ -325,11 +325,13 @@ void draw_cells(int x, int y, const unsigned char *s, int n, int style)
         unsigned mask = 0xFFFFFFFF << (32 - some * TERMINAL_WIDTH);
         for (int i = 0; i < TERMINAL_HEIGHT; i++) {
             unsigned bits = 0;
-            for (int k = 0; k < some; k++)
-                bits |= ((unsigned)table[s[done + k]].rows[i] << 16)
-                        >> k * TERMINAL_WIDTH;
-            if (style & CELL_BOLD)
-                bits |= bits >> 1;
+            for (int k = 0; k < some; k++) {
+                unsigned row = (unsigned)table[s[done + k]].rows[i] << 16;
+                /* Twice as wide, but where a gap would be filled. */
+                if (style & CELL_BOLD)
+                    row |= row >> 1 & ~(row << 1);
+                bits |= row >> k * TERMINAL_WIDTH;
+            }
             bits ^= flip;
             draw_row(x + done * TERMINAL_WIDTH, y + i, ~bits & mask, WHITE);
             draw_row(x + done * TERMINAL_WIDTH, y + i, bits & mask, BLACK);
