@@ -90,7 +90,7 @@ int new_path(char path[PATH_SIZE], const char *folder, const char *name,
     int length = (int)strlen(name), dot = length;
     if (!is_folder)             /* no longer than .config, and not first */
         for (int i = length - 1; i > 0 && i > length - 8; i--)
-            if (name[i] == '.')
+            if (name[i] == '.' && dot == length)
                 dot = i;
     length = without(name, dot, more);
     for (int n = 2; n < 1000; n++) {
@@ -153,6 +153,7 @@ static int failed(void)
         { "current directory", "The Terminal is in this folder now." },
         { "a running program", "A running program works in it." },
         { "being written", "A program is still writing a file in it." },
+        { "can't be typed", "OctoOS doesn't know all letters of that name." },
         { "read-only", "It is protected against changes." },
         { "inside it", into_itself }, { "too long", too_long },
         { "too big", "OctoOS can't write files of more than 1 MB." },

@@ -422,6 +422,7 @@ def test_copies(image):
         v.put("/docs/a.txt", b"a")
         v.put("/docs/in/b", b"b" * 5000)
         v.put("/docs/in/deep/empty", b"")
+        v.put("/v1.2.txt", b"v")
         v.put("/big.bin", big)
         v.put("/bigger", big + b"!")
         fill(v, 1_100_000)
@@ -433,6 +434,9 @@ def test_copies(image):
             v.settle()
         v.press("left", "ctrl-d")
         assert selected(v, "docs copy 3") == ["docs copy 3"]
+        v.press("v", "ctrl-d")
+        assert selected(v, "v1.2 copy.txt") == ["v1.2 copy.txt"]
+        v.press("home")
         click(v, "big.bin")
         v.press("ctrl-d")
         v.wait_for(lambda: SMALL.find(inverted(v.picture()), "big copy.bin"))
