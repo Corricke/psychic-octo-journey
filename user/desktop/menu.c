@@ -20,11 +20,12 @@ static struct item octopus_menu[2 + 10] = {
 static const struct item file_menu[] = {
     { "New Folder", 'N', DO_NEW_FOLDER }, { "Open", 'O', DO_OPEN },
     { "Close", 'W', DO_CLOSE }, LINE, { "Save", 'S', DO_SAVE },
-    { "Save As…", 0, DO_SAVE_AS }, LINE, { "Duplicate", 'D', DO_DUPLICATE },
-    { "Get Info", 'I', DO_GET_INFO }, { "Move to Trash", 0, DO_TRASH },
+    { "Save As…", 0, DO_SAVE_AS }, LINE, { "Get Info", 'I', DO_GET_INFO },
+    { "Duplicate", 'D', DO_DUPLICATE }, { "Rename", 'R', DO_RENAME },
+    { "Move to Trash", 0, DO_TRASH },
 };
 static const struct item edit_menu[] = {
-    { "Undo", 'Z', DO_UNDO }, LINE, { "Cut", 'X', DO_CUT },
+    { "Undo", 'Z', DO_UNDO }, { "Redo", 'Y', DO_REDO }, LINE, { "Cut", 'X', DO_CUT },
     { "Copy", 'C', DO_COPY }, { "Paste", 'V', DO_PASTE },
     { "Select All", 'A', DO_SELECT_ALL },
 };

@@ -187,13 +187,14 @@ static int user_path(uint32_t path, char full[PATH_MAX])
     return 0;
 }
 
+/* For SYS_REMOVE, `to` says whether a read-only file may go as well. */
 static int sys_files(uint32_t call, uint32_t path, uint32_t to)
 {
     static char full[PATH_MAX], full_to[PATH_MAX];  /* not on the stack */
     if (user_path(path, full) < 0 ||
         (call == SYS_RENAME && user_path(to, full_to) < 0))
         return -1;
-    return call == SYS_REMOVE ? fat_rm(full) :
+    return call == SYS_REMOVE ? fat_rm(full, to != 0) :
            call == SYS_MKDIR ? fat_mkdir(full) : fat_rename(full, full_to, 0);
 }
 

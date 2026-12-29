@@ -76,7 +76,7 @@ def test_ground_and_menus(image):
         open_menu(v, "File")
         assert not see(v, "File")
         assert SYSTEM.find(inverted(v.picture()), "File")
-        assert not see(v, "New Folder")         # it is grey
+        assert see(v, "New Folder") and not see(v, "Get Info")  # it is grey
         v.click(300, 300)
         v.settle()
         assert see(v, "File")

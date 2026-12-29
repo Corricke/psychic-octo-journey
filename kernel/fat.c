@@ -655,6 +655,7 @@ int fat_list(const char *path, uint32_t *pos, struct fat_entry *e)
         e->modified.hour = f.d.mtime >> 11;
         e->modified.minute = f.d.mtime >> 5 & 0x3F;
         e->modified.second = (f.d.mtime & 0x1F) * 2;
+        e->start = f.d.cluster_lo;
     } else if (r < 0) {
         console_puts("read error\n");
     }
@@ -1205,7 +1206,7 @@ static int dir_empty(uint16_t cluster)
     return r < 0 ? -1 : 1;
 }
 
-int fat_rm(const char *path)
+int fat_rm(const char *path, int read_only_too)
 {
     struct found f;
     if (!changeable())
@@ -1218,7 +1219,7 @@ int fat_rm(const char *path)
     const char *problem = 0;
     if (f.at.lba == 0 || f.d.name[0] == '.')
         problem = "not a removable name";
-    else if (f.d.attr & ATTR_RDONLY)
+    else if ((f.d.attr & ATTR_RDONLY) && !read_only_too)
         problem = "read-only";
     else if (f.d.attr & ATTR_DIR) {
         int empty = dir_empty(f.d.cluster_lo);

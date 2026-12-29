@@ -44,7 +44,8 @@ static void key(struct window *w, int key, const struct event *e)
 static int can(struct window *w, int command)
 {
     (void)w;
-    return command == DO_NEW_FOLDER || command == DO_SAVE ||
+    return command == DO_NEW_FOLDER || command == DO_OPEN ||
+           command == DO_SAVE ||
            command == DO_SAVE_AS || command == DO_GET_INFO ||
            field_can(&name, command);
 }
@@ -56,6 +57,28 @@ static void command(struct window *w, int command)
     case DO_NEW_FOLDER:
         snprintf(said, sizeof(said), "answer %d",
                  ask(CAUTION, "Is this a question?", "Yes|No|Cancel"));
+        break;
+    case DO_OPEN:               /* what the windows for files do */
+        switch (ask_text(NOTE, "What?", text, 256,
+                         "Text|Program|Moved|Gone|Cancel")) {
+        case 0:
+            open_document(text);
+            return;
+        case 1:
+            run_in_terminal(text);
+            return;
+        case 2:                 /* a colon between the two paths */
+            for (char *to = text; *to; to++)
+                if (*to == ':') {
+                    *to = 0;
+                    path_changed(text, to + 1);
+                    break;
+                }
+            return;
+        case 3:
+            path_changed(text, 0);
+            return;
+        }
         break;
     case DO_SAVE:
         memset(text, 'i', 90);

@@ -9,12 +9,16 @@
 /* What the first menu offers. */
 void open_calculator(void);
 void open_clock(void);
+void open_notes(void);
 void open_puzzle(void);
+void open_terminal(void);
 
 const struct application applications[] = {
     { "Calculator", open_calculator },
     { "Clock", open_clock },
+    { "Notes", open_notes },
     { "Puzzle", open_puzzle },
+    { "Terminal", open_terminal },
     { 0, 0 }
 };
 
@@ -31,6 +35,8 @@ static struct place {
 
 static struct window *ground;
 static int selected = -1;
+static const char *lit;         /* the path of the one that something is held
+                                 * over */
 
 void draw_icon(int icon, int x, int y, const char *name, int inverted)
 {
@@ -48,10 +54,13 @@ void draw_icon(int icon, int x, int y, const char *name, int inverted)
 
 static void draw(struct window *w)
 {
+    /* While another window is active, no command is for what is selected
+     * here, and it would look like the target of what is dragged there. */
+    int shown = w == active ? selected : -1;
     fill(0, 0, w->w, w->h, GREY);
     for (int i = 0; i < PLACES; i++)
         draw_icon(places[i].icon, places[i].x, places[i].y, places[i].name,
-                  i == selected);
+                  i == shown || places[i].path == lit);
 }
 
 /* The icon there, or -1. */
@@ -69,6 +78,13 @@ const char *path_on_ground(int x, int y)
 {
     int i = window_at(x, y) == ground ? place_at(x, y - ground->y) : -1;
     return i < 0 ? 0 : places[i].path;
+}
+
+void light_on_ground(const char *path)
+{
+    if (path != lit)
+        redraw(ground);
+    lit = path;
 }
 
 static void click(struct window *w, int x, int y, int clicks, int mods)
@@ -124,6 +140,8 @@ static int can(struct window *w, int command)
         return 1;
     case DO_OPEN:
         return w == active && selected >= 0 && open_directory;
+    case DO_NEW_FOLDER:
+        return new_folder != 0;
     case DO_EMPTY_TRASH:
         return places[1].icon == FULL_BIN && empty_trash;
     }
@@ -139,6 +157,9 @@ static void command(struct window *w, int command)
         break;
     case DO_OPEN:
         open_directory(places[selected].path);
+        break;
+    case DO_NEW_FOLDER:
+        new_folder();
         break;
     case DO_EMPTY_TRASH:
         empty_trash();

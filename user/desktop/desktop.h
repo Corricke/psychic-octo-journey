@@ -130,9 +130,9 @@ enum {
 
 enum {
     DO_NOTHING, DO_ABOUT,
-    DO_NEW_FOLDER, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_DUPLICATE,
-    DO_GET_INFO, DO_TRASH,
-    DO_UNDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
+    DO_NEW_FOLDER, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_GET_INFO,
+    DO_DUPLICATE, DO_RENAME, DO_TRASH,
+    DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
     DO_ICONS, DO_LIST,
     DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
     DO_APPLICATION,             /* + its place in the table */
@@ -145,7 +145,8 @@ void do_command(int command);
 /* ---- dialogs ------------------------------------------------------------ */
 
 /* These return when they have been answered. The buttons are given as
- * "Save|Don't Save|Cancel": the first is for Enter, the last also for Esc.
+ * "Save|Don't Save|Cancel": the first is for Enter, and Esc means Cancel, or
+ * else the last one. So Cancel comes first where Enter would be dangerous.
  * The answer is 0 for the first, and so on. The icon is NOTE, CAUTION or
  * STOP. There is room for 13 lines of text; what goes on isn't shown. */
 int ask(int icon, const char *text, const char *buttons);
@@ -216,14 +217,34 @@ int key_of(const struct event *e);      /* see KEY_UP and so on */
 
 /* ---- what one application does for the others --------------------------- */
 
-/* Until there is a file with these functions, their commands are grey. */
-#define LATER __attribute__((weak))
+/* All paths here begin with a slash and are written like in the directories
+ * themselves, although small and capital letters mean the same. None of these
+ * functions fails: they tell the user what is wrong. */
 
+/* The windows for files, in files.c. The tests have a desktop without it:
+ * there these functions are missing, and their commands grey. */
+#define PERHAPS __attribute__((weak))
 /* Show the files in a directory. */
-void open_directory(const char *path) LATER;
+void open_directory(const char *path) PERHAPS;
+/* The one in the window for files that is nearest to the front, or "/". It
+ * is where something new belongs. */
+const char *directory_in_front(void) PERHAPS;
+/* Make a new folder there, for the user to type its name. */
+void new_folder(void) PERHAPS;
 /* Ask first. The directory needn't exist. */
 #define TRASH "/Trash"
-void empty_trash(void) LATER;
+void empty_trash(void) PERHAPS;
+
+/* Notes: show a text in a window. If one has it already, that comes to the
+ * front. */
+void open_document(const char *path);
+/* A file or a directory with all that is in it has moved or has another name
+ * now, or it is gone: then to is null. The open documents have to know. */
+void path_changed(const char *from, const char *to);
+
+/* Terminal: bring its window to the front and type this command there, with
+ * Enter, if the shell is waiting for one. */
+void run_in_terminal(const char *command);
 
 /* An icon in a square of 32 dots, and its name below, from y + 33 on, as long
  * as it isn't wider than this. */
@@ -232,6 +253,8 @@ void draw_icon(int icon, int x, int y, const char *name, int inverted);
 /* The directory of the disk's or the bin's icon, if one is at that place on
  * the screen and no window over it: files can be dropped there. */
 const char *path_on_ground(int x, int y);
+/* While something is held over it, that icon is inverted. Null: none is. */
+void light_on_ground(const char *path);
 
 /* ---- between the files of the desktop itself ---------------------------- */
 

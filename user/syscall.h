@@ -104,6 +104,10 @@ struct dir_entry {              /* also in kernel/fat.h: struct fat_entry */
     int is_dir;
     unsigned size;
     int year, month, day, hour, minute, second;     /* last changed */
+    unsigned start;             /* the place of its contents on the disk, below
+                                 * 65536; 0 if it is empty. When the power
+                                 * fails in the middle of a move, two names
+                                 * can have the same */
 };
 
 /* Get the next entry. *pos says where to go on: 0 to start with, then what

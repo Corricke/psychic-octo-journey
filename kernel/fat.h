@@ -24,6 +24,9 @@ struct fat_entry {              /* also in user/syscall.h: struct dir_entry */
     int is_dir;
     uint32_t size;
     struct datetime modified;   /* as on the disk, so maybe nonsense */
+    uint32_t start;             /* the cluster where its contents begin: what
+                                 * has two names after a move that was cut
+                                 * short has it twice. 0 if it is empty */
 };
 
 /* Get the next entry of a directory ("" is the cwd). *pos says where to
@@ -41,7 +44,8 @@ void *fat_read_file(const char *path, uint32_t *size); /* kmalloc'd */
  * returns whether the file exists already. */
 int fat_check_write(const char *path);
 int fat_write_file(const char *path, const void *data, uint32_t size);
-int fat_rm(const char *path);
+/* A file or an empty directory. */
+int fat_rm(const char *path, int read_only_too);
 int fat_mkdir(const char *path);
 /* Give a file or directory another name, or move it into the directory
  * `to`. A file that is in the way is replaced, or else it is an error. */

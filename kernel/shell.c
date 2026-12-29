@@ -780,7 +780,7 @@ static void cmd_write(char *args)
 
 static void cmd_rm(char *args)
 {
-    fat_rm(args);
+    fat_rm(args, 0);
 }
 
 static void cmd_mv(char *args)

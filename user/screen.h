@@ -102,6 +102,11 @@ static inline int last_message(char *text, int n)
 
 /* A file, or a directory with nothing in it. */
 static inline int remove(const char *path) { return _sys(36, (int)path, 0, 0); }
+/* The same, but also if it is read-only: for a user who was asked. */
+static inline int remove_any(const char *path)
+{
+    return _sys(36, (int)path, 1, 0);
+}
 
 /* Another name, or another directory, for a file or a directory. Nothing is
  * ever replaced. */
