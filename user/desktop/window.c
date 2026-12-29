@@ -130,13 +130,11 @@ void redraw_screen(int x, int y, int w, int h)
     dirty[i] = r;
 }
 
-/* With its frame. The ground has none, and looks the same when it isn't
- * active. */
+/* With its frame and shadow. */
 static void redraw_all_of(const struct window *w)
 {
     struct rect r = outer(w);
-    if (!has(w, GROUND))
-        redraw_screen(r.x, r.y, r.w + 1, r.h + 1);
+    redraw_screen(r.x, r.y, r.w + 1, r.h + 1);
 }
 
 void redraw(struct window *w)

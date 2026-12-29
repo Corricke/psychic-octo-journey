@@ -54,10 +54,13 @@ void draw_icon(int icon, int x, int y, const char *name, int inverted)
 
 static void draw(struct window *w)
 {
+    /* While another window is active, no command is for what is selected
+     * here, and it would look like the target of what is dragged there. */
+    int shown = w == active ? selected : -1;
     fill(0, 0, w->w, w->h, GREY);
     for (int i = 0; i < PLACES; i++)
         draw_icon(places[i].icon, places[i].x, places[i].y, places[i].name,
-                  i == selected || places[i].path == lit);
+                  i == shown || places[i].path == lit);
 }
 
 /* The icon there, or -1. */
