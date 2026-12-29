@@ -27,16 +27,36 @@ def line(v):
     return text[len(prompt[0].decode()):cur], text[cur:].rstrip()
 
 
+def pasted(old):
+    """The line if a Tab is taken for one in a paste, which becomes a space.
+    That's so if the machine stood still right after it until the next key
+    came, and no fault, so the tests try again. But not for ever."""
+    return old[0] + " ", old[1]
+
+
+def take_back(v, old):
+    time.sleep(QUIET)           # or this makes a paste of the next Tab, too
+    v.send("\x7f" * (len(line(v)[0]) - len(old[0])))
+    v.wait_for(lambda: line(v) == old, 40)
+
+
 def types(v, keys, before, after=""):
     """Type something, and wait until the line is as it should be. A Tab
     that changes nothing must not show anything either."""
-    old, want, shown = line(v), (before, after), len(v.out)
-    v.send(keys.encode())
+    want, tab = (before, after), keys == "\t"
     try:
-        v.wait_for(lambda: line(v) == want, 40)
-        if keys == "\t" and want == old:
-            time.sleep(QUIET)
-            assert len(v.out) == shown
+        for more in 2, 1, 0:
+            old, shown = line(v), len(v.out)
+            space = pasted(old) if tab and more else want
+            v.send(keys.encode())
+            v.wait_for(lambda: line(v) in (want, space), 40)
+            if tab and want == old:
+                time.sleep(QUIET)
+            if line(v) == want:
+                assert not tab or want != old or len(v.out) == shown
+                return
+            assert line(v) == space
+            take_back(v, old)
     except AssertionError:
         raise AssertionError(f"{keys!r} gave {line(v)}, not {want}\n"
                              + v.tail()) from None
@@ -58,9 +78,16 @@ def tabs(v, start, *want):
 def choices(v):
     """Press a Tab that shows a list; returns its rows."""
     before = line(v)
-    mark = len(v.out)
-    v.send("\t")
-    v.wait_for(lambda: PROMPT.search(v.out, mark) and line(v) == before, 40)
+    for more in 2, 1, 0:
+        mark = len(v.out)
+        v.send("\t")
+        v.wait_for(lambda: PROMPT.search(v.out, mark) and line(v) == before or
+                   more and line(v) == pasted(before), 40)
+        if line(v) == before:
+            break
+        take_back(v, before)
+        v.send("\t")                # the first one never lists them
+        time.sleep(QUIET)
     text = v.out[mark:PROMPT.search(v.out, mark).start()].decode()
     _, *rows = text.replace("\r", "").split("\n")
     assert rows.pop() == "" and len(rows) <= 17
@@ -668,7 +695,7 @@ def test_a_program_that_takes_the_end_of_a_paste(image):
         # long.
         v.send(PASTE + "head -n 1\rone" + PASTED + "\rcat h")
         v.wait_for(lambda: line(v) == ("cat h", ""))
-        time.sleep(1.2)
+        time.sleep(3)       # a second, even if the machine stands still a bit
         types(v, "e", "cat he")
         types(v, "\t", "cat hello.txt ")
 

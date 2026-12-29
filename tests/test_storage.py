@@ -238,7 +238,7 @@ def test_two_writers_append_to_one_file(image):
     with VM(image) as v:
         v.cmd("echo start > log.txt")
         v.cmd("ticker >> log.txt &")
-        time.sleep(0.7)                     # it has said something by now
+        v.cmd("sleep .7")                   # it has said something by now
         for i in range(3):
             v.cmd(f"echo shell {i} >> log.txt")
         v.cmd("kill 2")

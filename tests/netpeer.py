@@ -76,6 +76,9 @@ class Peer:
         self.closed = True
         for s in self.streams.values():
             s.stop()
+        # This wakes the thread. Closing alone doesn't, and later its recv()
+        # could take something from another socket with the same number.
+        self.sock.shutdown(socket.SHUT_RDWR)
         self.sock.close()
         self.guest_end.close()
 

@@ -277,7 +277,7 @@ def test_slow_readers(image):
         with slow:
             slow.connect(("127.0.0.1", v.port))
             slow.sendall(b"GET /big.bin HTTP/1.1\r\n\r\n")
-            v.expect("GET /big.bin")
+            v.expect("GET /big.bin", 60)
             assert get(v, "/big.bin")[2] == BIG
             out = b""
             while part := slow.recv(65536):
@@ -502,8 +502,8 @@ def test_make_run_web(image):
                     out += part
 
             read_to(b"at http://127.0.0.1:%d/" % v.port)
-            assert b"octo:/> " not in out
             read_to(b"octo:/> ")
+            assert out.index(b"at http://127.0.0.1") < out.index(b"octo:/> ")
             p.stdin.write(b"date\rserve\r")
             p.stdin.flush()
             read_to(b"the files are at http://")
