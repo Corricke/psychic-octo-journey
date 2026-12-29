@@ -41,7 +41,8 @@ void *fat_read_file(const char *path, uint32_t *size); /* kmalloc'd */
  * returns whether the file exists already. */
 int fat_check_write(const char *path);
 int fat_write_file(const char *path, const void *data, uint32_t size);
-int fat_rm(const char *path);
+/* A file or an empty directory. */
+int fat_rm(const char *path, int read_only_too);
 int fat_mkdir(const char *path);
 /* Give a file or directory another name, or move it into the directory
  * `to`. A file that is in the way is replaced, or else it is an error. */
