@@ -43,10 +43,11 @@ struct console_view {
 
 struct task;
 
+int screen_has(const struct task *t);   /* does that one have it? */
+
 /* For the current task. Why can't it have the screen? 0 if it can. */
 const char *screen_problem(void);
 int screen_take(int on);
-int screen_is_mine(void);
 int screen_event(struct event *e, uint32_t ticks);      /* may sleep */
 void screen_look(struct console_view *v);
 int screen_last_message(char *text, int n);

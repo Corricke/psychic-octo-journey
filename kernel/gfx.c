@@ -3,7 +3,7 @@
 #include "string.h"
 #include "vga.h"
 
-/* ---- the mode ------------------------------------------------------------ */
+/* ---- the mode ----------------------------------------------------------- */
 
 /* The VGA's registers, in groups: a port for the number of one, and the
  * next for its value. The attributes have the same port for both. */
@@ -119,7 +119,7 @@ static void light(const struct registers *r)
     set(SEQ, 1, r->seq[1]);
 }
 
-/* ---- the picture --------------------------------------------------------- */
+/* ---- the picture -------------------------------------------------------- */
 
 #define WORDS (SCREEN_PITCH / 4)        /* in a row, of 32 dots */
 
@@ -223,7 +223,7 @@ void gfx_point(int x, int y)
     irq_restore(flags);
 }
 
-/* ---- to and fro ---------------------------------------------------------- */
+/* ---- to and fro --------------------------------------------------------- */
 
 void gfx_on(void)
 {

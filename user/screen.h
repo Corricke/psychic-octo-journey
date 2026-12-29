@@ -12,7 +12,8 @@
 
 /* Take (1) or give back (0) the screen, the PS/2 keyboard and the mouse.
  * -1 if another program has them, or if this computer has no VGA. Below,
- * "-1" is also what a program gets that doesn't have the screen. */
+ * "-1" is also what a program gets that doesn't have the screen. It begins
+ * black and without a pointer, whose place is the middle. */
 static inline int screen_take(int on) { return _sys(30, on, 0, 0); }
 
 /* Show the rows from top to bottom - 1 of a picture of the whole screen. */
@@ -25,7 +26,8 @@ enum {
     EV_KEY = 1,
     EV_DOWN,                    /* the left button */
     EV_UP,
-    EV_MOVE,                    /* only the newest one is kept */
+    EV_MOVE,                    /* only the newest one is kept. The right
+                                 * button is this as well */
     EV_CONSOLE,                 /* the text console has changed since the
                                  * last console_look */
 };
@@ -114,8 +116,10 @@ static inline int make_dir(const char *path)
 
 struct machine {
     int year, month, day, hour, minute, second;     /* now */
-    unsigned disk_total, disk_free;                 /* KiB */
-    unsigned memory_total, memory_free;             /* KiB */
+    unsigned disk_total, disk_free;                 /* KiB; free is -1 if
+                                                     * nobody knows */
+    unsigned memory_total, memory_free;             /* KiB. OctoOS can't use
+                                                     * more than 72 MiB */
     unsigned disk_changes;      /* goes up with every change of a file or a
                                  * directory, whoever makes it */
     char version[16];           /* of OctoOS */

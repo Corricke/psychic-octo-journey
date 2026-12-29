@@ -200,7 +200,7 @@ static int sys_files(uint32_t call, uint32_t path, uint32_t to)
 /* What only the program can do that has the screen. */
 static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
 {
-    if (!screen_is_mine())
+    if (!screen_has(task_current()))
         return -1;
     switch (call) {
     case SYS_SHOW:
