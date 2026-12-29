@@ -327,7 +327,7 @@ shell, and closes if the folder is gone.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letter of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes. OctoOS can't show other files |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes. OctoOS can't show other files. Up to 20 at once |
 | move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
@@ -340,13 +340,19 @@ Moving never replaces anything: if there is something of that name already,
 it stays where it is, and a dialog says so. A copy is there completely or not
 at all. Files of more than 1 MiB can't be copied, as no program can write
 them. Before you move or rename `/bin`, where OctoOS looks for its programs,
-it asks.
+it asks. Hundreds of files take their time (in QEMU, moving 1000 of them took
+half a minute), and until it is done nothing else reacts.
 
 *Move to Trash* and the bin at the bottom right put things into the directory
 `/Trash`, where they get another name if there is one like it. Open the bin to
 get them out again. *System → Empty Trash* deletes them for good, after a
 question, also what is read-only. If the disk is so full that there is no
-room for `/Trash`, you can delete something directly instead.
+room for `/Trash`, you can delete something directly instead. Outside of all
+folders, nothing else can be called "Trash".
+
+If the power fails while something is moved, it may be in both places
+afterwards, but there is only one of it: move it once more. If one of the
+places is the trash, emptying that takes nothing away from the other.
 
 What a file is goes by the end of its name, such as `.txt` or `.elf`, and for
 all others by its first bytes; the icons of unknown files above 64 KiB don't

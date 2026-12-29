@@ -18,8 +18,11 @@
  * same, as they are for the kernel. */
 int compare(const char *a, const char *b);
 /* If a path leads to this folder or into it: what comes after the folder's
- * own path, "" or "/name". Else null. */
+ * own path, "" or "/name". Else null. The case of letters outside ASCII counts
+ * here, as Linux may have made two folders that only differ in that. */
 const char *rest_of_path(const char *path, const char *folder);
+/* Do both lead to the same? */
+int same_path(const char *a, const char *b);
 /* The last name in it; for "/" the name of the disk. */
 const char *name_of(const char *path);
 /* folder/name. 0 if that is too long. */
@@ -76,5 +79,10 @@ void add_to_report(struct report *r, const char *path, int ok);
  * possible. The report counts each file and folder. */
 void delete_all(const char *path, int is_folder, struct report *r);
 void delete_inside(const char *folder, struct report *r);
+/* First do this, or something else may lose its contents: what is in the
+ * folder and also somewhere else, after a move that was cut short, stays only
+ * there. 0 if that isn't possible: then nothing may be deleted, and the report
+ * says why. */
+int undo_half_moves(const char *folder, struct report *r);
 
 #endif

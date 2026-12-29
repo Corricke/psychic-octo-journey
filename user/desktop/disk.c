@@ -33,9 +33,15 @@ const char *rest_of_path(const char *path, const char *folder)
     if (!folder[1])
         return path[1] ? path : "";
     while (*folder)
-        if (next_small(&path) != next_small(&folder))
+        if (lower(*path++) != lower(*folder++))
             return 0;
     return !*path || *path == '/' ? path : 0;
+}
+
+int same_path(const char *a, const char *b)
+{
+    const char *rest = rest_of_path(a, b);
+    return rest && !*rest;
 }
 
 /* Where the last name in a path begins. */
@@ -134,6 +140,8 @@ static int contains(const char *text, const char *part)
 static const char taken[] = "There is something of that name already.";
 static const char into_itself[] = "A folder can't go into itself.";
 static const char gone[] = "It isn't there any more.";
+static const char for_trash[] = "This name belongs to the trash.";
+static const char damaged[] = "Something is wrong with the disk.";
 static const char memory[] = "There isn't enough memory.";
 
 int no_memory(void)
@@ -163,13 +171,17 @@ static int failed(void)
         { "disk full", "The disk is full, or something is wrong with it." },
         { "directory full", "There is no room for more in this folder." },
         { "no such", gone }, { "not a directory", gone },
-        { "error", "Something is wrong with the disk." },
-        { "damaged", "Something is wrong with the disk." },
+        { "error", damaged }, { "damaged", damaged },
     };
     static char other[200];
     char said[1000];
     int n = 0;
     last_message(said, sizeof(said));
+    if (contains(said, "may be half moved, look")) {
+        reason = "Something is wrong with the disk. It may be in both places "
+                 "now: move it once more.";
+        return 0;
+    }
 
     /* Leave out the parts that have a path in them. A name on the disk can't
      * have a colon and a space. */
@@ -289,6 +301,12 @@ static enum step next_step(struct walk *w)
     return w->step = OUT_OF;
 }
 
+/* Is this step about something that no other was about? */
+static int is_next(const struct walk *w)
+{
+    return w->step == A_FILE || w->step == INTO;
+}
+
 void measure(const char *folder, unsigned *count, unsigned *bytes)
 {
     static struct walk w;
@@ -297,7 +315,7 @@ void measure(const char *folder, unsigned *count, unsigned *bytes)
     while (next_step(&w) != LAST) {
         if (w.step == A_FILE)
             *bytes += w.e.size;
-        *count += w.step == A_FILE || w.step == INTO;
+        *count += is_next(&w);
     }
 }
 
@@ -360,6 +378,10 @@ int make_folder(const char *path)
 
 int give_name(const char *path, const char *new_path)
 {
+    if (compare(new_path, TRASH) == 0) {
+        reason = for_trash;
+        return 0;
+    }
     /* The kernel would move it into a folder of that name. */
     if (compare(path, new_path) != 0 && folder_exists(new_path) == 1) {
         reason = taken;
@@ -382,6 +404,10 @@ int move_into(const char *folder, const char *path, int is_folder,
      * of what is moved. */
     if (!join(inside, folder, ".") || !join(to, folder, name))
         return 0;
+    if (compare(to, TRASH) == 0) {
+        reason = for_trash;
+        return 0;
+    }
     forget();
     if (rename(path, inside) == 0)
         return 1;
@@ -473,4 +499,60 @@ void delete_all(const char *path, int is_folder, struct report *r)
     if (is_folder)
         delete_inside(path, r);
     delete_one(path, r);
+}
+
+/* A bit for each place on the disk where something in a folder begins. */
+static unsigned char begins[65536 / 8];
+
+/* 1 if there was something to undo, 0 if not, -1 if that didn't work. */
+static int undo_half_move(const char *folder, struct report *r)
+{
+    static struct walk in, all;
+    memset(begins, 0, sizeof(begins));
+    walk_into(&in, folder);
+    while (next_step(&in) != LAST)
+        if (is_next(&in))
+            begins[in.e.start / 8] |= (unsigned char)(1 << in.e.start % 8);
+
+    walk_into(&all, "/.");
+    while (next_step(&all) != LAST) {
+        const char *path = all.path + 2;
+        unsigned start = all.e.start;
+        if (!is_next(&all) || !start || rest_of_path(path, folder) ||
+            !(begins[start / 8] >> start % 8 & 1))
+            continue;
+        walk_into(&in, folder);
+        while (next_step(&in) != LAST)
+            if (is_next(&in) && in.e.start == start)
+                break;
+        if (in.step == LAST)
+            continue;                   /* somebody else has moved it */
+
+        int ok = 0;
+        reason = damaged;               /* if two different ones share it */
+        forget();
+        if (in.e.is_dir == all.e.is_dir && in.e.size == all.e.size)
+            ok = rename(in.path, path) == 0 || failed();
+        if (ok)
+            path_changed(in.path, path);
+        else
+            add_to_report(r, in.path, 0);
+        return ok ? 1 : -1;
+    }
+    return 0;
+}
+
+/*
+ * A move writes the new name before it takes away the old one, so if the power
+ * fails between them, both are there for the same contents (kernel/fat.c), and
+ * deleting one would take those from the other. The same move back takes only
+ * the name away, and puts the ".." of a folder right.
+ */
+int undo_half_moves(const char *folder, struct report *r)
+{
+    int more;
+    do
+        more = undo_half_move(folder, r);
+    while (more > 0);
+    return more == 0;
 }

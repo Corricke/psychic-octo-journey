@@ -16,6 +16,7 @@
 #define ROW     13
 
 #define FIELD_W 150             /* at most, for a new name under an icon */
+#define AT_ONCE 20              /* so many things can be opened together */
 
 struct item {
     unsigned name;              /* where it begins in the list's names */
@@ -59,9 +60,10 @@ static struct machine disk;
 /* Nothing may be read again now, because somebody uses the lists. */
 static int hands_off;
 
-/* What something is held over: a window, and a folder in it or -1. */
+/* What is being dragged: from which window, or null, and what it is over: a
+ * window, and a folder in it or -1. */
 static struct {
-    struct window *w;
+    struct window *from, *w;
     int item;
 } over;
 
@@ -201,7 +203,7 @@ static int read_folder(struct folder *f, int select_new)
 static int is_open(const char *path)
 {
     EACH_WINDOW(w)
-        if (compare(folder_of(w)->path, path) == 0)
+        if (same_path(folder_of(w)->path, path))
             return 1;
     return 0;
 }
@@ -347,7 +349,7 @@ static void split_date(struct date *d, unsigned when)
         return;
     d->month = months[month - 1];
     snprintf(d->day, sizeof(d->day), "%u", day);
-    snprintf(d->year, sizeof(d->year), "%u,", when >> 20);
+    snprintf(d->year, sizeof(d->year), "%u", when >> 20);
     snprintf(d->time, sizeof(d->time), "%u:%u%u", when >> 6 & 31, minute / 10,
              minute % 10);
 }
@@ -391,9 +393,11 @@ static void draw_row_of(struct window *w, int i, int inverted)
 static void draw(struct window *w)
 {
     struct folder *f = w->data;
+    /* What is selected elsewhere would look like the target of a drag. */
+    const struct window *holder = over.from ? over.from : w;
     for (int i = 0; i < f->list.count; i++) {
         struct rect r = cell(w, i);
-        int inverted = f->list.items[i].selected ||
+        int inverted = (f->list.items[i].selected && w == holder) ||
                        (over.w == w && over.item == i);
         if (!is_seen(r.x, r.y, r.w, r.h))
             continue;
@@ -543,7 +547,8 @@ static void moved(const char *from, const char *to)
     }
 }
 
-/* What the system needs is easily thrown away. Null for everything else. */
+/* What the system needs is easily thrown away. Null for everything else. The
+ * answer for Enter is no. */
 static const char *warning(const char *path)
 {
     if (compare(path, "/bin") == 0)
@@ -558,7 +563,7 @@ static const char *warning(const char *path)
 static int is_sure(const char *path)
 {
     const char *text = warning(path);
-    return !text || ask(CAUTION, text, "Go On|Cancel") == 0;
+    return !text || ask(CAUTION, text, "Cancel|Go On") == 1;
 }
 
 /* The trash needs a little room on the disk, and to make some may be just
@@ -584,7 +589,7 @@ static int trash_is_there(const char *all)
     }
     snprintf(text, sizeof(text), "The disk is full, so there is no room for a "
              "trash. Delete %s for good instead?", what);
-    if (ask(CAUTION, text, "Delete|Cancel") == 0) {
+    if (ask(CAUTION, text, "Cancel|Delete") == 1) {
         struct report r = { 0 };
         busy();
         EACH_PATH(p, all)
@@ -665,7 +670,8 @@ void empty_trash(void)
     if (!n || ask(CAUTION, text, "Delete|Cancel") != 0)
         return;
     busy();
-    delete_inside(TRASH, &r);
+    if (undo_half_moves(TRASH, &r))
+        delete_inside(TRASH, &r);
     update();
     show_report(&r, "deleted");
 }
@@ -675,7 +681,7 @@ void empty_trash(void)
 static void open_folder(const char *path, int in_rows)
 {
     EACH_WINDOW(w) {
-        if (compare(folder_of(w)->path, path) == 0) {
+        if (same_path(folder_of(w)->path, path)) {
             activate(w);
             return;
         }
@@ -732,11 +738,20 @@ static void run(const char *path)
     }
 }
 
-/* All that is selected, but only one program: there is one Terminal. */
+/* All that is selected, but only one program: there is one Terminal. And not
+ * a whole crowd, for which nobody wants to close the windows again. */
 static void open_selected(struct window *w)
 {
     int in_rows = folder_of(w)->in_rows, ran = 0;
+    int n = count_selected(folder_of(w));
     struct report r = { 0 };
+    if (n > AT_ONCE) {
+        char text[80];
+        snprintf(text, sizeof(text), "%d items are selected. Up to %d can be "
+                 "opened at once.", n, AT_ONCE);
+        ask(NOTE, text, "OK");
+        return;
+    }
     char *all = selection(w);
     if (!all)
         return;
@@ -780,10 +795,11 @@ static void get_info(struct window *w)
              (item->is_folder ? count : bytes) == 1 ? "" : "s");
     split_date(&d, item->when);
     snprintf(text, sizeof(text), "%s\n\nKind: %s\nSize: %s %s\n"
-             "Changed: %s %s %s %s\nWhere: %s%s", name,
+             "Changed: %s %s %s%s %s\nWhere: %s%s", name,
              item->is_folder ? "folder" : icon == TEXT_FILE ? "text" :
              icon == PROGRAM ? "program" : "document", size, more,
-             *d.day ? d.day : "nobody knows when", d.month, d.year, d.time,
+             *d.day ? d.day : "nobody knows when", d.month, d.year,
+             *d.day ? "," : "", d.time,
              f->path[1] ? "in " : "on the disk", f->path[1] ? f->path : "");
     ask(icon == OPEN_FOLDER ? FOLDER : icon, text, "OK");
 }
@@ -852,15 +868,18 @@ static void stop_rename(struct window *w)
 static int use_new_name(struct window *w, int quiet)
 {
     static char path[PATH_SIZE], to[PATH_SIZE], text[NAME_SIZE + 300];
+    static char typed[NAME_SIZE];
     struct folder *f = w->data;
-    const char *old = name_in(&f->list, f->renaming);
-    char *new = f->field.text;
-    int length = (int)strlen(new), bad = 0;
-    while (length && new[length - 1] == ' ')
-        new[--length] = '\0';
+    const char *old = name_in(&f->list, f->renaming), *new = typed;
+    int length = (int)strlen(f->field.text), bad = 0;
+    /* Without spaces around it. But the field keeps them, as the user may go
+     * on there, and so does an old name that has some. */
+    snprintf(typed, sizeof(typed), "%s", f->field.text);
+    while (length && typed[length - 1] == ' ')
+        typed[--length] = '\0';
     while (*new == ' ')
         new++;
-    if (!*new || strcmp(new, old) == 0) {
+    if (!*new || strcmp(new, old) == 0 || strcmp(f->field.text, old) == 0) {
         stop_rename(w);
         return 1;
     }
@@ -1003,7 +1022,7 @@ static const char *find_target(const struct window *from, int x, int y)
         if (item >= 0)
             found = join(path, f->path, name_in(&f->list, item)) ? path : 0;
     }
-    if (found && compare(found, source->path) == 0)
+    if (found && same_path(found, source->path))
         found = 0;
     if (!found || w->kind != &kind)
         w = 0;
@@ -1040,6 +1059,9 @@ static void drag_items(struct window *w, int x, int y)
             start[n++] = names ? name : icon;
         }
     }
+    over.from = w;
+    EACH_WINDOW(other)
+        redraw(other);
     while (mouse_held(w, &to_x, &to_y)) {
         target = find_target(w, to_x + w->x, to_y + w->y - w->scroll);
         for (int i = 0; i < n; i++) {
@@ -1052,9 +1074,9 @@ static void drag_items(struct window *w, int x, int y)
     target = find_target(w, to_x + w->x, to_y + w->y - w->scroll);
     show_outlines(0, 0);
     light_on_ground(0);
-    if (over.w)
-        redraw(over.w);
-    over.w = 0;
+    over.from = over.w = 0;
+    EACH_WINDOW(other)
+        redraw(other);
     if (target)
         move_to(target, w);
 }
@@ -1244,11 +1266,14 @@ static void command(struct window *w, int command)
     if (f->renaming >= 0) {
         if (field_can(&f->field, command)) {
             f->field.r.w = room_for_field(w);
+            hands_off++;        /* it may have to say that it can't */
             field_command(&f->field, command);
+            hands_off--;
             place_field(w);
             return;
         }
-        if (!finish_rename(w, 0))
+        /* What was selected may be gone now. */
+        if (!finish_rename(w, 0) || !can(w, command))
             return;
     }
     f->rename_at = 0;

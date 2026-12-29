@@ -7,7 +7,8 @@ from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
 from octo import VM
 from test_desktop import RTC
 from test_make import ROOT
-from test_storage import check, fill
+from test_names import patch_name
+from test_storage import FAULTY, check, fill, rules_from
 from test_usb import XHCI
 
 
@@ -63,13 +64,14 @@ def open_disk(v):
 
 
 def says(v, *lines, answer="ret"):
-    """There is a dialog with these lines. Then it gets its answer."""
+    """There is a dialog with these lines. Then it gets its answer, if any."""
     v.move_to(*AWAY)
     v.settle()
     for line in lines:
         assert shows(v, line), line
-    v.press(answer)
-    v.settle()
+    if answer:
+        v.press(answer)
+        v.settle()
 
 
 def is_renaming(v, base):
@@ -166,8 +168,9 @@ def test_windows(image):
             rows.append(y)
         assert len(ends) == 1 and rows == sorted(rows)
         y = find(v, "new.txt")[1]
-        for text in "29", "Dec", "2026,", "14:05":
+        for text in "29", "Dec", "2026", "14:05":
             assert y in [line for _, line in SMALL.find(picture, text)], text
+        assert not SMALL.find(picture, "2026,")     # that is for sentences
 
         # What is opened from there is a list as well. Each folder has only
         # one window.
@@ -216,6 +219,12 @@ def test_opening(image):
                  v.dir + "/h")
         with open(v.dir + "/h", "rb") as f:
             v.put("/it's here/my program.elf", f.read())
+        # Two that are one for Windows, but not for Linux.
+        v.mtools("mmd", "::/Q folder", "::/R folder")
+        v.put("/Q folder/big", b"")
+        v.put("/R folder/small", b"")
+        patch_name(v, "Q fol", "\u00c9")
+        patch_name(v, "R fol", "\u00e9")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -228,6 +237,12 @@ def test_opening(image):
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.",
                  "OctoOS only knows texts and programs.")
+        # Each of these two has a window of its own.
+        for name in "big", "small":
+            v.press("t", "right", *["right"] * (name == "small"), "ret")
+            assert names(v, "big", "small") == [name]
+            v.click(200, 41)            # the disk's window again
+        v.press("home")
         # And the Terminal the programs, with quotes around their paths.
         click(v, "it's here", 2)
         click(v, "my program.elf", 2)
@@ -238,6 +253,39 @@ def test_opening(image):
             v.expect("Hello from ring 3!")
 
 
+def test_opening_many(image):
+    def setup(v):
+        path = ""
+        for group in "abcd":            # each in the last folder of another
+            path += "/z"
+            v.mtools("mmd", "::" + path,
+                     *(f"::{path}/{group}{n}" for n in range(19)))
+        v.mtools("mmd", f"::{path}/a first", f"::{path}/last")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        # Step by step there can be any number of windows.
+        open_disk(v)
+        v.press("z", "ret")
+        for group in "abc":
+            assert shows(v, "z") and find(v, group + "0")
+            v.press("ctrl-a", "ret")
+        # But nobody wants to close more of them than this one by one.
+        v.press("ctrl-a", "ret")
+        says(v, "21 items are selected. Up to 20 can be")
+        assert shows(v, "z") and find(v, "d0")
+        v.key("shift", 1)
+        v.click(*on_icon(v, "a first"))
+        v.key("shift", 0)
+        v.press("ret")
+        assert shows(v, "last")
+        v.press("ctrl-w")
+        assert shows(v, "d9") and not shows(v, "last")
+        open_menu(v, "System")
+        v.click(*place(v, "Text Screen"))
+        v.wait_for(v.is_text)
+        assert "a18" in v.cmd("ls z")
+
+
 # ---- new names --------------------------------------------------------------
 
 def test_renaming(image):
@@ -245,6 +293,7 @@ def test_renaming(image):
         v.mtools("mmd", "::/docs")
         v.put("/text.txt", b"text")
         v.put("/docs/other.txt", b"other")
+        v.put("/ space.txt", b"space")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -287,17 +336,25 @@ def test_renaming(image):
             v.click(200, 41)
             v.move_to(*AWAY)
 
-        # These can't be names. What was typed stays there.
-        for keys, line in (("a slash b", "A name can't contain any of these:"),
-                           ("a dot", "It can't end with a dot either."),
-                           ("t e x t dot t x t",
-                            "There is something of that name already."),
-                           ("t e s t",
-                            "There is something of that name already.")):
-            v.press("ctrl-r", *keys.split(), "ret")
+        # These can't be names. What was typed stays there, to go on with.
+        taken = "There is something of that name already."
+        for keys, line in (("a/b", "A name can't contain any of these:"),
+                           ("a.", "It can't end with a dot either."),
+                           ("text.txt", taken), ("test", taken),
+                           ("test  ", taken),
+                           ("trash", "This name belongs to the trash.")):
+            named = {" ": "spc", ".": "dot", "/": "slash"}
+            v.press("ctrl-r", *(named.get(c, c) for c in keys), "ret")
             says(v, line)
+            v.press("x")
+            v.settle()
+            assert SMALL.find(v.picture(), keys + "x"), keys
             v.press("esc")
         assert selected(v, "do") == ["do"]
+
+        # Another system may begin a name with a space. Without a new one that
+        # stays.
+        v.press("spc", "ctrl-r", "ret")
 
         # New folders get their names at once.
         for name in "one", "two":
@@ -311,6 +368,7 @@ def test_renaming(image):
         there = files(v)
         assert there["/text.txt"] == b"text"
         assert there["/do/b.txt"] == b"other"
+        assert there["/ space.txt"] == b"space"
         assert {"/one/", "/two/", "/untitled folder/",
                 "/untitled folder 2/"} <= set(there)
 
@@ -320,7 +378,8 @@ def test_renaming(image):
 def test_moving(image):
     def setup(v):
         v.mtools("mmd", "::/docs", "::/letters")
-        for name in "one.txt", "zwei.txt", "docs/one.txt", "letters/x.txt":
+        for name in ("one.txt", "zwei.txt", "docs/one.txt", "letters/x.txt",
+                     "docs/TRASH"):
             v.put("/" + name, name.encode())
 
     with VM(image, args=RTC, setup=setup) as v:
@@ -364,8 +423,24 @@ def test_moving(image):
         v.button(0)
         says(v, "“docs” can't be moved.", "A folder can't go into itself.")
         v.click(400, 228)
-        drag(v, *on_icon(v, "zwei.txt"), *on_icon(v, "OctoOS"))
+        # The disk was selected last on the ground. That isn't to be seen now,
+        # so it is only inverted while it is the target.
+        assert selected(v, "OctoOS") == []
+        x, y = on_icon(v, "OctoOS")
+        v.move_to(*on_icon(v, "zwei.txt"))
+        v.button(1)
+        v.move_to(x, y - 14)            # the outlines don't touch its name
+        assert selected(v, "OctoOS") == ["OctoOS"]
+        v.move_to(x - 40, y - 14)
+        assert selected(v, "OctoOS") == []
+        v.move_to(x, y)
+        v.button(0)
+        v.move_to(*AWAY)
+        v.settle()
         assert v.cmd("cat zwei.txt") == "zwei.txt"
+        # It would be the trash then.
+        drag(v, *on_icon(v, "TRASH"), x, y)
+        says(v, "“TRASH” can't be moved.", "This name belongs to the trash.")
 
         # Where it is already, nothing happens. (Two presses at the same place
         # would be a double click.)
@@ -401,9 +476,12 @@ def test_moving(image):
         says(v, "“letters” can't be moved to the trash.",
              "The Terminal is in this folder now.")
         v.cmd("cd /")
-        drag(v, *on_icon(v, "bin"), *on_icon(v, "Trash"))
-        says(v, "OctoOS looks for its programs in “bin”.", answer="esc")
-        assert v.cmd("hello") == "Hello from ring 3!\n"
+        x, y = on_icon(v, "bin")
+        for answer in "esc", "ret":     # none of them is the dangerous one
+            drag(v, x, y, *on_icon(v, "Trash"))
+            x += 8                      # again not a double click
+            says(v, "OctoOS looks for its programs in “bin”.", answer=answer)
+            assert v.cmd("hello") == "Hello from ring 3!\n"
         drag(v, *on_icon(v, "letters"), *on_icon(v, "Trash"))
         check(v)
         there = files(v)
@@ -498,6 +576,52 @@ def test_emptying_the_trash(image):
         assert files(v, "/Trash") == {"/": None, "/Trash/": None}
 
 
+def test_a_move_that_was_cut_short(image):
+    """The disk refuses to write in the middle of it, for a folder into the
+    trash and a file out of there. Then they are in both places, and emptying
+    the trash must take nothing from the other one."""
+    want = {"/letters/dear.txt": b"dear" * 999, "/letters/old/x": b"x",
+            "/diary.txt": b"diary" * 999}
+
+    def setup(v):
+        v.mtools("mmd", "::/Trash", "::/letters", "::/letters/old")
+        v.put("/Trash/letters", b"")        # so there it is "letters 2"
+        for path, content in want.items():
+            v.put(path if path[1] == "l" else "/Trash" + path, content)
+
+    for name, writes, icon in (("letters", 2, "Trash"),
+                               ("diary.txt", 1, "OctoOS")):
+        def with_rules(v):
+            setup(v)
+            with open(v.dir + "/rules", "w") as f:
+                f.write(rules_from("write_aio", writes + 1,
+                                   'iotype = "write"\nerrno = "5"\n'))
+
+        with VM(image, args=RTC, setup=with_rules, drive=FAULTY) as v:
+            open_disk(v)
+            if icon == "OctoOS":
+                click(v, "Trash", 2)
+            drag(v, *on_icon(v, name), *on_icon(v, icon))
+            says(v, f"“{name}” can't be moved", "be in both places now")
+            v.poweroff()
+            with open(v.dir + "/rules", "w"):
+                pass                        # a disk without errors again
+            v.start()
+            open_disk(v)
+            assert names(v, name) == [name]
+            choose(v, "System", "Empty Trash…")
+            says(v, "Delete them for")
+            v.wait_for(lambda: not {"letters", "diary.txt"} &
+                       set(v.cmd("ls Trash").split()))
+            check(v)
+            there = files(v)
+            assert not [path for path in there
+                        if path.startswith("/Trash/") and path != "/Trash/"]
+            for path, content in want.items():
+                if path != "/diary.txt" or name == "diary.txt":
+                    assert there[path] == content, (name, path)
+
+
 def test_a_full_disk_and_one_that_is_write_protected(image):
     def setup(v):
         v.mtools("mmd", "::/docs")
@@ -511,11 +635,14 @@ def test_a_full_disk_and_one_that_is_write_protected(image):
         assert shows(v, "0 KB free", SMALL)
         v.press("ctrl-n")
         says(v, "There can't be a new folder here.")
-        for answer in "esc", "ret":
+        for answer in "esc", "ret", None:
             click(v, "docs")
             choose(v, "File", "Move to Trash")
             says(v, "The disk is full, so there is no room for",
                  "a trash. Delete “docs” for good instead?", answer=answer)
+            assert "a" in v.cmd("ls docs")
+        x, y = max(SYSTEM.find(v.picture(), "Delete"), key=lambda at: at[1])
+        v.click(x + 10, y + 5)          # the button, below the question
         v.wait_for(lambda: SMALL.find(v.picture(), "6 KB free"))
         click(v, "text.txt")
         choose(v, "File", "Move to Trash")
@@ -573,8 +700,9 @@ def test_many_files_in_little_memory(image):
             ["number 298", "number 299.txt"]
         choose(v, "View", "as List")
         v.press("ctrl-a")
-        choose(v, "File", "Move to Trash")
-        v.wait_for(lambda: SMALL.find(v.picture(), "0 items"), 60)
+        open_menu(v, "File")
+        v.click(*place(v, "Move to Trash"))
+        v.wait_for(lambda: "number" not in v.cmd("ls many"), 60)
         click(v, "Trash", 2)
         assert shows(v, "300 items", SMALL)
         check(v)
