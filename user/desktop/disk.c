@@ -28,6 +28,14 @@ int compare(const char *a, const char *b)
     return (int)c - (int)d;
 }
 
+int begins_with(const char *name, const char *start)
+{
+    while (*start)
+        if (next_small(&name) != next_small(&start))
+            return 0;
+    return 1;
+}
+
 const char *rest_of_path(const char *path, const char *folder)
 {
     if (!folder[1])

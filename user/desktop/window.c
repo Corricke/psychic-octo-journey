@@ -841,5 +841,10 @@ void next_turn(void)
         } else {
             click(w, &e, clicks);
         }
+        /* What was dragged from here hasn't been clicked on. */
+        dx = mouse_x - e.x;
+        dy = mouse_y - e.y;
+        if (dx * dx + dy * dy >= 16)
+            there = 0;
     }
 }

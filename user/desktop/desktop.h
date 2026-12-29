@@ -247,6 +247,8 @@ void path_changed(const char *from, const char *to);
 /* Terminal: bring its window to the front and type this command there, with
  * Enter, if the shell is waiting for one. */
 void run_in_terminal(const char *command);
+/* The program that has the shell waiting, or null. */
+const char *running_in_terminal(void);
 
 /* An icon in a square of 32 dots, and its name below, from y + 33 on, as long
  * as it isn't wider than this. */
@@ -255,6 +257,8 @@ void draw_icon(int icon, int x, int y, const char *name, int inverted);
 /* The directory of the disk's or the bin's icon, if one is at that place on
  * the screen and no window over it: files can be dropped there. */
 const char *path_on_ground(int x, int y);
+/* Is there something in the bin? Its icon tells. */
+void look_into_bin(void);
 /* While something is held over it, that icon is inverted. Null: none is. */
 void light_on_ground(const char *path);
 

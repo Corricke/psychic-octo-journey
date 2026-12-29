@@ -424,6 +424,18 @@ static const char *running(void)
     return view.running;
 }
 
+const char *running_in_terminal(void)
+{
+    struct window *w = windows;
+    while (w && w->kind != &kind)
+        w = w->below;
+    if (w)
+        look(w);
+    else
+        console_look(&view);
+    return view.running[0] ? running() : 0;
+}
+
 void run_in_terminal(const char *command)
 {
     char text[150];

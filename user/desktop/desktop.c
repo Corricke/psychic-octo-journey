@@ -35,6 +35,8 @@ static struct place {
 
 static struct window *ground;
 static int selected = -1;
+static unsigned seen = 0xFFFFFFFF;      /* machine.disk_changes when the bin was
+                                         * looked into: not yet */
 static const char *lit;         /* the path of the one that something is held
                                  * over */
 
@@ -107,22 +109,26 @@ static void key(struct window *w, int key, const struct event *e)
     }
 }
 
-/* Is there something in the bin? Somebody else may have changed that. */
-static void tick(struct window *w)
+void look_into_bin(void)
 {
-    static unsigned seen = 0xFFFFFFFF;  /* not yet */
     struct dir_entry e;
     unsigned pos = 0;
     char text[8];
-    if (seen == machine.disk_changes)
-        return;
-    seen = machine.disk_changes;
     places[1].icon = BIN;
     while (places[1].icon == BIN && list_dir(TRASH, &pos, &e) == 1)
         if (strcmp(e.name, ".") != 0 && strcmp(e.name, "..") != 0)
             places[1].icon = FULL_BIN;
     last_message(text, sizeof(text));   /* it needn't be there */
-    redraw(w);
+    redraw(ground);
+}
+
+/* Somebody else may have changed something. */
+static void tick(struct window *w)
+{
+    (void)w;
+    if (seen != machine.disk_changes)
+        look_into_bin();
+    seen = machine.disk_changes;
 }
 
 /* ---- commands ----------------------------------------------------------- */
@@ -148,6 +154,19 @@ static int can(struct window *w, int command)
     return command >= DO_APPLICATION;
 }
 
+/* A program in the Terminal can't be asked whether it has saved everything. */
+static int may_end(const char *how)
+{
+    const char *name = running_in_terminal();
+    char text[150], buttons[20];
+    if (!name)
+        return 1;
+    snprintf(text, sizeof(text), "%s is still running in the Terminal. What "
+             "it hasn't saved will be lost.", name);
+    snprintf(buttons, sizeof(buttons), "Cancel|%s", how);
+    return ask(CAUTION, text, buttons) == 1;
+}
+
 static void command(struct window *w, int command)
 {
     (void)w;
@@ -170,7 +189,8 @@ static void command(struct window *w, int command)
         break;
     case DO_RESTART:
     case DO_SHUT_DOWN:
-        if (close_all()) {
+        if (may_end(command == DO_RESTART ? "Restart" : "Shut Down") &&
+            close_all()) {
             power(command == DO_RESTART ? POWER_RESTART : POWER_OFF);
             complain("The computer goes on running.");
         }

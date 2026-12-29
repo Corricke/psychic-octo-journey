@@ -57,6 +57,8 @@ static struct folder *folder_of(const struct window *w)
 /* As it was when the windows were read last. */
 static struct machine disk;
 
+static char typed[64];          /* the beginning of a name, see typed_name */
+
 /* Nothing may be read again now, because somebody uses the lists. */
 static int hands_off;
 
@@ -222,6 +224,23 @@ static int icon_of(struct folder *f, int i)
         item->kind = (unsigned char)(look < 0 ? OTHER_FILE : look);
     }
     return item->kind;
+}
+
+/* The same for the large icons, where some programs have one of their own. */
+static int large_icon_of(struct folder *f, int i)
+{
+    static const struct {
+        const char *name;
+        int icon;
+    } known[] = {
+        { "snake.elf", SNAKE }, { "blocks.elf", BLOCKS },
+        { "calc.elf", CALC }, { "edit.elf", EDIT },
+    };
+    int icon = icon_of(f, i);
+    for (int k = 0; k < 4 && icon == PROGRAM; k++)
+        if (same_path(name_in(&f->list, i), known[k].name))
+            icon = known[k].icon;
+    return icon;
 }
 
 /* ---- where things are --------------------------------------------------- */
@@ -404,7 +423,7 @@ static void draw(struct window *w)
         if (f->in_rows)
             draw_row_of(w, i, inverted && i != f->renaming);
         else
-            draw_icon(icon_of(f, i), r.x + (CELL_W - 32) / 2, r.y,
+            draw_icon(large_icon_of(f, i), r.x + (CELL_W - 32) / 2, r.y,
                       i == f->renaming ? "" : name_in(&f->list, i), inverted);
     }
     if (f->renaming >= 0) {
@@ -442,6 +461,7 @@ static void update(void)
     EACH_WINDOW(w)
         if (folder_of(w)->renaming < 0)
             read_again(w, 0);
+    look_into_bin();
 }
 
 /* ---- what is selected --------------------------------------------------- */
@@ -801,7 +821,7 @@ static void get_info(struct window *w)
              *d.day ? d.day : "nobody knows when", d.month, d.year,
              *d.day ? "," : "", d.time,
              f->path[1] ? "in " : "on the disk", f->path[1] ? f->path : "");
-    ask(icon == OPEN_FOLDER ? FOLDER : icon, text, "OK");
+    ask(icon == OPEN_FOLDER ? FOLDER : large_icon_of(w->data, i), text, "OK");
 }
 
 const char *directory_in_front(void)
@@ -1081,8 +1101,9 @@ static void drag_items(struct window *w, int x, int y)
         move_to(target, w);
 }
 
-/* The button is down on an item. */
-static void press_item(struct window *w, int i, int x, int y, int mods)
+/* The button is down on an item. 1 if it was let go there again, and nothing
+ * has been dragged. */
+static int press_item(struct window *w, int i, int x, int y, int mods)
 {
     struct folder *f = w->data;
     struct item *item = &f->list.items[i];
@@ -1101,15 +1122,16 @@ static void press_item(struct window *w, int i, int x, int y, int mods)
         int dx = to_x - x, dy = to_y - y;
         if (item->selected && dx * dx + dy * dy > 9) {
             drag_items(w, x, y);
-            return;
+            return 0;
         }
     } while (held);
     if (mods & MOD_SHIFT)
-        return;
+        return 1;
     select_only(w, i);
     parts(w, i, &icon, &name);
     if (alone && inside(&name, x, y))
         f->rename_at = (ticks() + 50) | 1;
+    return 1;
 }
 
 static void click(struct window *w, int x, int y, int clicks, int mods)
@@ -1127,19 +1149,20 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
             return;
     }
     f->rename_at = 0;
-    int i = item_at(w, x, y, clicks == 2);
-    if (i >= 0 && clicks == 2 && !(mods & MOD_SHIFT)) {
-        if (!f->list.items[i].selected)
-            select_only(w, i);
-        open_selected(w);
-        return;
-    }
+    typed[0] = '\0';
+    int twice = clicks == 2 && !(mods & MOD_SHIFT);
+    int i = item_at(w, x, y, twice);
     hands_off++;
     if (i < 0)
         drag_frame(w, x, y, mods);
-    else
-        press_item(w, i, x, y, mods);
+    /* Clicking on something and then dragging it at once isn't a double
+     * click: that is over when the button is let go. */
+    int opens = i >= 0 && press_item(w, i, x, y, mods) && twice;
     hands_off--;
+    if (opens) {
+        f->rename_at = 0;
+        open_selected(w);
+    }
 }
 
 /* ---- keys, commands and time -------------------------------------------- */
@@ -1160,15 +1183,19 @@ static int neighbour(const struct window *w, int key)
     return i / across < last / across ? limit(i + across, 0, last) : i;
 }
 
-/* The first name that begins with this letter, or -1. */
-static int first_with(const struct folder *f, int letter)
+/* The first name that begins with what has been typed, or -1. Letters belong
+ * together if there is less than a second and nothing else between them. */
+static int typed_name(const struct folder *f, int letter, unsigned when)
 {
-    for (int i = 0; i < f->list.count; i++) {
-        uint32_t c;
-        if (utf8_get(name_in(&f->list, i), 4, &c) &&
-            utf8_small(c) == utf8_small((uint32_t)letter))
+    static unsigned last;
+    size_t n = when - last < SECOND ? strlen(typed) : 0;
+    if (n + 4 < sizeof(typed))
+        n += (size_t)utf8_put((uint32_t)letter, typed + n);
+    typed[n] = '\0';
+    last = when;
+    for (int i = 0; i < f->list.count; i++)
+        if (begins_with(name_in(&f->list, i), typed))
             return i;
-    }
     return -1;
 }
 
@@ -1191,6 +1218,8 @@ static void key(struct window *w, int key, const struct event *e)
     f->rename_at = 0;
     if (!f->list.count)
         return;
+    if (key < ' ' || key >= KEY_UP)
+        typed[0] = '\0';
     switch (key) {
     case '\n':
         if (possible(DO_OPEN))
@@ -1215,7 +1244,7 @@ static void key(struct window *w, int key, const struct event *e)
         scroll_to(w, w->total);
         break;
     default:
-        i = first_with(f, key);
+        i = typed_name(f, key, e->when);
     }
     if (i >= 0) {
         select_only(w, i);
@@ -1277,6 +1306,7 @@ static void command(struct window *w, int command)
             return;
     }
     f->rename_at = 0;
+    typed[0] = '\0';
     switch (command) {
     case DO_OPEN:
         open_selected(w);

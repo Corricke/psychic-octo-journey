@@ -17,6 +17,7 @@
 /* Less than 0, 0 or more, for sorting. Small and capital letters are the
  * same, as they are for the kernel. */
 int compare(const char *a, const char *b);
+int begins_with(const char *name, const char *start);
 /* If a path leads to this folder or into it: what comes after the folder's
  * own path, "" or "/name". Else null. The case of letters outside ASCII counts
  * here, as Linux may have made two folders that only differ in that. */

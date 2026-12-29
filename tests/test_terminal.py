@@ -671,6 +671,26 @@ def test_commands_from_other_windows(image):
         assert b"no\r\n" not in v.out
 
 
+def test_restarting_while_a_program_runs(image):
+    with VM(image, args=RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Terminal")
+        v.send("edit hello.txt\r")
+        v.expect("Quit")
+        # Whether its window is open or not, and Enter isn't the loss.
+        for closed in False, True:
+            if closed:
+                choose(v, "File", "Close")
+            choose(v, "System", "Restart")
+            assert see(v, "edit is still running in the")
+            v.press("ret")
+            v.settle()
+            assert not see(v, "edit is still running in the")
+        choose(v, "System", "Shut Down")
+        v.click(*place(v, "Shut Down"))
+        v.proc.wait(10)
+
+
 def test_much_output(image):
     """The rest can be used while a program prints without end."""
     def setup(v):

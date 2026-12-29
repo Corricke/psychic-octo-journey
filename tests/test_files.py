@@ -6,7 +6,6 @@ from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
                      place, see, start)
 from octo import VM
 from test_desktop import RTC
-from test_make import ROOT
 from test_names import patch_name
 from test_storage import FAULTY, check, fill, rules_from
 from test_usb import XHCI
@@ -247,10 +246,68 @@ def test_opening(image):
         click(v, "it's here", 2)
         click(v, "my program.elf", 2)
         v.wait_for(lambda: see(v, "Terminal"))
-        source = (ROOT / "user/desktop/terminal.c").read_text()
-        if "console_type" in source:    # else its window is only empty yet
-            v.expect("\"/it's here/my program.elf\"")
-            v.expect("Hello from ring 3!")
+        v.expect("\"/it's here/my program.elf\"")
+        v.expect("Hello from ring 3!")
+
+
+def type_fast(v, letters):
+    """With less than a second between them, however slow this computer is."""
+    before = v.screen_state()["queued"]
+    v.monitor("\n".join(f"sendkey {letter} 20" for letter in letters))
+    v.wait_for(lambda: v.screen_state()["queued"] == before + len(letters))
+
+
+def test_finding_by_name(image):
+    def setup(v):
+        for name in "letter", "lorry", "lost", "note", "Owl":
+            v.put(f"/{name}.txt", b"")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        choose(v, "View", "as List")
+        all_of_them = ("letter.txt", "lorem.txt", "lorry.txt", "lost.txt",
+                       "note.txt", "Owl.txt")
+        for letters, name in (("l", "letter"), ("lo", "lorem"),
+                              ("lorr", "lorry"), ("los", "lost"),
+                              ("ow", "Owl"), ("lx", "letter")):
+            type_fast(v, letters)
+            assert selected(v, *all_of_them) == [name + ".txt"]
+            # After something else, or a second, it is another name.
+            v.press("right")
+        type_fast(v, "l")
+        v.run_for(1.2)
+        type_fast(v, "o")
+        assert selected(v, *all_of_them) == ["Owl.txt"]
+
+
+def test_clicking_and_dragging_at_once(image):
+    def setup(v):
+        v.mtools("mmd", "::/box")
+        v.put("/letter.txt", b"Dear reader\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        x, y = on_icon(v, "letter.txt")
+        to = on_icon(v, "box")
+        # Drag something away and click: that doesn't open what is there now.
+        v.drag(x, y, *to)
+        v.click(x, y)
+        v.move_to(*AWAY)
+        assert not find(v, "letter.txt") and selected(v, "lorem.txt")
+        assert not see(v, "lorem.txt")
+        # Click and drag: the second press doesn't open it, it is moved.
+        v.run_for(0.6)
+        v.click(x, y)
+        v.drag(x, y, *to)
+        v.move_to(*AWAY)
+        assert not find(v, "lorem.txt") and not see(v, "lorem.txt")
+        listing = v.cmd("ls box")
+        assert "letter.txt" in listing and "lorem.txt" in listing
+        # What is in the trash can be deleted at once.
+        drag(v, *on_icon(v, "box"), *on_icon(v, "Trash"))
+        choose(v, "System", "Empty Trash…")
+        says(v, "The trash has 1 item. Delete it for")
+        assert "box" not in v.cmd("ls")
 
 
 def test_opening_many(image):

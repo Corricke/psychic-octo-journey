@@ -327,7 +327,7 @@ shell, and closes if the folder is gone.
 
 | to | |
 |---|---|
-| select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letter of a name |
+| select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
 | open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes. OctoOS can't show other files. Up to 20 at once |
 | move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
@@ -420,9 +420,9 @@ A program that is opened in another window is run here, by typing its name.
 If something else is still running, or somebody has begun a line, a dialog says
 so instead.
 
-*Restart* and *Shut Down* end the programs here without a question, and what
-the editor hasn't saved is lost. In the same way, `shutdown` typed here doesn't
-ask about texts in other windows.
+*Restart* and *Shut Down* ask first if a program is running here, as they can't
+know what it hasn't saved. But `shutdown` typed here doesn't ask about texts in
+other windows.
 
 ## Building
 
@@ -721,6 +721,9 @@ user/desktop/      the desktop and its applications:
   menu.c           the menu bar
   dialog.c         questions; field.c: a line to type in, and the clipboard
   files.c          the windows for files; disk.c: copying, moving, deleting
+  notes.c          Notes; document.c: a text with its lines and Undo
+  terminal.c       the text screen in a window
+  about.c, calculator.c, clock.c, puzzle.c  the small ones
   draw.c           areas, lines and pictures; text.c: text in three fonts
   font_*.c, art.c  the fonts, icons and pointers as drawings
   desktop.c        the icons, commands for all, and the start
