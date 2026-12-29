@@ -146,7 +146,7 @@ def test_windows(image):
         assert selected(v, "hello.txt", "README.md") == ["hello.txt"]
         v.press("up", "z")
         assert selected(v, "bin", "Zoo") == ["Zoo"]
-        v.press("shift-d", "ret")
+        v.press("left", "shift-d", "ret")   # or it would be a name with "zd"
         assert shows(v, "docs") and shows(v, "8 items", SMALL)
         assert names(v, "inside", "some", "data", "bung.txt", "□□□") == \
             ["inside", "some", "data", "bung.txt", "□□□"]
