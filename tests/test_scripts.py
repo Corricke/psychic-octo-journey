@@ -246,13 +246,23 @@ def test_input_for_after_a_script(image):
     long, and also when a program comes next: that hasn't had its second to
     read. But Ctrl-C behind it gets through, however short each one is."""
     lines = [f"echo M{i} " + "abc " * 12 + "." for i in range(100)]
-    with with_files(image, long="0123456789\n" * 40000, short="hello\n" * 30000,
-                    one="cat long\nhello\n") as v:
+    with with_files(image, long="0123456789\n" * 3000,
+                    short="hello\n" * 30000) as v:
+        # It should take more than the second that a program has, and less
+        # than the ten that end it. Printing is slow with KVM.
+        start = time.time()
+        v.cmd("cat long", 60)
+        for _ in range(int(3 / (time.time() - start)) + 1):
+            v.cmd("echo cat long >> one")
+        v.cmd("echo hello >> one")
         v.send("do one\r")
         v.expect("0123456789\r\n")
+        start = time.time()
         v.send("\r".join(lines) + "\recho the end\r")
-        said = v.expect("\nthe end\r\n", 60)
-        assert [x for x in lines if f"\n{x[5:]}\n" not in said] == []
+        said = v.expect("Hello from ring 3!\r\n", 60)
+        took = time.time() - start
+        said += v.expect("\nthe end\r\n", 60)
+        assert [x for x in lines if f"\n{x[5:]}\n" not in said] == [], took
         v.expect(PROMPT)
 
         v.send("do short\r")
