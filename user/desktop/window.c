@@ -228,13 +228,9 @@ static void draw_frame(const struct window *w)
     frame(r.x, r.y, r.w, r.h);
 }
 
-/* This window and those below it as far as last, the lowest one first. */
-static void draw_windows(struct window *w, const struct window *last,
-                         const struct rect *r)
+/* What is in r of a window. */
+static void draw_window(struct window *w, const struct rect *r)
 {
-    if (w != last && w->below)
-        draw_windows(w->below, last, r);
-
     struct rect around = outer(w), in = inner(w), clip;
     around.w++;
     around.h++;
@@ -294,15 +290,25 @@ void refresh(void)
     for (int i = 0; i < dirty_count; i++) {
         const struct rect *r = &dirty[i];
         /* Nothing has to be drawn below a window that covers all of it. */
-        const struct window *last = windows;
-        while (last->below) {
-            struct rect o = outer(last);
+        struct window *w = windows;
+        while (w->below) {
+            struct rect o = outer(w);
             if (r->x >= o.x && r->x + r->w <= o.x + o.w &&
                 r->y >= o.y && r->y + r->h <= o.y + o.h)
                 break;
-            last = last->below;
+            w = w->below;
         }
-        draw_windows(windows, last, r);
+        /* From there up to the top one. The list only leads down, and there
+         * can be too many windows for a function that calls itself. */
+        for (;;) {
+            struct window *above = windows;
+            draw_window(w, r);
+            if (w == windows)
+                break;
+            while (above->below != w)
+                above = above->below;
+            w = above;
+        }
         draw_on(0, 0, r);
         draw_menus();
         draw_corners();
