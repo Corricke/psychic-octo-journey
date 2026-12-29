@@ -68,6 +68,8 @@ struct window_kind {
 #define RESIZES  2              /* and below that, not without it, a box to
                                  * change its size */
 #define ALL_KEYS 4              /* even those of the menus */
+#define BY_LINES 32             /* a line at the top is never cut: w->scroll
+                                 * is a multiple of kind->line */
 #define DIALOG   8              /* for dialog.c: nothing else can be used */
 #define GROUND   16             /* for desktop.c: below all others */
 

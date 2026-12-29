@@ -457,6 +457,8 @@ void set_title(struct window *w, const char *title)
 void scroll_to(struct window *w, int y)
 {
     y = limit(y, 0, w->total - w->h);
+    if (has(w, BY_LINES))
+        y -= y % w->kind->line;
     if (y != w->scroll) {
         w->scroll = y;
         redraw_all_of(w);

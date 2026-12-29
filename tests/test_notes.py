@@ -1,0 +1,745 @@
+"""Notes: texts in windows of the desktop, on the real screen."""
+
+import random
+
+from desktop import (AWAY, H, SMALL, SYSTEM, choose, drag, inverted, place,
+                     reads, see, start)
+from octo import VM
+from test_desktop import FORM, RTC
+from test_storage import check, fill
+
+LINE, MARGIN, TOP = 12, 8, 4    # as in user/desktop/notes.c
+WIDTH = 384 - 2 * MARGIN        # of a row in a new window
+
+KEYS = {" ": "spc", ".": "dot", ",": "comma", "/": "slash", "-": "minus",
+        "\n": "ret", "\t": "tab", ":": "shift-semicolon", "?": "shift-slash",
+        "'": "apostrophe"}
+
+LETTER = b"""Dear Ada,
+
+thank you for your letter. We have been walking all day long on the hills \
+behind the village, and in the evening the lights of the little harbour came \
+up one by one.
+
+With love, Grace
+"""
+
+
+def type_in(v, text):
+    v.press(*(KEYS.get(c) or ("shift-" + c.lower() if c.isupper() else c)
+              for c in text))
+
+
+def wrap(text, width=WIDTH):
+    """The rows of a text whose lines end in a newline, by another way than in
+    document.c."""
+    def wide(s):
+        return len(SMALL.draw(s.rstrip(" "))[0])
+    rows = []
+    for line in text.split("\n"):
+        row = ""
+        for word in line.replace(" ", " \0").split("\0"):
+            if row and wide(row + word) > width:
+                rows.append(row)
+                row = ""
+            while wide(row + word) > width:
+                n = next(n for n in range(len(word), 0, -1)
+                         if wide(word[:n]) <= width)
+                rows.append(word[:n])
+                word = word[n:]
+            row += word
+        rows.append(row)
+    return rows
+
+
+class Note:
+    """The active window, found by its title."""
+
+    def __init__(self, v, name):
+        self.v = v
+        v.wait_for(lambda: SYSTEM.find(v.picture(), name))
+        v.settle()
+        picture = v.picture()
+        # It has a close box at the left of its title.
+        x, y = next((x, y) for x, y in SYSTEM.find(picture, name) if
+                    "#" * 18 in picture[y + 3][:x])
+        box = picture[y + 1].rindex(".#" + "." * 9 + "#.", 0, x) + 1
+        self.left, self.top = box - 8 + MARGIN, y + 14 + TOP
+        self.box = box + 5, y + 5
+        self.size = self.left + 384 + 2, self.top + 18 * LINE - 8
+
+    def rows(self, first, *lines, width=WIDTH):
+        """Are these the rows from the given one on? The caret touches the
+        letters, so it has to be gone."""
+        def right():
+            picture = self.v.picture()
+            return all(reads(picture, self.left, self.top + (first + i) * LINE,
+                             width, LINE, line, SMALL)
+                       for i, line in enumerate(lines))
+        self.v.wait_for(right)
+
+    def shows(self, text, rows=18):
+        """This text, and nothing else."""
+        lines = wrap(text)
+        assert len(lines) <= rows, lines
+        self.rows(0, *lines, *[""] * (rows - len(lines)))
+
+    def caret(self, row, before):
+        """It blinks behind a text in that row."""
+        x = self.left - 1 + (width(before) if before else 0)
+        y = self.top + row * LINE
+        self.v.wait_for(lambda: all(
+            line[x] == "#" for line in self.v.picture()[y:y + LINE]))
+
+    def at(self, row, before):
+        """The place behind a text in that row, for the mouse."""
+        return (self.left + len(SMALL.draw(before)[0]),
+                self.top + row * LINE + 6)
+
+    def black(self, row):
+        """What is inverted in a row: from which dot of the text on, and how
+        many."""
+        self.v.settle()
+        y = self.top + row * LINE
+        line = [a + b for a, b in zip(self.v.picture()[y],
+                                      self.v.picture()[y + LINE - 1])]
+        columns = [x for x in range(self.left - MARGIN,
+                                    self.left - MARGIN + 384)
+                   if line[x] == "##"]
+        if len(columns) < 2:        # that is the caret
+            return None
+        assert columns == list(range(columns[0], columns[-1] + 1)), columns
+        return columns[0] - self.left, len(columns)
+
+
+def width(text):
+    """With the free dot at its end."""
+    return len(SMALL.draw(text)[0]) + 1
+
+
+def says(v, text):
+    v.settle()
+    return see(v, text)
+
+
+def is_changed(v):
+    """The dot in a title says so."""
+    return says(v, "•")
+
+
+def new_note(v, name="Untitled"):
+    choose(v, "OctoOS", "Notes")
+    return Note(v, name)
+
+
+def answer(v, button):
+    v.click(*place(v, button))
+    v.move_to(*AWAY)
+    v.settle()
+
+
+def tell_form(v, text, button):
+    """What the window for files would tell Notes."""
+    v.click(60, 41)
+    v.press("ctrl-o")
+    assert place(v, "What?")
+    type_in(v, text)
+    answer(v, button)
+
+
+def begin(v):
+    start(v, FORM)
+    v.click(*place(v, "OctoOS", SMALL), 2)
+    v.move_to(*AWAY)
+    assert place(v, "Form") == (239, 42)
+
+
+def open_text(v, path):
+    tell_form(v, path, "Text")
+    return Note(v, path.rpartition("/")[2])
+
+
+# ---- writing, and what happens to it ----------------------------------------
+
+def test_writing_and_saving(image):
+    with VM(image, args=RTC) as v:
+        start(v)
+        note = new_note(v)
+        note.shows("")
+        note.caret(0, "")
+        text = "Dear Ada,\n\nthank you for your letter. It has made me glad " \
+            "on a grey day, and I have read it twice.\n\tGrace"
+        type_in(v, text)
+        assert says(v, "• Untitled")
+        rows = wrap(text[:text.index("\t")])[:-1]
+        assert len(rows) == 4
+        note.rows(0, *rows)
+        # A tab leads to the next multiple of 32 dots.
+        assert see(v, "Grace", SMALL) == (note.left + 32,
+                                          note.top + 4 * LINE + 2)
+
+        # Without a name, Save asks for one. A second text has another name,
+        # and each window has its own text.
+        second = new_note(v, "Untitled 2")
+        type_in(v, "ab")
+        v.press("ctrl-s")
+        assert says(v, "Save this text in “OctoOS” as:")
+        v.press("esc", "ctrl-w")
+        assert says(v, "Save changes to “Untitled 2”?")
+        answer(v, "Cancel")
+        second.shows("ab")
+        v.press("ctrl-z")
+        second.shows("")
+        v.press("ctrl-w")           # there is nothing in it to be lost
+        assert not says(v, "Untitled 2") and place(v, "• Untitled")
+        second = new_note(v, "Untitled 2")
+        v.press("ctrl-s")
+        type_in(v, "empty")
+        v.press("ret")
+        assert says(v, "empty") and not says(v, "Untitled 2")
+        v.press("ctrl-w")
+
+        v.press("ctrl-s")
+        v.settle()
+        assert SYSTEM.find(inverted(v.picture()), "Untitled.txt")
+        type_in(v, "/bin/../Letter.txt")
+        v.press("ret")
+        note = Note(v, "Letter.txt")
+        assert not is_changed(v)
+        assert v.cmd("wc Letter.txt").endswith(f", {len(text)} bytes\n")
+
+        # The question when closing: stay, save, or throw it away.
+        type_in(v, ".")
+        v.click(*note.box)
+        assert says(v, "Save changes to “Letter.txt”?")
+        v.press("esc")
+        assert place(v, "• Letter.txt")
+        choose(v, "System", "Shut Down")
+        answer(v, "Cancel")
+        assert v.alive() and place(v, "• Letter.txt")
+        v.press("ctrl-w", "ret")
+        assert not says(v, "Letter.txt")
+        note = new_note(v)
+        type_in(v, "gone")
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
+        assert not says(v, "Untitled") and not says(v, "Save")
+        check(v)
+        assert v.disk_file("/Letter.txt") == text.encode() + b"."
+        assert v.disk_file("/Untitled.txt") is None
+        assert v.disk_file("/empty") == b""
+
+
+def test_selecting(image):
+    lines = LETTER.decode()
+    rows = wrap(lines)
+    with VM(image, args=RTC, setup=lambda v: v.put("/Ada.txt", LETTER)) as v:
+        begin(v)
+        note = open_text(v, "/Ada.txt")
+        note.shows(lines)
+        assert rows[2].endswith("behind ")
+
+        # With the mouse over several rows: black to the edge of the window,
+        # and from the other one on.
+        drag(v, *note.at(0, "Dear"), *note.at(3, "the vill"))
+        assert note.black(0) == (width("Dear") - 1,
+                                 WIDTH + MARGIN - width("Dear") + 1)
+        assert note.black(1) == note.black(2) == (-MARGIN, 384)
+        assert note.black(3) == (-MARGIN, MARGIN + width("the vill"))
+        assert note.black(4) is None
+        assert SMALL.find(inverted(v.picture()), "thank you for your letter.")
+
+        # Shift goes on from there, and the arrows end it at both ends.
+        v.press("shift-up", "shift-end", "shift-left")
+        assert note.black(3) is None
+        assert note.black(2) == (-MARGIN, MARGIN + width(rows[2][:-2]))
+        v.press("right")
+        assert note.black(2) is None
+        note.caret(2, rows[2][:-2])
+        # The last letter of a wrapped row, and then the first of the next.
+        v.press("right", "right")
+        note.caret(3, "")
+        v.press("left")
+        note.caret(2, rows[2][:-1])
+
+        # Up and down stay under the same dot, also over an empty row.
+        v.press("home", "up", "up", "end", "down", "down")
+        note.caret(2, "thank you")
+        # After a click, that is where they come from.
+        v.press("up")
+        note.caret(1, "")
+        v.click(*note.at(1, ""))
+        v.move_to(*AWAY)
+        v.press("down")
+        note.caret(2, "")
+        v.press("ctrl-end", "up", "end", "up", "up")
+        note.caret(len(rows) - 4, rows[-4])
+        v.press("ctrl-home", "up", "shift-down", "shift-down")
+        assert note.black(1) == (-MARGIN, 384) and note.black(2) is None
+
+        # A word, and a click with Shift.
+        v.click(*note.at(2, "thank yo"), 2)
+        v.move_to(*AWAY)
+        assert note.black(2) == (width("thank ") - 1, width("you") + 1)
+        v.press("ctrl-c", "end")
+        v.key("shift", 1)
+        v.click(*note.at(3, ""))
+        v.key("shift", 0)
+        v.move_to(*AWAY)
+        assert note.black(2) == (width(rows[2][:-1]) - 1,
+                                 WIDTH + MARGIN - width(rows[2][:-1]) + 1)
+        assert note.black(3) is None
+
+        # What is typed or pasted takes its place, in another window as well.
+        v.press("ctrl-home", "shift-end")
+        type_in(v, "Hi ")
+        v.press("ctrl-v", "ctrl-v")
+        lines = lines.replace("Dear Ada,", "Hi youyou", 1)
+        note.shows(lines)
+        v.press("ctrl-a", "ctrl-x")
+        note.shows("")
+        other = new_note(v)
+        v.press("ctrl-v")
+        other.shows(lines)
+        other.caret(len(rows) - 1, "")
+
+        # Undo leads back step by step, and Redo there again.
+        v.press("ctrl-z")
+        other.shows("")
+        v.press("ctrl-w")
+        note = Note(v, "• Ada.txt")
+        v.press("ctrl-z", "ctrl-z")
+        note.shows(lines.replace("youyou", "you"))
+        v.press("ctrl-z", "ctrl-z")
+        note.rows(1, *rows[1:])
+        assert note.black(0) == (-MARGIN, MARGIN + width("Dear Ada,"))
+        assert not is_changed(v)
+        v.press("ctrl-y", "ctrl-y", "ctrl-y")
+        note.shows(lines)
+        choose(v, "Edit", "Undo")
+        note.shows(lines.replace("youyou", "you"))
+        v.press("ctrl-s")
+        assert not is_changed(v)
+        check(v)
+        assert v.disk_file("/Ada.txt").decode() == \
+            lines.replace("youyou", "you")
+
+
+def test_long_texts(image):
+    """Typing at the start and at the end, scrolling, and a window of another
+    size, in a text as long as they can be."""
+    line = "%d is the number of this line, which is only a little too wide " \
+        "for one row of the window"
+    long = "\n".join(line % i for i in range(13000)).encode()[:1024 * 1024]
+    assert len(long) == 1024 * 1024
+
+    def begins(new, width=WIDTH):
+        """The first rows, with something new before all of them."""
+        return wrap(new + "\n".join(line % i for i in range(20)), width)
+
+    def setup(v):
+        v.put("/long.txt", long[:-3])
+        v.put("/longer.txt", long + b"!")
+        v.put("/zero.txt", b"a text\0")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        begin(v)
+        for name, why in (("longer.txt", "is too long. A text can"),
+                          ("zero.txt", "isn't a text."),
+                          ("bin", "can't be opened."),
+                          ("no.txt", "no such file")):
+            tell_form(v, "/" + name, "Text")
+            assert says(v, why) and says(v, f"“{name}”"), name
+            v.press("ret")
+        note = open_text(v, "/long.txt")
+        note.rows(0, *begins("")[:18])
+        type_in(v, "ab")
+        rows = begins("ab")
+        note.rows(0, *rows[:18])
+        v.press("ctrl-end")
+        last = wrap(long[:-3].decode()[-2000:])
+        note.rows(0, *last[-18:])
+        type_in(v, "cd")
+        assert says(v, "This text would get too long. It can")
+        v.press("ret", "backspace")
+        note.rows(17, last[-1])
+
+        # The scroll bar, and dragging out of the window.
+        x, y = note.size
+        v.drag(x, y - 25 - LINE, x, 60)
+        note.rows(0, *rows[:18])
+        v.click(x, y - 14)
+        v.move_to(*AWAY)
+        note.rows(0, *rows[1:19])
+        a, b = note.at(17, rows[18][:2])
+        v.move_to(a, b)
+        v.button(1)
+        v.move_to(a, H - 20)
+        v.wait_for(lambda: not reads(v.picture(), note.left, note.top, WIDTH,
+                                     LINE, rows[1], SMALL))
+        v.button(0)
+        v.press("ctrl-home", "pgdn")
+        note.rows(0, *rows[17:35])
+        note.caret(0, "")
+        v.press("pgup")
+        note.rows(0, *rows[:18])
+
+        # The rows are broken again. The one at the top stays there, or what
+        # it begins with.
+        v.click(x, y - 14)
+        v.drag(x, y, x - 160, y - 100)
+        v.move_to(*AWAY)
+        height = (18 * LINE - 100) // LINE
+        narrow = begins("ab", WIDTH - 160)
+        assert rows[1] == "the window" and narrow[1].endswith("the window")
+        note.rows(0, *narrow[1:1 + height], width=WIDTH - 160)
+        v.press("ctrl-s")
+        assert not is_changed(v)
+        check(v)
+        assert v.disk_file("/long.txt") == b"ab" + long[:-3]
+
+
+def test_small_and_low_windows(image):
+    lines = [f"Line {i} of a letter" for i in range(300)]
+
+    def top():
+        """The number of the first line in the window. It may be selected."""
+        v.settle()
+        picture = v.picture()
+        if picture[note.top][note.left - 2] == "#":
+            picture = inverted(picture)
+        return next(i for i, line in enumerate(lines) if
+                    reads(picture, note.left, note.top, 100, LINE, line,
+                          SMALL))
+
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/lines.txt", "\n".join(lines).encode())) as v:
+        begin(v)
+        note = open_text(v, "/lines.txt")
+        # The smallest one still has some way for the thumb.
+        drag(v, *note.size, 20, 30)
+        note.rows(0, *lines[:7], width=100)
+        x, y = note.left + 122, note.top + 20
+        drag(v, x, y, x, y + 10)
+        assert 50 < top() < 200
+        drag(v, x, note.top + 76, x + 264, note.top + 76 + 11 * LINE)
+        v.press("ctrl-home")
+
+        # One that goes on below the screen: while the mouse is at the end of
+        # that, a selection goes on, and it ends where the mouse does.
+        x, y = note.box
+        drag(v, x + 60, y, x + 60, y + 150)
+        note = Note(v, "lines.txt")
+        v.move_to(*note.at(2, ""))
+        v.button(1)
+        v.move_to(note.left, H - 1)
+        v.wait_for(lambda: top() >= 5)
+        v.move_to(*note.at(4, "Line"))
+        v.button(0)
+        v.move_to(*AWAY)
+        assert top() < 200
+        assert note.black(3) == (-MARGIN, 384)
+        assert note.black(4) == (-MARGIN, MARGIN + width("Line"))
+        assert note.black(5) is None
+
+        # The row with the caret is out of the window, just above it. Nothing
+        # of that is seen when the other window has its caret.
+        v.press("ctrl-home", *["down"] * 16)
+        v.click(note.size[0], note.top + 60)
+        v.move_to(*AWAY)
+        assert top() == 17
+        v.wait_for(lambda: not see(v, "caret", SMALL))
+        v.wait_for(lambda: see(v, "caret", SMALL))
+        v.settle()
+        assert not any("#" in row[note.left - MARGIN:note.left + WIDTH]
+                       for row in v.picture()[note.top - TOP:note.top])
+
+        # Where the button is let go counts, also if Notes has had no turn to
+        # see how the mouse got there.
+        for _ in range(8):
+            v.spin()
+        v.press("ctrl-home")
+        v.drag(*note.at(1, ""), *note.at(3, "Line"))
+        v.move_to(*AWAY)
+        v.wait_for(lambda: note.black(3) ==
+                   (-MARGIN, MARGIN + width("Line")))
+
+
+def test_unusual_bytes_survive(image):
+    """CR LF, tabs, bytes that aren't UTF-8, and no newline at the end."""
+    odd = b"\xef\xbb\xbfone\r\n\ttwo \xff\xc3(\r\n\r\ncaf\xc3\xa9\r" \
+          b"\xce\xa9 \xf0\x9f\x90\x99 \xe2\x82\r\n  end\x01"
+
+    def setup(v):
+        v.put("/odd.txt", odd)
+        v.put("/plain.txt", b"")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        begin(v)
+        open_text(v, "/odd.txt")
+        v.press("a", "ctrl-s")
+        v.settle()
+        # Over all of it and back, one key for each character: they are 33.
+        v.press(*["right"] * 32, "b", *["left"] * 34, "ctrl-s")
+        assert not is_changed(v)
+        # Enter ends a line as the others do, and it is one character.
+        v.press("ret", "c", "backspace", "backspace", "ret")
+        v.press("shift-down", "ctrl-c", "ctrl-s")
+        v.settle()
+
+        # On the clipboard there are only newlines.
+        open_text(v, "/plain.txt")
+        v.press("ctrl-v", "ctrl-s")
+        v.settle()
+        Note(v, "plain.txt")
+        v.press("ctrl-a", "ctrl-c", "ctrl-w")
+        open_text(v, "/odd.txt")            # it is there already
+        v.press("ctrl-end", "ctrl-v", "ctrl-s")
+        v.settle()
+        check(v)
+        plain = v.disk_file("/plain.txt")
+        new = v.disk_file("/odd.txt")
+        assert new == b"\r\na" + odd[:-1] + b"b" + odd[-1:] + \
+            plain.replace(b"\n", b"\r\n"), new
+        assert plain == b"a" + odd[:odd.index(b"\r")] + b"\n", plain
+
+
+# ---- when saving isn't so simple --------------------------------------------
+
+def test_saving_fails(image):
+    def setup(v):
+        v.put("/locked.txt", b"locked")
+        v.mtools("mattrib", "+r", "::/locked.txt")
+        v.put("/taken.txt", b"taken")
+        v.put("/full.txt", b"old")
+        v.mtools("mmd", "::/docs")
+        fill(v, 9000)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        begin(v)
+        open_text(v, "/locked.txt")
+        v.press("a", "ctrl-s")
+        assert says(v, "“locked.txt” couldn't be saved.")
+        assert says(v, "/locked.txt is read-only")
+        v.press("ret")
+        assert place(v, "• locked.txt")
+
+        # Another name, but not that of something else.
+        choose(v, "File", "Save As…")
+        type_in(v, "docs")
+        v.press("ret")
+        assert says(v, "There is a folder “docs” already.")
+        v.press("ret", "ctrl-a")
+        type_in(v, "what?")
+        v.press("ret")
+        assert says(v, "A name can't contain any of")
+        v.press("ret", "ctrl-a")
+        type_in(v, "nowhere/x")
+        v.press("ret")
+        assert says(v, "“x” can't be saved there.")
+        v.press("ret", "ctrl-a")
+        type_in(v, "TAKEN.txt")
+        v.press("ret")
+        assert says(v, "There is a file “taken.txt” already.")
+        v.press("esc", "ctrl-a")
+        type_in(v, "/DOCS/mine.txt")
+        v.press("ret")
+        Note(v, "mine.txt")
+        assert not is_changed(v)
+        choose(v, "File", "Save As…")
+        assert says(v, "Save this text in “docs” as:")
+        v.press("esc")
+
+        # A full disk leaves the old text there, and the new one here.
+        note = open_text(v, "/full.txt")
+        v.press("ctrl-a")
+        type_in(v, "a long text ")
+        for _ in range(10):
+            v.press("ctrl-a", "ctrl-c", "ctrl-v", "ctrl-v")
+        v.press("ctrl-w", "ret")
+        assert says(v, "“full.txt” couldn't be saved.")
+        assert says(v, "disk full")
+        v.press("ret")
+        note.rows(17, wrap("a long text " * 1024)[-1])
+        assert v.cmd("cat full.txt") == "old"
+        v.press("ctrl-a", "x", "ctrl-s")
+        assert not is_changed(v)
+        assert v.cmd("cat full.txt") == "x"
+        check(v)
+        assert v.disk_file("/docs/mine.txt") == b"alocked"
+        assert v.disk_file("/taken.txt") == b"taken"
+
+
+def test_what_others_do_to_a_file(image):
+    def setup(v):
+        v.mtools("mmd", "::/docs")
+        v.put("/docs/a.txt", b"one\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        begin(v)
+        note = open_text(v, "/docs/a.txt")
+        # It is open already, and names don't care about capitals.
+        tell_form(v, "/DOCS/A.txt", "Text")
+        assert place(v, "a.txt")
+
+        # Somebody writes to it meanwhile.
+        v.cmd("write docs/a.txt from the shell")
+        v.press("x", "ctrl-s")
+        assert says(v, "“a.txt” has changed on the disk since")
+        v.press("esc")
+        assert place(v, "• a.txt")
+        assert v.cmd("cat docs/a.txt") == "from the shell\n"
+        v.press("ctrl-s", "ret")
+        assert not is_changed(v)
+        assert v.cmd("cat docs/a.txt") == "xone\n"
+
+        # Its folder gets another name, and then it does.
+        v.cmd("mv docs papers")
+        tell_form(v, "/docs:/papers", "Moved")
+        v.cmd("mv papers/a.txt papers/b.txt")
+        tell_form(v, "/papers/a.txt:/papers/b.txt", "Moved")
+        tell_form(v, "/papers/b:/papers/c", "Moved")
+        # The other window is in front of its title.
+        v.click(*note.at(15, ""))
+        assert place(v, "b.txt")
+        v.press("ctrl-end", "y", "ctrl-s")
+        assert not is_changed(v)
+        assert v.cmd("cat papers/b.txt") == "xone\ny"
+
+        # Opened again, it shows what the shell has written to it.
+        v.cmd("write papers/b.txt from the shell")
+        tell_form(v, "/papers/b.txt", "Text")
+        note = Note(v, "b.txt")
+        note.shows("from the shell\n")
+        assert not is_changed(v)
+
+        # The shell deletes it, and Save writes it again.
+        v.cmd("rm papers/b.txt")
+        v.wait_for(lambda: see(v, "• b.txt"))
+        v.press("ctrl-s")
+        assert not is_changed(v)
+        assert v.cmd("cat papers/b.txt") == "from the shell\n"
+        v.cmd("rm papers/b.txt")
+        v.press("ctrl-w")
+        assert says(v, "Save changes to “b.txt”?")
+        v.press("esc", "ctrl-s")
+        assert not is_changed(v)
+
+        # In the trash it would be lost with that.
+        v.cmd("mkdir Trash")
+        v.cmd("mv papers/b.txt Trash/b.txt")
+        tell_form(v, "/papers/b.txt:/Trash/b.txt", "Moved")
+        v.click(*note.at(15, ""))
+        v.press("z", "ctrl-s")
+        assert says(v, "“b.txt” is in the trash. Save this text")
+        type_in(v, "/papers/b.txt")
+        v.press("ret")
+        assert not is_changed(v)
+        assert v.cmd("cat papers/b.txt") == "zfrom the shell\n"
+
+        # Gone for good: now the text is only here.
+        v.cmd("rm papers/b.txt")
+        tell_form(v, "/papers/b.txt", "Gone")
+        v.click(*note.at(15, ""))
+        assert place(v, "• b.txt")
+        v.press("ctrl-w")
+        assert says(v, "Save changes to “b.txt”?")
+        v.press("ret")
+        assert says(v, "Save this text in “OctoOS” as:")
+        v.press("ret")
+        assert not says(v, "b.txt")
+        check(v)
+        assert v.disk_file("/b.txt") == b"zfrom the shell\n"
+        assert v.disk_file("/Trash/b.txt") == b"from the shell\n"
+
+
+def test_little_memory(image):
+    """With 4 MB, small texts are no problem and big ones say so."""
+    def setup(v):
+        v.put("/long.txt", b"a long line of text\n" * 45000)
+
+    with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
+        begin(v)
+        note = open_text(v, "/README.md")
+        note.rows(0, "# OctoOS", "")
+        type_in(v, "Hello ")
+        note.rows(0, "Hello # OctoOS", "")
+        tell_form(v, "/long.txt", "Text")
+        assert says(v, "“long.txt” can't be opened.") or \
+            says(v, "“long.txt” needs more memory")
+        v.press("ret")
+        v.click(*note.at(17, ""))
+        v.move_to(*AWAY)
+
+        # Paste until there is no more room.
+        v.press("ctrl-a", "ctrl-c")
+        for n in range(60):
+            v.press("ctrl-v")
+            if says(v, "This text would get too long. It can") or \
+                    says(v, "There isn't enough memory for this."):
+                break
+        else:
+            assert False, "there was always room"
+        assert n > 5
+        v.press("ret", "ctrl-a", "ctrl-c")
+        assert says(v, "There isn't enough memory for the")
+        v.press("ret", "x")
+        assert says(v, "There isn't enough memory to undo")
+        v.press("esc")
+        assert place(v, "• README.md")
+        type_in(v, "S")
+        v.press("ret")
+        type_in(v, "hort")
+        note.shows("Short")
+        v.press("ctrl-s")
+        assert not is_changed(v)
+        check(v)
+        assert v.disk_file("/README.md") == b"Short"
+
+
+# ---- anything at all --------------------------------------------------------
+
+def test_random_writing(image):
+    """Keys in any order, against what they should do to the text. The rows on
+    the screen are those of the whole text."""
+    rng = random.Random(1984)
+    words = "a in the letter evening, harbour. walking \n".split(" ")
+    text, at = "", 0
+    with VM(image, args=RTC) as v:
+        start(v)
+        note = new_note(v)
+        for turn in range(15):
+            kind = rng.randrange(8)
+            n = rng.randrange(1, 5)
+            if kind < 4 and len(text) < 500:
+                new = " ".join(rng.choices(words, k=n))
+                type_in(v, new)
+                text, at = text[:at] + new + text[at:], at + len(new)
+            elif kind == 4:
+                v.press(*["left"] * n)
+                at = max(at - n, 0)
+            elif kind == 5:
+                v.press(*["backspace"] * n)
+                text, at = text[:max(at - n, 0)] + text[at:], max(at - n, 0)
+            elif kind == 6:
+                v.press(*["delete"] * n)
+                text = text[:at] + text[at + n:]
+            else:
+                end = rng.random() < 0.5
+                v.press("ctrl-end" if end else "ctrl-home")
+                at = len(text) if end else 0
+            if turn % 3 == 2:
+                note.shows(text)
+
+        # All the way back, and there again.
+        steps = 0
+        while is_changed(v):
+            v.press("ctrl-z", "ctrl-z")
+            steps += 2
+        note.shows("")
+        v.press(*["ctrl-y"] * steps)
+        note.shows(text)
+        v.press("ctrl-s", "ret")
+        v.settle()
+        check(v)
+        assert v.disk_file("/Untitled.txt") == text.encode()
