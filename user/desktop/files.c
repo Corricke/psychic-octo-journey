@@ -48,6 +48,11 @@ struct folder {
 
 static const struct window_kind kind;
 
+static struct folder *folder_of(const struct window *w)
+{
+    return w->data;
+}
+
 /* As it was when the windows were read last. */
 static struct machine disk;
 
@@ -196,7 +201,7 @@ static int read_folder(struct folder *f, int select_new)
 static int is_open(const char *path)
 {
     EACH_WINDOW(w)
-        if (compare(((struct folder *)w->data)->path, path) == 0)
+        if (compare(folder_of(w)->path, path) == 0)
             return 1;
     return 0;
 }
@@ -431,7 +436,7 @@ static int read_again(struct window *w, int select_new)
 static void update(void)
 {
     EACH_WINDOW(w)
-        if (((struct folder *)w->data)->renaming < 0)
+        if (folder_of(w)->renaming < 0)
             read_again(w, 0);
 }
 
@@ -456,10 +461,15 @@ static void select_all(struct window *w, int on)
 static void select_only(struct window *w, int i)
 {
     struct folder *f = w->data;
-    struct rect r = cell(w, i);
     select_all(w, 0);
     f->list.items[i].selected = 1;
     f->last = i;
+}
+
+/* Not for a click: what the mouse is on must stay there. */
+static void show_item(struct window *w, int i)
+{
+    struct rect r = cell(w, i);
     scroll_into_view(w, r.y, r.h);
 }
 
@@ -632,9 +642,8 @@ static void duplicate(struct window *w)
     read_again(w, 1);
     for (int i = f->list.count - 1; i >= 0; i--) {
         if (f->list.items[i].selected) {
-            struct rect c = cell(w, i);
             f->last = i;
-            scroll_into_view(w, c.y, c.h);
+            show_item(w, i);
         }
     }
     update();
@@ -666,7 +675,7 @@ void empty_trash(void)
 static void open_folder(const char *path, int in_rows)
 {
     EACH_WINDOW(w) {
-        if (compare(((struct folder *)w->data)->path, path) == 0) {
+        if (compare(folder_of(w)->path, path) == 0) {
             activate(w);
             return;
         }
@@ -726,7 +735,7 @@ static void run(const char *path)
 /* All that is selected, but only one program: there is one Terminal. */
 static void open_selected(struct window *w)
 {
-    int in_rows = ((struct folder *)w->data)->in_rows, ran = 0;
+    int in_rows = folder_of(w)->in_rows, ran = 0;
     struct report r = { 0 };
     char *all = selection(w);
     if (!all)
@@ -782,8 +791,8 @@ static void get_info(struct window *w)
 const char *directory_in_front(void)
 {
     EACH_WINDOW(w)
-        if (!rest_of_path(((struct folder *)w->data)->path, TRASH))
-            return ((struct folder *)w->data)->path;
+        if (!rest_of_path(folder_of(w)->path, TRASH))
+            return folder_of(w)->path;
     return "/";
 }
 
@@ -818,6 +827,7 @@ static void start_rename(struct window *w, int i)
     const char *name = name_in(&f->list, i), *dot = 0;
     struct rect r = { 0, 0, room_for_field(w), SMALL_HEIGHT };
     select_only(w, i);
+    show_item(w, i);
     f->renaming = i;
     f->rename_at = 0;
     f->tried = 0;
@@ -834,7 +844,7 @@ static void start_rename(struct window *w, int i)
 
 static void stop_rename(struct window *w)
 {
-    ((struct folder *)w->data)->renaming = -1;
+    folder_of(w)->renaming = -1;
     redraw(w);
 }
 
@@ -873,8 +883,10 @@ static int use_new_name(struct window *w, int quiet)
             stop_rename(w);
             update();
             int i = find_in(&f->list, is_folder, new);
-            if (i >= 0)
+            if (i >= 0) {
                 select_only(w, i);
+                show_item(w, i);
+            }
             return 1;
         }
         snprintf(text, sizeof(text), "“%s” can't be renamed.\n%s", old,
@@ -1086,7 +1098,10 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
             field_click(w, &f->field, x, clicks, mods);
             return;
         }
-        if (!finish_rename(w, 0))
+        /* With a new name, there may be something else under the mouse now,
+         * so this click does no more. */
+        unsigned seen = f->seen;
+        if (!finish_rename(w, 0) || f->seen != seen)
             return;
     }
     f->rename_at = 0;
@@ -1140,15 +1155,15 @@ static void key(struct window *w, int key, const struct event *e)
     struct folder *f = w->data;
     int page = w->h - w->kind->line, i = -1;
     if (f->renaming >= 0) {
-        f->field.r.w = room_for_field(w);
-        if (key == '\n')
+        if (key == '\n') {
             finish_rename(w, 0);
-        else if (key == 27)
+        } else if (key == 27) {
             stop_rename(w);
-        else
+        } else {
+            f->field.r.w = room_for_field(w);
             field_key(&f->field, key, e);
-        if (f->renaming >= 0)
             place_field(w);
+        }
         return;
     }
     f->rename_at = 0;
@@ -1180,8 +1195,10 @@ static void key(struct window *w, int key, const struct event *e)
     default:
         i = first_with(f, key);
     }
-    if (i >= 0)
+    if (i >= 0) {
         select_only(w, i);
+        show_item(w, i);
+    }
 }
 
 static int can(struct window *w, int command)
@@ -1215,10 +1232,8 @@ static void change_view(struct window *w, int in_rows)
     f->in_rows = in_rows;
     set_total(w, height(w));
     scroll_to(w, 0);
-    if (f->last >= 0) {
-        struct rect r = cell(w, f->last);
-        scroll_into_view(w, r.y, r.h);
-    }
+    if (f->last >= 0)
+        show_item(w, f->last);
     redraw(w);
 }
 
@@ -1301,7 +1316,7 @@ static void tick(struct window *w)
 
 static void resized(struct window *w)
 {
-    if (((struct folder *)w->data)->renaming >= 0)
+    if (folder_of(w)->renaming >= 0)
         place_field(w);
     set_total(w, height(w));
 }

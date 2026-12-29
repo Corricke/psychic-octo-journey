@@ -6,6 +6,7 @@ from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
                      place, see, start)
 from octo import VM
 from test_desktop import RTC
+from test_make import ROOT
 from test_storage import check, fill
 from test_usb import XHCI
 
@@ -227,11 +228,14 @@ def test_opening(image):
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.",
                  "OctoOS only knows texts and programs.")
-        # And the Terminal the programs.
+        # And the Terminal the programs, with quotes around their paths.
         click(v, "it's here", 2)
         click(v, "my program.elf", 2)
         v.wait_for(lambda: see(v, "Terminal"))
-        x, y = place(v, "Terminal")
+        source = (ROOT / "user/desktop/terminal.c").read_text()
+        if "console_type" in source:    # else its window is only empty yet
+            v.expect("\"/it's here/my program.elf\"")
+            v.expect("Hello from ring 3!")
 
 
 # ---- new names --------------------------------------------------------------
@@ -546,8 +550,22 @@ def test_many_files_in_little_memory(image):
         assert shows(v, "300 items", SMALL)
         assert names(v, "number 000", "number 007.txt") == \
             ["number 000", "number 007.txt"]
-        v.press("end")
-        assert names(v, "number 000", "number 298", "number 299.txt") == \
+        # Of the fourth row only the icons can be seen. A click there leaves
+        # everything where it is.
+        x, y = on_icon(v, "number 008")
+        v.click(x, y + 52)
+        assert names(v, "number 000", "number 004") == \
+            ["number 000", "number 004"]
+        v.press("right", "left")
+        assert selected(v, "number 012") == ["number 012"]
+        # Nor does one that ends the renaming, though that scrolls.
+        v.press("home", "n", "ctrl-r", "z")
+        v.click(*on_icon(v, "number 006"))
+        v.move_to(*AWAY)
+        assert selected(v, "number 299.txt", "z") == ["z"]
+        assert shows(v, "300 items", SMALL)
+        v.press("home", "end")
+        assert names(v, "number 001.txt", "number 298", "number 299.txt") == \
             ["number 298", "number 299.txt"]
         choose(v, "View", "as List")
         v.press("ctrl-a")
