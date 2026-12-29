@@ -343,6 +343,7 @@ void console_set_fg(int job)
         sounding = 0;
         line_reset();
         task_wakeup(&fg_job);
+        full_own = timer_own(); /* it hasn't had its second yet */
         serial_irq();           /* see console_room: this may change it */
         /* Ctrl-C typed while the program was still being loaded. */
         if (job && (take_until(KEY_QUIT) ||

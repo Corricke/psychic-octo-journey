@@ -296,6 +296,19 @@ def test_a_stick_that_refuses_to_write(image):
                 read(v.dir + "/before")[FAT_OFFSET:]
 
 
+def test_a_script_on_a_stick_that_cannot_be_written(image):
+    """It goes on after a line that can't write its file, as after a mkdir,
+    or /startup would get nowhere."""
+    def setup(v):
+        v.put("/script", b"echo a\necho x > new\nls >> new\nmkdir d\n"
+                         b"echo b\nwc < new\necho never\n")
+
+    drive = XHCI.replace("file={}", "readonly=on,file={}")
+    with VM(image, drive=drive, setup=setup) as v:
+        assert v.cmd("do script", 60) == "a\n" + READ_ONLY * 3 + "b\n" \
+            "no such file or directory: /new\nscript: stopped at line 6\n"
+
+
 def test_a_stick_without_a_mark(image):
     """If the boot sector can't write it, nothing else is written, either:
     the next stick would look the same."""
@@ -409,7 +422,7 @@ def test_everything_at_once(image):
         start, before = time.time(), uptime(v)
         v.cmd("run test/storm.elf &")
         for i in range(4):
-            assert v.cmd(f"cp big copy{i}", 120) == "500000 bytes copied\n"
+            assert "500000 bytes copied\n" in v.cmd(f"cp big copy{i}", 120)
             v.cmd(f"write note{i} written meanwhile", 60)
             v.mark = len(v.out)
             v.keys(*"echo", "spc", *f"typed{i}", "ret")

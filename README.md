@@ -257,7 +257,8 @@ says how to do it.
 A line with a mistake ends the script, and those that it was run from, with
 the number of the line: an unknown command, a syntax error, a built-in with
 arguments for which it can only show its usage, a program or an input file that
-isn't there, more than 255 bytes. So does Ctrl-C, or Ctrl-\\ while a program
+isn't there, an output file that can't be made (unless the disk can only be
+read), more than 255 bytes. So does Ctrl-C, or Ctrl-\\ while a program
 uses Ctrl-C for itself. A command that was run and failed does not:
 `mkdir logs`, for example, may find that there is one, and `keys` may not know
 a layout.

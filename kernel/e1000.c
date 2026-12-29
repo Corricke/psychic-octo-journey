@@ -82,7 +82,7 @@ struct tx_desc {
 #define TX_DONE 0x01
 #define TX_CMD  0x0B            /* a whole frame, add the checksum, report */
 
-#define RX_COUNT 64             /* the card wants a multiple of 8 */
+#define RX_COUNT 128            /* the card wants a multiple of 8 */
 #define TX_COUNT 32
 #define RX_SIZE  2048
 #define TX_SIZE  1536

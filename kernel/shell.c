@@ -1384,6 +1384,17 @@ static int spawn(const struct stage *s, struct file *in, struct file *to,
     return pid;
 }
 
+/* Has Ctrl-C ended programs of this job? */
+static int job_stopped(int job)
+{
+    struct task *tasks = task_table();
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (job && tasks[i].state != TASK_FREE && tasks[i].job == job &&
+            tasks[i].killed == KILL_USER)
+            return 1;
+    return 0;
+}
+
 static void run_pipeline(struct pipeline *p)
 {
     for (int i = 0; i < p->count; i++) {
@@ -1416,6 +1427,7 @@ static void run_pipeline(struct pipeline *p)
         : file_ref(file_console());
     if (!dest) {
         file_close(in);
+        wrong = disk_writable();        /* or it's not the line's fault */
         return;
     }
 
@@ -1468,6 +1480,8 @@ static void run_pipeline(struct pipeline *p)
         out = file_console();
         if (p->background)
             console_set_fg(0);  /* else wait_job goes on */
+        if (job_stopped(job))
+            p->background = 0;  /* there is nothing left of it */
         file_close(builtin_out);
     }
     file_close(dest);

@@ -193,7 +193,8 @@ def test_stopping_a_script(image):
             builtin="cat big\necho never\n", big=many, many=many,
             outer="do program\necho never\n", raw="test/raw.elf\necho never\n",
             nap="sleep 1000\necho never\n",
-            pipe="cat big | test/spin.elf | wc\necho never\n") as v:
+            pipe="cat big | test/spin.elf | wc\necho never\n",
+            behind="cat big | test/spin.elf &\necho never\n") as v:
         before = usage(v)
         for name, wait, key, where in (
                 ("program", "spinning", CTRL_C, "program: stopped at line 2"),
@@ -202,7 +203,8 @@ def test_stopping_a_script(image):
                 ("nap", "\n", CTRL_C, "nap: stopped at line 1"),
                 ("builtin", "line 9\r\n", CTRL_C, "builtin: stopped at line 1"),
                 ("raw", "raw: 0", KILL, "raw: stopped at line 1"),
-                ("pipe", "\n", CTRL_C, "pipe: stopped at line 1")):
+                ("pipe", "\n", CTRL_C, "pipe: stopped at line 1"),
+                ("behind", "spinning", CTRL_C, "behind: stopped at line 1")):
             v.mark = len(v.out)
             v.send(f"do {name}\r")
             v.expect(wait)
@@ -237,6 +239,27 @@ def test_stopping_a_script_of_short_programs(image):
             v.send(CTRL_C)
             v.expect(re.compile(rb"\^C\r\nshort: stopped at line \d+\r\n"))
             v.expect(PROMPT)
+
+
+def test_input_for_after_a_script(image):
+    """More than there is room for waits while a command of the script takes
+    long, and also when a program comes next: that hasn't had its second to
+    read. But Ctrl-C behind it gets through, however short each one is."""
+    lines = [f"echo M{i} " + "abc " * 12 + "." for i in range(100)]
+    with with_files(image, long="0123456789\n" * 40000, short="hello\n" * 30000,
+                    one="cat long\nhello\n") as v:
+        v.send("do one\r")
+        v.expect("0123456789\r\n")
+        v.send("\r".join(lines) + "\recho the end\r")
+        said = v.expect("\nthe end\r\n", 60)
+        assert [x for x in lines if f"\n{x[5:]}\n" not in said] == []
+        v.expect(PROMPT)
+
+        v.send("do short\r")
+        v.expect("Hello from ring 3!\r\n")
+        v.send("x" * 5500 + CTRL_C)
+        v.expect(re.compile(rb"\^C\r\nshort: stopped at line \d+\r\n"), 60)
+        v.expect(PROMPT)
 
 
 def test_programs_in_a_script_read_the_keyboard(image):
