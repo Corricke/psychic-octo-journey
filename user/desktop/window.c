@@ -27,9 +27,6 @@ static int outline_count;
 
 static const struct rect screen = { 0, 0, SCREEN_W, SCREEN_H };
 
-static int max(int a, int b) { return a > b ? a : b; }
-static int min(int a, int b) { return a < b ? a : b; }
-
 /* ---- where things are --------------------------------------------------- */
 
 static int has(const struct window *w, int flag)
@@ -341,10 +338,9 @@ void show_outlines(const struct rect *r, int n)
 
 /* ---- opening and closing ------------------------------------------------ */
 
-static int limit(int v, int low, int high)
-{
-    return v > high ? (high < low ? low : high) : v < low ? low : v;
-}
+/* For a dialog, which may have to say that there is no more memory. Only if
+ * that happens in another dialog, both need one. */
+static struct window for_dialog;
 
 /* A title bar must not get out of reach. */
 static void place_window(struct window *w, int x, int y)
@@ -354,11 +350,37 @@ static void place_window(struct window *w, int x, int y)
                  SCREEN_H + w->kind->header - 8);
 }
 
+/* A new window goes to the first of these places, each a little further down
+ * than the one before, where no other begins. So one that is closed and
+ * opened again is where it was. */
+static void find_place(struct window *new)
+{
+    int w = new->w, h = new->h, most = SCREEN_W - 70 - w;
+    if (most < 1) {             /* it covers the icons: as little as it can */
+        place_window(new, (SCREEN_W - w) / 2,
+                     MENU_HEIGHT + TITLE_HEIGHT + 4 + new->kind->header);
+        return;
+    }
+    for (int i = 0; i < 30; i++) {
+        const struct window *other = windows;
+        place_window(new, limit(24 + i % 6 * 18, 1, most),
+                     limit(50 + i % 5 * 20 + new->kind->header, 0,
+                           SCREEN_H - 8 - h));
+        struct rect r = outer(new);
+        r = (struct rect){ r.x - 9, r.y - 9, 19, 19 };
+        while (other && !inside(&r, outer(other).x, outer(other).y))
+            other = other->below;
+        if (!other)
+            break;
+    }
+}
+
 struct window *open_window(const struct window_kind *kind, const char *title,
                            int w, int h, void *data)
 {
-    static int steps;           /* each one a little further down */
-    struct window *new = malloc(sizeof(*new));
+    struct window *new = &for_dialog;
+    if (!(kind->flags & DIALOG) || for_dialog.kind)
+        new = malloc(sizeof(*new));
     if (!new) {
         if (!(kind->flags & DIALOG))
             complain("There isn't enough memory for another window.");
@@ -376,16 +398,7 @@ struct window *open_window(const struct window_kind *kind, const char *title,
         new->x = (SCREEN_W - w) / 2;
         new->y = MENU_HEIGHT + (SCREEN_H - MENU_HEIGHT - h) / 3;
     } else {
-        int x = 24 + steps % 6 * 18, y = 50 + steps % 5 * 20;
-        int most = SCREEN_W - 70 - w;   /* or it would cover the icons */
-        if (most < 1) {         /* it does: then as little as it can */
-            x = most = (SCREEN_W - w) / 2;
-            y = MENU_HEIGHT + TITLE_HEIGHT + 4;
-        } else {
-            steps++;
-        }
-        place_window(new, limit(x, 1, most),
-                     limit(y + kind->header, 0, SCREEN_H - 8 - h));
+        find_place(new);
     }
     new->below = windows;
     windows = new;
@@ -430,8 +443,9 @@ int raise_window(const struct window_kind *kind)
 
 int close_window(struct window *w)
 {
-    /* From tick at any moment, but not while somebody works with it. */
-    if (ticking && (mouse_down || has(windows, DIALOG)))
+    /* From tick at any moment, but not while somebody works with it. The
+     * command of a menu would go to another one. */
+    if (ticking && (mouse_down || menu_is_open || has(windows, DIALOG)))
         return 0;
     if (has(w, GROUND) || (w->kind->close && !w->kind->close(w)))
         return 0;
@@ -440,7 +454,10 @@ int close_window(struct window *w)
     if (active == w)
         active = windows;
     redraw_all_of(active);
-    free(w);
+    if (w == &for_dialog)
+        w->kind = 0;
+    else
+        free(w);
     return 1;
 }
 
@@ -781,7 +798,7 @@ int wait_event(struct event *e, unsigned n)
         show_pointer(pointer_here());
 
         int left = (int)(next_tick - ticks());
-        if (left <= 0) {
+        if (left <= 0 || left > TICK) {     /* next_tick begins with 0 */
             next_tick = ticks() + TICK;
             tick();
             continue;

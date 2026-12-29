@@ -36,7 +36,17 @@ static void draw(struct window *w)
     draw_room(71, "Disk", machine.disk_total, machine.disk_free);
 }
 
-static const struct window_kind kind = { .draw = draw, .tick = redraw };
+/* As if it was a dialog. */
+static void key(struct window *w, int key, const struct event *e)
+{
+    (void)e;
+    if (key == '\n' || key == 27)
+        close_window(w);
+}
+
+static const struct window_kind kind = {
+    .draw = draw, .key = key, .tick = redraw,
+};
 
 void open_about(void)
 {

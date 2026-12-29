@@ -11,6 +11,10 @@ W, H = 512, 342
 BAR = 4
 OCTOPUS = 14, BAR               # the first menu has a picture for its name
 AWAY = W // 2, H - 3            # here the pointer covers nothing
+# What QEMU calls these keys, on the US layout.
+KEYS = {" ": "spc", ".": "dot", ",": "comma", "/": "slash", "-": "minus",
+        "\n": "ret", "\t": "tab", ":": "shift-semicolon", "?": "shift-slash",
+        "'": "apostrophe"}
 
 
 class Font:
@@ -79,10 +83,13 @@ def is_grey(picture, x, y, w, h):
 
 def start(v, command="desktop"):
     """From the shell to the desktop, with the welcome gone again."""
+    before = v.screen_state()["quiet"]
     v.send(command + "\r")
-    v.expect(PROMPT)
-    v.wait_for(lambda: not v.is_text() and see(v, "Welcome to OctoOS."))
-    v.wait_for(lambda: not see(v, "Welcome to OctoOS."))
+    v.expect(PROMPT, 30)
+    # When it rests for the first time, the welcome is there, for a second.
+    # Nobody has to see it.
+    v.wait_for(lambda: v.screen_state()["quiet"] > before and
+               not see(v, "Welcome to OctoOS."), 30)
     v.settle()
 
 
@@ -100,6 +107,20 @@ def place(v, text, font=SYSTEM):
     assert found, f"no {text!r} on the screen"
     return (found[0] + len(font.draw(text)[0]) // 2,
             found[1] + font.rows // 2)
+
+
+def answer(v, button):
+    """Click on a button. The question above it may have the same word."""
+    v.settle()
+    x, y = max(SYSTEM.find(v.picture(), button), key=lambda at: at[1])
+    v.click(x + 10, y + 5)
+    v.move_to(*AWAY)
+    v.settle()
+
+
+def type_text(v, text):
+    v.press(*(KEYS.get(c) or ("shift-" + c.lower() if c.isupper() else c)
+              for c in text))
 
 
 def drag(v, x, y, to_x, to_y):

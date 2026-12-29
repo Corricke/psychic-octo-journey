@@ -2,9 +2,12 @@
 screen with a real mouse."""
 
 import heapq
+import re
+import socket
 
 from desktop import (AWAY, BAR, H, SMALL, SYSTEM, TERMINAL, W, choose, drag,
-                     inverted, is_grey, open_menu, place, reads, see, start)
+                     inverted, is_grey, open_menu, place, reads, see, start,
+                     type_text)
 from octo import VM
 
 # A clock that doesn't depend on how fast this computer is.
@@ -64,7 +67,19 @@ def test_terminal_font_is_code_page_437(image):
 
 def test_ground_and_menus(image):
     with VM(image, args=RTC) as v:
-        start(v)
+        def welcome():
+            """It is there for a second, so the machine only runs between two
+            looks at it."""
+            v.monitor("cont")
+            v.run_for(0.02)
+            v.monitor("stop")
+            return v.screen_state()["quiet"] and see(v, "Welcome to OctoOS.")
+
+        v.send("desktop\r")
+        v.wait_for(welcome, 60)
+        v.monitor("cont")
+        v.wait_for(lambda: not see(v, "Welcome to OctoOS."))
+        v.settle()
         assert see(v, "14:05")
         for name in "OctoOS", "Trash":
             assert see(v, name, SMALL), name
@@ -112,6 +127,41 @@ def test_ground_and_menus(image):
         v.wait_for(v.is_text)
         v.cmd("echo still here")
         start(v)
+
+
+def test_after_months(image):
+    """After 248 days the number of clock ticks is a negative one for the
+    desktop. Its windows have to go on and follow the disk."""
+    with VM(image, args=RTC) as v:
+        # timer_ticks begins with a load of the number: mov eax, [address].
+        with open(v.map) as f:
+            at = re.search(r"(0x\w+) +timer_ticks\n", f.read())[1]
+        code = re.findall(r"0x(\w\w)\b", v.monitor(f"xp /5bx {at}"))
+        assert code[-5] == "a1", code
+        ticks = int("".join(code[:-5:-1]), 16)
+        # QEMU's debugger can write to the memory.
+        v.monitor(f"gdbserver unix:{v.dir}/gdb,server=on,wait=off")
+        with socket.socket(socket.AF_UNIX) as gdb:
+            gdb.settimeout(10)
+            gdb.connect(v.dir + "/gdb")
+            command = f"M{ticks:x},4:00000090"
+            gdb.sendall(f"${command}#{sum(command.encode()) % 256:02x}"
+                        .encode())
+            said = b""
+            while not said.endswith(b"$OK#9a"):
+                part = gdb.recv(100)
+                assert part, said
+                said += part
+            gdb.sendall(b"+$D#44")
+            gdb.recv(100)
+        assert "up 24159" in v.cmd("uptime")    # seconds: 279 days
+
+        start(v)
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        v.move_to(*AWAY)
+        assert place(v, "OctoOS")
+        v.cmd("write new.txt x")
+        v.wait_for(lambda: see(v, "new.txt", SMALL))
 
 
 def test_windows(image):
@@ -350,9 +400,10 @@ def test_trash(image):
         x, y = see(v, "Trash", SMALL)
         full = [row[x:x + 25] for row in v.picture()[y - 32:y - 3]]
         choose(v, "System", "Empty Trash…")
-        # The program for the test only tries it. Here is the kernel's reason.
+        # The program for the test only tries it. The kernel's reason comes in
+        # other words.
         assert see(v, "The trash can't be emptied.")
-        assert see(v, "cannot remove /Trash: directory not")
+        assert see(v, "There is still something in it.")
         v.press("ret")
 
         # It notices what others do. The directory itself stays.
@@ -373,6 +424,12 @@ def test_about(image):
         for text in "Version 0.5", "Memory", "Disk":
             assert see(v, text, SMALL), text
         assert len(SMALL.find(v.picture(), "MB free")) == 2
+        for key in "ret", "esc":
+            v.press(key)
+            v.settle()
+            assert not see(v, "About OctoOS")
+            choose(v, "OctoOS", "About OctoOS…")
+            assert see(v, "About OctoOS")
 
 
 def test_calculator(image):
@@ -427,6 +484,21 @@ def test_calculator(image):
         assert shows("18")
         v.press("c", "4", "shift-equal", "ctrl-v", "shift-equal", "1", "ret")
         assert shows("14")
+        # An error is nothing to copy.
+        v.press("c", "1", "slash", "0", "ret", "ctrl-c", "c", "ctrl-v")
+        assert shows("9")
+
+        # Paste takes a number as it could be typed, and nothing else.
+        choose(v, "OctoOS", "Notes")
+        for text, number in (("12,5 ", "12.5"), ("1.234,50", "7"),
+                             ("7 lives", "7"), ("-.75\n", "-0.75")):
+            v.click(400, 200)
+            v.press("ctrl-a")
+            type_text(v, text)
+            v.press("ctrl-a", "ctrl-c")
+            choose(v, "OctoOS", "Calculator")
+            v.press("c", "7", "ctrl-v")
+            assert shows(number), text
 
 
 # ---- the puzzle, played ------------------------------------------------------

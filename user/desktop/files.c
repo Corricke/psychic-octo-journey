@@ -9,7 +9,7 @@
 #define HEADER  18
 
 /* as Icons: each one in the middle of its cell. as List: one in a row. */
-#define LEFT    4
+#define EDGE    4               /* at the left */
 #define TOP     6
 #define CELL_W  84
 #define CELL_H  52
@@ -44,6 +44,8 @@ struct folder {
     struct field field;
     int tried;                  /* its new name wasn't possible */
     unsigned rename_at;         /* if nothing else happens until then; or 0 */
+    char typed[64];             /* the beginning of a name, see typed_name */
+    unsigned typed_at;
     unsigned seen;              /* machine.disk_changes when it was read */
 };
 
@@ -57,7 +59,7 @@ static struct folder *folder_of(const struct window *w)
 /* As it was when the windows were read last. */
 static struct machine disk;
 
-static char typed[64];          /* the beginning of a name, see typed_name */
+static int as_list;             /* the view that was chosen last */
 
 /* Nothing may be read again now, because somebody uses the lists. */
 static int hands_off;
@@ -245,15 +247,10 @@ static int large_icon_of(struct folder *f, int i)
 
 /* ---- where things are --------------------------------------------------- */
 
-static int limit(int v, int low, int high)
-{
-    return v > high ? (high < low ? low : high) : v < low ? low : v;
-}
-
 static int columns(const struct window *w)
 {
     const struct folder *f = w->data;
-    return f->in_rows ? 1 : limit((w->w - LEFT) / CELL_W, 1, 100);
+    return f->in_rows ? 1 : limit((w->w - EDGE) / CELL_W, 1, 100);
 }
 
 /* The place that an item has for itself. */
@@ -262,7 +259,7 @@ static struct rect cell(const struct window *w, int i)
     const struct folder *f = w->data;
     if (f->in_rows)
         return (struct rect){ 0, i * ROW + 2, w->w, ROW };
-    return (struct rect){ LEFT + i % columns(w) * CELL_W,
+    return (struct rect){ EDGE + i % columns(w) * CELL_W,
                           TOP + i / columns(w) * CELL_H, CELL_W, CELL_H };
 }
 
@@ -739,7 +736,7 @@ static void open_folder(const char *path, int in_rows)
 
 void open_directory(const char *path)
 {
-    open_folder(path, 0);
+    open_folder(path, as_list);
 }
 
 /* The program's path as a command. What has a space in it needs quotes, and
@@ -888,15 +885,15 @@ static void stop_rename(struct window *w)
 static int use_new_name(struct window *w, int quiet)
 {
     static char path[PATH_SIZE], to[PATH_SIZE], text[NAME_SIZE + 300];
-    static char typed[NAME_SIZE];
+    static char name[NAME_SIZE];
     struct folder *f = w->data;
-    const char *old = name_in(&f->list, f->renaming), *new = typed;
-    int length = (int)strlen(f->field.text), bad = 0;
+    const char *old = name_in(&f->list, f->renaming), *new = name;
+    int length = (int)strlen(f->field.text), given = 0;
     /* Without spaces around it. But the field keeps them, as the user may go
      * on there, and so does an old name that has some. */
-    snprintf(typed, sizeof(typed), "%s", f->field.text);
-    while (length && typed[length - 1] == ' ')
-        typed[--length] = '\0';
+    snprintf(name, sizeof(name), "%s", f->field.text);
+    while (length && name[length - 1] == ' ')
+        name[--length] = '\0';
     while (*new == ' ')
         new++;
     if (!*new || strcmp(new, old) == 0 || strcmp(f->field.text, old) == 0) {
@@ -904,19 +901,15 @@ static int use_new_name(struct window *w, int quiet)
         return 1;
     }
 
-    for (const char *s = new; *s; s++)
-        bad |= strchr("\"*/:<>?\\|", *s) != 0;
-    if (bad || new[strlen(new) - 1] == '.') {
-        snprintf(text, sizeof(text), "A name can't contain any of these:\n"
-                 "\" * / : < > ? \\ |\nIt can't end with a dot either.");
-    } else if (join(path, f->path, old) && join(to, f->path, new)) {
+    if (is_name(new) && join(path, f->path, old) && join(to, f->path, new)) {
         if (quiet && warning(path))
             return 0;
         if (!is_sure(path)) {
             stop_rename(w);
             return 1;
         }
-        if (give_name(path, to)) {
+        given = give_name(path, to);
+        if (given > 0) {
             int is_folder = f->list.items[f->renaming].is_folder;
             moved(path, to);
             stop_rename(w);
@@ -935,13 +928,15 @@ static int use_new_name(struct window *w, int quiet)
     }
     if (!quiet)
         ask(CAUTION, text, "OK");
+    if (!quiet && given < 0)
+        stop_rename(w);
     return 0;
 }
 
 /*
  * Give the item its new name, if it is one. 0 if that isn't possible: then
- * the field stays, with what was typed. In tick there can't be a dialog, so
- * it has to be quiet.
+ * the field stays, with what was typed, unless no other name would do. In
+ * tick there can't be a dialog, so it has to be quiet.
  */
 static int finish_rename(struct window *w, int quiet)
 {
@@ -954,7 +949,7 @@ static int finish_rename(struct window *w, int quiet)
 void new_folder(void)
 {
     static char path[PATH_SIZE];
-    open_folder(directory_in_front(), 0);
+    open_folder(directory_in_front(), as_list);
     struct window *w = active;
     if (w->kind != &kind)
         return;                 /* there wasn't enough memory */
@@ -1149,7 +1144,7 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
             return;
     }
     f->rename_at = 0;
-    typed[0] = '\0';
+    f->typed[0] = '\0';
     int twice = clicks == 2 && !(mods & MOD_SHIFT);
     int i = item_at(w, x, y, twice);
     hands_off++;
@@ -1185,16 +1180,15 @@ static int neighbour(const struct window *w, int key)
 
 /* The first name that begins with what has been typed, or -1. Letters belong
  * together if there is less than a second and nothing else between them. */
-static int typed_name(const struct folder *f, int letter, unsigned when)
+static int typed_name(struct folder *f, int letter, unsigned when)
 {
-    static unsigned last;
-    size_t n = when - last < SECOND ? strlen(typed) : 0;
-    if (n + 4 < sizeof(typed))
-        n += (size_t)utf8_put((uint32_t)letter, typed + n);
-    typed[n] = '\0';
-    last = when;
+    size_t n = when - f->typed_at < SECOND ? strlen(f->typed) : 0;
+    if (n + 4 < sizeof(f->typed))
+        n += (size_t)utf8_put((uint32_t)letter, f->typed + n);
+    f->typed[n] = '\0';
+    f->typed_at = when;
     for (int i = 0; i < f->list.count; i++)
-        if (begins_with(name_in(&f->list, i), typed))
+        if (begins_with(name_in(&f->list, i), f->typed))
             return i;
     return -1;
 }
@@ -1218,8 +1212,10 @@ static void key(struct window *w, int key, const struct event *e)
     f->rename_at = 0;
     if (!f->list.count)
         return;
-    if (key < ' ' || key >= KEY_UP)
-        typed[0] = '\0';
+    if (key >= ' ' && key < KEY_UP)
+        i = typed_name(f, key, e->when);
+    else
+        f->typed[0] = '\0';
     switch (key) {
     case '\n':
         if (possible(DO_OPEN))
@@ -1243,8 +1239,6 @@ static void key(struct window *w, int key, const struct event *e)
     case KEY_END:
         scroll_to(w, w->total);
         break;
-    default:
-        i = typed_name(f, key, e->when);
     }
     if (i >= 0) {
         select_only(w, i);
@@ -1280,7 +1274,7 @@ static int can(struct window *w, int command)
 static void change_view(struct window *w, int in_rows)
 {
     struct folder *f = w->data;
-    f->in_rows = in_rows;
+    f->in_rows = as_list = in_rows;
     set_total(w, height(w));
     scroll_to(w, 0);
     if (f->last >= 0)
@@ -1306,7 +1300,7 @@ static void command(struct window *w, int command)
             return;
     }
     f->rename_at = 0;
-    typed[0] = '\0';
+    f->typed[0] = '\0';
     switch (command) {
     case DO_OPEN:
         open_selected(w);
@@ -1337,7 +1331,7 @@ static void command(struct window *w, int command)
 
 static void tick(struct window *w)
 {
-    static unsigned rest;       /* don't read any window before that */
+    static unsigned last, rest; /* so long nothing is read again after that */
     struct folder *f = w->data;
     const struct rect *r = &f->field.r;
     unsigned now = ticks();
@@ -1360,12 +1354,13 @@ static void tick(struct window *w)
             return;
         }
     }
-    if (f->seen != machine.disk_changes && (int)(now - rest) >= 0) {
+    if (f->seen != machine.disk_changes && now - last >= rest) {
         if (read_again(w, 0) < 0)
             close_window(w);
         /* If the disk is slow and somebody changes it all the time, others
          * need the time as well. */
-        rest = ticks() + 4 * (ticks() - now);
+        last = ticks();
+        rest = 4 * (last - now);
     }
 }
 
@@ -1379,8 +1374,8 @@ static void resized(struct window *w)
 static int let_go(struct window *w)
 {
     struct folder *f = w->data;
-    if (f->renaming >= 0 && !finish_rename(w, 0))
-        return 0;
+    if (f->renaming >= 0)       /* the old name is good enough for closing */
+        finish_rename(w, 0);
     free_list(&f->list);
     free(f);
     EACH_WINDOW(other)

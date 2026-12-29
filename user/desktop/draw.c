@@ -19,9 +19,6 @@ static unsigned *row_words(int y)
 
 /* ---- rectangles --------------------------------------------------------- */
 
-static int max(int a, int b) { return a > b ? a : b; }
-static int min(int a, int b) { return a < b ? a : b; }
-
 struct rect common(const struct rect *a, const struct rect *b)
 {
     struct rect r = { max(a->x, b->x), max(a->y, b->y), 0, 0 };

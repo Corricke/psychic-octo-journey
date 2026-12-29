@@ -2,18 +2,14 @@
 
 import random
 
-from desktop import (AWAY, H, SMALL, SYSTEM, choose, drag, inverted, place,
-                     reads, see, start)
+from desktop import (AWAY, H, SMALL, SYSTEM, answer, choose, drag, inverted,
+                     open_menu, place, reads, see, start, type_text)
 from octo import VM
 from test_desktop import FORM, RTC
 from test_storage import check, fill
 
 LINE, MARGIN, TOP = 12, 8, 4    # as in user/desktop/notes.c
 WIDTH = 384 - 2 * MARGIN        # of a row in a new window
-
-KEYS = {" ": "spc", ".": "dot", ",": "comma", "/": "slash", "-": "minus",
-        "\n": "ret", "\t": "tab", ":": "shift-semicolon", "?": "shift-slash",
-        "'": "apostrophe"}
 
 LETTER = b"""Dear Ada,
 
@@ -23,11 +19,6 @@ up one by one.
 
 With love, Grace
 """
-
-
-def type_in(v, text):
-    v.press(*(KEYS.get(c) or ("shift-" + c.lower() if c.isupper() else c)
-              for c in text))
 
 
 def wrap(text, width=WIDTH):
@@ -132,18 +123,12 @@ def new_note(v, name="Untitled"):
     return Note(v, name)
 
 
-def answer(v, button):
-    v.click(*place(v, button))
-    v.move_to(*AWAY)
-    v.settle()
-
-
 def tell_form(v, text, button):
     """What the window for files would tell Notes."""
     v.click(60, 41)
     v.press("ctrl-o")
     assert place(v, "What?")
-    type_in(v, text)
+    type_text(v, text)
     answer(v, button)
 
 
@@ -169,7 +154,7 @@ def test_writing_and_saving(image):
         note.caret(0, "")
         text = "Dear Ada,\n\nthank you for your letter. It has made me glad " \
             "on a grey day, and I have read it twice.\n\tGrace"
-        type_in(v, text)
+        type_text(v, text)
         assert says(v, "• Untitled")
         rows = wrap(text[:text.index("\t")])[:-1]
         assert len(rows) == 4
@@ -180,8 +165,11 @@ def test_writing_and_saving(image):
 
         # Without a name, Save asks for one. A second text has another name,
         # and each window has its own text.
-        second = new_note(v, "Untitled 2")
-        type_in(v, "ab")
+        open_menu(v, "File")
+        assert see(v, "New Note") and not see(v, "New Folder")
+        v.press("esc", "ctrl-n")
+        second = Note(v, "Untitled 2")
+        type_text(v, "ab")
         v.press("ctrl-s")
         assert says(v, "Save this text in “OctoOS” as:")
         v.press("esc", "ctrl-w")
@@ -194,7 +182,7 @@ def test_writing_and_saving(image):
         assert not says(v, "Untitled 2") and place(v, "• Untitled")
         second = new_note(v, "Untitled 2")
         v.press("ctrl-s")
-        type_in(v, "empty")
+        type_text(v, "empty")
         v.press("ret")
         assert says(v, "empty") and not says(v, "Untitled 2")
         v.press("ctrl-w")
@@ -202,14 +190,14 @@ def test_writing_and_saving(image):
         v.press("ctrl-s")
         v.settle()
         assert SYSTEM.find(inverted(v.picture()), "Untitled.txt")
-        type_in(v, "/bin/../Letter.txt")
+        type_text(v, "/bin/../Letter.txt")
         v.press("ret")
         note = Note(v, "Letter.txt")
         assert not is_changed(v)
         assert v.cmd("wc Letter.txt").endswith(f", {len(text)} bytes\n")
 
         # The question when closing: stay, save, or throw it away.
-        type_in(v, ".")
+        type_text(v, ".")
         v.click(*note.box)
         assert says(v, "Save changes to “Letter.txt”?")
         v.press("esc")
@@ -220,14 +208,29 @@ def test_writing_and_saving(image):
         v.press("ctrl-w", "ret")
         assert not says(v, "Letter.txt")
         note = new_note(v)
-        type_in(v, "gone")
+        type_text(v, "gone")
         v.press("ctrl-w")
         answer(v, "Don't Save")
         assert not says(v, "Untitled") and not says(v, "Save")
+
+        # A new text goes into the folder in front, but not to the programs.
+        v.cmd("mkdir letters")
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        for name, folder in ("letters", "letters"), ("bin", "OctoOS"):
+            v.press(name[0], "ret")
+            assert place(v, name)
+            new_note(v)
+            v.press("x", "ctrl-s")
+            assert says(v, f"Save this text in “{folder}” as:")
+            type_text(v, name + ".txt\n")
+            Note(v, name + ".txt")
+            v.press("ctrl-w", "ctrl-w")
         check(v)
         assert v.disk_file("/Letter.txt") == text.encode() + b"."
         assert v.disk_file("/Untitled.txt") is None
         assert v.disk_file("/empty") == b""
+        assert v.disk_file("/letters/letters.txt") == b"x"
+        assert v.disk_file("/bin.txt") == b"x"
 
 
 def test_selecting(image):
@@ -292,7 +295,7 @@ def test_selecting(image):
 
         # What is typed or pasted takes its place, in another window as well.
         v.press("ctrl-home", "shift-end")
-        type_in(v, "Hi ")
+        type_text(v, "Hi ")
         v.press("ctrl-v", "ctrl-v")
         lines = lines.replace("Dear Ada,", "Hi youyou", 1)
         note.shows(lines)
@@ -347,19 +350,19 @@ def test_long_texts(image):
         for name, why in (("longer.txt", "is too long. A text can"),
                           ("zero.txt", "isn't a text."),
                           ("bin", "can't be opened."),
-                          ("no.txt", "no such file")):
+                          ("no.txt", "It isn't there any more.")):
             tell_form(v, "/" + name, "Text")
             assert says(v, why) and says(v, f"“{name}”"), name
             v.press("ret")
         note = open_text(v, "/long.txt")
         note.rows(0, *begins("")[:18])
-        type_in(v, "ab")
+        type_text(v, "ab")
         rows = begins("ab")
         note.rows(0, *rows[:18])
         v.press("ctrl-end")
         last = wrap(long[:-3].decode()[-2000:])
         note.rows(0, *last[-18:])
-        type_in(v, "cd")
+        type_text(v, "cd")
         assert says(v, "This text would get too long. It can")
         v.press("ret", "backspace")
         note.rows(17, last[-1])
@@ -520,29 +523,29 @@ def test_saving_fails(image):
         open_text(v, "/locked.txt")
         v.press("a", "ctrl-s")
         assert says(v, "“locked.txt” couldn't be saved.")
-        assert says(v, "/locked.txt is read-only")
+        assert says(v, "It is protected against changes.")
         v.press("ret")
         assert place(v, "• locked.txt")
 
         # Another name, but not that of something else.
         choose(v, "File", "Save As…")
-        type_in(v, "docs")
+        type_text(v, "docs")
         v.press("ret")
         assert says(v, "There is a folder “docs” already.")
         v.press("ret", "ctrl-a")
-        type_in(v, "what?")
+        type_text(v, "what?")
         v.press("ret")
-        assert says(v, "A name can't contain any of")
+        assert says(v, "A name can't contain any of these:")
         v.press("ret", "ctrl-a")
-        type_in(v, "nowhere/x")
+        type_text(v, "nowhere/x")
         v.press("ret")
-        assert says(v, "“x” can't be saved there.")
+        assert says(v, "There is no folder “nowhere”.")
         v.press("ret", "ctrl-a")
-        type_in(v, "TAKEN.txt")
+        type_text(v, "TAKEN.txt")
         v.press("ret")
         assert says(v, "There is a file “taken.txt” already.")
-        v.press("esc", "ctrl-a")
-        type_in(v, "/DOCS/mine.txt")
+        v.press("ret", "ctrl-a")            # Enter mustn't be the loss
+        type_text(v, "/DOCS/mine.txt")
         v.press("ret")
         Note(v, "mine.txt")
         assert not is_changed(v)
@@ -553,12 +556,12 @@ def test_saving_fails(image):
         # A full disk leaves the old text there, and the new one here.
         note = open_text(v, "/full.txt")
         v.press("ctrl-a")
-        type_in(v, "a long text ")
+        type_text(v, "a long text ")
         for _ in range(10):
             v.press("ctrl-a", "ctrl-c", "ctrl-v", "ctrl-v")
         v.press("ctrl-w", "ret")
         assert says(v, "“full.txt” couldn't be saved.")
-        assert says(v, "disk full")
+        assert says(v, "The disk is full, or something is wrong")
         v.press("ret")
         note.rows(17, wrap("a long text " * 1024)[-1])
         assert v.cmd("cat full.txt") == "old"
@@ -586,10 +589,11 @@ def test_what_others_do_to_a_file(image):
         v.cmd("write docs/a.txt from the shell")
         v.press("x", "ctrl-s")
         assert says(v, "“a.txt” has changed on the disk since")
-        v.press("esc")
+        v.press("ret")
         assert place(v, "• a.txt")
         assert v.cmd("cat docs/a.txt") == "from the shell\n"
-        v.press("ctrl-s", "ret")
+        v.press("ctrl-s")
+        answer(v, "Replace")
         assert not is_changed(v)
         assert v.cmd("cat docs/a.txt") == "xone\n"
 
@@ -625,6 +629,17 @@ def test_what_others_do_to_a_file(image):
         v.press("esc", "ctrl-s")
         assert not is_changed(v)
 
+        # Without its folder that isn't possible.
+        v.cmd("mv papers other")
+        v.wait_for(lambda: see(v, "• b.txt"))
+        v.press("ctrl-s")
+        assert says(v, "“b.txt” couldn't be saved.")
+        assert says(v, "The folder isn't there any more.")
+        v.press("ret")
+        v.cmd("mv other papers")
+        v.press("ctrl-s")
+        assert not is_changed(v)
+
         # In the trash it would be lost with that.
         v.cmd("mkdir Trash")
         v.cmd("mv papers/b.txt Trash/b.txt")
@@ -632,7 +647,7 @@ def test_what_others_do_to_a_file(image):
         v.click(*note.at(15, ""))
         v.press("z", "ctrl-s")
         assert says(v, "“b.txt” is in the trash. Save this text")
-        type_in(v, "/papers/b.txt")
+        type_text(v, "/papers/b.txt")
         v.press("ret")
         assert not is_changed(v)
         assert v.cmd("cat papers/b.txt") == "zfrom the shell\n"
@@ -662,7 +677,7 @@ def test_little_memory(image):
         begin(v)
         note = open_text(v, "/README.md")
         note.rows(0, "# OctoOS", "")
-        type_in(v, "Hello ")
+        type_text(v, "Hello ")
         note.rows(0, "Hello # OctoOS", "")
         tell_form(v, "/long.txt", "Text")
         assert says(v, "“long.txt” can't be opened.") or \
@@ -687,9 +702,9 @@ def test_little_memory(image):
         assert says(v, "There isn't enough memory to undo")
         v.press("esc")
         assert place(v, "• README.md")
-        type_in(v, "S")
+        type_text(v, "S")
         v.press("ret")
-        type_in(v, "hort")
+        type_text(v, "hort")
         note.shows("Short")
         v.press("ctrl-s")
         assert not is_changed(v)
@@ -713,7 +728,7 @@ def test_random_writing(image):
             n = rng.randrange(1, 5)
             if kind < 4 and len(text) < 500:
                 new = " ".join(rng.choices(words, k=n))
-                type_in(v, new)
+                type_text(v, new)
                 text, at = text[:at] + new + text[at:], at + len(new)
             elif kind == 4:
                 v.press(*["left"] * n)

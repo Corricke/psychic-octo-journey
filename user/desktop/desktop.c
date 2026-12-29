@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "disk.h"
 
 /*
  * desktop: windows, menus and icons, and small applications in the windows.
@@ -6,10 +7,9 @@
  * a window, and the start. desktop.h tells how the rest works.
  */
 
-/* What the first menu offers. */
+/* What the first menu offers, besides Notes. */
 void open_calculator(void);
 void open_clock(void);
-void open_notes(void);
 void open_puzzle(void);
 void open_terminal(void);
 
@@ -35,8 +35,6 @@ static struct place {
 
 static struct window *ground;
 static int selected = -1;
-static unsigned seen = 0xFFFFFFFF;      /* machine.disk_changes when the bin was
-                                         * looked into: not yet */
 static const char *lit;         /* the path of the one that something is held
                                  * over */
 
@@ -113,18 +111,18 @@ void look_into_bin(void)
 {
     struct dir_entry e;
     unsigned pos = 0;
-    char text[8];
     places[1].icon = BIN;
     while (places[1].icon == BIN && list_dir(TRASH, &pos, &e) == 1)
-        if (strcmp(e.name, ".") != 0 && strcmp(e.name, "..") != 0)
+        if (!is_dots(e.name))
             places[1].icon = FULL_BIN;
-    last_message(text, sizeof(text));   /* it needn't be there */
+    forget();                   /* it needn't be there */
     redraw(ground);
 }
 
 /* Somebody else may have changed something. */
 static void tick(struct window *w)
 {
+    static unsigned seen = 0xFFFFFFFF;  /* disk_changes at the last look */
     (void)w;
     if (seen != machine.disk_changes)
         look_into_bin();
@@ -146,7 +144,7 @@ static int can(struct window *w, int command)
         return 1;
     case DO_OPEN:
         return w == active && selected >= 0 && open_directory;
-    case DO_NEW_FOLDER:
+    case DO_NEW:
         return new_folder != 0;
     case DO_EMPTY_TRASH:
         return places[1].icon == FULL_BIN && empty_trash;
@@ -177,7 +175,7 @@ static void command(struct window *w, int command)
     case DO_OPEN:
         open_directory(places[selected].path);
         break;
-    case DO_NEW_FOLDER:
+    case DO_NEW:
         new_folder();
         break;
     case DO_EMPTY_TRASH:
@@ -271,7 +269,6 @@ static void welcome(void)
             (e.type == EV_KEY || e.type == EV_DOWN))
             break;
     close_window(w);
-    activate(ground);
 }
 
 int main(const char *args)

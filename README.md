@@ -309,13 +309,17 @@ title to the item. Items that mean nothing now are grey. In an open menu, the
 arrows, Enter and Esc work as well, and Ctrl with the letter beside an item
 does the same without the menu. Clicking on a window brings it to the front.
 Drag it by its title, and click on the box at the left of that to close it.
-In a dialog, Enter is the button with the thick ring, and Esc is *Cancel*.
+Many windows have a box at the bottom right to change their size, and above it
+a bar that scrolls. In a dialog, Enter is the button with the thick ring, and
+Esc is *Cancel*. Without a mouse, Ctrl with an arrow moves the pointer, and
+Ctrl with the space bar clicks.
 
 The menu at the left end has the small applications:
 
 - **Calculator**: like one on a desk: every key works at once, so that
   2 + 3 × 4 is 20. The keyboard does it, too. It shows 12 digits, and goes on
-  with a few more. *Copy* takes the number, and *Paste* gets one.
+  with a few more. *Copy* takes the number, and *Paste* gets one. A comma is
+  the point, also in what is pasted.
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
@@ -343,11 +347,13 @@ none. *Get Info* tells the kind, the size, the date and the place; for a
 folder, the size of all that is in it.
 
 Moving never replaces anything: if there is something of that name already,
-it stays where it is, and a dialog says so. A copy is there completely or not
-at all. Files of more than 1 MiB can't be copied, as no program can write
-them. Before you move or rename `/bin`, where OctoOS looks for its programs,
-it asks. Hundreds of files take their time (in QEMU, moving 1000 of them took
-half a minute), and until it is done nothing else reacts.
+it stays where it is, and a dialog says so. If something can't be copied
+completely, nothing of the copy is left; but if the power fails while a folder
+is copied, a part of it may be there. Files of more than 1 MiB can't be copied,
+as no program can write them. Before you move or rename `/bin`, where OctoOS
+looks for its programs, it asks. Hundreds of files take their time (in QEMU,
+moving 1000 of them took half a minute), and until it is done nothing else
+reacts.
 
 *Move to Trash* and the bin at the bottom right put things into the directory
 `/Trash`, where they get another name if there is one like it. Open the bin to
@@ -368,10 +374,10 @@ are shown as boxes, as the fonts of the windows don't have them.
 
 ### Notes
 
-Notes is for writing. The menu at the left end opens an empty window, and a
-double click on a text, or *Open*, shows it in one. Lines are broken between
-words where the window ends, so another size of the window breaks them
-elsewhere.
+Notes is for writing. The menu at the left end opens an empty window, and so
+does *File → New Note* while a text is in front. A double click on a text, or
+*Open*, shows it in one. Lines are broken between words where the window ends,
+so another size of the window breaks them elsewhere.
 
 The arrows, Home, End, Page Up and Page Down move, Ctrl-Home and Ctrl-End go to
 the beginning and the end of the text, and with Shift all of these select. So
@@ -383,8 +389,10 @@ or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
 A dot in front of the name in the title says that something hasn't been saved.
 *Save* asks for a name if there is none yet, and *Save As* always does. The file
 goes into the folder that is named there, or somewhere else if you type a path
-such as `/letters/ada.txt`. Closing the window, *Text Screen*, *Restart* and
-*Shut Down* ask what to do with changes; `shutdown` in the shell doesn't.
+such as `/letters/ada.txt`. For a new text it is the one whose window is
+nearest to the front, but never `bin`, where the programs are. Closing the
+window, *Text Screen*, *Restart* and *Shut Down* ask what to do with changes;
+`shutdown` in the shell doesn't.
 
 When saving fails, because the disk is full for example, the old file is still
 there, and the text stays in its window. If the file isn't what it was when it
@@ -421,9 +429,9 @@ is one step to undo, but the shell runs each line that is complete. A long text
 waits until the program takes it in. Ctrl-C drops what is left of it by then,
 and so does closing the window.
 
-A program that is opened in another window is run here, by typing its name.
-If something else is still running, or somebody has begun a line, a dialog says
-so instead.
+A program that is opened in another window is run here, by typing its name. (The
+games are `snake.elf` and `blocks.elf` in the folder `bin`.) If something else
+is still running, or somebody has begun a line, a dialog says so instead.
 
 *Restart* and *Shut Down* ask first if a program is running here, as they can't
 know what it hasn't saved. But `shutdown` typed here doesn't ask about texts in

@@ -15,6 +15,15 @@ struct rect {
     int x, y, w, h;
 };
 
+static inline int min(int a, int b) { return a < b ? a : b; }
+static inline int max(int a, int b) { return a > b ? a : b; }
+/* v if it lies between the two, or else the one that is closer; low if there
+ * is no room between them. */
+static inline int limit(int v, int low, int high)
+{
+    return max(min(v, high), low);
+}
+
 extern unsigned char screen_bits[SCREEN_H * SCREEN_PITCH];
 
 int overlap(const struct rect *a, const struct rect *b);

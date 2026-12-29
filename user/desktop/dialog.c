@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "disk.h"
 
 /* Dialogs: a question, and nothing else goes on before it is answered. */
 
@@ -115,8 +116,7 @@ static void add_buttons(struct dialog *d, const char *names, int y)
                 name[n++] = *names;
         if (*names)
             names++;
-        int w = text_width(SYSTEM, name) + 23;
-        w = w < 64 ? 64 : w;
+        int w = max(text_width(SYSTEM, name) + 23, 64);
         d->buttons[d->count] = (struct rect){ x - w, y, w, BUTTON_HEIGHT };
         x -= w + (d->count ? 12 : 16);
     }
@@ -172,11 +172,8 @@ int ask_text(int icon, const char *text, char *answer, int size,
 
 void complain(const char *what)
 {
-    char text[400], why[200];
-    int n = last_message(why, sizeof(why));
-    while (n > 0 && why[n - 1] == '\n')
-        n--;
-    why[n > 0 ? n : 0] = '\0';
+    char text[600];
+    const char *why = kernel_says();
     snprintf(text, sizeof(text), "%s%s%s", what, *why ? "\n" : "", why);
     ask(CAUTION, text, "OK");
 }

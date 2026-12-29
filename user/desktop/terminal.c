@@ -264,27 +264,22 @@ static void key(struct window *w, int key, const struct event *e)
 
 /* ---- the mouse and the menus -------------------------------------------- */
 
-static int limit(int v, int most)
-{
-    return v < 0 ? 0 : v > most ? most : v;
-}
-
 static int row_at(int y)
 {
-    return limit((y - MARGIN) / TERMINAL_HEIGHT, CONSOLE_ROWS - 1);
+    return limit((y - MARGIN) / TERMINAL_HEIGHT, 0, CONSOLE_ROWS - 1);
 }
 
 /* The place between two cells that is closest. */
 static int place_at(int x, int y)
 {
     int col = (x - MARGIN + TERMINAL_WIDTH / 2) / TERMINAL_WIDTH;
-    return row_at(y) * CONSOLE_COLS + limit(col, CONSOLE_COLS);
+    return row_at(y) * CONSOLE_COLS + limit(col, 0, CONSOLE_COLS);
 }
 
 /* All between two spaces, such as a path. */
 static void select_word(struct window *w, int x, int y)
 {
-    int col = limit((x - MARGIN) / TERMINAL_WIDTH, CONSOLE_COLS - 1);
+    int col = limit((x - MARGIN) / TERMINAL_WIDTH, 0, CONSOLE_COLS - 1);
     int start = row_at(y) * CONSOLE_COLS + col, end = start;
     while (end - start + col < CONSOLE_COLS && !is_space(end))
         end++;
@@ -438,7 +433,9 @@ const char *running_in_terminal(void)
 
 void run_in_terminal(const char *command)
 {
-    char text[150];
+    static const char how[] =
+        "End it there first. Ctrl-C ends most programs.";
+    char text[200];
     open_terminal();
     if (!raise_window(&kind))
         return;
@@ -452,15 +449,15 @@ void run_in_terminal(const char *command)
         }
         if (view.running[0]) {
             snprintf(text, sizeof(text), "%s is still running in the "
-                     "Terminal. End it there first.", running());
+                     "Terminal. %s", running(), how);
             ask(NOTE, text, "OK");
             return;
         }
         sleep(1);
     }
     /* The shell wants marks only while it reads a line. */
+    snprintf(text, sizeof(text), "A command is still running in the Terminal. "
+             "%s", how);
     ask(NOTE, view.marks ? "Something has been typed in the Terminal. Finish "
-              "that line, or delete it, and then try again." :
-              "A command is still running in the Terminal. End it there first.",
-        "OK");
+              "that line, or delete it, and then try again." : text, "OK");
 }

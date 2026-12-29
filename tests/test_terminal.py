@@ -4,7 +4,7 @@ is read cell by cell."""
 import re
 
 from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, inverted,
-                     open_menu, place, see, start)
+                     open_menu, place, see, start, type_text)
 from octo import LINE_END, PROMPT, VM
 from test_desktop import FORM, RTC
 from test_games import BLACK, Game
@@ -93,11 +93,6 @@ class Window:
         self.v.settle()
         return {(r, c) for r, row in enumerate(self.cells())
                 for c, cell in enumerate(row) if cell and cell[2]}
-
-
-def type_text(v, text):
-    names = {" ": "spc", ".": "dot", "/": "slash", "\n": "ret", "-": "minus"}
-    v.press(*(names.get(c, c) for c in text))
 
 
 def open_form(v):
@@ -651,6 +646,7 @@ def test_commands_from_other_windows(image):
             w.wait(lambda _: any("-- more --" in row for row in w.text()))
             run("echo no")
             assert see(v, "more is still running in the Terminal.")
+            assert see(v, "Ctrl-C ends")
             v.press("q", "ret", "q")    # the first one is for the dialog
             v.expect(PROMPT)
         # The shell does some commands itself.
