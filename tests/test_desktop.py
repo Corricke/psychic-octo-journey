@@ -2,6 +2,8 @@
 screen with a real mouse."""
 
 import heapq
+import re
+import socket
 
 from desktop import (AWAY, BAR, H, SMALL, SYSTEM, TERMINAL, W, choose, drag,
                      inverted, is_grey, open_menu, place, reads, see, start,
@@ -125,6 +127,41 @@ def test_ground_and_menus(image):
         v.wait_for(v.is_text)
         v.cmd("echo still here")
         start(v)
+
+
+def test_after_months(image):
+    """After 248 days the number of clock ticks is a negative one for the
+    desktop. Its windows have to go on and follow the disk."""
+    with VM(image, args=RTC) as v:
+        # timer_ticks begins with a load of the number: mov eax, [address].
+        with open(v.map) as f:
+            at = re.search(r"(0x\w+) +timer_ticks\n", f.read())[1]
+        code = re.findall(r"0x(\w\w)\b", v.monitor(f"xp /5bx {at}"))
+        assert code[-5] == "a1", code
+        ticks = int("".join(code[:-5:-1]), 16)
+        # QEMU's debugger can write to the memory.
+        v.monitor(f"gdbserver unix:{v.dir}/gdb,server=on,wait=off")
+        with socket.socket(socket.AF_UNIX) as gdb:
+            gdb.settimeout(10)
+            gdb.connect(v.dir + "/gdb")
+            command = f"M{ticks:x},4:00000090"
+            gdb.sendall(f"${command}#{sum(command.encode()) % 256:02x}"
+                        .encode())
+            said = b""
+            while not said.endswith(b"$OK#9a"):
+                part = gdb.recv(100)
+                assert part, said
+                said += part
+            gdb.sendall(b"+$D#44")
+            gdb.recv(100)
+        assert "up 24159" in v.cmd("uptime")    # seconds: 279 days
+
+        start(v)
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        v.move_to(*AWAY)
+        assert place(v, "OctoOS")
+        v.cmd("write new.txt x")
+        v.wait_for(lambda: see(v, "new.txt", SMALL))
 
 
 def test_windows(image):

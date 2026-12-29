@@ -338,11 +338,13 @@ none. *Get Info* tells the kind, the size, the date and the place; for a
 folder, the size of all that is in it.
 
 Moving never replaces anything: if there is something of that name already,
-it stays where it is, and a dialog says so. A copy is there completely or not
-at all. Files of more than 1 MiB can't be copied, as no program can write
-them. Before you move or rename `/bin`, where OctoOS looks for its programs,
-it asks. Hundreds of files take their time (in QEMU, moving 1000 of them took
-half a minute), and until it is done nothing else reacts.
+it stays where it is, and a dialog says so. If something can't be copied
+completely, nothing of the copy is left; but if the power fails while a folder
+is copied, a part of it may be there. Files of more than 1 MiB can't be copied,
+as no program can write them. Before you move or rename `/bin`, where OctoOS
+looks for its programs, it asks. Hundreds of files take their time (in QEMU,
+moving 1000 of them took half a minute), and until it is done nothing else
+reacts.
 
 *Move to Trash* and the bin at the bottom right put things into the directory
 `/Trash`, where they get another name if there is one like it. Open the bin to

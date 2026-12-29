@@ -368,6 +368,8 @@ struct window *open_window(const struct window_kind *kind, const char *title,
         new->x = (SCREEN_W - w) / 2;
         new->y = MENU_HEIGHT + (SCREEN_H - MENU_HEIGHT - h) / 3;
     } else {
+        if (!windows->below)    /* there is only the ground */
+            steps = 0;
         int x = 24 + steps % 6 * 18, y = 50 + steps % 5 * 20;
         int most = SCREEN_W - 70 - w;   /* or it would cover the icons */
         if (most < 1) {         /* it does: then as little as it can */
@@ -422,8 +424,9 @@ int raise_window(const struct window_kind *kind)
 
 int close_window(struct window *w)
 {
-    /* From tick at any moment, but not while somebody works with it. */
-    if (ticking && (mouse_down || has(windows, DIALOG)))
+    /* From tick at any moment, but not while somebody works with it. The
+     * command of a menu would go to another one. */
+    if (ticking && (mouse_down || menu_is_open || has(windows, DIALOG)))
         return 0;
     if (has(w, GROUND) || (w->kind->close && !w->kind->close(w)))
         return 0;
@@ -773,7 +776,7 @@ int wait_event(struct event *e, unsigned n)
         show_pointer(pointer_here());
 
         int left = (int)(next_tick - ticks());
-        if (left <= 0) {
+        if (left <= 0 || left > TICK) {     /* next_tick begins with 0 */
             next_tick = ticks() + TICK;
             tick();
             continue;

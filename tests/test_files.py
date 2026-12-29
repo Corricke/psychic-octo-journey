@@ -185,6 +185,19 @@ def test_windows(image):
         v.press("esc", "ctrl-w", "ctrl-w")
         assert shows(v, "OctoOS") and not shows(v, "docs")
 
+        # The first window is always at the same place, and one that isn't
+        # opened from another has the view that was chosen last.
+        choose(v, "View", "as List")
+        before = shows(v, "OctoOS")
+        for _ in range(2):
+            v.press("ctrl-w")
+            assert not shows(v, "OctoOS")
+            click(v, "OctoOS", 2)
+            assert shows(v, "OctoOS") == before
+            open_menu(v, "View")
+            assert shows(v, "✓")[1] == shows(v, "as List")[1]
+            v.press("esc")
+
 
 def test_they_follow_the_shell(image):
     with VM(image, args=RTC) as v:
@@ -199,10 +212,24 @@ def test_they_follow_the_shell(image):
         assert selected(v, "a.txt", "b.txt") == ["b.txt"]
         v.cmd("rm docs/b.txt")
         v.wait_for(lambda: see(v, "2 items", SMALL))
-        # The folder itself goes, and its window with it.
-        v.cmd("mv docs papers")
-        v.wait_for(lambda: not see(v, "docs") and see(v, "papers", SMALL))
+        # The folder itself goes, and its window with it. But a menu that is
+        # open stays the one of that window, or it would throw away what is
+        # selected in the next one.
+        v.press("a")
+        drag(v, *place(v, "docs"), 230, 230)
+        v.click(200, 41)
+        v.press("h")
+        v.click(400, 228)
+        assert selected(v, "a.txt") == ["a.txt"]
+        open_menu(v, "File")
+        v.move_to(*place(v, "Move to Trash"))
+        v.cmd("mv docs zoo")
+        v.wait_for(lambda: see(v, "zoo", SMALL))
+        v.click(*v.pointer())
+        says(v, "“a.txt” can't be moved to the trash.")
+        v.wait_for(lambda: not see(v, "docs"))
         assert shows(v, "OctoOS")
+        assert selected(v, "hello.txt") == ["hello.txt"]
 
 
 # ---- opening ----------------------------------------------------------------
@@ -289,6 +316,8 @@ def test_finding_by_name(image):
     def setup(v):
         for name in "letter", "lorry", "lost", "note", "Owl":
             v.put(f"/{name}.txt", b"")
+        v.mtools("mmd", "::/yard")
+        v.put("/yard/apple.txt", b"")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -306,6 +335,21 @@ def test_finding_by_name(image):
         v.run_for(1.2)
         type_fast(v, "o")
         assert selected(v, *all_of_them) == ["Owl.txt"]
+
+        # Keys that type nothing are no part of a name, and what is typed in
+        # another window begins one.
+        for keys, name in ((("esc", "n"), "note"), (("tab", "o"), "Owl"),
+                           (("x", "backspace", "l"), "letter"),
+                           (("delete", "n"), "note")):
+            type_fast(v, keys)
+            assert selected(v, *all_of_them) == [name + ".txt"]
+        v.press("right", "y", "ret")
+        assert shows(v, "yard")
+        v.click(200, 41)
+        type_fast(v, "l")
+        v.click(395, 61)
+        type_fast(v, "a")
+        assert selected(v, "apple.txt") == ["apple.txt"]
 
 
 def test_clicking_and_dragging_at_once(image):
@@ -449,6 +493,22 @@ def test_renaming(image):
         assert SMALL.find(inverted(v.picture()), "untitled folder")
         v.press("ret", "ctrl-n", "esc")
         assert selected(v, "untitled folder 2") == ["untitled folder 2"]
+
+        # If no name would do, the old one stays at once. Closing the window
+        # doesn't wait for a better one either.
+        click(v, "lorem.txt")
+        v.press("ctrl-r", "x")
+        v.cmd("rm lorem.txt")
+        v.press("ret")
+        says(v, "“lorem.txt” can't be renamed.", "It isn't there any more.")
+        # The next tick reads the folder again. Then all is in its place.
+        v.wait_for(lambda: not names(v, "x.txt", "lorem.txt"))
+        click(v, "text.txt")
+        v.press("ctrl-r", "ctrl-a")
+        type_text(v, "test")
+        v.press("ctrl-w")
+        says(v, "“text.txt” can't be renamed.", taken)
+        assert not shows(v, "OctoOS")
         check(v)
         there = files(v)
         assert there["/text.txt"] == b"text"
@@ -740,7 +800,7 @@ def test_a_full_disk_and_one_that_is_write_protected(image):
                             "“hello.txt” can't be renamed.")):
             v.press(*keys)
             says(v, line, "The disk can only be read. Perhaps it is")
-        v.press("esc")
+        assert selected(v, "hello.txt") == ["hello.txt"]
         choose(v, "File", "Move to Trash")
         says(v, "There is no trash, and none can be made.")
         assert v.cmd("cat hello.txt").startswith("Hello")
@@ -756,9 +816,16 @@ def test_many_files_in_little_memory(image):
                 f.write("x" * n)
         v.mtools("mcopy", *[f"{out}/{name}" for name in os.listdir(out)],
                  "::/many/")
+        for name in "photo.jpg", "film.xyz":    # more than there is memory
+            v.put("/" + name, bytes(3 << 20))
 
     with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
         open_disk(v)
+        for name, line in (
+                ("photo.jpg", "OctoOS only knows texts and programs."),
+                ("film.xyz", "It is too large.")):
+            click(v, name, 2)
+            says(v, f"“{name}” can't be shown.", line)
         click(v, "many", 2)
         assert shows(v, "300 items", SMALL)
         assert names(v, "number 000", "number 007.txt") == \

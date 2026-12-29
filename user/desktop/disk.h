@@ -59,8 +59,9 @@ int look_up(const char *path, struct dir_entry *e);
 
 /* What kind of file it is, by its icon in art.h: TEXT_FILE, PROGRAM or
  * OTHER_FILE. By its name, that may be 0: only its contents can tell.
- * Looking inside takes the kernel as long as reading all of it; -1 if that
- * can't be done. why() is also for an OTHER_FILE that was looked into. */
+ * Looking inside takes the kernel as long as reading all of it, so it isn't
+ * done if the name says OTHER_FILE; -1 if it can't be done. After both, why()
+ * tells why the file can't be shown. */
 int kind_by_name(const char *name);
 int kind_by_look(const char *path);
 
@@ -71,7 +72,8 @@ void measure(const char *folder, unsigned *count, unsigned *bytes);
 /* ---- changing something ------------------------------------------------- */
 
 int make_folder(const char *path);
-/* Another name in the same folder. */
+/* Another name in the same folder. -1 if that can't be done, whatever the
+ * name is. */
 int give_name(const char *path, const char *new_path);
 /* Move something into a folder. In the trash it gets another name if there
  * is one like it, anywhere else that is an error. `to` says where it is

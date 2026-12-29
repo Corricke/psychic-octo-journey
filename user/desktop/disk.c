@@ -400,11 +400,18 @@ int kind_by_name(const char *name)
 
 int kind_by_look(const char *path)
 {
+    static const char unknown[] = "OctoOS only knows texts and programs.";
     char text[512];
+    if (kind_by_name(last_name(path)) == OTHER_FILE) {
+        reason = unknown;
+        return OTHER_FILE;
+    }
     forget();
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         failed();
+        if (reason == memory)
+            reason = "It is too large.";
         return -1;
     }
     int n = read(fd, text, sizeof(text));
@@ -416,7 +423,7 @@ int kind_by_look(const char *path)
     for (int i = 0; i < n; i++) {
         if ((unsigned char)text[i] < ' ' &&
             (!text[i] || !strchr("\t\n\f\r\x1b", text[i]))) {
-            reason = "OctoOS only knows texts and programs.";
+            reason = unknown;
             return OTHER_FILE;
         }
     }
@@ -443,7 +450,11 @@ int give_name(const char *path, const char *new_path)
         return 0;
     }
     forget();
-    return rename(path, new_path) == 0 || failed();
+    if (rename(path, new_path) == 0)
+        return 1;
+    failed();
+    return reason == taken || reason == no_letters || reason == long_name ||
+           reason == too_long || reason == no_room ? 0 : -1;
 }
 
 int move_into(const char *folder, const char *path, int is_folder,
