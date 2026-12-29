@@ -4,7 +4,8 @@ screen with a real mouse."""
 import heapq
 
 from desktop import (AWAY, BAR, H, SMALL, SYSTEM, TERMINAL, W, choose, drag,
-                     inverted, is_grey, open_menu, place, reads, see, start)
+                     inverted, is_grey, open_menu, place, reads, see, start,
+                     type_text)
 from octo import VM
 
 # A clock that doesn't depend on how fast this computer is.
@@ -64,7 +65,19 @@ def test_terminal_font_is_code_page_437(image):
 
 def test_ground_and_menus(image):
     with VM(image, args=RTC) as v:
-        start(v)
+        def welcome():
+            """It is there for a second, so the machine only runs between two
+            looks at it."""
+            v.monitor("cont")
+            v.run_for(0.02)
+            v.monitor("stop")
+            return v.screen_state()["quiet"] and see(v, "Welcome to OctoOS.")
+
+        v.send("desktop\r")
+        v.wait_for(welcome, 60)
+        v.monitor("cont")
+        v.wait_for(lambda: not see(v, "Welcome to OctoOS."))
+        v.settle()
         assert see(v, "14:05")
         for name in "OctoOS", "Trash":
             assert see(v, name, SMALL), name
