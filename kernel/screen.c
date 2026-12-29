@@ -66,6 +66,8 @@ static void event(struct event *e, int type, const char *key)
 /* There is something for the program. */
 static void call(void)
 {
+    if (waiting)
+        asked = timer_ticks();
     waiting = 0;
     task_wakeup(queue);
 }
@@ -230,7 +232,7 @@ int screen_has(const struct task *t)
 
 const char *screen_problem(void)
 {
-    if (owner && !screen_has(task_current()))
+    if (owner)
         return "another program has the screen";
     return gfx_there() ? 0 : "this computer has no VGA";
 }
@@ -243,10 +245,10 @@ int screen_take(int on)
         screen_release(owner);
         return 0;
     }
-    if (screen_problem())
-        return -1;
     if (screen_has(task_current()))
         return 0;
+    if (screen_problem())
+        return -1;
 
     head = tail = 0;
     up_owed = 0;

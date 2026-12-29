@@ -45,8 +45,9 @@ struct task;
 
 int screen_has(const struct task *t);   /* does that one have it? */
 
-/* For the current task. Why can't it have the screen? 0 if it can. */
+/* Why can't anybody have it now? 0 if one can. */
 const char *screen_problem(void);
+/* The rest is for the current task. */
 int screen_take(int on);
 int screen_event(struct event *e, uint32_t ticks);      /* may sleep */
 void screen_look(struct console_view *v);
