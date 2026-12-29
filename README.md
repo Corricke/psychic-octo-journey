@@ -319,6 +319,33 @@ The menu at the left end has the small applications:
 
 ### Notes
 
+Notes is for writing. The menu at the left end opens an empty window, and a
+double click on a text, or *Open*, shows it in one. Lines are broken between
+words where the window ends, so another size of the window breaks them
+elsewhere.
+
+The arrows, Home, End, Page Up and Page Down move, Ctrl-Home and Ctrl-End go to
+the beginning and the end of the text, and with Shift all of these select. So
+does the mouse: drag, also out of the window for more, click twice for a word,
+or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
+*Undo* goes back word by word and paste by paste, up to 1000 steps, also past a
+*Save*.
+
+A dot in front of the name in the title says that something hasn't been saved.
+*Save* asks for a name if there is none yet, and *Save As* always does. The file
+goes into the folder that is named there, or somewhere else if you type a path
+such as `/letters/ada.txt`. Closing the window, *Text Screen*, *Restart* and
+*Shut Down* ask what to do with changes; `shutdown` in the shell doesn't.
+
+When saving fails, because the disk is full for example, the old file is still
+there, and the text stays in its window. If the file isn't what it was when it
+was opened, Notes asks before it writes over it.
+
+A text can have 1 MB, or less in a computer with little memory. Tabs, line
+endings, a missing newline at the end and bytes that aren't UTF-8 are kept as
+they are. Characters without a drawing, such as Greek letters, are shown as
+boxes and kept as well. A file with NUL bytes isn't a text.
+
 ### The terminal window
 
 ## Building
