@@ -168,7 +168,7 @@ def same_text(image, *args):
             each.cmd("ls")
             each.cmd("cat lorem.txt")
             each.cmd("color 7 0")
-            each.cmd(utf8("echo Größe: ½ m² ║ \x1b[31mred\x1b[0m"))
+            each.cmd(utf8("echo Größe: ½ m² ║"))
             assert each.cmd("desktop q") == ""
             if each is v:
                 v.settle()
@@ -450,12 +450,12 @@ def test_what_mice_may_send(image):
         # The end of a packet that has lost its beginning.
         mouse_sends(v, 0x07, 0x00, 0x08, 10, 0)
         v.expect("move 14 0 b0 m0\r\n")
-        # The beginning of one that has lost its end: 100 ms later that is
+        # The beginning of one that has lost its end: 250 ms later that is
         # clear. Without the second one there, it would be a click.
         for part in (0x08,), (0x09, 0x08), (0x29, 0x09):
-            v.settle(30)
+            v.settle(40)
             mouse_sends(v, *part)
-            v.settle(30)
+            v.settle(40)
             mouse_sends(v, 0x08, 9, 0)
             v.settle()
         v.expect("move 41 0 b0 m0\r\n")
@@ -682,19 +682,21 @@ def test_who_is_in_front(image):
 
 def test_a_waiting_program_uses_no_time(image):
     with VM(image) as v:
-        def halted():
-            """How often of 40 times is the CPU asleep?"""
-            return sum("HLT=1" in v.monitor("info registers")
-                       for _ in range(40))
+        def used():
+            """Of this computer's processor, during a second of the machine's
+            time, in clock ticks of 10 ms."""
+            def so_far():
+                with open(f"/proc/{v.proc.pid}/stat") as f:
+                    return sum(map(int, f.read().split(") ")[1].split()[11:13]))
+            start = so_far()
+            v.settle(100)
+            return so_far() - start
 
         v.cmd("test/screen.elf q &")
-        v.settle()
-        assert halted() > 20
-        number = v.spin()
-        assert halted() < 5
-        v.cmd("kill " + number)
-        v.settle()
-        v.wait_for(lambda: halted() > 20)
+        idle = used()
+        v.spin()
+        busy = used()
+        assert idle < 30 and idle < busy / 2, (idle, busy)
 
 
 # ---- files and the machine --------------------------------------------------

@@ -147,10 +147,11 @@ static int distance(uint8_t low, int negative, int too_far)
 
 static void mouse_byte(uint8_t b)
 {
-    /* The bytes of a packet come within 5 ms. After a longer pause, or if
-     * the first one can't be one, some have been lost: start again. (While
-     * the BIOS has the machine, they wait.) */
-    if ((int32_t)(timer_arrival() - last) > TIMER_HZ / 10)
+    /* The bytes of a packet come within 5 ms, but a virtual machine can
+     * stand still in between. After a much longer pause, or if the first one
+     * can't be one, some have been lost: start again. (Those that wait while
+     * the BIOS has the machine are not late.) */
+    if ((int32_t)(timer_arrival() - last) > TIMER_HZ / 4)
         have = 0;
     last = timer_ticks();
     if (!have && !(b & 0x08))
