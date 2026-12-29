@@ -72,8 +72,8 @@ static inline int getargs(char *buf, int max)
 }
 
 /* Grow the heap; returns the start of the new memory, (void *)-1 if there
- * is no room. */
-static inline void *sbrk(unsigned n) { return (void *)_sys(12, (int)n, 0, 0); }
+ * is no room. A negative number gives that much of it back. */
+static inline void *sbrk(int n) { return (void *)_sys(12, n, 0, 0); }
 
 /* Raw console input for full-screen programs: every key at once, no echo,
  * Ctrl-C is an ordinary key. Until conmode(0) the screen is the program's own

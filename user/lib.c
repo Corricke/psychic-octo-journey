@@ -14,6 +14,7 @@ struct block {
 };
 
 #define GROW 16384              /* ask the kernel for at least this much */
+#define KEEP 65536              /* it isn't worth it to give back less */
 
 static char *heap, *heap_end;
 
@@ -82,10 +83,28 @@ found:
     return b + 1;
 }
 
+/* If there is a lot unused at the end now, it goes back to the kernel: other
+ * programs may need it. */
 void free(void *ptr)
 {
-    if (ptr)
-        ((struct block *)ptr - 1)->used = 0;
+    struct block *b = (struct block *)ptr - 1;
+    if (!ptr)
+        return;
+    b->used = 0;
+    merge(b);
+    if ((char *)next(b) < heap_end)
+        return;
+
+    struct block *last = b;
+    for (b = (struct block *)heap; (char *)b < heap_end; b = next(b)) {
+        if (!b->used)
+            merge(b);
+        last = b;
+    }
+    if (last->size >= KEEP) {
+        sbrk((char *)last - heap_end);
+        heap_end = (char *)last;
+    }
 }
 
 void *realloc(void *ptr, size_t size)

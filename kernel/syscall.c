@@ -98,11 +98,19 @@ static int write_out(const void *src, uint32_t n)
     return f ? file_write(f, src, n) : -1;
 }
 
-/* Grow the heap by n bytes; returns where the new memory starts. */
+/* Make the heap n bytes longer; returns where the new memory starts. If n is
+ * negative, give so many bytes back; returns where they ended. */
 static int sys_sbrk(uint32_t n)
 {
     struct task *t = task_current();
     uint32_t old = t->brk;
+    if ((int32_t)n < 0) {
+        if (-n > old - USER_BASE)
+            return -1;
+        t->brk = old + n;
+        paging_drop_user(t->pgdir, t->brk, old);
+        return (int)old;
+    }
     if (n > USER_HEAP_TOP || old > USER_HEAP_TOP - n)
         return -1;
     /* Don't start on what can't be finished: the pages would be stuck. */

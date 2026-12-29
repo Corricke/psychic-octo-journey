@@ -13,6 +13,7 @@ from netpeer import ACK, RST, Peer, checksum, seq_diff
 from octo import PROMPT, VM, utf8
 from test_edit import CUT, DOWN, QUIT, UP, Editor
 from test_fetch import page, web
+from test_files import click
 from test_games import CTRL_C, Game, Snake, shows
 from test_net import echo_reply, first_numbers
 from test_serve import get
@@ -242,6 +243,30 @@ def test_from_the_windows_to_the_shell(image):
         v.send(QUIT)
         v.expect(back + "\r\nocto:/> ")
         v.wait_for(lambda: back in v.screen())
+
+
+def test_a_long_text_in_little_memory(image):
+    """When its window is closed, there is room for other programs again."""
+    def free():
+        return int(re.search(r"free frames: (\d+)", v.cmd("ps"))[1])
+
+    text = b"A line of a long text that somebody has written.\n" * 16000
+    with VM(image, args=["-m", "4M"],
+            setup=lambda v: v.put("/long.txt", text)) as v:
+        start(v)
+        click(v, "OctoOS", 2)
+        v.settle()
+        before = free()
+        click(v, "long.txt", 2)
+        place(v, "long.txt")
+        assert free() < before - len(text) // 4096
+        v.press("ctrl-w")
+        v.settle()
+        assert free() > before - 20
+        v.send("edit README.md\r")
+        v.expect("Line 1  Col 1")
+        v.send(QUIT)
+        v.expect(PROMPT)
 
 
 def test_a_script_does_not_stop_the_server(image):

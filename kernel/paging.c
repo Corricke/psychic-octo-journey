@@ -123,6 +123,19 @@ uint32_t paging_user_page(uint32_t pgdir, uint32_t vaddr)
     return pt[idx] & ~0xFFFu;
 }
 
+void paging_drop_user(uint32_t pgdir, uint32_t from, uint32_t to)
+{
+    uint32_t *pt = (uint32_t *)(((uint32_t *)pgdir)[USER_PDE] & ~0xFFFu);
+    for (from = (from + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1); from < to;
+         from += PAGE_SIZE) {
+        uint32_t idx = (from - USER_BASE) / PAGE_SIZE;
+        if (pt[idx] & PTE_P)
+            frame_free(pt[idx] & ~0xFFFu);
+        pt[idx] = 0;
+        __asm__ volatile ("invlpg (%0)" : : "r"(from) : "memory");
+    }
+}
+
 int paging_user_ok(uint32_t pgdir, uint32_t addr, uint32_t len)
 {
     if (len == 0)
