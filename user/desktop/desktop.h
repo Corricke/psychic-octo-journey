@@ -228,6 +228,8 @@ void open_directory(const char *path) PERHAPS;
 /* The one in the window for files that is nearest to the front, or "/". It
  * is where something new belongs. */
 const char *directory_in_front(void) PERHAPS;
+/* Make a new folder there, for the user to type its name. */
+void new_folder(void) PERHAPS;
 /* Ask first. The directory needn't exist. */
 #define TRASH "/Trash"
 void empty_trash(void) PERHAPS;
@@ -250,6 +252,8 @@ void draw_icon(int icon, int x, int y, const char *name, int inverted);
 /* The directory of the disk's or the bin's icon, if one is at that place on
  * the screen and no window over it: files can be dropped there. */
 const char *path_on_ground(int x, int y);
+/* While something is held over it, that icon is inverted. Null: none is. */
+void light_on_ground(const char *path);
 
 /* ---- between the files of the desktop itself ---------------------------- */
 
