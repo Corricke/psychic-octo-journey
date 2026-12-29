@@ -246,7 +246,9 @@ void console_input(char c)
 
     if (in_head - in_tail == INBUF_SIZE) {
         lost = 1;
-        return;
+        if (c != CTRL('c'))
+            return;
+        in_head--;              /* that matters more than what is before it */
     }
     int pause = (int32_t)(timer_arrival() - last_input) > PASTE_TICKS;
     last_input = timer_ticks();
