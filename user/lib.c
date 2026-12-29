@@ -87,15 +87,15 @@ found:
  * programs may need it. */
 void free(void *ptr)
 {
-    struct block *b = (struct block *)ptr - 1;
     if (!ptr)
         return;
+    struct block *b = (struct block *)ptr - 1, *last = b;
     b->used = 0;
     merge(b);
     if ((char *)next(b) < heap_end)
         return;
 
-    struct block *last = b;
+    /* What is before b may be unused as well. */
     for (b = (struct block *)heap; (char *)b < heap_end; b = next(b)) {
         if (!b->used)
             merge(b);

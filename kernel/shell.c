@@ -685,7 +685,7 @@ static void cmd_about(char *args)
     (void)args;
     outf("OctoOS " VERSION " -- a tiny operating system for x86\n"
          "Boot sector -> 32-bit protected mode -> flat C kernel.\n"
-         "Text on the VGA and COM1, and black-and-white windows on the VGA.\n");
+         "A console on the VGA and COM1, and a black-and-white desktop.\n");
 }
 
 static void cmd_echo(char *args)
@@ -1417,9 +1417,9 @@ static void cmd_desktop(char *args)
     memcpy(t->cwd, "/", 2);
     task_resched = 1;
     /* At the serial port there is nothing else to be seen of it. */
-    for (const char *s = "The windows are on the computer's own screen, "
-                         "not here.\n"; *s; s++)
-        serial_putc(*s);
+    for (const char *c = "The windows are on the computer's own screen, "
+                         "not here.\n"; *c; c++)
+        serial_putc(*c);
 }
 
 /* Has Ctrl-C ended programs of this job? */

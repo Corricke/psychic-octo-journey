@@ -56,7 +56,7 @@ static int get_memory(int n)
 {
     int used = cap + cut_cap + kept_cap, spare = GROW;
     while (used + n + spare > total) {
-        char *p = sbrk((unsigned)(used + n + spare - total));
+        char *p = sbrk(used + n + spare - total);
         if (p != (char *)-1) {
             if (total == 0)
                 buf = cut = kept = p;
