@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "disk.h"
 #include "document.h"
 
 /* Notes: texts in windows. How a long one is kept in memory and broken into
@@ -11,7 +12,6 @@
 #define TOP       4             /* above it, also when it is scrolled: no row
                                  * is ever cut, neither there nor below */
 #define HEIGHT    (TOP + 18 * LINE)
-#define PATH_SIZE 766           /* the longest the kernel takes, with a NUL */
 #define LONG      65536         /* bytes: this may take a moment */
 #define FAR       (1 << 20)     /* dots: no row is that wide */
 
@@ -360,74 +360,11 @@ static void paste(struct window *w)
 
 /* ---- files -------------------------------------------------------------- */
 
-/* Small and capital letters are the same in names. */
-static int is_same(const char *a, const char *b)
-{
-    uint32_t c, d;
-    while (*a && *b) {
-        int n = utf8_get(a, 4, &c), m = utf8_get(b, 4, &d);
-        if (n == 0 || m == 0) {
-            n = m = 1;
-            c = (unsigned char)*a;
-            d = (unsigned char)*b;
-        }
-        if (utf8_small(c) != utf8_small(d))
-            return 0;
-        a += n;
-        b += m;
-    }
-    return *a == *b;
-}
-
-/* What follows the last slash. */
-static const char *name_in(const char *path)
-{
-    const char *name = path;
-    for (; *path; path++)
-        if (*path == '/')
-            name = path + 1;
-    return name;
-}
-
-/* Is this the path of a folder, or of something in it? */
-static int is_in(const char *path, const char *folder)
-{
-    char start[PATH_SIZE];
-    size_t length = strlen(folder);
-    if (strlen(path) < length || (path[length] && path[length] != '/'))
-        return 0;
-    snprintf(start, sizeof(start), "%s", path);
-    start[length] = '\0';
-    return is_same(start, folder);
-}
-
 /* Has the text a file to be saved in? One that was thrown away doesn't
  * count: with the trash the new text would be gone as well. */
 static int has_file(const struct note *n)
 {
-    return *n->path && !is_in(n->path, TRASH);
-}
-
-/* What the kernel has said may be about something else. */
-static void forget_messages(void)
-{
-    char text[8];
-    last_message(text, sizeof(text));
-}
-
-/* What a directory says about something in it. 0 if it isn't there. */
-static int find(const char *path, struct dir_entry *e)
-{
-    char folder[PATH_SIZE];
-    const char *name = name_in(path);
-    unsigned pos = 0;
-    int found = 0;
-    snprintf(folder, sizeof(folder), "%s", path);
-    folder[name - path] = '\0';
-    while (!found && list_dir(folder, &pos, e) == 1)
-        found = is_same(e->name, name);
-    forget_messages();
-    return found;
+    return *n->path && !rest_of_path(n->path, TRASH);
 }
 
 /* Where a name leads that was typed, from a folder on. What is there is
@@ -453,7 +390,7 @@ static int make_path(char path[PATH_SIZE], const char *folder,
             path[n] = '/';
             memcpy(path + n + 1, typed, (size_t)length);
             path[n + 1 + length] = '\0';
-            if (find(path, &e) && n + 1 + strlen(e.name) < PATH_SIZE)
+            if (look_up(path, &e) && n + 1 + strlen(e.name) < PATH_SIZE)
                 memcpy(path + n + 1, e.name, strlen(e.name) + 1);
             n += (int)strlen(path + n);
         }
@@ -478,7 +415,7 @@ static int ask_about(const char *before, const char *name, const char *after,
 
 static void complain_about(const char *name, const char *what)
 {
-    char text[400];
+    char text[500];
     snprintf(text, sizeof(text), "“%s” %s", name, what);
     complain(text);
 }
@@ -490,7 +427,7 @@ static int write_file(struct window *w, const char *path)
     struct note *n = w->data;
     struct document *d = &n->text;
     busy();
-    forget_messages();
+    forget();
     /* In one piece it needs the least memory there. */
     const char *bytes = doc_bytes(d, 0, d->size);
     int fd = open(path, O_WRONLY), written = 0;
@@ -500,19 +437,19 @@ static int write_file(struct window *w, const char *path)
             fd = -1;
     }
     if (fd < 0 || written != d->size) {
-        complain_about(name_in(path), "couldn't be saved.");
+        complain_about(name_of(path), "couldn't be saved.");
         return 0;
     }
     /* Another window may have the file that was there before. */
     for (struct window *other = windows; other; other = other->below) {
         struct note *o = other->data;
-        if (other->kind == w->kind && is_same(o->path, path))
+        if (other->kind == w->kind && same_path(o->path, path))
             o->entry.size = 0xFFFFFFFF;
     }
     if (path != n->path)
         snprintf(n->path, sizeof(n->path), "%s", path);
-    find(path, &n->entry);
-    snprintf(n->name, sizeof(n->name), "%s", name_in(path));
+    look_up(path, &n->entry);
+    snprintf(n->name, sizeof(n->name), "%s", name_of(path));
     doc_saved(d);
     show_title(w);
     return 1;
@@ -522,21 +459,24 @@ static int write_file(struct window *w, const char *path)
  * why. */
 static int is_free(const char *path)
 {
-    const char *name = name_in(path);
+    const char *name = name_of(path);
+    char folder[PATH_SIZE];
     struct dir_entry e;
     int fd;
-    for (const char *c = name; *c; c++) {
-        if (strchr("\"*:<>?\\|", *c) || (*c == '.' && !c[1])) {
-            ask(CAUTION, "A name can't contain any of \" * : < > ? \\ | and "
-                "can't end in a dot.", "OK");
-            return 0;
-        }
-    }
-    if (!*name || (find(path, &e) && e.is_dir)) {
-        ask_about("There is a folder ", *name ? name : "OctoOS",
-                  " already.", "OK");
+    if (!is_name(name)) {
+        ask(CAUTION, why(), "OK");
         return 0;
     }
+    if (!path[1] || (look_up(path, &e) && e.is_dir)) {
+        ask_about("There is a folder ", name, " already.", "OK");
+        return 0;
+    }
+    folder_around(folder, path);
+    if (folder_exists(folder) == 0) {
+        ask_about("There is no folder ", name_of(folder), ".", "OK");
+        return 0;
+    }
+    forget();
     fd = open(path, O_TRY);
     if (fd == E_MISSING)
         return 1;
@@ -546,7 +486,7 @@ static int is_free(const char *path)
     }
     close(fd);
     return ask_about("There is a file ", name, " already. Replace it?",
-                     "Replace|Cancel") == 0;
+                     "Cancel|Replace") == 1;
 }
 
 /* Ask for a name until it works, or not any more. */
@@ -554,13 +494,17 @@ static int save_as(struct window *w)
 {
     struct note *n = w->data;
     char folder[PATH_SIZE], path[PATH_SIZE], name[256], text[700];
-    snprintf(folder, sizeof(folder), "%s", has_file(n) ? n->path :
-             directory_in_front ? directory_in_front() : "/");
     if (has_file(n))
-        folder[max((int)(name_in(folder) - folder) - 1, 1)] = '\0';
+        folder_around(folder, n->path);
+    else
+        snprintf(folder, sizeof(folder), "%s",
+                 directory_in_front ? directory_in_front() : "/");
+    /* The window of a program that was started is no place for a letter. */
+    if (!has_file(n) && rest_of_path(folder, "/bin"))
+        folder[1] = '\0';
     snprintf(name, sizeof(name), "%s%s", n->name,
              *n->path || strchr(n->name, '.') ? "" : ".txt");
-    const char *where = folder[1] ? name_in(folder) : "OctoOS";
+    const char *where = name_of(folder);
     if (*n->path && !has_file(n))
         snprintf(text, sizeof(text), "“%s” is in the trash. Save this text "
                  "in “%s” as:", n->name, where);
@@ -593,23 +537,23 @@ static int save(struct window *w)
     struct dir_entry now;
     if (!has_file(n))
         return save_as(w);
-    if (find(n->path, &now) && is_other_file(&now, &n->entry) &&
+    if (look_up(n->path, &now) && is_other_file(&now, &n->entry) &&
         ask_about("", n->name, " has changed on the disk since you opened "
-                  "it. Replace it?", "Replace|Cancel") != 0)
+                  "it. Replace it?", "Cancel|Replace") != 1)
         return 0;
     return write_file(w, n->path);
 }
 
-static const char no_memory[] = "needs more memory than there is.";
+static const char needs_memory[] = "needs more memory than there is.";
 
 /* Read a file. Returns 0 if that didn't work, and has said why. */
 static int load(struct document *d, const char *path, unsigned size)
 {
     static const char too_long[] =
         "is too long. A text can have 1 MB at most.";
-    const char *name = name_in(path), *why = 0;
+    const char *name = name_of(path), *problem = 0;
     int fd, n = 0, lines = 0;
-    forget_messages();
+    forget();
     if (size > DOC_MOST) {
         complain_about(name, too_long);
         return 0;
@@ -621,22 +565,22 @@ static int load(struct document *d, const char *path, unsigned size)
     do {
         d->gap = d->size += n;
         if (d->size > DOC_MOST)
-            why = too_long;
+            problem = too_long;
         else if (!doc_reserve(d, d->size ? 1 : (int)size + 1024))
-            why = no_memory;
+            problem = needs_memory;
         else if ((n = read(fd, d->bytes + d->gap, d->room - d->size)) < 0)
-            why = "can't be read.";
-    } while (!why && n > 0);
+            problem = "can't be read.";
+    } while (!problem && n > 0);
     close(fd);
-    for (int i = 0; i < d->size && !why; i++) {
+    for (int i = 0; i < d->size && !problem; i++) {
         if (!d->bytes[i])
-            why = "isn't a text.";
+            problem = "isn't a text.";
         if (d->bytes[i] == '\n' && lines++ == 0)
             d->crlf = i > 0 && d->bytes[i - 1] == '\r';
     }
-    if (why)
-        complain_about(name, why);
-    return !why;
+    if (problem)
+        complain_about(name, problem);
+    return !problem;
 }
 
 /* ---- the window --------------------------------------------------------- */
@@ -720,7 +664,7 @@ static void look_for_file(struct window *w)
 {
     struct note *n = w->data;
     struct dir_entry e;
-    if (*n->path && !find(n->path, &e)) {
+    if (*n->path && !look_up(n->path, &e)) {
         n->text.saved = -1;
         show_title(w);
     }
@@ -777,11 +721,11 @@ static void open_note(const char *path, const char *name)
     int ready = 1;
     if (*path) {
         busy();
-        find(path, &n->entry);
+        look_up(path, &n->entry);
         ready = load(&n->text, path, n->entry.size);
     }
     if (ready && !doc_wrap(&n->text, WIDTH - 2 * MARGIN)) {
-        complain_about(name, no_memory);
+        complain_about(name, needs_memory);
         ready = 0;
     }
     if (ready)
@@ -800,8 +744,8 @@ static struct window *window_of(const char *name, const char *path)
 {
     for (struct window *w = windows; w; w = w->below) {
         const struct note *n = w->data;
-        if (w->kind == &kind && is_same(name ? n->name : n->path,
-                                        name ? name : path))
+        if (w->kind == &kind && (name ? compare(n->name, name) == 0
+                                      : same_path(n->path, path)))
             return w;
     }
     return 0;
@@ -823,7 +767,7 @@ void open_document(const char *path)
     if (w) {
         const struct note *n = w->data;
         /* Somebody else has written to it, and nobody here: read it again. */
-        if (!doc_changed(&n->text) && find(path, &now) &&
+        if (!doc_changed(&n->text) && look_up(path, &now) &&
             is_other_file(&now, &n->entry) && close_window(w))
             w = 0;
     }
@@ -832,7 +776,7 @@ void open_document(const char *path)
     else if (strlen(path) >= PATH_SIZE)
         ask(CAUTION, "The path of this file is too long.", "OK");
     else
-        open_note(path, name_in(path));
+        open_note(path, name_of(path));
 }
 
 void path_changed(const char *from, const char *to)
@@ -841,13 +785,13 @@ void path_changed(const char *from, const char *to)
     for (struct window *w = windows; w; w = w->below) {
         struct note *n = w->data;
         /* Is it the file itself, or a folder that it is in? */
-        if (w->kind != &kind || !is_in(n->path, from))
+        const char *rest = w->kind == &kind ? rest_of_path(n->path, from) : 0;
+        if (!rest)
             continue;
-        const char *rest = n->path + strlen(from);
         if (to && strlen(to) + strlen(rest) < PATH_SIZE) {
             snprintf(path, sizeof(path), "%s%s", to, rest);
             snprintf(n->path, sizeof(n->path), "%s", path);
-            snprintf(n->name, sizeof(n->name), "%s", name_in(path));
+            snprintf(n->name, sizeof(n->name), "%s", name_of(path));
         } else {                /* now it is only here */
             *n->path = '\0';
             n->text.saved = -1;

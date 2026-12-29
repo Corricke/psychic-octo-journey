@@ -4,9 +4,9 @@
 #include "../lib.h"
 
 /*
- * The work on the disk for the windows with files: this knows nothing of
- * windows. All paths begin with a slash. Where a function returns 0 because
- * something is wrong, why() tells what.
+ * Paths, and the work on the disk for the windows with files. This knows
+ * nothing of windows. All paths begin with a slash. Where a function returns 0
+ * because something is wrong, why() tells what.
  */
 
 #define PATH_SIZE 766           /* the longest path that the kernel takes, */
@@ -26,6 +26,8 @@ const char *rest_of_path(const char *path, const char *folder);
 int same_path(const char *a, const char *b);
 /* The last name in it; for "/" the name of the disk. */
 const char *name_of(const char *path);
+/* The folder that it is in. */
+void folder_around(char folder[PATH_SIZE], const char *path);
 /* folder/name. 0 if that is too long. */
 int join(char path[PATH_SIZE], const char *folder, const char *name);
 /* The same for something new, which gets `more` added to its name before the
@@ -33,11 +35,27 @@ int join(char path[PATH_SIZE], const char *folder, const char *name);
 int new_path(char path[PATH_SIZE], const char *folder, const char *name,
              const char *more, int is_folder);
 
+/* Can something have this name? */
+int is_name(const char *name);
+
+/* ---- what goes wrong ---------------------------------------------------- */
+
+/* A sentence. It stays until something else fails. */
+const char *why(void);
+int no_memory(void);            /* that is why; always 0 */
+/* What the kernel has said since the last time, in the words of the desktop
+ * and without the paths. "" if that is nothing. */
+const char *kernel_says(void);
+/* Not that: it was only a try, or about something else. */
+void forget(void);
+
 /* ---- looking ------------------------------------------------------------ */
 
 int is_dots(const char *name);          /* "." or "..", in every folder */
 /* 1, or 0 if it is gone, or -1 if that can't be found out now. */
 int folder_exists(const char *path);
+/* What its folder says about something. 0 if it isn't there. */
+int look_up(const char *path, struct dir_entry *e);
 
 /* What kind of file it is, by its icon in art.h: TEXT_FILE, PROGRAM or
  * OTHER_FILE. By its name, that may be 0: only its contents can tell.
@@ -51,10 +69,6 @@ int kind_by_look(const char *path);
 void measure(const char *folder, unsigned *count, unsigned *bytes);
 
 /* ---- changing something ------------------------------------------------- */
-
-/* A sentence. It stays until something else fails. */
-const char *why(void);
-int no_memory(void);            /* that is why; always 0 */
 
 int make_folder(const char *path);
 /* Another name in the same folder. */

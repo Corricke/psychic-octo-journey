@@ -1,7 +1,7 @@
 #include "desktop.h"
 #include "disk.h"
 
-/* What the windows with files do on the disk. */
+/* Paths, and what the windows with files do on the disk. */
 
 /* ---- paths -------------------------------------------------------------- */
 
@@ -67,9 +67,26 @@ const char *name_of(const char *path)
     return path[1] ? last_name(path) : "OctoOS";
 }
 
+void folder_around(char folder[PATH_SIZE], const char *path)
+{
+    snprintf(folder, PATH_SIZE, "%s", path);
+    folder[max((int)(last_name(path) - path) - 1, 1)] = '\0';
+}
+
 static const char *reason = "";         /* for why() */
 static const char too_long[] =
     "The names of the folders around it are too long.";
+
+int is_name(const char *name)
+{
+    int bad = 0;
+    for (; *name; name++)
+        bad |= strchr("\"*/:<>?\\|", *name) || (*name == '.' && !name[1]);
+    if (bad)
+        reason = "A name can't contain any of these:\n\" * / : < > ? \\ |\n"
+                 "It can't end with a dot either.";
+    return !bad;
+}
 
 int join(char path[PATH_SIZE], const char *folder, const char *name)
 {
@@ -146,10 +163,16 @@ static int contains(const char *text, const char *part)
 }
 
 static const char taken[] = "There is something of that name already.";
+static const char no_letters[] =
+    "OctoOS doesn't know all letters of that name.";
+static const char long_name[] = "This name is too long.";
+static const char no_room[] = "There is no room for more in this folder.";
 static const char into_itself[] = "A folder can't go into itself.";
 static const char gone[] = "It isn't there any more.";
 static const char for_trash[] = "This name belongs to the trash.";
+static const char locked[] = "It is protected against changes.";
 static const char damaged[] = "Something is wrong with the disk.";
+static const char not_empty[] = "There is still something in it.";
 static const char memory[] = "There isn't enough memory.";
 
 int no_memory(void)
@@ -158,9 +181,7 @@ int no_memory(void)
     return 0;
 }
 
-/* The kernel has said why it couldn't do something. Put that in the words of
- * the desktop, without the paths. Always 0. */
-static int failed(void)
+const char *kernel_says(void)
 {
     static const struct {
         const char *said, *means;
@@ -169,30 +190,34 @@ static int failed(void)
         { "current directory", "The Terminal is in this folder now." },
         { "a running program", "A running program works in it." },
         { "being written", "A program is still writing a file in it." },
-        { "can't be typed", "OctoOS doesn't know all letters of that name." },
-        { "read-only", "It is protected against changes." },
-        { "inside it", into_itself }, { "too long", too_long },
+        { "can't be typed", no_letters }, { "read-only", locked },
+        { "inside it", into_itself }, { "name too long", long_name },
+        { "too long", too_long },
         { "too big", "OctoOS can't write files of more than 1 MB." },
         { "memory", memory },
         { "only be read",
           "The disk can only be read. Perhaps it is write-protected." },
         { "disk full", "The disk is full, or something is wrong with it." },
-        { "directory full", "There is no room for more in this folder." },
+        { "directory full", no_room }, { "not empty", not_empty },
+        { "in the path", "The folder isn't there any more." },
         { "no such", gone }, { "not a directory", gone },
         { "error", damaged }, { "damaged", damaged },
     };
+    static const char only_read[] = " is read-only\n";
     static char other[200];
     char said[1000];
-    int n = 0;
-    last_message(said, sizeof(said));
-    if (contains(said, "may be half moved, look")) {
-        reason = "Something is wrong with the disk. It may be in both places "
-                 "now: move it once more.";
-        return 0;
-    }
+    int n = last_message(said, sizeof(said)) - (int)strlen(only_read);
+    if (!*said)
+        return "";
+    if (contains(said, "may be half moved, look"))
+        return "Something is wrong with the disk. It may be in both places "
+               "now: move it once more.";
+    if (n > 0 && strcmp(said + n, only_read) == 0)
+        return locked;          /* here the path comes first */
 
     /* Leave out the parts that have a path in them. A name on the disk can't
      * have a colon and a space. */
+    n = 0;
     for (const char *s = said, *end; *s; s = end) {
         int path = 0;
         for (end = s; *end && *end != '\n' && !(*end == ':' && end[1] == ' ');
@@ -206,18 +231,22 @@ static int failed(void)
     }
     other[n] = '\0';
 
-    reason = n ? other : "It isn't possible.";
-    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
-        if (contains(other, words[i].said)) {
-            reason = words[i].means;
-            break;
-        }
-    }
+    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+        if (contains(other, words[i].said))
+            return words[i].means;
+    return n ? other : "It isn't possible.";
+}
+
+/* The kernel has said why it couldn't do something. Always 0. */
+static int failed(void)
+{
+    reason = kernel_says();
+    if (!*reason)
+        reason = "It isn't possible.";
     return 0;
 }
 
-/* The kernel's messages about what was only tried don't matter. */
-static void forget(void)
+void forget(void)
 {
     char text[4];
     last_message(text, sizeof(text));
@@ -247,6 +276,24 @@ int folder_exists(const char *path)
         return 1;
     failed();
     return reason == gone ? 0 : -1;
+}
+
+int look_up(const char *path, struct dir_entry *e)
+{
+    char folder[PATH_SIZE];
+    const char *name = last_name(path);
+    int found = 0;
+    folder_around(folder, path);
+    /* Linux may have made two names that only differ in the case of a letter
+     * outside ASCII. */
+    for (int exact = 1; exact >= 0 && !found; exact--) {
+        unsigned pos = 0;
+        while (!found && list_dir(folder, &pos, e) == 1)
+            found = (exact ? strcmp(e->name, name)
+                           : compare(e->name, name)) == 0;
+    }
+    forget();
+    return found;
 }
 
 /* ---- a walk through a folder -------------------------------------------- */
@@ -483,7 +530,7 @@ static void delete_one(const char *path, struct report *r)
     forget();
     int ok = remove_any(path) == 0 || failed();
     /* This one is there because of another, which the report has. */
-    if (!ok && contains(reason, "not empty"))
+    if (!ok && reason == not_empty)
         return;
     add_to_report(r, path, ok);
     if (ok)

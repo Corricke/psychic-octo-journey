@@ -209,10 +209,25 @@ def test_writing_and_saving(image):
         v.press("ctrl-w")
         answer(v, "Don't Save")
         assert not says(v, "Untitled") and not says(v, "Save")
+
+        # A new text goes into the folder in front, but not to the programs.
+        v.cmd("mkdir letters")
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        for name, folder in ("letters", "letters"), ("bin", "OctoOS"):
+            v.press(name[0], "ret")
+            assert place(v, name)
+            new_note(v)
+            v.press("x", "ctrl-s")
+            assert says(v, f"Save this text in “{folder}” as:")
+            type_text(v, name + ".txt\n")
+            Note(v, name + ".txt")
+            v.press("ctrl-w", "ctrl-w")
         check(v)
         assert v.disk_file("/Letter.txt") == text.encode() + b"."
         assert v.disk_file("/Untitled.txt") is None
         assert v.disk_file("/empty") == b""
+        assert v.disk_file("/letters/letters.txt") == b"x"
+        assert v.disk_file("/bin.txt") == b"x"
 
 
 def test_selecting(image):
@@ -332,7 +347,7 @@ def test_long_texts(image):
         for name, why in (("longer.txt", "is too long. A text can"),
                           ("zero.txt", "isn't a text."),
                           ("bin", "can't be opened."),
-                          ("no.txt", "no such file")):
+                          ("no.txt", "It isn't there any more.")):
             tell_form(v, "/" + name, "Text")
             assert says(v, why) and says(v, f"“{name}”"), name
             v.press("ret")
@@ -505,7 +520,7 @@ def test_saving_fails(image):
         open_text(v, "/locked.txt")
         v.press("a", "ctrl-s")
         assert says(v, "“locked.txt” couldn't be saved.")
-        assert says(v, "/locked.txt is read-only")
+        assert says(v, "It is protected against changes.")
         v.press("ret")
         assert place(v, "• locked.txt")
 
@@ -517,16 +532,16 @@ def test_saving_fails(image):
         v.press("ret", "ctrl-a")
         type_text(v, "what?")
         v.press("ret")
-        assert says(v, "A name can't contain any of")
+        assert says(v, "A name can't contain any of these:")
         v.press("ret", "ctrl-a")
         type_text(v, "nowhere/x")
         v.press("ret")
-        assert says(v, "“x” can't be saved there.")
+        assert says(v, "There is no folder “nowhere”.")
         v.press("ret", "ctrl-a")
         type_text(v, "TAKEN.txt")
         v.press("ret")
         assert says(v, "There is a file “taken.txt” already.")
-        v.press("esc", "ctrl-a")
+        v.press("ret", "ctrl-a")            # Enter mustn't be the loss
         type_text(v, "/DOCS/mine.txt")
         v.press("ret")
         Note(v, "mine.txt")
@@ -543,7 +558,7 @@ def test_saving_fails(image):
             v.press("ctrl-a", "ctrl-c", "ctrl-v", "ctrl-v")
         v.press("ctrl-w", "ret")
         assert says(v, "“full.txt” couldn't be saved.")
-        assert says(v, "disk full")
+        assert says(v, "The disk is full, or something is wrong")
         v.press("ret")
         note.rows(17, wrap("a long text " * 1024)[-1])
         assert v.cmd("cat full.txt") == "old"
@@ -571,10 +586,11 @@ def test_what_others_do_to_a_file(image):
         v.cmd("write docs/a.txt from the shell")
         v.press("x", "ctrl-s")
         assert says(v, "“a.txt” has changed on the disk since")
-        v.press("esc")
+        v.press("ret")
         assert place(v, "• a.txt")
         assert v.cmd("cat docs/a.txt") == "from the shell\n"
-        v.press("ctrl-s", "ret")
+        v.press("ctrl-s")
+        answer(v, "Replace")
         assert not is_changed(v)
         assert v.cmd("cat docs/a.txt") == "xone\n"
 
@@ -608,6 +624,17 @@ def test_what_others_do_to_a_file(image):
         v.press("ctrl-w")
         assert says(v, "Save changes to “b.txt”?")
         v.press("esc", "ctrl-s")
+        assert not is_changed(v)
+
+        # Without its folder that isn't possible.
+        v.cmd("mv papers other")
+        v.wait_for(lambda: see(v, "• b.txt"))
+        v.press("ctrl-s")
+        assert says(v, "“b.txt” couldn't be saved.")
+        assert says(v, "The folder isn't there any more.")
+        v.press("ret")
+        v.cmd("mv other papers")
+        v.press("ctrl-s")
         assert not is_changed(v)
 
         # In the trash it would be lost with that.

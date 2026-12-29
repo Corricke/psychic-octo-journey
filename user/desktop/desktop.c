@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "disk.h"
 
 /*
  * desktop: windows, menus and icons, and small applications in the windows.
@@ -111,12 +112,11 @@ void look_into_bin(void)
 {
     struct dir_entry e;
     unsigned pos = 0;
-    char text[8];
     places[1].icon = BIN;
     while (places[1].icon == BIN && list_dir(TRASH, &pos, &e) == 1)
-        if (strcmp(e.name, ".") != 0 && strcmp(e.name, "..") != 0)
+        if (!is_dots(e.name))
             places[1].icon = FULL_BIN;
-    last_message(text, sizeof(text));   /* it needn't be there */
+    forget();                   /* it needn't be there */
     redraw(ground);
 }
 

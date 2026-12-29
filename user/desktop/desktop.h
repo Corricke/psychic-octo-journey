@@ -156,7 +156,8 @@ int ask(int icon, const char *text, const char *buttons);
  * are there to begin with. */
 int ask_text(int icon, const char *text, char *answer, int size,
              const char *buttons);
-/* Something didn't work: with what the kernel has said about it. */
+/* Something didn't work: with what the kernel has said about it, if anything,
+ * in plain words. */
 void complain(const char *what);
 
 /* A round button with its name. The first one has a ring outside of r. */

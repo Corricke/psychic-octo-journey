@@ -378,8 +378,10 @@ or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
 A dot in front of the name in the title says that something hasn't been saved.
 *Save* asks for a name if there is none yet, and *Save As* always does. The file
 goes into the folder that is named there, or somewhere else if you type a path
-such as `/letters/ada.txt`. Closing the window, *Text Screen*, *Restart* and
-*Shut Down* ask what to do with changes; `shutdown` in the shell doesn't.
+such as `/letters/ada.txt`. For a new text it is the one whose window is
+nearest to the front, but never `bin`, where the programs are. Closing the
+window, *Text Screen*, *Restart* and *Shut Down* ask what to do with changes;
+`shutdown` in the shell doesn't.
 
 When saving fails, because the disk is full for example, the old file is still
 there, and the text stays in its window. If the file isn't what it was when it

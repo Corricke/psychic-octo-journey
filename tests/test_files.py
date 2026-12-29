@@ -222,8 +222,13 @@ def test_opening(image):
         v.mtools("mmd", "::/Q folder", "::/R folder")
         v.put("/Q folder/big", b"")
         v.put("/R folder/small", b"")
-        patch_name(v, "Q fol", "\u00c9")
-        patch_name(v, "R fol", "\u00e9")
+        v.put("/Q folder/text", b"the first")
+        v.put("/R folder/text", b"and other")
+        v.put("/it's here/Q text", b"one")
+        v.put("/it's here/R text", b"two")
+        for old, new in (("Q fol", "\u00c9"), ("R fol", "\u00e9"),
+                         ("Q tex", "\u00c9"), ("R tex", "\u00e9")):
+            patch_name(v, old, new)
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -241,9 +246,32 @@ def test_opening(image):
             v.press("t", "right", *["right"] * (name == "small"), "ret")
             assert names(v, "big", "small") == [name]
             v.click(200, 41)            # the disk's window again
+        # So has each of the texts in them, and it stays where it is if the
+        # other folder gets a new name.
+        for name in "the first", "and other":
+            v.press("t", "right", *["right"] * (name[0] == "a"), "ret")
+            v.press("t", "ret")
+            assert shows(v, name, SMALL)
+            v.click(50, 41)
+        v.press("t", "right", "ctrl-r", "x", "ret")
+        v.click(400, 200)
+        v.press("x", "ctrl-s")
+        assert not shows(v, "•")
+        assert v.cmd("cat x/text") == "the first"
+        assert v.cmd(utf8("cat 'é folder/text'")) == "xand other"
+        v.press("ctrl-w")
+        v.click(50, 41)
         v.press("home")
         # And the Terminal the programs, with quotes around their paths.
         click(v, "it's here", 2)
+        # What happens to the other one is nothing to ask about.
+        v.press("m", "right", "right", "ret")
+        assert shows(v, "two", SMALL)
+        v.cmd(utf8("write \"it's here/É text\" longer"))
+        v.press("x", "ctrl-s")
+        assert not shows(v, "•")
+        assert v.cmd(utf8("cat \"it's here/é text\"")) == "xtwo"
+        v.press("ctrl-w")
         click(v, "my program.elf", 2)
         v.wait_for(lambda: see(v, "Terminal"))
         v.expect("\"/it's here/my program.elf\"")

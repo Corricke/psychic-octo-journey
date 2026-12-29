@@ -363,9 +363,10 @@ def test_trash(image):
         x, y = see(v, "Trash", SMALL)
         full = [row[x:x + 25] for row in v.picture()[y - 32:y - 3]]
         choose(v, "System", "Empty Trash…")
-        # The program for the test only tries it. Here is the kernel's reason.
+        # The program for the test only tries it. The kernel's reason comes in
+        # other words.
         assert see(v, "The trash can't be emptied.")
-        assert see(v, "cannot remove /Trash: directory not")
+        assert see(v, "There is still something in it.")
         v.press("ret")
 
         # It notices what others do. The directory itself stays.
