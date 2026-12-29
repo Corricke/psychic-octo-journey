@@ -313,6 +313,13 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
+- **Notes** and **Terminal** have their own sections below.
+
+### Files and the trash
+
+### Notes
+
+### The terminal window
 
 ## Building
 

@@ -9,12 +9,16 @@
 /* What the first menu offers. */
 void open_calculator(void);
 void open_clock(void);
+void open_notes(void);
 void open_puzzle(void);
+void open_terminal(void);
 
 const struct application applications[] = {
     { "Calculator", open_calculator },
     { "Clock", open_clock },
+    { "Notes", open_notes },
     { "Puzzle", open_puzzle },
+    { "Terminal", open_terminal },
     { 0, 0 }
 };
 
