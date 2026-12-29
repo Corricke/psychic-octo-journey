@@ -17,7 +17,8 @@ STICK = "-drive if=none,id=stick,format=raw,file={} "
 PLUG = "-device usb-storage,id=plug,drive=stick,bootindex=1"
 # Not for much data: now and then QEMU's UHCI and its BIOS get out of step on a
 # fast computer. After 5 seconds the BIOS reports an error, and in the middle
-# of a write the stick is good for nothing until the next start.
+# of a write the stick is good for nothing until the next start. It can even
+# happen before the BIOS has read the boot sector.
 UHCI = STICK + "-device piix3-usb-uhci " + PLUG
 EHCI = STICK + "-device usb-ehci " + PLUG
 XHCI = STICK + "-device qemu-xhci " + PLUG
@@ -54,12 +55,15 @@ def may_send(v):
 
 def test_every_kind_of_disk(image):
     for name, drive in DISKS.items():
-        try:
-            use_a_disk(image, name, drive)
-        except (AssertionError, Timeout):
-            if drive != UHCI:
-                raise
-            use_a_disk(image, name, drive)      # see there
+        tries = 5 if drive == UHCI else 1       # see there
+        while tries:
+            tries -= 1
+            try:
+                use_a_disk(image, name, drive)
+                break
+            except (AssertionError, Timeout):
+                if not tries:
+                    raise
 
 
 def use_a_disk(image, name, drive):
