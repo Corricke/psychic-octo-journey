@@ -76,6 +76,7 @@ void folder_around(char folder[PATH_SIZE], const char *path)
 static const char *reason = "";         /* for why() */
 static const char too_long[] =
     "The names of the folders around it are too long.";
+static const char no_folder[] = "The folder isn't there any more.";
 
 int is_name(const char *name)
 {
@@ -124,6 +125,11 @@ int new_path(char path[PATH_SIZE], const char *folder, const char *name,
             if (name[i] == '.' && dot == length)
                 dot = i;
     length = without(name, dot, more);
+    /* If that is gone, each name there would look like a taken one. */
+    if (!folder_exists(folder)) {
+        reason = no_folder;
+        return 0;
+    }
     for (int n = 2; n < 1000; n++) {
         snprintf(end, sizeof(end), "%s%s%s", more, number, name + dot);
         int keep = NAME_SIZE - 1 - (int)strlen(end);
@@ -187,6 +193,7 @@ const char *kernel_says(void)
         const char *said, *means;
     } words[] = {
         { "of that name", taken }, { "already exists", taken },
+        { "file there is read-only", taken },
         { "current directory", "The Terminal is in this folder now." },
         { "a running program", "A running program works in it." },
         { "being written", "A program is still writing a file in it." },
@@ -199,25 +206,22 @@ const char *kernel_says(void)
           "The disk can only be read. Perhaps it is write-protected." },
         { "disk full", "The disk is full, or something is wrong with it." },
         { "directory full", no_room }, { "not empty", not_empty },
-        { "in the path", "The folder isn't there any more." },
+        { "in the path", no_folder },
         { "no such", gone }, { "not a directory", gone },
         { "error", damaged }, { "damaged", damaged },
     };
-    static const char only_read[] = " is read-only\n";
     static char other[200];
     char said[1000];
-    int n = last_message(said, sizeof(said)) - (int)strlen(only_read);
+    int n = 0;
+    last_message(said, sizeof(said));
     if (!*said)
         return "";
     if (contains(said, "may be half moved, look"))
         return "Something is wrong with the disk. It may be in both places "
                "now: move it once more.";
-    if (n > 0 && strcmp(said + n, only_read) == 0)
-        return locked;          /* here the path comes first */
 
     /* Leave out the parts that have a path in them. A name on the disk can't
      * have a colon and a space. */
-    n = 0;
     for (const char *s = said, *end; *s; s = end) {
         int path = 0;
         for (end = s; *end && *end != '\n' && !(*end == ':' && end[1] == ' ');
@@ -234,6 +238,9 @@ const char *kernel_says(void)
     for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++)
         if (contains(other, words[i].said))
             return words[i].means;
+    /* This is said in one part with the path. */
+    if (contains(said, " is read-only\n"))
+        return locked;
     return n ? other : "It isn't possible.";
 }
 

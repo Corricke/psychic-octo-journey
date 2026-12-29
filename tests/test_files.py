@@ -220,21 +220,27 @@ def test_they_follow_the_shell(image):
         # The folder itself goes, and its window with it. But a menu that is
         # open stays the one of that window, or it would throw away what is
         # selected in the next one.
-        v.press("a")
-        drag(v, *place(v, "docs"), 230, 230)
-        v.click(200, 41)
-        v.press("h")
-        v.click(400, 228)
-        assert selected(v, "a.txt") == ["a.txt"]
-        open_menu(v, "File")
-        v.move_to(*place(v, "Move to Trash"))
-        v.cmd("mv docs zoo")
-        v.wait_for(lambda: see(v, "zoo", SMALL))
-        v.click(*v.pointer())
-        says(v, "“a.txt” can't be moved to the trash.")
-        v.wait_for(lambda: not see(v, "docs"))
-        assert shows(v, "OctoOS")
-        assert selected(v, "hello.txt") == ["hello.txt"]
+        v.press("ctrl-w")
+        for item, done in (("Move to Trash", "moved to the trash"),
+                           ("Duplicate", "copied")):
+            click(v, "docs", 2)
+            drag(v, *place(v, "docs"), 230, 230)
+            v.press("a")
+            v.click(200, 41)
+            v.press("h")
+            v.click(400, 228)
+            assert selected(v, "a.txt") == ["a.txt"]
+            open_menu(v, "File")
+            v.move_to(*place(v, item))
+            v.cmd("mv docs zoo")
+            v.wait_for(lambda: see(v, "zoo", SMALL))
+            v.click(*v.pointer())
+            says(v, f"“a.txt” can't be {done}.", "isn't there any more.")
+            v.wait_for(lambda: not see(v, "docs"))
+            assert shows(v, "OctoOS")
+            assert selected(v, "hello.txt") == ["hello.txt"]
+            v.cmd("mv zoo docs")
+            v.wait_for(lambda: see(v, "docs", SMALL))
 
 
 # ---- opening ----------------------------------------------------------------
@@ -434,6 +440,7 @@ def test_renaming(image):
         v.put("/text.txt", b"text")
         v.put("/docs/other.txt", b"other")
         v.put("/ space.txt", b"space")
+        v.mtools("mattrib", "+r", "::/text.txt")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -480,7 +487,8 @@ def test_renaming(image):
         taken = "There is something of that name already."
         for keys, line in (("a/b", "A name can't contain any of these:"),
                            ("a.", "It can't end with a dot either."),
-                           ("text.txt", taken), ("test", taken),
+                           ("hello.txt", taken), ("test", taken),
+                           ("text.txt", taken),     # this is read-only
                            ("test  ", taken),
                            ("trash", "This name belongs to the trash.")):
             v.press("ctrl-r")
