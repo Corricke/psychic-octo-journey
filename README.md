@@ -255,11 +255,12 @@ are no variables, conditions or loops, and `do` itself can't be used with `|`,
 says how to do it.
 
 A line with a mistake ends the script, and those that it was run from, with
-the number of the line: an unknown command, a syntax error, missing or wrong
-arguments of a built-in, a program or an input file that isn't there, more
-than 255 bytes. So does Ctrl-C, or Ctrl-\\ while a program uses Ctrl-C
-for itself. A command that was run and failed does not: `mkdir logs`, for
-example, may find that there is one.
+the number of the line: an unknown command, a syntax error, a built-in with
+arguments for which it can only show its usage, a program or an input file that
+isn't there, more than 255 bytes. So does Ctrl-C, or Ctrl-\\ while a program
+uses Ctrl-C for itself. A command that was run and failed does not:
+`mkdir logs`, for example, may find that there is one, and `keys` may not know
+a layout.
 
 If there is a file `/startup`, the shell runs it before the first prompt.
 It says so and waits for a second. **Any key then skips it**, such as Enter
@@ -492,6 +493,7 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 ## Layout
 
 ```
+Makefile           builds the disk image, runs it and the tests
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   entry stub: stack, .bss zeroing, call kmain
 kernel/kmain.c     init order and banner
@@ -531,12 +533,18 @@ kernel/random.c    numbers that can't be guessed
 kernel/shell.c     command shell
 kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
+kernel/e820.h      the memory map that the boot sector got from the BIOS
+kernel/io.h        ports, interrupts on and off, the CPU's clock
+kernel/nic.h       what the driver of a network card has to offer
+kernel/*.h         what the .c file of the same name offers to the others
 user/syscall.h     user-mode syscall wrappers
+user/user.ld       links the programs at 0x40000000
 user/crt0.c        user program entry (fetches args, calls main)
 user/lib.c         malloc, printf, strings, line reading
 user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/inet.c        starting the network, names to addresses (DNS), messages
+user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
 user/*.c           the other programs
@@ -546,4 +554,5 @@ tests/run.py       test runner
 tests/test_*.py    the tests
 tests/user/*.c     programs that misbehave on purpose, for the tests
 tests/boot/*.asm   a BIOS that misbehaves
+.github/workflows/test.yml  has GitHub run the tests for every push
 ```
