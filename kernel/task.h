@@ -90,6 +90,7 @@ int task_kill_job(int job);     /* KILL_USER; 0 if all have exited already */
 
 void task_wait(struct task *t); /* sleep until it has exited */
 void task_reap(struct task *t); /* free everything it still holds */
+void task_close_files(void);    /* of the current task */
 void task_exit(int code);       /* current task; does not return */
 
 void schedule(void);            /* call with interrupts disabled */

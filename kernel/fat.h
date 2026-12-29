@@ -44,8 +44,15 @@ int fat_write_file(const char *path, const void *data, uint32_t size);
 int fat_rm(const char *path);
 int fat_mkdir(const char *path);
 /* Give a file or directory another name, or move it into the directory
- * `to`. A file that is in the way is replaced. */
-int fat_rename(const char *from, const char *to);
+ * `to`. A file that is in the way is replaced, or else it is an error. */
+int fat_rename(const char *from, const char *to, int replace);
+
+/* In KiB. NO_NUMBER is left if nobody knows, for want of a filesystem or
+ * after a read error. */
+#define NO_NUMBER 0xFFFFFFFFu
+void fat_space(uint32_t *total, uint32_t *left);
+/* Goes up with every change of a file or directory. */
+uint32_t fat_changes(void);
 
 int fat_cd(const char *path);
 const char *fat_cwd(void);      /* e.g. "/", "/docs"; in NAME_SIZE */

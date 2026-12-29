@@ -9,6 +9,7 @@
 #include "task.h"
 #include "disk.h"
 #include "fat.h"
+#include "machine.h"
 #include "shell.h"
 
 void kmain(void)
@@ -25,7 +26,7 @@ void kmain(void)
 
     console_puts(
         "\n"
-        "  OctoOS 0.4 -- x86 command-line operating system\n"
+        "  OctoOS " VERSION " -- x86 command-line operating system\n"
         "  Type 'help' for a list of commands.\n"
         "\n");
 

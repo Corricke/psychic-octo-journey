@@ -30,6 +30,18 @@
 #define SYS_POLL    27
 #define SYS_RANDOM  28
 #define SYS_LIST    29
+#define SYS_TAKE    30          /* the screen as a picture, see screen.h */
+#define SYS_SHOW    31
+#define SYS_EVENT   32
+#define SYS_POINTER 33
+#define SYS_LOOK    34
+#define SYS_TYPE    35
+#define SYS_REMOVE  36
+#define SYS_RENAME  37
+#define SYS_MKDIR   38
+#define SYS_MESSAGE 39
+#define SYS_MACHINE 40          /* see machine.h */
+#define SYS_POWER   41
 
 /* Failed calls return -1, but those for the network and for reading from it
  * return one of the numbers in net.h, and opening a file that isn't there

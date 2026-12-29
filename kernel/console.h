@@ -22,7 +22,9 @@
 struct task;
 
 void console_init(void);
-void console_putc(char c);
+void console_putc(char c);      /* for what programs print, and echo */
+/* These are for what the kernel says. A program that has the screen as a
+ * picture gets it from there: see screen_message. */
 void console_puts(const char *s);
 void kprintf(const char *fmt, ...);
 
@@ -59,6 +61,13 @@ void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap);
 void console_input(char c);     /* called from IRQ handlers */
 int console_room(void);         /* how many bytes does it want right now? */
 #define SPARE_ROOM 64           /* if it is less than that, ask to wait */
+/* Type for the user. Returns how many of these bytes there was room for. */
+int console_type(const char *text, int n);
+
+/* Does the shell wait at its prompt, with nothing typed so far? */
+int console_idle(void);
+/* The program in the foreground, the last one of a pipeline, or "". */
+const char *console_front(void);
 
 /*
  * Input belongs to the foreground job (0 is the shell). Any other task

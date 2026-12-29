@@ -134,8 +134,10 @@ $(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
 $(BUILD)/boot.bin: boot/boot.asm Makefile | $(BUILD)
 	$(NASM) -f bin -DKERNEL_SECTORS=$(KERNEL_SECTORS) $< -o $@
 
+# The map says where things are in the kernel's memory: tests/octo.py looks
+# some of them up there.
 $(BUILD)/kernel.bin: $(OBJS) kernel/linker.ld
-	$(LD) $(LDFLAGS) $(OBJS) -o $@
+	$(LD) $(LDFLAGS) -Map=$(BUILD)/kernel.map $(OBJS) -o $@
 
 $(BUILD)/%.o: kernel/%.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@

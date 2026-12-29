@@ -1,11 +1,13 @@
 #include "vga.h"
 #include "io.h"
+#include "screen.h"
 #include "string.h"
 #include "utf8.h"
 
 static volatile uint16_t *const vmem = (uint16_t *)0xB8000;
 static uint16_t cells[VGA_COLS * VGA_ROWS];     /* the same: reading vmem is
                                  * slow, very slow in a virtual machine */
+static int off;                 /* gfx.c has the VGA: there are only cells */
 static int cur_row, cur_col;    /* cur_col is VGA_COLS after a full line; the
                                  * wrap waits for the next character */
 static int wrapped;             /* the text began in a row further up */
@@ -18,6 +20,10 @@ static uint16_t aside[VGA_COLS * VGA_ROWS];
 static int aside_row, aside_col, aside_wrapped;
 static int other;               /* the second one is shown */
 static int hidden;              /* the cursor is, by ESC [ ?25l */
+
+/* What has happened since the last vga_look? */
+static int changed;             /* a cell did */
+static int cursor_then;         /* cursor_state was this */
 
 /* What ESC 7 keeps for ESC 8. */
 static int saved_row, saved_col, saved_wrapped;
@@ -67,23 +73,76 @@ static const struct { uint16_t code; char shown; } near[] = {
 
 static void set_cell(int i, uint16_t v)
 {
-    if (cells[i] != v)
-        vmem[i] = cells[i] = v;
+    if (cells[i] == v)
+        return;
+    cells[i] = v;
+    changed = 1;
+    if (!off)
+        vmem[i] = v;
+}
+
+static int cursor_pos(void)
+{
+    int col = cur_col < VGA_COLS ? cur_col : VGA_COLS - 1;
+    return cur_row * VGA_COLS + col;
 }
 
 /* Ports are slow too, so the cursor follows the text only at every tick. */
+#define NOWHERE 0xFFFF
+static volatile uint16_t cursor_at = NOWHERE;
+
 void vga_tick(void)
 {
-    static uint16_t shown = 0xFFFF;
-    int col = cur_col < VGA_COLS ? cur_col : VGA_COLS - 1;
-    uint16_t pos = (uint16_t)(cur_row * VGA_COLS + col);
-    if (pos == shown)
+    uint16_t pos = (uint16_t)cursor_pos();
+    if (off || pos == cursor_at)
         return;
-    shown = pos;
+    cursor_at = pos;
     outb(0x3D4, 0x0E);
     outb(0x3D5, (uint8_t)(pos >> 8));
     outb(0x3D4, 0x0F);
     outb(0x3D5, (uint8_t)pos);
+}
+
+static void show_cursor(void)
+{
+    uint32_t flags = irq_save();        /* vga_tick uses the ports, too */
+    if (!off) {
+        outb(0x3D4, 0x0A);
+        outb(0x3D5, (uint8_t)((inb(0x3D5) & ~0x20) | (hidden ? 0x20 : 0)));
+    }
+    irq_restore(flags);
+}
+
+void vga_show(int on)
+{
+    off = !on;
+    if (off)
+        return;
+    for (int i = 0; i < VGA_COLS * VGA_ROWS; i++)
+        vmem[i] = cells[i];
+    show_cursor();
+    cursor_at = NOWHERE;
+}
+
+static int cursor_state(void)
+{
+    return cursor_pos() | hidden << 15;
+}
+
+int vga_changed(void)
+{
+    return changed || cursor_state() != cursor_then;
+}
+
+void vga_look(struct console_view *v)
+{
+    int pos = cursor_pos();
+    memcpy(v->cells, cells, sizeof(cells));
+    v->row = pos / VGA_COLS;
+    v->col = pos % VGA_COLS;
+    v->cursor_shown = !hidden;
+    changed = 0;
+    cursor_then = cursor_state();
 }
 
 void vga_set_color(uint8_t fg, uint8_t bg)
@@ -95,7 +154,8 @@ void vga_clear(void)
 {
     uint16_t blank = (uint16_t)(attr << 8) | ' ';
     for (int i = 0; i < VGA_COLS * VGA_ROWS; i++)
-        vmem[i] = cells[i] = blank;
+        cells[i] = blank;
+    vga_show(1);
     cur_row = 0;
     cur_col = 0;
     wrapped = 0;
@@ -218,13 +278,9 @@ static void control(char final)
         set_graphics();
         break;
     case 'h': case 'l':
-        if (private && param[0] == 25) {        /* show or hide the cursor */
-            uint32_t flags = irq_save();        /* vga_tick uses the ports */
-            outb(0x3D4, 0x0A);
-            outb(0x3D5, (uint8_t)((inb(0x3D5) & ~0x20) |
-                                  (final == 'l' ? 0x20 : 0)));
-            irq_restore(flags);
+        if (private && param[0] == 25) {
             hidden = final == 'l';
+            show_cursor();
         }
         if (private && param[0] == 1049)
             switch_screen(final == 'h');

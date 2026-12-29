@@ -1,7 +1,11 @@
 #ifndef KEYBOARD_H
 #define KEYBOARD_H
 
-void keyboard_irq(void);
+#include <stdint.h>
+
+/* What the keyboard has sent. With interrupts disabled. */
+void keyboard_byte(uint8_t scancode);
+int keyboard_mods(void);        /* the MOD_ keys (screen.h) that are down */
 
 /* Use the layout of that name, like "de"; -1 if there is none. */
 int keyboard_set(const char *name);
