@@ -18,6 +18,7 @@
 #define O_RDONLY 0
 #define O_WRONLY 1              /* create or truncate */
 #define O_APPEND 2              /* create or add to the end */
+#define O_TRY    3              /* read, but no message if it isn't there */
 
 /* The current directory, '/' and a path from a program, which can be as long
  * as a name gets: longer than a command line. */

@@ -35,9 +35,11 @@ static inline void yield(void)      { _sys(6, 0, 0, 0); }
 #define O_RDONLY 0
 #define O_WRONLY 1              /* create or truncate */
 #define O_APPEND 2              /* create or add to the end */
+#define O_TRY    3              /* read, but no message if it isn't there */
 
 /* Returns a descriptor, E_MISSING if there is no file of that name (for
- * O_RDONLY), or -1 for any other problem. */
+ * O_RDONLY and O_TRY), or -1 for any other problem. The kernel has said what
+ * it was. */
 #define E_MISSING -2
 
 static inline int open(const char *path, int mode)

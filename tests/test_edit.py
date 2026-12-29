@@ -175,9 +175,8 @@ def test_new_file(image):
         e.save()
         e.quit()
         s = [row for row in v.screen() if row]      # what was there before
-        assert s[-5:] == ["octo:/> echo before", "before",
-                          "octo:/> edit new.txt",
-                          "no such file or directory: /new.txt", "octo:/>"], s
+        assert s[-4:] == ["octo:/> echo before", "before",
+                          "octo:/> edit new.txt", "octo:/>"], s
         assert v.cmd("cat new.txt") == "Hello\n\tworld"
         v.poweroff()
         assert v.disk_file("/NEW.TXT") == b"Hello\n\tworld"

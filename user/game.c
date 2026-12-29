@@ -325,7 +325,7 @@ static int insert(unsigned v)
 static void load_scores(void)
 {
     static char text[512];
-    int fd = open(path, O_RDONLY), n;
+    int fd = open(path, O_TRY), n;
     unreadable = fd < 0 && fd != E_MISSING;
     if (fd < 0)
         return;
@@ -522,7 +522,7 @@ int game_run(const char *name, const char *args, int (*play)(void))
     for (const char *p = name; *p; )
         *s++ = *p++;
     memcpy(s, ".hi", 4);
-    load_scores();              /* the kernel says so if there is no file */
+    load_scores();              /* the kernel says so if it is damaged */
     garbled = 1;
 
     random_state = ticks();

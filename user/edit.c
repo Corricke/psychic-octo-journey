@@ -1092,7 +1092,7 @@ static int ask_yes_no(const char *question)
 static int load(void)
 {
     const char *why = 0;
-    int fd = open(name, O_RDONLY), n = 0;
+    int fd = open(name, O_TRY), n = 0;
     if (fd == E_MISSING) {
         say("New file");
         return 0;
@@ -1154,7 +1154,7 @@ static int save(const char *path)
     get_ready_to_save();
 
     if (!on_disk || strcmp(path, name) != 0) {
-        int fd = open(path, O_RDONLY);
+        int fd = open(path, O_TRY);
         if (fd >= 0) {
             close(fd);
             int key = ask_yes_no("That file already exists. "
@@ -1164,12 +1164,10 @@ static int save(const char *path)
             if (key != 'y')
                 return -1;
             get_ready_to_save();
-        } else {
+        } else if (fd != E_MISSING) {
             garbled = 1;        /* the kernel has written a message */
-            if (fd != E_MISSING) {
-                say("NOT SAVED: can't write to that name");
-                return -1;
-            }
+            say("NOT SAVED: can't write to that name");
+            return -1;
         }
     }
     if (write_file(path) < 0) {

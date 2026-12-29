@@ -76,10 +76,11 @@ int file_path(const char *path, char *out)
 
 struct file *file_open(const char *path, int mode)
 {
-    if (mode != O_RDONLY && mode != O_WRONLY && mode != O_APPEND)
+    int reading = mode == O_RDONLY || mode == O_TRY;
+    if (!reading && mode != O_WRONLY && mode != O_APPEND)
         return 0;
 
-    struct file *f = file_new(mode == O_RDONLY ? F_READ : F_WRITE);
+    struct file *f = file_new(reading ? F_READ : F_WRITE);
     if (!f)
         return 0;
     if (file_path(path, f->path) < 0) {
@@ -87,13 +88,15 @@ struct file *file_open(const char *path, int mode)
         goto fail;
     }
 
+    if (mode == O_TRY && fat_is_missing(f->path))
+        goto fail;
     /* Refuse a bad path now, not when the data is lost at close. */
-    if (mode != O_RDONLY &&
+    if (!reading &&
         (fat_check_write(f->path) < 0 ||
          fat_hold_parent(&f->hold, f->path,
                          "a file in it is still being written") < 0))
         goto fail;
-    if (mode == O_RDONLY && !(f->buf = fat_read_file(f->path, &f->size)))
+    if (reading && !(f->buf = fat_read_file(f->path, &f->size)))
         goto fail;
     f->append = mode == O_APPEND;
     return f;

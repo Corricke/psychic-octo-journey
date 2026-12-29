@@ -33,8 +33,8 @@ def test_the_same_numbers(image):
     both = re.findall(r"#define (NET_\w+) +-", header("kernel/net.h")) + \
         layout("net_info", "card mac link up ip mask gateway dns lease "
                "received sent dropped") + \
-        ["O_RDONLY", "O_WRONLY", "O_APPEND", "E_MISSING", "QUOTED_SPACE",
-         "FOREVER"]
+        ["O_RDONLY", "O_WRONLY", "O_APPEND", "O_TRY", "E_MISSING",
+         "QUOTED_SPACE", "FOREVER"]
     pairs = [(e, e) for e in both] + [
         ("TASK_ARGS", "ARGS_MAX"), ("TIMER_HZ", "SECOND"),
         ("POLL_READ << 5", "CAN_READ(5)"),
