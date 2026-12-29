@@ -687,7 +687,9 @@ def test_restarting_while_a_program_runs(image):
             v.settle()
             assert not see(v, "edit is still running in the")
         choose(v, "System", "Shut Down")
-        v.click(*place(v, "Shut Down"))
+        v.move_to(*place(v, "Shut Down"))
+        v.button(1)
+        v.mon.sendall(b"mouse_button 0\n")     # nobody may answer any more
         v.proc.wait(10)
 
 
