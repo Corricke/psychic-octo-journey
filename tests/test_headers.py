@@ -41,9 +41,9 @@ def test_the_same_numbers(image):
         ("POLL_WRITE << 5", "CAN_WRITE(5)"),
         *zip(layout("fat_entry", "name is_dir size modified.year "
                     "modified.month modified.day modified.hour "
-                    "modified.minute modified.second"),
+                    "modified.minute modified.second start"),
              layout("dir_entry", "name is_dir size year month day hour minute "
-                    "second"))]
+                    "second start"))]
     kernel = numbers(["kernel/net.h", "kernel/task.h", "kernel/file.h",
                       "kernel/syscall.h", "kernel/timer.h"],
                      [k for k, _ in pairs])

@@ -655,6 +655,7 @@ int fat_list(const char *path, uint32_t *pos, struct fat_entry *e)
         e->modified.hour = f.d.mtime >> 11;
         e->modified.minute = f.d.mtime >> 5 & 0x3F;
         e->modified.second = (f.d.mtime & 0x1F) * 2;
+        e->start = f.d.cluster_lo;
     } else if (r < 0) {
         console_puts("read error\n");
     }
