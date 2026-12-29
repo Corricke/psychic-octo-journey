@@ -10,6 +10,9 @@
 #include "io.h"
 #include "net.h"
 #include "random.h"
+#include "screen.h"
+#include "gfx.h"
+#include "machine.h"
 
 #define PATH_ARG_MAX (NAME_SIZE - 1)
 
@@ -171,6 +174,67 @@ static int sys_list(uint32_t path, uint32_t pos, uint32_t entry)
     return rc;
 }
 
+/* Copy a path from a program, as an absolute one. */
+static int user_path(uint32_t path, char full[PATH_MAX])
+{
+    int len = user_strnlen(path, PATH_ARG_MAX + 1);
+    if (len < 0)
+        return -1;
+    if (len > PATH_ARG_MAX || file_path((const char *)path, full) < 0) {
+        console_puts("path too long\n");
+        return -1;
+    }
+    return 0;
+}
+
+static int sys_files(uint32_t call, uint32_t path, uint32_t to)
+{
+    static char full[PATH_MAX], full_to[PATH_MAX];  /* not on the stack */
+    if (user_path(path, full) < 0 ||
+        (call == SYS_RENAME && user_path(to, full_to) < 0))
+        return -1;
+    return call == SYS_REMOVE ? fat_rm(full) :
+           call == SYS_MKDIR ? fat_mkdir(full) : fat_rename(full, full_to, 0);
+}
+
+/* What only the program can do that has the screen. */
+static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
+{
+    if (!screen_has(task_current()))
+        return -1;
+    switch (call) {
+    case SYS_SHOW:
+        if (b > c || c > SCREEN_H ||
+            !user_range(a + b * SCREEN_PITCH, (c - b) * SCREEN_PITCH))
+            return -1;
+        gfx_show((const uint32_t *)a, (int)b, (int)c);
+        return 0;
+    case SYS_EVENT:
+        return user_range(a, sizeof(struct event))
+            ? screen_event((struct event *)a, b) : -1;
+    case SYS_POINTER:
+        if (a && !user_range(a, sizeof(struct pointer)))
+            return -1;
+        gfx_pointer((const struct pointer *)a);
+        return 0;
+    case SYS_LOOK:
+        if (!user_range(a, sizeof(struct console_view)))
+            return -1;
+        screen_look((struct console_view *)a);
+        return 0;
+    case SYS_TYPE:
+        return user_range(a, b) ? console_type((const char *)a, (int)b) : -1;
+    case SYS_MESSAGE:
+        return b && user_range(a, b)
+            ? screen_last_message((char *)a, (int)b) : -1;
+    case SYS_POWER:
+        if (a == POWER_OFF || a == POWER_RESTART)
+            machine_power((int)a);
+        return -1;
+    }
+    return -1;
+}
+
 int syscall_dispatch(struct regs *r)
 {
     /* The gate arrives with interrupts off. Turn them on so that serial
@@ -257,6 +321,25 @@ int syscall_dispatch(struct regs *r)
         return (int)random_u32();
     case SYS_LIST:
         return sys_list(r->ebx, r->ecx, r->edx);
+    case SYS_TAKE:
+        return screen_take(r->ebx != 0);
+    case SYS_SHOW:
+    case SYS_EVENT:
+    case SYS_POINTER:
+    case SYS_LOOK:
+    case SYS_TYPE:
+    case SYS_MESSAGE:
+    case SYS_POWER:
+        return sys_screen(r->eax, r->ebx, r->ecx, r->edx);
+    case SYS_REMOVE:
+    case SYS_RENAME:
+    case SYS_MKDIR:
+        return sys_files(r->eax, r->ebx, r->ecx);
+    case SYS_MACHINE:
+        if (!user_range(r->ebx, sizeof(struct machine)))
+            return -1;
+        machine_info((struct machine *)r->ebx);
+        return 0;
     default:
         return -1;
     }

@@ -2,9 +2,10 @@
 #include "io.h"
 #include "console.h"
 #include "timer.h"
-#include "keyboard.h"
+#include "mouse.h"
 #include "serial.h"
 #include "vga.h"
+#include "screen.h"
 #include "task.h"
 #include "syscall.h"
 #include "random.h"
@@ -165,11 +166,9 @@ static void dispatch(struct regs *r)
         timer_tick();
         task_tick();
         vga_tick();
+        screen_tick();
         serial_irq();           /* for input that had to wait there */
         task_resched = 1;
-        break;
-    case 33:
-        keyboard_irq();
         break;
     case 36:
         serial_irq();
@@ -213,6 +212,8 @@ void idt_init(void)
     idtp.limit = sizeof(idt) - 1;
     idtp.base = (uint32_t)idt;
     __asm__ volatile ("lidt %0" : : "m"(idtp));
+
+    listener[1] = ps2_irq;      /* it's on already */
 
     /* A key pressed during boot would sit in the controller, and its next
      * interrupt only comes after somebody reads it. */

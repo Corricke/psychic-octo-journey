@@ -5,7 +5,6 @@
 #include "vga.h"
 #include "timer.h"
 #include "string.h"
-#include "io.h"
 #include "keyboard.h"
 #include "e820.h"
 #include "heap.h"
@@ -17,6 +16,8 @@
 #include "frame.h"
 #include "paging.h"
 #include "utf8.h"
+#include "machine.h"
+#include "screen.h"
 
 #define LINE_MAX   256          /* in bytes, with the NUL */
 #define HIST_MAX   8
@@ -262,11 +263,19 @@ enum { KEY_UP = 256, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END,
 
 static int pasting;             /* between ESC [ 200~ and ESC [ 201~ */
 
+static int idle;                /* a key will be the first one of a line */
+
+int shell_is_idle(void)
+{
+    return idle;
+}
+
 /* Read a key, turning escape sequences into KEY_ codes. */
 static int read_key(void)
 {
     uint32_t start = timer_ticks();
     int c = console_getc();
+    idle = 0;
     if (timer_ticks() - start > TIMER_HZ)
         pasting = 0;            /* its end must have been lost */
     if (c != 27)
@@ -317,6 +326,7 @@ static void read_line(char *buf)
         pasting = 0;
 
     for (;;) {
+        idle = !e.len && !have;
         int c = read_key(), again = undecided;
         undecided = 0;
         if (disturbed(&e) || c == CTRL('l'))
@@ -541,6 +551,12 @@ static void run_startup(void)
 static struct file *out;
 static int out_failed;          /* nobody wants the output any more */
 
+int shell_is_writing(void)
+{
+    /* If it is asleep, it waits for others: in fg, or if a pipe is full. */
+    return !file_is_console(out) && task_table()->state == TASK_READY;
+}
+
 static void emit_out(char c, void *arg)
 {
     (void)arg;
@@ -664,7 +680,7 @@ static void print_hex_digits(uint32_t v, int digits)
 static void cmd_about(char *args)
 {
     (void)args;
-    outf("OctoOS 0.4 -- a tiny command-line OS for x86\n"
+    outf("OctoOS " VERSION " -- a tiny command-line OS for x86\n"
          "Boot sector -> 32-bit protected mode -> flat C kernel.\n"
          "Console on VGA text mode and COM1 serial.\n");
 }
@@ -776,7 +792,7 @@ static void cmd_mv(char *args)
     }
     plain_spaces(args);
     plain_spaces(to);
-    fat_rename(args, to);
+    fat_rename(args, to, 1);
 }
 
 static void cmd_mkdir(char *args)
@@ -896,10 +912,15 @@ static void cmd_fg(char *args)
         t = find_task(args);
         if (!t)
             return;
+        if (screen_has(t)) {    /* the console would only show it itself */
+            console_puts("that one has the screen already\n");
+            return;
+        }
     } else {
         for (int i = 1; i < MAX_TASKS; i++)     /* the newest one */
-            if (tasks[i].pgdir && (tasks[i].state == TASK_READY ||
-                                   tasks[i].state == TASK_BLOCKED) &&
+            if (tasks[i].pgdir && !screen_has(&tasks[i]) &&
+                (tasks[i].state == TASK_READY ||
+                 tasks[i].state == TASK_BLOCKED) &&
                 (!t || tasks[i].pid > t->pid))
                 t = &tasks[i];
         if (!t) {
@@ -1052,47 +1073,19 @@ static void cmd_keys(char *args)
     }
 }
 
-/* End all programs, so that their redirected output gets saved. */
-static void stop_programs(void)
-{
-    struct task *tasks = task_table();
-    for (int i = 0; i < MAX_TASKS; i++)
-        task_kill(&tasks[i], KILL_USER);
-    for (int i = 0; i < MAX_TASKS; i++)
-        if (tasks[i].pgdir)
-            task_wait(&tasks[i]);
-}
-
 static void cmd_reboot(char *args)
 {
     (void)args;
-    console_puts("rebooting...\n");
-    stop_programs();
-    /* Pulse the CPU reset line via the 8042 keyboard controller. */
-    while (inb(0x64) & 0x02)
-        ;
-    outb(0x64, 0xFE);
-    for (;;)
-        __asm__ volatile ("hlt");
+    machine_power(POWER_RESTART);
 }
 
 static void cmd_shutdown(char *args)
 {
     (void)args;
-    console_puts("shutting down...\n");
-    stop_programs();
-    outw(0x604, 0x2000);        /* QEMU */
-    outw(0xB004, 0x2000);       /* Bochs and older QEMU */
-    outw(0x4004, 0x3400);       /* VirtualBox */
-    /* That can take a moment. */
-    for (uint32_t since = timer_ticks(); timer_ticks() - since < TIMER_HZ; )
-        __asm__ volatile ("hlt");
-    console_puts("This computer can't switch itself off. Wait until the disk "
-                 "is quiet, then\ndo it by hand.\n");
-    for (;;)
-        __asm__ volatile ("cli; hlt");
+    machine_power(POWER_OFF);
 }
 
+static void cmd_desktop(char *args);
 static void cmd_help(char *args);
 
 static const struct command {
@@ -1133,6 +1126,7 @@ static const struct command {
     { "color",    cmd_color,    1, "<fg> <bg>",      "set text color (0-15)" },
     { "keys",     cmd_keys,     0, "[layout]",
       "show or change the keyboard layout" },
+    { "desktop",  cmd_desktop,  0, "",               "windows and a mouse" },
     { "reboot",   cmd_reboot,   0, "",               "reboot the machine" },
     { "shutdown", cmd_shutdown, 0, "",
       "power off (QEMU/Bochs/VirtualBox)" },
@@ -1382,6 +1376,43 @@ static int spawn(const struct stage *s, struct file *in, struct file *to,
     int pid = task_spawn_user(s->name, image, size, s->args, in, to, job);
     kfree(image);
     return pid;
+}
+
+/* The desktop is a program like others, but it's always in the background,
+ * and the shell doesn't talk about it if all is well. */
+static int desktop_pid;
+
+static void reap_zombies(void);
+
+static void cmd_desktop(char *args)
+{
+    static struct stage s = { .name = "desktop", .path = "/bin/desktop.elf" };
+    reap_zombies();             /* it may have ended just now */
+    int found = fat_is_file(s.path);
+    /* It may be there, but not have the screen yet. */
+    const char *problem = task_by_pid(desktop_pid) ? "it is running already"
+                                                   : screen_problem();
+    if (problem) {
+        kprintf("the desktop can't start: %s\n", problem);
+        return;
+    }
+    if (found <= 0) {
+        kprintf("%s: %s\n", found ? "read error" : "no such file", s.path);
+        wrong = 1;
+        return;
+    }
+    s.args = args;
+    desktop_pid = spawn(&s, file_console(), file_console(), 0);
+    if (desktop_pid < 0) {
+        wrong = 1;
+        return;
+    }
+    /* It works in no directory, or this one couldn't be moved or removed
+     * for as long as it runs. */
+    struct task *t = task_by_pid(desktop_pid);
+    fat_release(&t->cwd_hold);
+    memcpy(t->cwd, "/", 2);
+    task_resched = 1;
 }
 
 /* Has Ctrl-C ended programs of this job? */
@@ -1838,7 +1869,9 @@ static void reap_zombies(void)
         if (t->state != TASK_ZOMBIE)
             continue;
         repair_screen();
-        if (t->killed)
+        if (t->pid == desktop_pid && !t->killed && !t->exit_code)
+            ;
+        else if (t->killed)
             kprintf("[%d] %s killed\n", t->pid, t->name);
         else
             kprintf("[%d] %s exited (%d)\n", t->pid, t->name, t->exit_code);

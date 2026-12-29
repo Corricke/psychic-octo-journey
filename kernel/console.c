@@ -1,6 +1,8 @@
 #include "console.h"
 #include "vga.h"
 #include "serial.h"
+#include "screen.h"
+#include "shell.h"
 #include "string.h"
 #include "io.h"
 #include "task.h"
@@ -137,10 +139,25 @@ void console_putc(char c)
     serial_putc(c);
 }
 
-void console_puts(const char *s)
+static void put(const char *s)
 {
     while (*s)
         console_putc(*s++);
+}
+
+/* What the kernel says, as opposed to what programs print. The one that has
+ * the screen as a picture shows it in its own way, or doesn't. */
+static void say(char c, void *arg)
+{
+    (void)arg;
+    if (!screen_message(c))
+        console_putc(c);
+}
+
+void console_puts(const char *s)
+{
+    while (*s)
+        say(*s++, 0);
 }
 
 void console_mute(int on)
@@ -177,7 +194,7 @@ static void show_held(void)
             i = line;
         while ((held[i % sizeof(held)] & 0xC0) == 0x80 && i < end)
             i++;
-        console_puts("...\n");
+        put("...\n");
     }
     for (; i < end; i++)
         console_putc(held[i % sizeof(held)]);
@@ -189,12 +206,13 @@ void console_plain(void)
 {
     /* That one first: it can bring back the colours from before. */
     if (vga_other())
-        console_puts("\x1b[?1049l");
-    console_puts("\x1b[0m\x1b[?25h\x1b[?2004l");
+        put("\x1b[?1049l");
+    put("\x1b[0m\x1b[?25h\x1b[?2004l");
 }
 
 void console_panic(void)
 {
+    screen_panic();
     muted = 0;
     at_once = 1;
     console_plain();
@@ -228,7 +246,9 @@ void console_input(char c)
 
     if (in_head - in_tail == INBUF_SIZE) {
         lost = 1;
-        return;
+        if (c != CTRL('c'))
+            return;
+        in_head--;              /* that matters more than what is before it */
     }
     int pause = (int32_t)(timer_arrival() - last_input) > PASTE_TICKS;
     last_input = timer_ticks();
@@ -239,6 +259,35 @@ void console_input(char c)
         count_from_now();
     in_head++;
     task_wakeup(inbuf);
+}
+
+int console_type(const char *text, int n)
+{
+    int done = 0;
+    uint32_t flags = irq_save();
+    /* This isn't console_room, which also counts what it only wants to look
+     * at. Ctrl-C has to get through, however much is waiting. */
+    while (done < n && (in_head - in_tail < INBUF_SIZE ||
+                        text[done] == CTRL('c') || text[done] == KEY_QUIT))
+        console_input(text[done++]);
+    irq_restore(flags);
+    return done;
+}
+
+int console_idle(void)
+{
+    return !fg_job && in_head == in_tail && shell_is_idle();
+}
+
+const char *console_front(void)
+{
+    struct task *tasks = task_table(), *last = 0;
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (fg_job && tasks[i].job == fg_job &&
+            (tasks[i].state == TASK_READY || tasks[i].state == TASK_BLOCKED) &&
+            (!last || tasks[i].pid > last->pid))
+            last = &tasks[i];
+    return last ? last->name : "";
 }
 
 /* The functions from here to console_getc need interrupts disabled. */
@@ -310,9 +359,9 @@ static void line_key(int c)
         if (line_len) {
             line_len -= last_char();
             if (vga_column())
-                console_puts("\b \b");
+                put("\b \b");
             else if (shown)
-                console_puts("\x1b[A\x1b[79C\x1b[K");
+                put("\x1b[A\x1b[79C\x1b[K");
             if (shown)
                 shown--;
         }
@@ -468,6 +517,7 @@ int console_tone(uint32_t hz)
 void console_release(struct task *t)
 {
     int raw = t->raw;
+    screen_release(t);
     if (t == sounding)
         console_tone(0);
     t->raw = 0;
@@ -556,17 +606,11 @@ void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap)
     }
 }
 
-static void emit_console(char c, void *arg)
-{
-    (void)arg;
-    console_putc(c);
-}
-
 void kprintf(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    vformat(emit_console, 0, fmt, ap);
+    vformat(say, 0, fmt, ap);
     va_end(ap);
 }
 

@@ -52,9 +52,26 @@ def test_the_same_numbers(image):
         assert k == u, (pair, k, u)
 
 
+def test_the_same_numbers_for_the_screen(image):
+    """These have the same names on both sides."""
+    both = """SCREEN_W SCREEN_H SCREEN_PITCH EV_KEY EV_DOWN EV_UP EV_MOVE
+        EV_CONSOLE MOD_SHIFT MOD_CTRL MOD_ALT POWER_OFF POWER_RESTART
+        """.split() + \
+        layout("event", "type x y buttons mods when key") + \
+        layout("pointer", "bits mask hot_x hot_y") + \
+        layout("console_view", "cells row col cursor_shown idle running") + \
+        layout("machine", "year month day hour minute second disk_total "
+               "disk_free memory_total memory_free disk_changes version")
+    kernel = numbers(["kernel/screen.h", "kernel/machine.h"], both)
+    user = numbers(["user/screen.h"], both)
+    for name, k, u in zip(both, kernel, user, strict=True):
+        assert k == u, (name, k, u)
+
+
 def test_every_system_call_has_a_wrapper(image):
     calls = re.findall(r"#define SYS_\w+ +(\d+)", header("kernel/syscall.h"))
     used = re.findall(r"\b_sys\((\d+),", header("user/syscall.h") +
-                      header("user/inet.h") + header("user/inet.c"))
+                      header("user/inet.h") + header("user/inet.c") +
+                      header("user/screen.h"))
     assert len(calls) == len(set(calls)) > 20
     assert set(calls) == set(used)

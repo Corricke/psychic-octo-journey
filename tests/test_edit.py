@@ -915,6 +915,8 @@ def test_marks_for_a_paste_are_only_for_the_editor(image):
     """Whichever way it ends, the terminal is told to stop sending them."""
     with VM(image) as v:
         for end in QUIT, "\x1c":                # Ctrl-\\ stops the program
+            # This belongs to the prompt, and comes after it.
+            v.wait_for(lambda: v.out.endswith(b"\x1b[?2004h"))
             e = Editor(v, "new.txt")
             v.mark = len(v.out)
             v.send(end)

@@ -295,15 +295,9 @@ void task_wait(struct task *t)
         task_sleep(t);
 }
 
-void task_exit(int code)
+void task_close_files(void)
 {
     struct task *t = &tasks[current];
-
-    __asm__ volatile ("sti");
-    console_release(t);         /* first, or a message may go with its screen */
-
-    /* Close files here, not in task_reap: whoever is at the other end of
-     * a pipe has to notice right away. */
     for (int i = 0; i < TASK_FDS; i++) {
         struct file *f = t->fds[i];
         t->fds[i] = 0;
@@ -315,6 +309,17 @@ void task_exit(int code)
             file_discard(f, "program stopped");
         file_close(f);
     }
+}
+
+void task_exit(int code)
+{
+    struct task *t = &tasks[current];
+
+    __asm__ volatile ("sti");
+    console_release(t);         /* first, or a message may go with its screen */
+    /* Here, not in task_reap: whoever is at the other end of a pipe has to
+     * notice right away. */
+    task_close_files();
     fat_release(&t->cwd_hold);
 
     __asm__ volatile ("cli");
