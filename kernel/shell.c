@@ -682,9 +682,9 @@ static void print_hex_digits(uint32_t v, int digits)
 static void cmd_about(char *args)
 {
     (void)args;
-    outf("OctoOS " VERSION " -- a tiny command-line OS for x86\n"
+    outf("OctoOS " VERSION " -- a tiny operating system for x86\n"
          "Boot sector -> 32-bit protected mode -> flat C kernel.\n"
-         "Console on VGA text mode and COM1 serial.\n");
+         "Text on the VGA and COM1, and black-and-white windows on the VGA.\n");
 }
 
 static void cmd_echo(char *args)
@@ -1147,7 +1147,7 @@ static const struct command *find_command(const char *name)
 static void cmd_help(char *args)
 {
     (void)args;
-    outf("Built-in commands:\n");
+    outf("'desktop' starts windows and a mouse. All built-in commands:\n");
     for (uint32_t i = 0; i < NCOMMANDS; i++) {
         const struct command *c = &commands[i];
         if (!*c->usage)

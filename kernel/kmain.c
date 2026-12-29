@@ -26,7 +26,7 @@ void kmain(void)
 
     console_puts(
         "\n"
-        "  OctoOS " VERSION " -- x86 command-line operating system\n"
+        "  OctoOS " VERSION " -- a tiny operating system for x86\n"
         "  Type 'desktop' for windows and a mouse, "
         "'help' for a list of commands.\n"
         "\n");
