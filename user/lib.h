@@ -32,6 +32,10 @@ char lower(char c);             /* A to Z only; for others see utf8_small */
 void printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void fdprintf(int fd, const char *fmt, ...)
     __attribute__((format(printf, 2, 3)));
+/* The same into text, cut off if it takes more than size bytes with its
+ * NUL. */
+void snprintf(char *text, size_t size, const char *fmt, ...)
+    __attribute__((format(printf, 3, 4)));
 
 /* The digits of v and a NUL, written so that they stop at end. Returns where
  * they begin. */
