@@ -75,6 +75,13 @@ static void arrange(void)
     }
 }
 
+/* Ctrl with this letter does the same, unless the active window gets even
+ * those keys. */
+static char key_for(const struct item *item)
+{
+    return active->kind->flags & ALL_KEYS ? 0 : item->key;
+}
+
 /* With its frame, but without the shadow. */
 static struct rect box(const struct menu *m)
 {
@@ -82,7 +89,7 @@ static struct rect box(const struct menu *m)
     for (int i = 0; i < m->count; i++) {
         int w = m->items[i].name ? text_width(SYSTEM, m->items[i].name) : 0;
         width = w > width ? w : width;
-        if (m->items[i].key)
+        if (key_for(&m->items[i]))
             keys = 32;
     }
     return (struct rect){ m->x, MENU_HEIGHT - 1, MARGIN + width + keys + 12,
@@ -128,8 +135,8 @@ static void draw_open_menu(void)
         if (can == CHECKED)
             draw_text(SYSTEM, r.x + 3, y, "✓", color);
         draw_text(SYSTEM, r.x + MARGIN, y, item->name, color);
-        if (item->key) {
-            char key[] = { '^', item->key, 0 };
+        if (key_for(item)) {
+            char key[] = { '^', key_for(item), 0 };
             draw_text(SYSTEM, r.x + r.w - 26, y, key, color);
         }
         if (i == chosen)

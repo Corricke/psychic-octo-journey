@@ -99,6 +99,8 @@ int draw_paragraph(int font, int x, int y, int width, const char *s,
 #define CELL_INVERSE 1
 #define CELL_BOLD    2
 void draw_cells(int x, int y, const unsigned char *s, int n, int style);
+/* The same character in Unicode. */
+unsigned cell_char(unsigned char c);
 
 /* The drawings: see font_system.c. */
 extern const char *const font_system_drawing[];

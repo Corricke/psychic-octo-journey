@@ -313,6 +313,11 @@ int draw_paragraph(int font, int x, int y, int width, const char *s,
     return y - start;
 }
 
+unsigned cell_char(unsigned char c)
+{
+    return fonts[TERMINAL].glyphs[1 + c].code;
+}
+
 void draw_cells(int x, int y, const unsigned char *s, int n, int style)
 {
     const struct glyph *table = fonts[TERMINAL].glyphs + 1;

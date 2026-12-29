@@ -27,10 +27,12 @@ class Font:
                             zip(names, *dots, strict=True)]
         self.by_name = dict(self.glyphs)
         self.by_name[" "] = self.by_name.pop("␣")
+        # Between two characters. The cells of the terminal have it inside.
+        self.gap = "" if name == "terminal" else "."
 
     def draw(self, text):
         """The rows of a line of text. Letters with accents aren't there."""
-        return [".".join(self.by_name[c][row] for c in text)
+        return [self.gap.join(self.by_name[c][row] for c in text)
                 for row in range(self.rows)]
 
     def find(self, picture, text):
