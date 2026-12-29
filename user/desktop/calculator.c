@@ -191,23 +191,39 @@ static void key(struct window *w, int key, const struct event *e)
     }
 }
 
+/* Is there a number on the clipboard, and nothing else? A comma is a point, as
+ * on the keyboard. */
+static int is_number(double *v)
+{
+    char text[64];
+    const char *end;
+    snprintf(text, sizeof(text), "%s", clipboard ? clipboard : "");
+    for (char *s = text; *s; s++)
+        *s = *s == ',' ? '.' : *s;
+    *v = strtod(text, &end);
+    if (end == text || clipboard_size >= (int)sizeof(text))
+        return 0;
+    while (*end && strchr(" \t\n", *end))
+        end++;
+    return !*end;
+}
+
 static int can(struct window *w, int command)
 {
+    double v;
     (void)w;
-    return command == DO_COPY || (command == DO_PASTE && clipboard);
+    return (command == DO_COPY && shown[0] != 'E') ||
+           (command == DO_PASTE && is_number(&v));
 }
 
 static void command(struct window *w, int command)
 {
+    double v;
     if (command == DO_COPY)
         set_clipboard(shown, (int)strlen(shown));
-    if (command == DO_PASTE) {
-        const char *end;
-        double v = strtod(clipboard, &end);
-        if (end != clipboard) {
-            show(v);
-            is_new = 1;
-        }
+    if (command == DO_PASTE && is_number(&v)) {
+        show(v);
+        is_new = 1;
     }
     redraw(w);
 }

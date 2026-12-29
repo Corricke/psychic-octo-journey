@@ -424,6 +424,12 @@ def test_about(image):
         for text in "Version 0.5", "Memory", "Disk":
             assert see(v, text, SMALL), text
         assert len(SMALL.find(v.picture(), "MB free")) == 2
+        for key in "ret", "esc":
+            v.press(key)
+            v.settle()
+            assert not see(v, "About OctoOS")
+            choose(v, "OctoOS", "About OctoOS…")
+            assert see(v, "About OctoOS")
 
 
 def test_calculator(image):
@@ -478,6 +484,21 @@ def test_calculator(image):
         assert shows("18")
         v.press("c", "4", "shift-equal", "ctrl-v", "shift-equal", "1", "ret")
         assert shows("14")
+        # An error is nothing to copy.
+        v.press("c", "1", "slash", "0", "ret", "ctrl-c", "c", "ctrl-v")
+        assert shows("9")
+
+        # Paste takes a number as it could be typed, and nothing else.
+        choose(v, "OctoOS", "Notes")
+        for text, number in (("12,5 ", "12.5"), ("1.234,50", "7"),
+                             ("7 lives", "7"), ("-.75\n", "-0.75")):
+            v.click(400, 200)
+            v.press("ctrl-a")
+            type_text(v, text)
+            v.press("ctrl-a", "ctrl-c")
+            choose(v, "OctoOS", "Calculator")
+            v.press("c", "7", "ctrl-v")
+            assert shows(number), text
 
 
 # ---- the puzzle, played ------------------------------------------------------

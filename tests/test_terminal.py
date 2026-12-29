@@ -646,6 +646,7 @@ def test_commands_from_other_windows(image):
             w.wait(lambda _: any("-- more --" in row for row in w.text()))
             run("echo no")
             assert see(v, "more is still running in the Terminal.")
+            assert see(v, "Ctrl-C ends")
             v.press("q", "ret", "q")    # the first one is for the dialog
             v.expect(PROMPT)
         # The shell does some commands itself.

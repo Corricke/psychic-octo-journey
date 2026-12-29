@@ -304,7 +304,10 @@ title to the item. Items that mean nothing now are grey. In an open menu, the
 arrows, Enter and Esc work as well, and Ctrl with the letter beside an item
 does the same without the menu. Clicking on a window brings it to the front.
 Drag it by its title, and click on the box at the left of that to close it.
-In a dialog, Enter is the button with the thick ring, and Esc is *Cancel*.
+Many windows have a box at the bottom right to change their size, and above it
+a bar that scrolls. In a dialog, Enter is the button with the thick ring, and
+Esc is *Cancel*. Without a mouse, Ctrl with an arrow moves the pointer, and
+Ctrl with the space bar clicks.
 
 The menu at the left end has the small applications:
 
@@ -420,9 +423,9 @@ is one step to undo, but the shell runs each line that is complete. A long text
 waits until the program takes it in. Ctrl-C drops what is left of it by then,
 and so does closing the window.
 
-A program that is opened in another window is run here, by typing its name.
-If something else is still running, or somebody has begun a line, a dialog says
-so instead.
+A program that is opened in another window is run here, by typing its name. (The
+games are `snake.elf` and `blocks.elf` in the folder `bin`.) If something else
+is still running, or somebody has begun a line, a dialog says so instead.
 
 *Restart* and *Shut Down* ask first if a program is running here, as they can't
 know what it hasn't saved. But `shutdown` typed here doesn't ask about texts in
