@@ -83,6 +83,17 @@ struct task *task_spawn_kernel(const char *name, void (*fn)(void))
     return t;
 }
 
+/* As much of it as there is room for, but not half a character. */
+static void copy_name(char *to, uint32_t size, const char *name)
+{
+    uint32_t n = strlen(name);
+    if (n >= size)
+        for (n = size - 1; n && (name[n] & 0xC0) == 0x80; n--)
+            ;
+    memcpy(to, name, n);
+    to[n] = '\0';
+}
+
 int task_spawn_user(const char *name, const void *image, uint32_t size,
                     const char *args, struct file *in, struct file *out,
                     int job)
@@ -152,14 +163,11 @@ int task_spawn_user(const char *name, const void *image, uint32_t size,
     t->fds[2] = file_ref(file_console());
     memcpy(t->cwd, fat_cwd(), strlen(fat_cwd()) + 1);
     fat_hold_cwd(&t->cwd_hold, "a running program works in it");
-    int n = 0;
-    while (name[n] && n < 15) {
-        t->name[n] = name[n];
-        n++;
-    }
-    while (n && (name[n] & 0xC0) == 0x80)       /* not half a character */
-        n--;
-    t->name[n] = '\0';
+    copy_name(t->name, sizeof(t->name), name);
+    for (const char *s = name; *s; s++)
+        if (*s == '/')
+            name = s + 1;
+    copy_name(t->file, sizeof(t->file), name);
     memcpy(t->args, args, strlen(args) + 1);
     fpu_new(t->fpu);
     t->state = TASK_READY;

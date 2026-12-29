@@ -377,8 +377,14 @@ struct window *open_window(const struct window_kind *kind, const char *title,
         new->y = MENU_HEIGHT + (SCREEN_H - MENU_HEIGHT - h) / 3;
     } else {
         int x = 24 + steps % 6 * 18, y = 50 + steps % 5 * 20;
-        steps++;
-        place_window(new, limit(x, 1, SCREEN_W - 70 - w),
+        int most = SCREEN_W - 70 - w;   /* or it would cover the icons */
+        if (most < 1) {         /* it does: then as little as it can */
+            x = most = (SCREEN_W - w) / 2;
+            y = MENU_HEIGHT + TITLE_HEIGHT + 4;
+        } else {
+            steps++;
+        }
+        place_window(new, limit(x, 1, most),
                      limit(y + kind->header, 0, SCREEN_H - 8 - h));
     }
     new->below = windows;

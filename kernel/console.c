@@ -160,6 +160,12 @@ void console_puts(const char *s)
         say(*s++, 0);
 }
 
+void console_wrap(void)
+{
+    console_putc('\n');
+    vga_goes_on(1);
+}
+
 void console_mute(int on)
 {
     muted = on;
@@ -233,6 +239,12 @@ int console_room(void)
     return (int)(INBUF_SIZE - (in_head - in_tail));
 }
 
+/* Is that a later byte of a character? */
+static int is_rest(uint32_t i)
+{
+    return (inbuf[i % INBUF_SIZE] & 0xC0) == 0x80;
+}
+
 void console_input(char c)
 {
     /* If the job has just ended by itself, this is for the shell, which may
@@ -248,7 +260,9 @@ void console_input(char c)
         lost = 1;
         if (c != CTRL('c'))
             return;
-        in_head--;              /* that matters more than what is before it */
+        /* That matters more than the character before it. */
+        while (is_rest(--in_head) && in_head != in_tail)
+            ;
     }
     int pause = (int32_t)(timer_arrival() - last_input) > PASTE_TICKS;
     last_input = timer_ticks();
@@ -267,11 +281,24 @@ int console_type(const char *text, int n)
     uint32_t flags = irq_save();
     /* This isn't console_room, which also counts what it only wants to look
      * at. Ctrl-C has to get through, however much is waiting. */
-    while (done < n && (in_head - in_tail < INBUF_SIZE ||
+    while (done < n && (in_head - in_tail + utf8_rest((uint8_t)text[done]) <
+                        INBUF_SIZE ||
                         text[done] == CTRL('c') || text[done] == KEY_QUIT))
         console_input(text[done++]);
     irq_restore(flags);
     return done;
+}
+
+void console_forget(void)
+{
+    uint32_t flags = irq_save();
+    uint32_t end = in_tail;
+    /* Somebody may have read the first part of a character. */
+    while (end != in_head && is_rest(end))
+        end++;
+    in_head = end;
+    serial_irq();               /* now there is room for more */
+    irq_restore(flags);
 }
 
 int console_idle(void)
@@ -287,7 +314,7 @@ const char *console_front(void)
             (tasks[i].state == TASK_READY || tasks[i].state == TASK_BLOCKED) &&
             (!last || tasks[i].pid > last->pid))
             last = &tasks[i];
-    return last ? last->name : "";
+    return last ? last->file : "";
 }
 
 /* The functions from here to console_getc need interrupts disabled. */
@@ -353,6 +380,8 @@ static void line_key(int c)
         line_done = 1;
         if (line_len == 1 || vga_column())      /* not after a full row */
             console_putc('\n');
+        else
+            vga_goes_on(0);
     } else if (c == CTRL('d')) {
         line_done = 1;          /* hand over what there is, maybe nothing */
     } else if (c == '\b' || c == 0x7F) {
@@ -372,7 +401,7 @@ static void line_key(int c)
         if (vga_column() != col)
             shown++;
         if (vga_column() == VGA_COLS && !vga_partial())
-            console_putc('\n');
+            console_wrap();
         /* The rest of it comes as the next piece. No character is cut in
          * two, but what isn't UTF-8 may never come to its end. */
         if (line_len == sizeof(line) ||

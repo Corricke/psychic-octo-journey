@@ -23,6 +23,7 @@ struct task;
 
 void console_init(void);
 void console_putc(char c);      /* for what programs print, and echo */
+void console_wrap(void);        /* a newline within a line, in a full row */
 /* These are for what the kernel says. A program that has the screen as a
  * picture gets it from there: see screen_message. */
 void console_puts(const char *s);
@@ -61,12 +62,15 @@ void vformat(emit_fn emit, void *arg, const char *fmt, va_list ap);
 void console_input(char c);     /* called from IRQ handlers */
 int console_room(void);         /* how many bytes does it want right now? */
 #define SPARE_ROOM 64           /* if it is less than that, ask to wait */
-/* Type for the user. Returns how many of these bytes there was room for. */
+/* Type for the user. Returns how many of these bytes there was room for: no
+ * character is cut in two. */
 int console_type(const char *text, int n);
+void console_forget(void);      /* what is typed and hasn't been read yet */
 
 /* Does the shell wait at its prompt, with nothing typed so far? */
 int console_idle(void);
-/* The program in the foreground, the last one of a pipeline, or "". */
+/* The program in the foreground, the last one of a pipeline, or "". Its name
+ * is that of the file. */
 const char *console_front(void);
 
 /*

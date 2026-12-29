@@ -85,8 +85,8 @@ static int in_word(char c)
 void field_click(struct window *w, struct field *f, int x, int clicks,
                  int mods)
 {
-    int y;
-    do {
+    int y, held = clicks < 2;
+    for (;;) {
         f->to = byte_at(f->font, f->text, (int)strlen(f->text),
                         x - f->r.x - 1 + f->hidden);
         if (clicks == 2) {
@@ -102,7 +102,10 @@ void field_click(struct window *w, struct field *f, int x, int clicks,
         show_caret(f);
         caret_now();
         redraw_part(w, f->r.x, f->r.y, f->r.w, f->r.h);
-    } while (mouse_held(w, &x, &y) && clicks < 2);
+        if (!held)
+            break;
+        held = mouse_held(w, &x, &y);   /* where it was let go counts, too */
+    }
 }
 
 /* Put n bytes in the place of what is selected. */

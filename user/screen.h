@@ -74,9 +74,14 @@ struct console_view {
     /* As in the VGA's memory: the low byte is a character of code page 437,
      * the high one its colours. */
     unsigned short cells[CONSOLE_ROWS][CONSOLE_COLS];
+    unsigned char goes_on[CONSOLE_ROWS];        /* does the line in this row,
+                                 * in the next one? */
     int row, col, cursor_shown;
+    int marks;                  /* the program in front wants ESC [ 200~ and
+                                 * ESC [ 201~ around what is pasted */
     int idle;                   /* the shell waits, and its line is empty */
-    char running[16];           /* the program in front, or "" */
+    char running[64];           /* the program in front, without the
+                                 * directories before its name, or "" */
 };
 
 static inline int console_look(struct console_view *v)
@@ -84,7 +89,9 @@ static inline int console_look(struct console_view *v)
     return _sys(34, (int)v, 0, 0);
 }
 
-/* As if it had been typed. Returns how many bytes there was room for. */
+/* As if it had been typed. Returns how many bytes there was room for; no
+ * character is cut in two. With a null text, forget what has been typed by
+ * anybody and not been read yet. */
 static inline int console_type(const char *text, int n)
 {
     return _sys(35, (int)text, n, 0);

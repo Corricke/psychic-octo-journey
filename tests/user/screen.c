@@ -73,8 +73,48 @@ static void look(int row)
         else
             printf("{%x}", c);
     }
-    printf("| %d %d c%d i%d '%s'\n", v.row, v.col, v.cursor_shown, v.idle,
-           v.running);
+    printf("| %d %d c%d i%d '%s'%s\n", v.row, v.col, v.cursor_shown, v.idle,
+           v.running, v.marks ? " marks" : "");
+}
+
+/* How each row begins, and which ones go on in the next. */
+static void rows(void)
+{
+    static struct console_view v;
+    console_look(&v);
+    for (int i = 0; i < CONSOLE_ROWS; i++)
+        printf(v.goes_on[i] ? "%c>" : "%c", v.cells[i][0] & 0xFF);
+    printf("\n");
+}
+
+/* What becomes of characters of two bytes when there is no room for all of
+ * one, and when only the first byte of one has been read? Returns how much
+ * went wrong. */
+static int half_letters(void)
+{
+    static char text[4098], got[4098];
+    int n = 0, wrong = 0;
+    memset(text, 'y', 4095);
+    memcpy(text + 4095, "\xc3\xa9", 3);
+    conmode(1);
+    wrong += console_type(text, 4097) != 4095;
+    console_type(0, 0);                         /* forget all of that */
+    wrong += waitkey(0) != 0;
+
+    /* Now it fits, but has to make room for Ctrl-C. */
+    wrong += console_type(text + 1, 4096) != 4096;
+    wrong += console_type("\x03", 1) != 1;
+    while (waitkey(0) > 0)
+        n += read(0, got + n, sizeof(got) - (unsigned)n);
+    wrong += n != 4095 || got[4093] != 'y' || got[4094] != 3;
+
+    console_type("\xc3\xa9\xc3\xa9y", 5);
+    read(0, got, 1);
+    console_type(0, 0);
+    console_type("x", 1);
+    wrong += read(0, got, sizeof(got)) != 2 || memcmp(got, "\xa9x", 2) != 0;
+    conmode(0);
+    return wrong;
 }
 
 /* \n and \xNN in a word become characters, and a \ alone ends it. */
@@ -182,6 +222,10 @@ static void command(const char *line)
         r = set_pointer(r == 0 ? 0 : r == 1 ? &arrow : &cross);
     } else if (strcmp(word, "look") == 0) {
         look(number(&args));
+    } else if (strcmp(word, "rows") == 0) {
+        rows();
+    } else if (strcmp(word, "marks") == 0) {
+        printf("\x1b[?2004%c", number(&args) ? 'h' : 'l');
     } else if (strcmp(word, "type") == 0) {
         static char text[256];
         memcpy(text, args, strlen(args) + 1);
@@ -193,6 +237,8 @@ static void command(const char *line)
         r = console_type(many, sizeof(many));
         sleep((unsigned)number(&args));     /* and nobody reads it */
         r += console_type(many, sizeof(many));
+    } else if (strcmp(word, "half") == 0) {
+        r = half_letters();
     } else if (strcmp(word, "message") == 0) {
         static char text[1100];
         int n = *args ? number(&args) : (int)sizeof(text);

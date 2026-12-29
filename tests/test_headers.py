@@ -59,7 +59,8 @@ def test_the_same_numbers_for_the_screen(image):
         """.split() + \
         layout("event", "type x y buttons mods when key") + \
         layout("pointer", "bits mask hot_x hot_y") + \
-        layout("console_view", "cells row col cursor_shown idle running") + \
+        layout("console_view", "cells goes_on row col cursor_shown marks idle "
+               "running") + \
         layout("machine", "year month day hour minute second disk_total "
                "disk_free memory_total memory_free disk_changes version")
     kernel = numbers(["kernel/screen.h", "kernel/machine.h"], both)

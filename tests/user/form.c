@@ -47,6 +47,7 @@ static int can(struct window *w, int command)
     return command == DO_NEW_FOLDER || command == DO_OPEN ||
            command == DO_SAVE ||
            command == DO_SAVE_AS || command == DO_GET_INFO ||
+           command == DO_DUPLICATE ||
            field_can(&name, command);
 }
 
@@ -92,6 +93,19 @@ static void command(struct window *w, int command)
                               "Save|Cancel");
         snprintf(said, sizeof(said), "answer %d: %s", answer, text);
         break;
+    case DO_DUPLICATE: {        /* move a long text to the clipboard */
+        struct reader r;
+        int fd = open("/clipboard", O_RDONLY), n = 0, c;
+        char *all = malloc(1000000);
+        reader_init(&r, fd);
+        while (all && n < 1000000 && (c = read_byte(&r)) >= 0)
+            all[n++] = (char)c;
+        close(fd);
+        remove("/clipboard");
+        set_clipboard(all, n);
+        free(all);
+        break;
+    }
     case DO_GET_INFO:
         for (int i = 0; i < 130; i++)
             memcpy(text + 6 * i, i ? "words " : "Many  ", 7);

@@ -313,6 +313,11 @@ int draw_paragraph(int font, int x, int y, int width, const char *s,
     return y - start;
 }
 
+unsigned cell_char(unsigned char c)
+{
+    return fonts[TERMINAL].glyphs[1 + c].code;
+}
+
 void draw_cells(int x, int y, const unsigned char *s, int n, int style)
 {
     const struct glyph *table = fonts[TERMINAL].glyphs + 1;
@@ -327,10 +332,10 @@ void draw_cells(int x, int y, const unsigned char *s, int n, int style)
             unsigned bits = 0;
             for (int k = 0; k < some; k++) {
                 unsigned row = (unsigned)table[s[done + k]].rows[i] << 16;
-                /* Twice as wide, but where a gap would be filled, and not
-                 * into the next cell. */
+                /* Twice as wide, but where a gap would be filled. That to
+                 * the next letter is the last column. */
                 if (style & CELL_BOLD)
-                    row = (row | (row >> 1 & ~(row << 1))) & 0xFC000000;
+                    row |= row >> 1 & ~(row << 1) & 0xF8000000;
                 bits |= row >> k * TERMINAL_WIDTH;
             }
             bits ^= flip;
