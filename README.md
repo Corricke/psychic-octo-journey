@@ -5,7 +5,7 @@ NASM assembly: no GRUB, no libc, no dependencies beyond a compiler. It boots
 from a raw disk image, so far only tried in QEMU.
 
 ```
-  OctoOS 0.4 -- x86 command-line operating system
+  OctoOS 0.5 -- x86 command-line operating system
   Type 'help' for a list of commands.
 
 octo:/> mkdir docs
@@ -83,6 +83,23 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   single keys, the screen is its own: what others print is held back, the
   last 4 KiB of it as plain text, and shown afterwards. Only a crash is also
   announced at once, in the last row.
+- **Screen as a picture**: one program at a time can have the screen as
+  512x342 black and white dots, and with it the PS/2 keyboard and the mouse;
+  that is what the desktop is built on. For the monitor it is an ordinary VGA
+  mode with 640x480 dots at 60 Hz and a wider black border. The kernel keeps
+  a copy of the picture and writes only what changes. It draws the pointer
+  itself, 100 times a second, so that moves on while the program computes or
+  the disk is busy (but not during a call to the BIOS, which can take 10 ms).
+  The program gets keys, clicks and movements from a queue. The text console
+  goes on meanwhile and can be seen and typed at by that program. When it
+  ends, however it does, the text is back, with all that was printed. If it
+  hangs and hasn't asked for a key or click in 5 seconds, Ctrl-\\ ends it.
+- **Mouse**: a PS/2 one, or on USB if the BIOS makes that look like PS/2. It
+  is only looked for when a program takes the screen, and switched off
+  afterwards. In a QEMU window the pointer follows that of your computer
+  without being "grabbed". Without a mouse, Ctrl with an arrow key moves the
+  pointer, faster if it is held and dot by dot with Shift, and Ctrl with the
+  space bar is the button.
 - **Waiting input**: up to 4 KiB can wait to be read. When that is nearly
   full, and while the BIOS works, the serial port switches RTS off, so that a
   terminal program with hardware flow control waits. For any other only the
@@ -165,8 +182,11 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
-  ticks?), tone, one to list a directory, and those for the network (20 to
-  28). User wrappers live in `user/syscall.h` and `user/inet.h`.
+  ticks?), tone, one to list a directory, those for the network (20 to 28),
+  and those for the screen as a picture, for removing, renaming and making
+  files and directories, and for what there is to know about the machine (30
+  to 41). User wrappers live in `user/syscall.h`, `user/inet.h` and
+  `user/screen.h`.
   Pointers from user programs are checked against the process's page
   tables before use; a bad one makes the call return -1.
 - **Shell**: line editor with history and Tab completion, a parser for
@@ -241,6 +261,7 @@ letter printed on the key. A serial terminal has a layout of its own.
 | `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB), at most 4096 bytes |
 | `color <fg> <bg>` | set VGA text color |
 | `keys [layout]` | show or change the keyboard layout: `us`, `us-intl`, `uk`, `de`, `ch`, `fr`, `es`, `it` |
+| `desktop` | windows and a mouse: starts `/bin/desktop.elf` in the background |
 | `reboot` | reset via the 8042 controller |
 | `shutdown` | ACPI-style power off on QEMU/Bochs/VirtualBox |
 
@@ -331,7 +352,7 @@ ordinary FAT16 partition, and no other disk is touched. (Writing a newer
   off; many newer PCs don't have that any more;
 - a graphics card with VGA text mode, or a serial port;
 - a keyboard on PS/2, or on USB if the BIOS makes that look like PS/2 (often
-  called "USB legacy support").
+  called "USB legacy support"). The same goes for a mouse, if you want one.
 
 A hard disk or SSD works as well, IDE, SATA or whatever the BIOS can start
 from.
@@ -367,10 +388,10 @@ As many tests run at the same time as there are processors;
 `TEST_JOBS=2 make test` runs only two.
 
 The tests (`tests/`, Python 3) boot a test image in headless QEMU, type at
-the shell over serial and the PS/2 keyboard, read the VGA screen, and check
-the disk afterwards with `fsck.fat` and `mtools`. The test image has extra
-programs in `/test` that misbehave on purpose; `os.img` does not. No test
-sends anything beyond the computer it runs on: the network of OctoOS ends
+the shell over serial and the PS/2 keyboard, move the mouse, look at the VGA
+screen, and check the disk afterwards with `fsck.fat` and `mtools`. The test
+image has extra programs in `/test`, most of which misbehave on purpose;
+`os.img` does not. No test sends anything beyond the computer it runs on: the network of OctoOS ends
 at a small one written in Python, which loses, damages and makes up packets,
 or at 127.0.0.1.
 
@@ -388,8 +409,9 @@ command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
 `int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
 reading lines, and `next_word` to split the arguments, which knows about
-quoted words. `user/inet.h` has the network, and `user/game.h` the screen,
-keys, sound and high scores for games; `hello.c`, `fetch.c` and `snake.c` are
+quoted words. `user/inet.h` has the network, `user/screen.h` the screen as a
+picture with keyboard and mouse, and `user/game.h` the text screen, keys,
+sound and high scores for games; `hello.c`, `fetch.c` and `snake.c` are
 examples. From `conmode(1)` until `conmode(0)` or its end a program in the
 foreground reads single keys and has the screen to itself. It should put the
 screen in order before `conmode(0)`, since what others have printed follows
@@ -511,9 +533,12 @@ kernel/paging.c    kernel identity map + per-process address spaces
 kernel/fpu.c       floating-point registers: detect, save, restore
 kernel/heap.c      kmalloc/kfree over usable E820 memory
 kernel/vga.c       VGA text mode driver with ANSI escapes
+kernel/gfx.c       the VGA as a picture of 512x342 dots, and the pointer on it
+kernel/screen.c    who has the screen as a picture, and the events for it
 kernel/serial.c    COM1 UART driver
 kernel/console.c   VGA+serial mux, input ring buffer, kprintf
 kernel/keyboard.c  PS/2 keyboard (scancode set 1) and its layouts
+kernel/mouse.c     PS/2 controller and mouse, and the pointer of QEMU's window
 kernel/timer.c     PIT at 100 Hz, and the PC speaker on it
 kernel/rtc.c       date and time from the CMOS clock
 kernel/disk.c      finds the disk OctoOS was started from, picks its driver
@@ -531,6 +556,7 @@ kernel/net.c       network task, Ethernet, ARP, IPv4, ICMP, UDP
 kernel/dhcp.c      gets an address from the network
 kernel/tcp.c       TCP connections
 kernel/random.c    numbers that can't be guessed
+kernel/machine.c   date, sizes and version for programs; switching off
 kernel/shell.c     command shell
 kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
@@ -539,6 +565,7 @@ kernel/io.h        ports, interrupts on and off, the CPU's clock
 kernel/nic.h       what the driver of a network card has to offer
 kernel/*.h         what the .c file of the same name offers to the others
 user/syscall.h     user-mode syscall wrappers
+user/screen.h      the screen as a picture, keyboard, mouse, files, machine
 user/user.ld       links the programs at 0x40000000
 user/crt0.c        user program entry (fetches args, calls main)
 user/lib.c         malloc, printf, strings, line reading
@@ -549,11 +576,11 @@ user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
 user/*.c           the other programs
-tests/octo.py      drives a QEMU machine: serial, keys, screen, disk
+tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/netpeer.py   the other end of the network cable, for the tests
 tests/run.py       test runner
 tests/test_*.py    the tests
-tests/user/*.c     programs that misbehave on purpose, for the tests
+tests/user/*.c     programs for the tests, most misbehave on purpose
 tests/boot/*.asm   a BIOS that misbehaves
 .github/workflows/test.yml  has GitHub run the tests for every push
 ```

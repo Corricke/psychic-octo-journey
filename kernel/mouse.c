@@ -6,7 +6,7 @@
 #include "screen.h"
 #include "timer.h"
 
-/* ---- the controller ------------------------------------------------------ */
+/* ---- the controller ----------------------------------------------------- */
 
 #define DATA    0x60
 #define STATUS  0x64            /* to read; commands are written there */
@@ -129,13 +129,13 @@ static int find_mouse(void)
     return -1;
 }
 
-/* ---- the mouse ----------------------------------------------------------- */
+/* ---- the mouse ---------------------------------------------------------- */
 
 static uint8_t packet[3];
 static int have;                /* bytes of it so far */
 static uint32_t last;           /* when the last one came */
 
-static int host_poll(int dx);
+static int host_poll(int *dx);
 
 /* How far has it gone? A 9-bit number, and a bit for more than that. */
 static int distance(uint8_t low, int negative, int too_far)
@@ -162,11 +162,13 @@ static void mouse_byte(uint8_t b)
 
     int dx = distance(packet[1], packet[0] & 0x10, packet[0] & 0x40);
     int dy = distance(packet[2], packet[0] & 0x20, packet[0] & 0x80);
-    screen_push(host_poll(dx), -dy);
-    screen_buttons(MOUSE_PS2, packet[0] & 3);
+    int from_host = host_poll(&dx);
+    screen_push(dx, -dy);
+    if (!from_host)
+        screen_buttons(MOUSE_PS2, packet[0] & 3);
 }
 
-/* ---- the pointer of the computer around a virtual machine ----------------- */
+/* ---- the pointer of the computer around a virtual machine --------------- */
 
 /*
  * QEMU and VMware can say where the pointer is in their window, through a
@@ -227,12 +229,13 @@ static int to_dots(uint32_t v, int size)
     return (int)((v * (uint32_t)size + 0x8000) >> 16);
 }
 
-/* Fetch what is there. dx is how far the PS/2 mouse says that it has gone to
- * the right, and this returns how much of that is true. */
-static int host_poll(int dx)
+/* Fetch what is there. *dx is how far the PS/2 mouse says that it has gone
+ * to the right: leave what is true of that. Returns 1 if the packet came only
+ * for this. Then its buttons mean nothing either: they can be from before. */
+static int host_poll(int *dx)
 {
     if (!host)
-        return dx;
+        return 0;
     while ((ask_host(HOST_STATUS, 0).a & 0xFFFF) >= 4) {
         struct answer r = ask_host(HOST_DATA, 4);
         /* A button alone comes with the place from before, and the PS/2
@@ -244,12 +247,13 @@ static int host_poll(int dx)
         screen_buttons(MOUSE_HOST, (r.a >> 5 & 1) | (r.a >> 3 & 2));
         host_steps++;
     }
-    int steps = dx < 0 ? 0 : dx < host_steps ? dx : host_steps;
+    int steps = *dx < 0 ? 0 : *dx < host_steps ? *dx : host_steps;
     host_steps -= steps;
-    return dx - steps;
+    *dx -= steps;
+    return steps > 0;
 }
 
-/* ---- on and off ----------------------------------------------------------- */
+/* ---- on and off --------------------------------------------------------- */
 
 void mouse_on(void)
 {

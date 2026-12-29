@@ -24,7 +24,7 @@ struct {
     uint32_t queued, quiet;
 } screen_state;
 
-/* ---- events -------------------------------------------------------------- */
+/* ---- events ------------------------------------------------------------- */
 
 /*
  * Keys and clicks wait in the queue. Movements don't: if the pointer isn't
@@ -128,7 +128,7 @@ int screen_event(struct event *e, uint32_t ticks)
     return got ? 1 : r < 0 ? -1 : 0;
 }
 
-/* ---- keyboard and mouse --------------------------------------------------- */
+/* ---- keyboard and mouse ------------------------------------------------- */
 
 int screen_key(const char *key)
 {
@@ -181,7 +181,7 @@ int screen_buttons(enum mouse which, int buttons)
     return 1;
 }
 
-/* ---- the console ---------------------------------------------------------- */
+/* ---- the console -------------------------------------------------------- */
 
 void screen_look(struct console_view *v)
 {
@@ -199,7 +199,7 @@ static int said_len;
 
 int screen_message(char c)
 {
-    if (!screen_is_mine())
+    if (!screen_has(task_current()))
         return 0;
     if (said_len == sizeof(said)) {
         said_len /= 2;
@@ -221,30 +221,31 @@ int screen_last_message(char *text, int n)
     return n;
 }
 
-/* ---- who has it ------------------------------------------------------------ */
+/* ---- who has it --------------------------------------------------------- */
 
-int screen_is_mine(void)
+int screen_has(const struct task *t)
 {
-    return owner && owner == task_current();
+    return t == owner;
 }
 
 const char *screen_problem(void)
 {
-    return owner && !screen_is_mine() ? "another program has the screen" :
-           !gfx_there() ? "this computer has no VGA" : 0;
+    if (owner && !screen_has(task_current()))
+        return "another program has the screen";
+    return gfx_there() ? 0 : "this computer has no VGA";
 }
 
 int screen_take(int on)
 {
     if (!on) {
-        if (!screen_is_mine())
+        if (!screen_has(task_current()))
             return -1;
         screen_release(owner);
         return 0;
     }
     if (screen_problem())
         return -1;
-    if (screen_is_mine())
+    if (screen_has(task_current()))
         return 0;
 
     head = tail = 0;
@@ -266,7 +267,7 @@ int screen_take(int on)
 
 void screen_release(struct task *t)
 {
-    if (!owner || t != owner)
+    if (!screen_has(t))
         return;
     owner = 0;                  /* from here on, keys are for the console */
     waiting = 0;

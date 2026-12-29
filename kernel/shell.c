@@ -906,10 +906,15 @@ static void cmd_fg(char *args)
         t = find_task(args);
         if (!t)
             return;
+        if (screen_has(t)) {    /* the console would only show it itself */
+            console_puts("that one has the screen already\n");
+            return;
+        }
     } else {
         for (int i = 1; i < MAX_TASKS; i++)     /* the newest one */
-            if (tasks[i].pgdir && (tasks[i].state == TASK_READY ||
-                                   tasks[i].state == TASK_BLOCKED) &&
+            if (tasks[i].pgdir && !screen_has(&tasks[i]) &&
+                (tasks[i].state == TASK_READY ||
+                 tasks[i].state == TASK_BLOCKED) &&
                 (!t || tasks[i].pid > t->pid))
                 t = &tasks[i];
         if (!t) {

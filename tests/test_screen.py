@@ -208,6 +208,7 @@ def test_a_panic_can_be_read(image):
         with VM(image) as v:
             v.cmd("clear")
             v.cmd("echo " + message)
+            v.wait_for(lambda: v.cursor_register(15) == 2 * 80 + 8)
             looks = text_at(v, 1, len(message))
             while True:
                 begin(v)
@@ -296,7 +297,14 @@ def test_a_program_that_hangs(image):
 # ---- the mouse --------------------------------------------------------------
 
 def test_events(image):
-    with VM(image) as v:
+    """From the PS/2 mouse, and also if QEMU sends the buttons in the way of
+    test_no_grabbing."""
+    events(image, "-machine", "vmport=off")
+    events(image)
+
+
+def events(image, *args):
+    with VM(image, args=args) as v:
         begin(v)
         v.move_to(200, 150)
         v.expect("move 200 150 b0 m0\r\n")
@@ -392,7 +400,7 @@ def moves_meanwhile(v, pictures):
 def test_the_pointer_never_waits(image):
     """For a program that computes, or for a slow disk."""
     places = {at: drawing(at) for at in ((100, 100), (300, 200), (20, 300))}
-    with VM(image, drive=XHCI.replace("{}", "{},throttling.bps-total=100000"),
+    with VM(image, drive=XHCI.replace("{}", "{},throttling.bps-total=50000"),
             setup=lambda v: v.put("/BIG", bytes(1000_000))) as v:
         begin(v)
         for ticks in 300, 3000:
@@ -787,7 +795,7 @@ def test_power(image):
                    for row in v.screen())
 
 
-# ---- the shell's command -----------------------------------------------------
+# ---- the shell's command ----------------------------------------------------
 
 def test_the_command(image):
     def setup(v):
@@ -800,7 +808,9 @@ def test_the_command(image):
         look_the_same(v.picture(), drawing((256, 171)))
         assert v.cmd("desktop") == \
             "the desktop can't start: it is running already\n"
-        assert " desktop\n" in v.cmd("ps")
+        assert v.cmd("fg") == "no background program\n"
+        number = re.search(r"(\d+) .* desktop\n", v.cmd("ps"))[1]
+        assert v.cmd("fg " + number) == "that one has the screen already\n"
         assert " desktop" in v.cmd("help")
         v.press("q")
         v.wait_for(v.is_text)
