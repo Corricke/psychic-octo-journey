@@ -339,11 +339,14 @@ such as `/letters/ada.txt`. Closing the window, *Text Screen*, *Restart* and
 
 When saving fails, because the disk is full for example, the old file is still
 there, and the text stays in its window. If the file isn't what it was when it
-was opened, Notes asks before it writes over it.
+was opened, Notes asks before it writes over it. If it was deleted meanwhile,
+its text counts as not saved, and if it is in the trash, *Save* asks for
+another place.
 
-A text can have 1 MB, or less in a computer with little memory. Tabs, line
-endings, a missing newline at the end and bytes that aren't UTF-8 are kept as
-they are. Characters without a drawing, such as Greek letters, are shown as
+A text can have up to 1 MB. All that are open, what *Undo* needs and the
+clipboard share less than 4 MB, however much memory the computer has. Tabs,
+line endings, a missing newline at the end and bytes that aren't UTF-8 are kept
+as they are. Characters without a drawing, such as Greek letters, are shown as
 boxes and kept as well. A file with NUL bytes isn't a text.
 
 ### The terminal window

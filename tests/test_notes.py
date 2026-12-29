@@ -265,6 +265,13 @@ def test_selecting(image):
         # Up and down stay under the same dot, also over an empty row.
         v.press("home", "up", "up", "end", "down", "down")
         note.caret(2, "thank you")
+        # After a click, that is where they come from.
+        v.press("up")
+        note.caret(1, "")
+        v.click(*note.at(1, ""))
+        v.move_to(*AWAY)
+        v.press("down")
+        note.caret(2, "")
         v.press("ctrl-end", "up", "end", "up", "up")
         note.caret(len(rows) - 4, rows[-4])
         v.press("ctrl-home", "up", "shift-down", "shift-down")
@@ -390,6 +397,72 @@ def test_long_texts(image):
         assert not is_changed(v)
         check(v)
         assert v.disk_file("/long.txt") == b"ab" + long[:-3]
+
+
+def test_small_and_low_windows(image):
+    lines = [f"Line {i} of a letter" for i in range(300)]
+
+    def top():
+        """The number of the first line in the window. It may be selected."""
+        v.settle()
+        picture = v.picture()
+        if picture[note.top][note.left - 2] == "#":
+            picture = inverted(picture)
+        return next(i for i, line in enumerate(lines) if
+                    reads(picture, note.left, note.top, 100, LINE, line,
+                          SMALL))
+
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/lines.txt", "\n".join(lines).encode())) as v:
+        begin(v)
+        note = open_text(v, "/lines.txt")
+        # The smallest one still has some way for the thumb.
+        drag(v, *note.size, 20, 30)
+        note.rows(0, *lines[:7], width=100)
+        x, y = note.left + 122, note.top + 20
+        drag(v, x, y, x, y + 10)
+        assert 50 < top() < 200
+        drag(v, x, note.top + 76, x + 264, note.top + 76 + 11 * LINE)
+        v.press("ctrl-home")
+
+        # One that goes on below the screen: while the mouse is at the end of
+        # that, a selection goes on, and it ends where the mouse does.
+        x, y = note.box
+        drag(v, x + 60, y, x + 60, y + 150)
+        note = Note(v, "lines.txt")
+        v.move_to(*note.at(2, ""))
+        v.button(1)
+        v.move_to(note.left, H - 1)
+        v.wait_for(lambda: top() >= 5)
+        v.move_to(*note.at(4, "Line"))
+        v.button(0)
+        v.move_to(*AWAY)
+        assert top() < 200
+        assert note.black(3) == (-MARGIN, 384)
+        assert note.black(4) == (-MARGIN, MARGIN + width("Line"))
+        assert note.black(5) is None
+
+        # The row with the caret is out of the window, just above it. Nothing
+        # of that is seen when the other window has its caret.
+        v.press("ctrl-home", *["down"] * 16)
+        v.click(note.size[0], note.top + 60)
+        v.move_to(*AWAY)
+        assert top() == 17
+        v.wait_for(lambda: not see(v, "caret", SMALL))
+        v.wait_for(lambda: see(v, "caret", SMALL))
+        v.settle()
+        assert not any("#" in row[note.left - MARGIN:note.left + WIDTH]
+                       for row in v.picture()[note.top - TOP:note.top])
+
+        # Where the button is let go counts, also if Notes has had no turn to
+        # see how the mouse got there.
+        for _ in range(8):
+            v.spin()
+        v.press("ctrl-home")
+        v.drag(*note.at(1, ""), *note.at(3, "Line"))
+        v.move_to(*AWAY)
+        v.wait_for(lambda: note.black(3) ==
+                   (-MARGIN, MARGIN + width("Line")))
 
 
 def test_unusual_bytes_survive(image):
@@ -533,6 +606,37 @@ def test_what_others_do_to_a_file(image):
         assert not is_changed(v)
         assert v.cmd("cat papers/b.txt") == "xone\ny"
 
+        # Opened again, it shows what the shell has written to it.
+        v.cmd("write papers/b.txt from the shell")
+        tell_form(v, "/papers/b.txt", "Text")
+        note = Note(v, "b.txt")
+        note.shows("from the shell\n")
+        assert not is_changed(v)
+
+        # The shell deletes it, and Save writes it again.
+        v.cmd("rm papers/b.txt")
+        v.wait_for(lambda: see(v, "• b.txt"))
+        v.press("ctrl-s")
+        assert not is_changed(v)
+        assert v.cmd("cat papers/b.txt") == "from the shell\n"
+        v.cmd("rm papers/b.txt")
+        v.press("ctrl-w")
+        assert says(v, "Save changes to “b.txt”?")
+        v.press("esc", "ctrl-s")
+        assert not is_changed(v)
+
+        # In the trash it would be lost with that.
+        v.cmd("mkdir Trash")
+        v.cmd("mv papers/b.txt Trash/b.txt")
+        tell_form(v, "/papers/b.txt:/Trash/b.txt", "Moved")
+        v.click(*note.at(15, ""))
+        v.press("z", "ctrl-s")
+        assert says(v, "“b.txt” is in the trash. Save this text")
+        type_in(v, "/papers/b.txt")
+        v.press("ret")
+        assert not is_changed(v)
+        assert v.cmd("cat papers/b.txt") == "zfrom the shell\n"
+
         # Gone for good: now the text is only here.
         v.cmd("rm papers/b.txt")
         tell_form(v, "/papers/b.txt", "Gone")
@@ -545,7 +649,8 @@ def test_what_others_do_to_a_file(image):
         v.press("ret")
         assert not says(v, "b.txt")
         check(v)
-        assert v.disk_file("/b.txt") == b"xone\ny"
+        assert v.disk_file("/b.txt") == b"zfrom the shell\n"
+        assert v.disk_file("/Trash/b.txt") == b"from the shell\n"
 
 
 def test_little_memory(image):

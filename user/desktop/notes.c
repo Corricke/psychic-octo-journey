@@ -20,6 +20,7 @@ struct note {
     char path[PATH_SIZE];       /* empty if the text isn't on the disk */
     char name[256];             /* what the title says */
     struct dir_entry entry;     /* the file, when it was read or written */
+    unsigned seen;              /* machine.disk_changes at the last look */
     int goal;                   /* the caret comes from so many dots from the
                                  * left, if it moves up or down; or -1 */
 };
@@ -82,7 +83,10 @@ static void draw(struct window *w)
     for (int row = first; row < end; row++)
         if (is_seen(0, row_y(row), w->w, LINE))
             draw_text_row(w, d, row);
-    if (caret && w == active && d->from == d->to) {
+    int row = doc_caret_row(d);
+    /* The foot of the row above the first one would be seen, too. */
+    if (caret && w == active && d->from == d->to &&
+        row >= first && row < end) {
         struct rect r = caret_place(d);
         fill(r.x, r.y, r.w, r.h, BLACK);
     }
@@ -99,12 +103,6 @@ static void redraw_caret(struct window *w)
     struct rect r = caret_place(d);
     if (d->from == d->to)
         redraw_part(w, r.x, r.y, r.w, r.h);
-}
-
-static void tick(struct window *w)
-{
-    if (w == active)
-        redraw_caret(w);
 }
 
 /* ---- moving the caret and selecting ------------------------------------- */
@@ -165,8 +163,10 @@ static void move_rows(struct window *w, int n, int mods)
 static void click(struct window *w, int x, int y, int clicks, int mods)
 {
     struct document *d = &((struct note *)w->data)->text;
-    int at_end;
-    do {
+    /* A window may go on below the screen, but the mouse doesn't. */
+    int start = y - w->scroll, lowest = SCREEN_H - 1 - w->y;
+    int at_end, held = clicks != 2;
+    for (;;) {
         int outside = y < w->scroll || y >= w->scroll + w->h;
         int row = y < TOP ? -1 : (y - TOP) / LINE;
         if (!outside)
@@ -179,14 +179,16 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
             for (; doc_word_after(d, to); at_end = 0)
                 to = doc_next(d, to);
         }
-        if (from != d->from || to != d->to || at_end != d->at_end)
-            select(w, from, to, at_end);
-        caret_now();
-        redraw_caret(w);
-        mods |= MOD_SHIFT;              /* what follows selects */
+        select(w, from, to, at_end);
         if (outside)
             show_caret(w);
-    } while (mouse_held(w, &x, &y) && clicks != 2);
+        if (!held)
+            break;
+        if (!outside && y - w->scroll == lowest && start != lowest)
+            scroll_to(w, w->scroll + LINE);
+        mods |= MOD_SHIFT;              /* what follows selects */
+        held = mouse_held(w, &x, &y);   /* where it was let go counts, too */
+    }
 }
 
 /* ---- editing ------------------------------------------------------------ */
@@ -390,6 +392,25 @@ static const char *name_in(const char *path)
     return name;
 }
 
+/* Is this the path of a folder, or of something in it? */
+static int is_in(const char *path, const char *folder)
+{
+    char start[PATH_SIZE];
+    size_t length = strlen(folder);
+    if (strlen(path) < length || (path[length] && path[length] != '/'))
+        return 0;
+    snprintf(start, sizeof(start), "%s", path);
+    start[length] = '\0';
+    return is_same(start, folder);
+}
+
+/* Has the text a file to be saved in? One that was thrown away doesn't
+ * count: with the trash the new text would be gone as well. */
+static int has_file(const struct note *n)
+{
+    return *n->path && !is_in(n->path, TRASH);
+}
+
 /* What the kernel has said may be about something else. */
 static void forget_messages(void)
 {
@@ -535,15 +556,19 @@ static int is_free(const char *path)
 static int save_as(struct window *w)
 {
     struct note *n = w->data;
-    char folder[PATH_SIZE], path[PATH_SIZE], name[256], text[400];
-    snprintf(folder, sizeof(folder), "%s", *n->path ? n->path :
+    char folder[PATH_SIZE], path[PATH_SIZE], name[256], text[700];
+    snprintf(folder, sizeof(folder), "%s", has_file(n) ? n->path :
              directory_in_front ? directory_in_front() : "/");
-    if (*n->path)
+    if (has_file(n))
         folder[max((int)(name_in(folder) - folder) - 1, 1)] = '\0';
     snprintf(name, sizeof(name), "%s%s", n->name,
              *n->path || strchr(n->name, '.') ? "" : ".txt");
-    snprintf(text, sizeof(text), "Save this text in “%s” as:",
-             folder[1] ? name_in(folder) : "OctoOS");
+    const char *where = folder[1] ? name_in(folder) : "OctoOS";
+    if (*n->path && !has_file(n))
+        snprintf(text, sizeof(text), "“%s” is in the trash. Save this text "
+                 "in “%s” as:", n->name, where);
+    else
+        snprintf(text, sizeof(text), "Save this text in “%s” as:", where);
     for (;;) {
         if (ask_text(NOTE, text, name, sizeof(name), "Save|Cancel") != 0)
             return 0;
@@ -569,7 +594,7 @@ static int save(struct window *w)
 {
     struct note *n = w->data;
     struct dir_entry now;
-    if (!*n->path)
+    if (!has_file(n))
         return save_as(w);
     if (find(n->path, &now) && is_other_file(&now, &n->entry) &&
         ask_about("", n->name, " has changed on the disk since you opened "
@@ -693,9 +718,31 @@ static int pointer(struct window *w, int x, int y)
     return BEAM;
 }
 
+/* If somebody else has deleted the file, the text is only here. */
+static void look_for_file(struct window *w)
+{
+    struct note *n = w->data;
+    struct dir_entry e;
+    if (*n->path && !find(n->path, &e)) {
+        n->text.saved = -1;
+        show_title(w);
+    }
+}
+
+static void tick(struct window *w)
+{
+    struct note *n = w->data;
+    if (w == active)
+        redraw_caret(w);
+    if (n->seen != machine.disk_changes)
+        look_for_file(w);
+    n->seen = machine.disk_changes;
+}
+
 static int close_note(struct window *w)
 {
     struct note *n = w->data;
+    look_for_file(w);
     if (doc_changed(&n->text) && (*n->path || n->text.size > 0)) {
         int answer = ask_about("Save changes to ", n->name, "?",
                                "Save|Don't Save|Cancel");
@@ -709,7 +756,7 @@ static int close_note(struct window *w)
 
 static const struct window_kind kind = {
     .flags = SCROLLS | RESIZES | BY_LINES,
-    .min_w = 120, .min_h = TOP + 5 * LINE, .line = LINE,
+    .min_w = 120, .min_h = TOP + 7 * LINE, .line = LINE,
     .draw = draw, .click = click, .key = key, .tick = tick,
     .resized = resized, .close = close_note, .can = can, .command = command,
     .pointer = pointer,
@@ -775,6 +822,14 @@ void open_notes(void)
 void open_document(const char *path)
 {
     struct window *w = window_of(0, path);
+    struct dir_entry now;
+    if (w) {
+        const struct note *n = w->data;
+        /* Somebody else has written to it, and nobody here: read it again. */
+        if (!doc_changed(&n->text) && find(path, &now) &&
+            is_other_file(&now, &n->entry) && close_window(w))
+            w = 0;
+    }
     if (w)
         activate(w);
     else if (strlen(path) >= PATH_SIZE)
@@ -785,20 +840,15 @@ void open_document(const char *path)
 
 void path_changed(const char *from, const char *to)
 {
-    size_t length = strlen(from);
+    char path[PATH_SIZE];
     for (struct window *w = windows; w; w = w->below) {
         struct note *n = w->data;
-        char path[PATH_SIZE], after;
-        if (w->kind != &kind || strlen(n->path) < length)
+        /* Is it the file itself, or a folder that it is in? */
+        if (w->kind != &kind || !is_in(n->path, from))
             continue;
-        /* Is it the file itself, or a directory that the file is in? */
-        snprintf(path, sizeof(path), "%s", n->path);
-        after = path[length];
-        path[length] = '\0';
-        if ((after && after != '/') || !is_same(path, from))
-            continue;
-        if (to && strlen(to) + strlen(n->path + length) < PATH_SIZE) {
-            snprintf(path, sizeof(path), "%s%s", to, n->path + length);
+        const char *rest = n->path + strlen(from);
+        if (to && strlen(to) + strlen(rest) < PATH_SIZE) {
+            snprintf(path, sizeof(path), "%s%s", to, rest);
             snprintf(n->path, sizeof(n->path), "%s", path);
             snprintf(n->name, sizeof(n->name), "%s", name_in(path));
         } else {                /* now it is only here */
