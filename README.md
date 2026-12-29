@@ -313,7 +313,8 @@ The menu at the left end has the small applications:
 
 - **Calculator**: like one on a desk: every key works at once, so that
   2 + 3 × 4 is 20. The keyboard does it, too. It shows 12 digits, and goes on
-  with a few more. *Copy* takes the number, and *Paste* gets one.
+  with a few more. *Copy* takes the number, and *Paste* gets one. A comma is
+  the point, also in what is pasted.
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
