@@ -132,7 +132,8 @@ static inline int machine_info(struct machine *m)
 }
 
 /* As the shell's shutdown and reboot, for the program that has the screen.
- * All programs end, and the files that they were writing are saved. */
+ * All programs end, and the files that they or the shell were writing are
+ * saved. */
 #define POWER_OFF     1
 #define POWER_RESTART 2
 static inline int power(int how) { return _sys(41, how, 0, 0); }

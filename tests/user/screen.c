@@ -191,6 +191,8 @@ static void command(const char *line)
         static char many[5000];
         memset(many, 'y', sizeof(many));
         r = console_type(many, sizeof(many));
+        sleep((unsigned)number(&args));     /* and nobody reads it */
+        r += console_type(many, sizeof(many));
     } else if (strcmp(word, "message") == 0) {
         static char text[1100];
         int n = *args ? number(&args) : (int)sizeof(text);

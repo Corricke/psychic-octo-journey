@@ -551,6 +551,12 @@ static void run_startup(void)
 static struct file *out;
 static int out_failed;          /* nobody wants the output any more */
 
+int shell_is_writing(void)
+{
+    /* If it is asleep, it waits for others: in fg, or if a pipe is full. */
+    return !file_is_console(out) && task_table()->state == TASK_READY;
+}
+
 static void emit_out(char c, void *arg)
 {
     (void)arg;

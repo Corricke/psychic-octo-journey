@@ -199,13 +199,22 @@ void screen_look(struct console_view *v)
 static char said[1024];
 static int said_len;
 
+/* The first character that begins at `from` or after it. */
+static int whole(int from)
+{
+    while (from < said_len && (said[from] & 0xC0) == 0x80)
+        from++;
+    return from;
+}
+
 int screen_message(char c)
 {
     if (!screen_has(task_current()))
         return 0;
     if (said_len == sizeof(said)) {
-        said_len /= 2;
-        memmove(said, said + said_len, (uint32_t)said_len);
+        int from = whole(said_len / 2);
+        said_len -= from;
+        memmove(said, said + from, (uint32_t)said_len);
     }
     said[said_len++] = c;
     return 1;
@@ -213,9 +222,7 @@ int screen_message(char c)
 
 int screen_last_message(char *text, int n)
 {
-    int from = said_len < n ? 0 : said_len - (n - 1);
-    while (from && from < said_len && (said[from] & 0xC0) == 0x80)
-        from++;                 /* not half a character */
+    int from = said_len < n ? 0 : whole(said_len - (n - 1));
     n = said_len - from;
     memcpy(text, said + from, (uint32_t)n);
     text[n] = '\0';

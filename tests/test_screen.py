@@ -4,7 +4,7 @@ desktop. The program is tests/user/screen.c."""
 import re
 import time
 
-from octo import PROMPT, VM, utf8
+from octo import LINE_END, PROMPT, VM, utf8
 from test_machine import elf
 from test_make import ROOT
 from test_storage import check
@@ -459,8 +459,26 @@ def test_what_mice_may_send(image):
             mouse_sends(v, 0x08, 9, 0)
             v.settle()
         v.expect("move 41 0 b0 m0\r\n")
+        # A slow movement, and the third byte is lost. The others all have the
+        # bit of a first one, and those of a button.
+        mouse_sends(v, 0x38, 0xFE, *[0x38, 0xFE, 0xFF] * 8)
+        v.settle(40)
         v.click(50, 10)
-        assert "down" not in v.expect("down 50 10 b1 m0\r\n")[:-20]
+        assert not re.search("b[123]", v.expect("down 50 10 b1 m0\r\n")[:-20])
+
+
+def test_the_mouse_is_quiet_afterwards(image):
+    """In text mode nobody takes what it says, and no key gets past that. So
+    it has to be off then, even if the BIOS had it on."""
+    with VM(image) as v:
+        v.monitor("o /b 0x64 0x60\no /b 0x60 0x47")
+        begin(v)
+        v.move_to(100, 100)
+        finish(v)
+        said = v.monitor("stop\no /b 0x64 0x20\ni /b 0x60\ncont")
+        assert int(said.split("= ")[1].split()[0], 16) == 0x67
+        v.keys("w", "h", "y", "ret")
+        v.expect("unknown command: why")
 
 
 def test_no_grabbing(image):
@@ -624,6 +642,10 @@ def test_messages(image):
                                    "x" * 40 + "\n")
         tell(v, utf8("remove ää"))
         assert message(v, 5) == utf8("ä\n")
+        for x in "", "x":               # also where the rest was cut off
+            for _ in range(9):
+                tell(v, utf8("remove " + x + "ä" * 60))
+            assert message(v).encode("latin1").decode().endswith("ä\n")
         # And what was said when it gave up the screen is on the console.
         assert tell(v, "open unfinished")[1] >= 0
         ok(v, "give")
@@ -647,9 +669,10 @@ def test_typing(image):
         v.press("q")
         v.wait_for(v.is_text)
 
-        # While nobody reads there is room for 4 KiB, and for Ctrl-C.
+        # While nobody reads there is room for 4 KiB, and for Ctrl-C. That
+        # stays so, although the serial port drops things after a second.
         begin(v)
-        assert tell(v, "fill") == ("", 4096)
+        assert tell(v, "fill 200") == ("", 4096)
         v.send("\x03")
         v.expect("^C")
         v.expect(PROMPT)
@@ -777,12 +800,27 @@ def test_power(image):
             v.expect("found.txt")
             v.send("a line\rno\r")
             v.expect("no\r\n")
-            v.press(key)
+            v.monitor(f"sendkey {key} 20")      # soon there is nobody to ask
             v.proc.wait(20)
             assert {"p": b"shutting down", "r": b"rebooting"}[key] in v.out
             clean, report = v.fsck()
             assert clean, report
             assert v.disk_file("/found.txt") == b"a line\n"
+
+    # What the shell writes itself is there as well, and all of it.
+    big = b"".join(b"line %d of a big file\n" % i for i in range(12000))
+    with VM(image, drive="-drive format=raw,file={},"
+            "throttling.bps-total=300000",
+            setup=lambda v: v.put("/BIG", big)) as v:
+        v.cmd("test/screen.elf q &", 30)
+        v.settle()
+        v.send("cat big > copy\r")
+        v.expect("cat big > copy" + LINE_END)
+        v.monitor("sendkey p 20")
+        v.proc.wait(60)
+        clean, report = v.fsck()
+        assert clean, report
+        assert v.disk_file("/copy") == big
 
     # If it can't be switched off, that is there to be read.
     with VM(image, args=["-machine", "acpi=off"]) as v:

@@ -18,6 +18,7 @@
 #define CMD_GET_CONFIG 0x20
 #define CMD_SET_CONFIG 0x60
 #define CMD_TO_MOUSE   0xD4     /* the next byte is for it */
+#define CMD_MOUSE_OFF  0xA7
 #define CMD_KEYS_OFF   0xAD     /* the keyboard has to wait, */
 #define CMD_KEYS_ON    0xAE     /* and goes on */
 
@@ -65,11 +66,17 @@ void ps2_irq(void)
 
 /* The rest is with interrupts, but without those of keyboard and mouse. */
 
-static void put(uint16_t port, uint8_t b)
+/* Wait until it has done what it was told. */
+static void settle(void)
 {
     uint32_t start = timer_ticks();
     while (inb(STATUS) & ST_BUSY && timer_ticks() - start <= PATIENCE)
         ;
+}
+
+static void put(uint16_t port, uint8_t b)
+{
+    settle();
     outb(port, b);
 }
 
@@ -84,9 +91,11 @@ static uint8_t wait(uint32_t start)
     return status;
 }
 
+/* Take all that is there. */
 static void drain(void)
 {
     uint8_t status;
+    settle();                   /* until then, more can come */
     for (int i = 0; i < 64 && (status = inb(STATUS)) & ST_THERE; i++)
         take(status);
 }
@@ -108,12 +117,15 @@ static void set_config(uint8_t config)
 {
     put(STATUS, CMD_SET_CONFIG);
     put(DATA, config);
+    drain();
 }
 
 static int find_mouse(void)
 {
     /* The answer to this looks like something from the keyboard, so have
-     * that wait meanwhile. It keeps what is typed. */
+     * that wait meanwhile. It keeps what is typed. The mouse may be on as
+     * well, if the BIOS has used it. */
+    put(STATUS, CMD_MOUSE_OFF);
     put(STATUS, CMD_KEYS_OFF);
     drain();
     put(STATUS, CMD_GET_CONFIG);
@@ -121,7 +133,9 @@ static int find_mouse(void)
         put(STATUS, CMD_KEYS_ON);
         return -1;
     }
-    old_config = inb(DATA) & (uint8_t)~CONFIG_KEYS_OFF;
+    /* Later the mouse stays off in any case. Nobody would take what it says
+     * then, and no key could get past that. */
+    old_config = (inb(DATA) & (uint8_t)~CONFIG_KEYS_OFF) | CONFIG_MOUSE_OFF;
     set_config((old_config | CONFIG_MOUSE_IRQ) & (uint8_t)~CONFIG_MOUSE_OFF);
     if (tell(SET_DEFAULTS) == 0 && tell(SEND) == 0)
         return 0;
@@ -150,11 +164,13 @@ static void mouse_byte(uint8_t b)
     /* The bytes of a packet come within 5 ms, but a virtual machine can
      * stand still in between. After a much longer pause, or if the first one
      * can't be one, some have been lost: start again. (Those that wait while
-     * the BIOS has the machine are not late.) */
+     * the BIOS has the machine are not late.) The two highest bits are for
+     * more than 255 dots both ways at once. A small step back, such as 0xFE,
+     * has them as well, and is what comes instead of a first byte then. */
     if ((int32_t)(timer_arrival() - last) > TIMER_HZ / 4)
         have = 0;
     last = timer_ticks();
-    if (!have && !(b & 0x08))
+    if (!have && (!(b & 0x08) || (b & 0xC0) == 0xC0))
         return;
     packet[have++] = b;
     if (have < 3)
@@ -282,6 +298,5 @@ void mouse_off(void)
     tell(DONT_SEND);
     set_config(old_config);
     listening = 0;
-    drain();
     irq_listen(1, ps2_irq);
 }

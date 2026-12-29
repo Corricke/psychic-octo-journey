@@ -265,9 +265,10 @@ int console_type(const char *text, int n)
 {
     int done = 0;
     uint32_t flags = irq_save();
-    /* Ctrl-C has to get through, however much is waiting. */
-    while (done < n && (console_room() || text[done] == CTRL('c') ||
-                        text[done] == KEY_QUIT))
+    /* This isn't console_room, which also counts what it only wants to look
+     * at. Ctrl-C has to get through, however much is waiting. */
+    while (done < n && (in_head - in_tail < INBUF_SIZE ||
+                        text[done] == CTRL('c') || text[done] == KEY_QUIT))
         console_input(text[done++]);
     irq_restore(flags);
     return done;

@@ -7,6 +7,7 @@
 #include "io.h"
 #include "rtc.h"
 #include "screen.h"
+#include "shell.h"
 #include "string.h"
 #include "task.h"
 #include "timer.h"
@@ -41,12 +42,14 @@ void machine_info(struct machine *m)
 }
 
 /* -1 if the current task has to end as well. It isn't the shell if a program
- * asks for this. Then the shell goes on until the end, and can start more. */
+ * asks for this. Then the shell goes on until the end, and can start more.
+ * But a command of its own that writes to a file has to come to its end:
+ * only then is anything of that on the disk. */
 static int stop_programs(void)
 {
     struct task *tasks = task_table();
     for (int left = 1; left; ) {
-        left = 0;
+        left = task_current()->pgdir && shell_is_writing();
         for (int i = 0; i < MAX_TASKS; i++) {
             struct task *t = &tasks[i];
             if (t == task_current() || !t->pgdir || t->state == TASK_ZOMBIE)

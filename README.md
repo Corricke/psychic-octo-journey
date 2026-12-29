@@ -106,7 +106,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   16 bytes of the UART are left. When a program hasn't read for a second, not
   counting the time that a slow disk took, or for ten seconds in any case,
   what doesn't fit is dropped, to look for a Ctrl-C in it. The shell doesn't
-  run a line that lost a part this way.
+  run a line that lost a part this way. What the program with the screen
+  types is never dropped: it is told how much there was room for.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
   half the region). Processes get the rest, up to 64 MiB.
