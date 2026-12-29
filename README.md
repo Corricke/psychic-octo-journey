@@ -6,7 +6,7 @@ from a raw disk image, so far only tried in QEMU.
 
 ```
   OctoOS 0.5 -- x86 command-line operating system
-  Type 'help' for a list of commands.
+  Type 'desktop' for windows and a mouse, 'help' for a list of commands.
 
 octo:/> mkdir docs
 octo:/> write docs/note.txt saved to disk for real
@@ -37,8 +37,9 @@ sudo apt install gcc make nasm dosfstools mtools qemu-system-x86
 make run
 ```
 
-`help` lists the commands, and `shutdown` ends it. [Running](#running) tells
-the rest.
+`help` lists the commands, and `shutdown` ends it. `make run-vga` shows the
+screen as well, and there `desktop` starts [windows and a mouse](#the-desktop).
+[Running](#running) tells the rest.
 
 ## Design
 
@@ -320,6 +321,34 @@ The menu at the left end has the small applications:
 ### Notes
 
 ### The terminal window
+
+This is the text screen in a window. The shell, the editor, the games and all
+other programs work there as they do without the desktop, and the serial port
+types and reads on the same screen. Closing the window stops nothing: opened
+again, it shows what has happened since.
+
+The text is black on white. What has a ground of another colour than black is
+white on black here, and bright letters are bold. Otherwise colours make no
+difference.
+
+Every key goes to the program in the window, with Ctrl as well: Ctrl-C stops
+it, and Ctrl-W doesn't close the window. So the menus show no keys while this
+is the active window, but they work with the mouse.
+
+Drag over the text to select it, line by line, or click twice on a word or a
+path. *Copy* takes that without the spaces at the ends of the rows, and as one
+line what goes on in the next row. Other text that appears in its place ends
+the selection. *Paste* types what has been copied: for the editor it is one
+step to undo, but the shell runs each line that is complete. A long text waits
+until the program takes it in; Ctrl-C drops the rest.
+
+A program that is opened in another window is run here, by typing its name.
+If something else is still running, or somebody has begun a line, a dialog says
+so instead.
+
+*Restart* and *Shut Down* end the programs here without a question, and what
+the editor hasn't saved is lost. In the same way, `shutdown` typed here doesn't
+ask about texts in other windows.
 
 ## Building
 
