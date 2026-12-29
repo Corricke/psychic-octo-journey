@@ -824,11 +824,13 @@ def test_the_command(image):
         v.press("q")
         v.wait_for(v.is_text)
 
+        start = len(v.out)
         v.send("desktop x\r")
         v.expect("page fault in 'desktop'")
         v.wait_for(v.is_text)
         assert any("page fault in 'desktop'" in row for row in v.screen())
-        assert "desktop killed\n" in v.cmd("echo")
+        v.cmd("echo")           # before the prompt, or after the next line
+        assert b"desktop killed\r\n" in v.out[start:]
 
         v.cmd("test/screen.elf q &")
         v.settle()

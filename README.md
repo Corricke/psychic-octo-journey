@@ -290,6 +290,29 @@ It says so and waits for a second. **Any key then skips it**, such as Enter
 later. A key of the PS/2 keyboard can also be held down while the machine
 starts.
 
+## The desktop
+
+`desktop` shows windows, menus and icons instead of the text: black and white,
+512x342 dots, for a mouse. With the line `desktop` in `/startup` the computer
+starts with it. *System → Text Screen* leads back; the shell has gone on
+meanwhile, also on the serial port. *Restart* and *Shut Down* are there, too.
+
+A menu opens with a click, and another one chooses; or hold the button from the
+title to the item. Items that mean nothing now are grey. In an open menu, the
+arrows, Enter and Esc work as well, and Ctrl with the letter beside an item
+does the same without the menu. Clicking on a window brings it to the front.
+Drag it by its title, and click on the box at the left of that to close it.
+In a dialog, Enter is the button with the thick ring, and Esc the last one.
+
+The menu at the left end has the small applications:
+
+- **Calculator**: like one on a desk: every key works at once, so that
+  2 + 3 × 4 is 20. The keyboard does it, too. It shows 12 digits. *Copy* takes
+  the number, and *Paste* gets one.
+- **Clock**: with hands. The time is also at the right end of the menu bar.
+- **Puzzle**: put the numbers in order with clicks or arrows. All tiles
+  between the one that is clicked and the gap move together.
+
 ## Building
 
 Requires `gcc` (with 32-bit codegen, standard on x86-64 Linux), `nasm`,
@@ -391,9 +414,9 @@ The tests (`tests/`, Python 3) boot a test image in headless QEMU, type at
 the shell over serial and the PS/2 keyboard, move the mouse, look at the VGA
 screen, and check the disk afterwards with `fsck.fat` and `mtools`. The test
 image has extra programs in `/test`, most of which misbehave on purpose;
-`os.img` does not. No test sends anything beyond the computer it runs on: the network of OctoOS ends
-at a small one written in Python, which loses, damages and makes up packets,
-or at 127.0.0.1.
+`os.img` does not. No test sends anything beyond the computer it runs on: the
+network of OctoOS ends at a small one written in Python, which loses, damages
+and makes up packets, or at 127.0.0.1.
 
 `tests/boot/oddbios.asm` gives the BIOS habits that real ones may have.
 
@@ -425,6 +448,11 @@ number from text; both round correctly, to the last digit. `user/math.h` has
 off by more than one unit in the last place of a double, not even for the
 sine of 1e300.
 
+The desktop is one program, made of all files in `user/desktop/`. An
+application in it is a file there that knows only `desktop.h`, which tells how
+it works, and has a line in the table in `desktop.c`; `clock.c` is a short
+example. The fonts and icons are drawings of `#` and `.` in the source.
+
 To add a program, write `user/name.c` and add its name to
 `USER_PROGS` in the Makefile. The build copies them into `/bin` on the
 filesystem image:
@@ -448,6 +476,7 @@ filesystem image:
 | `net.elf` | show the network card, the address, the gateway and the name server |
 | `ping.elf` | `ping <host> [-n N]`: how long does an answer take? |
 | `fetch.elf` | `fetch <url> [file]`: get something from a web server and print or save it |
+| `desktop.elf` | the [desktop](#the-desktop); the shell's `desktop` starts it |
 | `serve.elf` | `serve [port]`: a web server that shows the files on the disk (port 80) |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
@@ -575,8 +604,17 @@ user/inet.c        starting the network, names to addresses (DNS), messages
 user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
+user/desktop/      the desktop and its applications:
+  desktop.h        what the others offer to an application
+  window.c         windows, the mouse, and the loop with all events
+  menu.c           the menu bar
+  dialog.c         questions; field.c: a line to type in, and the clipboard
+  draw.c           areas, lines and pictures; text.c: text in three fonts
+  font_*.c, art.c  the fonts, icons and pointers as drawings
+  desktop.c        the icons, commands for all, and the start
 user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
+tests/desktop.py   finds texts on the desktop's screen, and clicks there
 tests/netpeer.py   the other end of the network cable, for the tests
 tests/run.py       test runner
 tests/test_*.py    the tests
