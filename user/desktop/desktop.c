@@ -35,8 +35,6 @@ static struct place {
 
 static struct window *ground;
 static int selected = -1;
-static unsigned seen = 0xFFFFFFFF;      /* machine.disk_changes when the bin was
-                                         * looked into: not yet */
 static const char *lit;         /* the path of the one that something is held
                                  * over */
 
@@ -125,6 +123,7 @@ void look_into_bin(void)
 /* Somebody else may have changed something. */
 static void tick(struct window *w)
 {
+    static unsigned seen = 0xFFFFFFFF;  /* disk_changes at the last look */
     (void)w;
     if (seen != machine.disk_changes)
         look_into_bin();
@@ -265,7 +264,6 @@ static void welcome(void)
             (e.type == EV_KEY || e.type == EV_DOWN))
             break;
     close_window(w);
-    activate(ground);
 }
 
 int main(const char *args)

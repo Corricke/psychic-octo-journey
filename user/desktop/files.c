@@ -9,7 +9,7 @@
 #define HEADER  18
 
 /* as Icons: each one in the middle of its cell. as List: one in a row. */
-#define LEFT    4
+#define EDGE    4               /* at the left */
 #define TOP     6
 #define CELL_W  84
 #define CELL_H  52
@@ -245,15 +245,10 @@ static int large_icon_of(struct folder *f, int i)
 
 /* ---- where things are --------------------------------------------------- */
 
-static int limit(int v, int low, int high)
-{
-    return v > high ? (high < low ? low : high) : v < low ? low : v;
-}
-
 static int columns(const struct window *w)
 {
     const struct folder *f = w->data;
-    return f->in_rows ? 1 : limit((w->w - LEFT) / CELL_W, 1, 100);
+    return f->in_rows ? 1 : limit((w->w - EDGE) / CELL_W, 1, 100);
 }
 
 /* The place that an item has for itself. */
@@ -262,7 +257,7 @@ static struct rect cell(const struct window *w, int i)
     const struct folder *f = w->data;
     if (f->in_rows)
         return (struct rect){ 0, i * ROW + 2, w->w, ROW };
-    return (struct rect){ LEFT + i % columns(w) * CELL_W,
+    return (struct rect){ EDGE + i % columns(w) * CELL_W,
                           TOP + i / columns(w) * CELL_H, CELL_W, CELL_H };
 }
 

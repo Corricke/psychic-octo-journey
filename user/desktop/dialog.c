@@ -115,8 +115,7 @@ static void add_buttons(struct dialog *d, const char *names, int y)
                 name[n++] = *names;
         if (*names)
             names++;
-        int w = text_width(SYSTEM, name) + 23;
-        w = w < 64 ? 64 : w;
+        int w = max(text_width(SYSTEM, name) + 23, 64);
         d->buttons[d->count] = (struct rect){ x - w, y, w, BUTTON_HEIGHT };
         x -= w + (d->count ? 12 : 16);
     }

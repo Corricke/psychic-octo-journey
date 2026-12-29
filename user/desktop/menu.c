@@ -25,9 +25,9 @@ static const struct item file_menu[] = {
     { "Move to Trash", 0, DO_TRASH },
 };
 static const struct item edit_menu[] = {
-    { "Undo", 'Z', DO_UNDO }, { "Redo", 'Y', DO_REDO }, LINE, { "Cut", 'X', DO_CUT },
-    { "Copy", 'C', DO_COPY }, { "Paste", 'V', DO_PASTE },
-    { "Select All", 'A', DO_SELECT_ALL },
+    { "Undo", 'Z', DO_UNDO }, { "Redo", 'Y', DO_REDO }, LINE,
+    { "Cut", 'X', DO_CUT }, { "Copy", 'C', DO_COPY },
+    { "Paste", 'V', DO_PASTE }, { "Select All", 'A', DO_SELECT_ALL },
 };
 static const struct item view_menu[] = {
     { "as Icons", 0, DO_ICONS }, { "as List", 0, DO_LIST },

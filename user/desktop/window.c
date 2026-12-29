@@ -27,9 +27,6 @@ static int outline_count;
 
 static const struct rect screen = { 0, 0, SCREEN_W, SCREEN_H };
 
-static int max(int a, int b) { return a > b ? a : b; }
-static int min(int a, int b) { return a < b ? a : b; }
-
 /* ---- where things are --------------------------------------------------- */
 
 static int has(const struct window *w, int flag)
@@ -340,11 +337,6 @@ void show_outlines(const struct rect *r, int n)
 }
 
 /* ---- opening and closing ------------------------------------------------ */
-
-static int limit(int v, int low, int high)
-{
-    return v > high ? (high < low ? low : high) : v < low ? low : v;
-}
 
 /* A title bar must not get out of reach. */
 static void place_window(struct window *w, int x, int y)

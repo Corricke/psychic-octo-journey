@@ -264,27 +264,22 @@ static void key(struct window *w, int key, const struct event *e)
 
 /* ---- the mouse and the menus -------------------------------------------- */
 
-static int limit(int v, int most)
-{
-    return v < 0 ? 0 : v > most ? most : v;
-}
-
 static int row_at(int y)
 {
-    return limit((y - MARGIN) / TERMINAL_HEIGHT, CONSOLE_ROWS - 1);
+    return limit((y - MARGIN) / TERMINAL_HEIGHT, 0, CONSOLE_ROWS - 1);
 }
 
 /* The place between two cells that is closest. */
 static int place_at(int x, int y)
 {
     int col = (x - MARGIN + TERMINAL_WIDTH / 2) / TERMINAL_WIDTH;
-    return row_at(y) * CONSOLE_COLS + limit(col, CONSOLE_COLS);
+    return row_at(y) * CONSOLE_COLS + limit(col, 0, CONSOLE_COLS);
 }
 
 /* All between two spaces, such as a path. */
 static void select_word(struct window *w, int x, int y)
 {
-    int col = limit((x - MARGIN) / TERMINAL_WIDTH, CONSOLE_COLS - 1);
+    int col = limit((x - MARGIN) / TERMINAL_WIDTH, 0, CONSOLE_COLS - 1);
     int start = row_at(y) * CONSOLE_COLS + col, end = start;
     while (end - start + col < CONSOLE_COLS && !is_space(end))
         end++;

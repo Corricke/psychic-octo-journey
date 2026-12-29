@@ -25,9 +25,6 @@ struct note {
                                  * left, if it moves up or down; or -1 */
 };
 
-static int max(int a, int b) { return a > b ? a : b; }
-static int min(int a, int b) { return a < b ? a : b; }
-
 /* ---- drawing ------------------------------------------------------------ */
 
 static int row_y(int row)

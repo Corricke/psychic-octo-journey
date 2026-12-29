@@ -1,9 +1,6 @@
 #include "desktop.h"
 #include "document.h"
 
-static int max(int a, int b) { return a > b ? a : b; }
-static int min(int a, int b) { return a < b ? a : b; }
-
 /* ---- the bytes ---------------------------------------------------------- */
 
 static void move_gap(struct document *d, int pos)
