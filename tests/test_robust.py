@@ -83,7 +83,7 @@ def test_a_file_that_spoils_the_screen(image):
             v.send("echo then\r")
             v.expect("\nthen\r\n")
             v.expect(PROMPT)
-            v.wait_for(lambda: any(what in row for row in v.screen()))
+            v.prompt_until(lambda: any(what in row for row in v.screen()))
 
         # A terminal knows more than the screen, so "clear" is thorough.
         v.cmd("cat line")

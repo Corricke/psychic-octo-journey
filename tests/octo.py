@@ -162,6 +162,18 @@ class VM:
         text = self.expect(PROMPT, timeout)
         return text[text.index("\n") + 1:text.rindex("octo:")]
 
+    def prompt_until(self, condition):
+        """Wait until condition() is true, with one prompt after the other.
+        The shell tells only before a prompt that a program in the background
+        has ended, and one that has printed all it has to say may not quite
+        have ended yet."""
+        def asked():
+            if condition():
+                return True
+            self.cmd("")
+            return condition()
+        self.wait_for(asked)
+
     def spin(self):
         """Start a program that only computes, in the background, and wait
         until it has said so. Returns its number."""

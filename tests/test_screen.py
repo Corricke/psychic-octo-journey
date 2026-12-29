@@ -270,7 +270,7 @@ def test_it_ends_in_other_ways(image):
         v.settle()
         v.press("q")
         text_again()
-        assert "exited (5)" in v.tail()
+        v.prompt_until(lambda: b"exited (5)" in v.out)
 
 
 def test_a_program_that_hangs(image):
@@ -870,8 +870,7 @@ def test_the_command(image):
         v.expect("page fault in 'desktop'")
         v.wait_for(v.is_text)
         assert any("page fault in 'desktop'" in row for row in v.screen())
-        v.cmd("echo")
-        assert b"desktop killed\r\n" in v.out
+        v.prompt_until(lambda: b"desktop killed\r\n" in v.out)
 
         v.cmd("test/screen.elf q &")
         v.settle()

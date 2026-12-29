@@ -51,8 +51,7 @@ def test_background_program_interleaves(image):
         assert "ticker.elf" in v.cmd("ps")
         assert v.cmd("echo still here").endswith("still here\n")
         v.expect("ticker done")
-        v.send("\r")
-        v.expect("exited (0)")
+        v.prompt_until(lambda: b"exited (0)" in v.out)
 
 
 def test_background_program_stays_in_its_directory(image):
