@@ -27,7 +27,8 @@ void kmain(void)
     console_puts(
         "\n"
         "  OctoOS " VERSION " -- x86 command-line operating system\n"
-        "  Type 'help' for a list of commands.\n"
+        "  Type 'desktop' for windows and a mouse, "
+        "'help' for a list of commands.\n"
         "\n");
 
     if (disk_init() == 0 && fat_mount() < 0)
