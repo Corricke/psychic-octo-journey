@@ -139,9 +139,7 @@ class Game:
 
     def vga_cursor(self):
         """Can it be seen?"""
-        self.v.monitor("o /b 0x3d4 0xa")
-        value = self.v.monitor("i /b 0x3d5").split("= ")[1].split()[0]
-        return not int(value, 16) & 0x20
+        return not self.v.cursor_register(0x0A) & 0x20
 
     def same_on_vga(self):
         """Not while something moves."""
@@ -173,8 +171,7 @@ class Game:
         at = max(i for i, r in enumerate(s) if r.startswith("octo:/> "))
         assert s[:at] == rows[:-1][-at:], (rows, s)
         assert s[-1] == "octo:/>"
-        time.sleep(0.05)        # the kernel uses the same ports at every tick
-        self.v.wait_for(self.vga_cursor)
+        assert self.vga_cursor()
         return "\n".join(s[at + 1:-1])
 
 

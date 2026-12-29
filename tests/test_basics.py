@@ -127,12 +127,8 @@ def test_keyboard_and_screen(image):
 
         def cursor():
             """The position the VGA has for it, as (row, column)."""
-            pos = 0
-            for index in (0x0E, 0x0F):
-                v.monitor(f"o /b 0x3d4 {index}")
-                pos = pos << 8 | int(v.monitor("i /b 0x3d5").split("= ")[1]
-                                     .split()[0], 16)
-            return divmod(pos, 80)
+            return divmod(v.cursor_register(0x0E) << 8 |
+                          v.cursor_register(0x0F), 80)
 
         def after_prompt():
             row = max(i for i, line in enumerate(v.screen()) if line)

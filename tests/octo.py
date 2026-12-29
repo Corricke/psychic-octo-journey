@@ -201,6 +201,20 @@ class VM:
             cells = f.read()[::2].decode("cp437")
         return [cells[i:i + 80].rstrip() for i in range(0, 2000, 80)]
 
+    def cursor_register(self, index):
+        """One of the VGA's registers for the cursor. The kernel uses the same
+        ports at any tick, so stop it, and leave them as they were."""
+        def read(port):
+            return int(self.monitor(f"i /b {port}").split("= ")[1].split()[0],
+                       16)
+        self.monitor("stop")
+        chosen = read(0x3D4)
+        self.monitor(f"o /b 0x3d4 {index}")
+        value = read(0x3D5)
+        self.monitor(f"o /b 0x3d4 {chosen}")
+        self.monitor("cont")
+        return value
+
     # ---- disk, from the outside ------------------------------------------
 
     def fsck(self):

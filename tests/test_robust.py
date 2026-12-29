@@ -72,7 +72,7 @@ def test_a_file_that_spoils_the_screen(image):
             row = v.screen().index("and this")
             assert "".join(c for c, _ in g.vga()[row])[:8] == "and this"
             assert g.vga()[row][0][1] == (7, False, 0)
-            v.wait_for(g.vga_cursor)
+            assert g.vga_cursor()
 
         # What is said about a program is on the first one, too.
         for line, what in (("head evil &", "head exited (0)"),
