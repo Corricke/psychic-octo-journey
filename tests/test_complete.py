@@ -27,36 +27,16 @@ def line(v):
     return text[len(prompt[0].decode()):cur], text[cur:].rstrip()
 
 
-def pasted(old):
-    """The line if a Tab is taken for one in a paste, which becomes a space.
-    That's so if the machine stood still right after it until the next key
-    came, and no fault, so the tests try again. But not for ever."""
-    return old[0] + " ", old[1]
-
-
-def take_back(v, old):
-    time.sleep(QUIET)           # or this makes a paste of the next Tab, too
-    v.send("\x7f" * (len(line(v)[0]) - len(old[0])))
-    v.wait_for(lambda: line(v) == old, 40)
-
-
 def types(v, keys, before, after=""):
     """Type something, and wait until the line is as it should be. A Tab
     that changes nothing must not show anything either."""
-    want, tab = (before, after), keys == "\t"
+    old, want, shown = line(v), (before, after), len(v.out)
+    v.send(keys.encode())
     try:
-        for more in 2, 1, 0:
-            old, shown = line(v), len(v.out)
-            space = pasted(old) if tab and more else want
-            v.send(keys.encode())
-            v.wait_for(lambda: line(v) in (want, space), 40)
-            if tab and want == old:
-                time.sleep(QUIET)
-            if line(v) == want:
-                assert not tab or want != old or len(v.out) == shown
-                return
-            assert line(v) == space
-            take_back(v, old)
+        v.wait_for(lambda: line(v) == want, 40)
+        if keys == "\t" and want == old:
+            v.run_for(QUIET)
+            assert len(v.out) == shown
     except AssertionError:
         raise AssertionError(f"{keys!r} gave {line(v)}, not {want}\n"
                              + v.tail()) from None
@@ -78,16 +58,9 @@ def tabs(v, start, *want):
 def choices(v):
     """Press a Tab that shows a list; returns its rows."""
     before = line(v)
-    for more in 2, 1, 0:
-        mark = len(v.out)
-        v.send("\t")
-        v.wait_for(lambda: PROMPT.search(v.out, mark) and line(v) == before or
-                   more and line(v) == pasted(before), 40)
-        if line(v) == before:
-            break
-        take_back(v, before)
-        v.send("\t")                # the first one never lists them
-        time.sleep(QUIET)
+    mark = len(v.out)
+    v.send("\t")
+    v.wait_for(lambda: PROMPT.search(v.out, mark) and line(v) == before, 40)
     text = v.out[mark:PROMPT.search(v.out, mark).start()].decode()
     _, *rows = text.replace("\r", "").split("\n")
     assert rows.pop() == "" and len(rows) <= 17
@@ -283,7 +256,7 @@ def test_names_with_other_letters(image):
             types(v, start + name[:-1], start + name[:-1])
             types(v, "\t", start + added)
             v.send(name[-1].encode())               # nor by typing it
-            time.sleep(QUIET)
+            v.run_for(QUIET)
             assert line(v) == (start + added, "")
             assert "line too long" in v.cmd("")
 
@@ -360,7 +333,7 @@ def test_very_many_choices(image):
         v.send("\t\t")
         for _ in range(3):
             v.expect(" more", 40)
-        time.sleep(QUIET)
+        v.run_for(QUIET)
         assert line(v) == ("cat d/F0000", "")
         types(v, "299\t", "cat d/F0000299.TXT ")
         assert [r for r in v.screen() if r][-1] == "octo:/> cat d/F0000299.TXT"
@@ -517,7 +490,7 @@ def test_lines_that_get_too_long(image):
     with VM(image) as v:
         v.send("echo " + "x" * 300 + "~")
         v.wait_for(lambda: len(line(v)[0]) > 100)
-        time.sleep(QUIET)
+        v.run_for(QUIET)
         most = len(line(v)[0])                      # LINE_MAX - 1
         abandon(v)
 
@@ -539,7 +512,7 @@ def test_lines_that_get_too_long(image):
             start = "echo x > " + "./" * n + "he"
             types(v, start, start)
             v.send("\t")
-            time.sleep(QUIET)
+            v.run_for(QUIET)
             if line(v)[0] != start:
                 assert v.cmd("") == ""
                 assert v.cmd("cat hello.txt") == "x\n"
@@ -616,7 +589,7 @@ def test_a_paste_is_not_completed(image):
     with VM(image) as v:
         # In a terminal that marks what is pasted,
         types(v, PASTE + "cat he\t", "cat he ")
-        time.sleep(QUIET)                           # it can come in pieces
+        v.run_for(QUIET)                           # it can come in pieces
         types(v, "x\t", "cat he x ")
         types(v, "\t" + PASTED, "cat he x  ")
         types(v, "he", "cat he x  he")
@@ -664,7 +637,7 @@ def test_a_program_that_takes_the_end_of_a_paste(image):
         v.send(PASTE + "greet\r" + PASTE + "Ann" + PASTED + "\r")
         v.expect("Hello, Ann!")             # these marks are not in the name
         v.expect(PROMPT)
-        time.sleep(QUIET)
+        v.run_for(QUIET)
         types(v, "cat he", "cat he")
         types(v, "\t", "cat hello.txt ")
         abandon(v)
@@ -672,13 +645,13 @@ def test_a_program_that_takes_the_end_of_a_paste(image):
         v.send(PASTE + "edit NEW.TXT\r")
         v.wait_for(lambda: "^S" in v.screen()[23])
         v.send("a\tb" + PASTED)
-        time.sleep(QUIET)
+        v.run_for(QUIET)
         v.send("c\x13")
         v.wait_for(lambda: "Saved" in v.screen()[22])
         v.mark = len(v.out)
         v.send("\x11")
         v.expect(PROMPT)
-        time.sleep(QUIET)
+        v.run_for(QUIET)
         types(v, "cat ne", "cat ne")
         types(v, "\t", "cat NEW.TXT ")
         assert v.cmd("") == "a\tbc"
@@ -686,7 +659,7 @@ def test_a_program_that_takes_the_end_of_a_paste(image):
         v.send(PASTE + "more lorem.txt\r")
         v.expect("quit)")
         v.send(PASTED)
-        time.sleep(QUIET)
+        v.run_for(QUIET)
         assert v.out.endswith(b"quit)")     # still waiting for a key
         v.send("q")
         v.expect(PROMPT)
@@ -695,7 +668,7 @@ def test_a_program_that_takes_the_end_of_a_paste(image):
         # long.
         v.send(PASTE + "head -n 1\rone" + PASTED + "\rcat h")
         v.wait_for(lambda: line(v) == ("cat h", ""))
-        time.sleep(3)       # a second, even if the machine stands still a bit
+        v.run_for(1.2)
         types(v, "e", "cat he")
         types(v, "\t", "cat hello.txt ")
 
@@ -732,7 +705,7 @@ def test_the_tab_key_of_the_keyboard(image):
         v.keys("ret")
         shows("Hello from the OctoOS filesystem!", "octo:/>")
         v.keys(*"cd", "spc", "tab")
-        time.sleep(QUIET)
+        v.run_for(QUIET)
         v.keys("tab")
         shows("octo:/> cd", "bin/   test/", "octo:/> cd")
         v.keys("t", "tab")

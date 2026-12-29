@@ -929,7 +929,7 @@ def test_a_paste_whose_end_is_lost(image):
         e = Editor(v, "new.txt")
         v.send("\x1b[200~one\rtwo\r")
         e.at(3, 1)
-        time.sleep(6)       # 2 seconds, even if the machine stands still a bit
+        v.run_for(2.3)
         e.type("a\rb")                  # typed again, so these are steps
         e.at(4, 2)
         for line, col in (4, 1), (3, 2), (3, 1), (1, 1):

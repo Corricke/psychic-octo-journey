@@ -166,6 +166,13 @@ class VM:
         self.mark = len(self.out)
         return re.search(rb"\n\[(\d+)\]", self.out[start:])[1].decode()
 
+    def run_for(self, seconds):
+        """Let the machine run for so long. If this computer stops QEMU, that
+        doesn't count: the monitor says nothing until it goes on."""
+        for _ in range(round(seconds / 0.02)):
+            time.sleep(0.02)
+            self.monitor("info status")
+
     # ---- keyboard and screen -------------------------------------------
 
     def monitor(self, command):
