@@ -522,12 +522,16 @@ static int save_as(struct window *w)
     }
 }
 
-/* Has another program changed the file? */
-static int is_other_file(const struct dir_entry *a, const struct dir_entry *b)
+/* Has another program changed the file? Or is it only one with a similar name
+ * that look_up has found, since it is gone? */
+static int is_other_file(const struct note *n, const struct dir_entry *now)
 {
-    return a->size != b->size || a->second != b->second ||
-           a->minute != b->minute || a->hour != b->hour ||
-           a->day != b->day || a->month != b->month || a->year != b->year;
+    const struct dir_entry *was = &n->entry;
+    return !same_path(now->name, n->name) ||
+           now->size != was->size || now->second != was->second ||
+           now->minute != was->minute || now->hour != was->hour ||
+           now->day != was->day || now->month != was->month ||
+           now->year != was->year;
 }
 
 /* Returns 1 if the text is safely on the disk. */
@@ -537,7 +541,7 @@ static int save(struct window *w)
     struct dir_entry now;
     if (!has_file(n))
         return save_as(w);
-    if (look_up(n->path, &now) && is_other_file(&now, &n->entry) &&
+    if (look_up(n->path, &now) && is_other_file(n, &now) &&
         ask_about("", n->name, " has changed on the disk since you opened "
                   "it. Replace it?", "Cancel|Replace") != 1)
         return 0;
@@ -668,7 +672,8 @@ static void look_for_file(struct window *w)
 {
     struct note *n = w->data;
     struct dir_entry e;
-    if (*n->path && !look_up(n->path, &e)) {
+    if (*n->path &&
+        (!look_up(n->path, &e) || !same_path(e.name, n->name))) {
         n->text.saved = -1;
         show_title(w);
     }
@@ -772,7 +777,7 @@ void open_document(const char *path)
         const struct note *n = w->data;
         /* Somebody else has written to it, and nobody here: read it again. */
         if (!doc_changed(&n->text) && look_up(path, &now) &&
-            is_other_file(&now, &n->entry) && close_window(w))
+            is_other_file(n, &now) && close_window(w))
             w = 0;
     }
     if (w)

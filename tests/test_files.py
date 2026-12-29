@@ -303,7 +303,13 @@ def test_opening(image):
         v.press("x", "ctrl-s")
         assert not shows(v, "•")
         assert v.cmd(utf8("cat \"it's here/é text\"")) == "xtwo"
+        # Nor can that one take its place if it is gone.
+        v.cmd(utf8("rm \"it's here/é text\""))
+        v.wait_for(lambda: see(v, "•"))
+        v.press("ctrl-s", "ret")
+        assert v.cmd(utf8("cat \"it's here/É text\"")) == "longer\n"
         v.press("ctrl-w")
+        answer(v, "Don't Save")
         click(v, "my program.elf", 2)
         v.wait_for(lambda: see(v, "Terminal"))
         v.expect("\"/it's here/my program.elf\"")

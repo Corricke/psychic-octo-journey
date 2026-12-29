@@ -54,7 +54,9 @@ void forget(void);
 int is_dots(const char *name);          /* "." or "..", in every folder */
 /* 1, or 0 if it is gone, or -1 if that can't be found out now. */
 int folder_exists(const char *path);
-/* What its folder says about something. 0 if it isn't there. */
+/* What its folder says about something. 0 if it isn't there. If only a letter
+ * outside ASCII is small instead of capital there, or the other way round,
+ * that is found as well: see its name. */
 int look_up(const char *path, struct dir_entry *e);
 
 /* What kind of file it is, by its icon in art.h: TEXT_FILE, PROGRAM or
