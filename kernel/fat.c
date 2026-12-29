@@ -95,6 +95,13 @@ static int fat_buf_changed;             /* and not yet on the disk */
 static uint8_t dir_buf[SECTOR_SIZE];    /* one sector of a directory, */
 static uint32_t dir_buf_lba;            /* this one, or NO_SECTOR */
 
+static uint32_t changes;        /* of directories so far, for fat_changes */
+
+/* How many clusters are free? It takes a while to count them, so only once,
+ * and then it is kept up to date. */
+static enum { COUNT, KNOWN, UNREADABLE } free_state;
+static uint32_t free_clusters;
+
 static struct name long_name;   /* of what dir_next_file has found last */
 static struct name wanted;      /* to look for, or to give to a file */
 
@@ -107,6 +114,7 @@ static int data_write(uint32_t lba, uint32_t count, const void *buf)
 
 static int dir_write(uint32_t lba, const void *buf)
 {
+    changes++;                  /* every change of a file ends up here, too */
     return data_write(lba, 1, buf) < 0 ? -1 : disk_flush();
 }
 
@@ -180,6 +188,7 @@ int fat_mount(void)
     fs.mounted = 1;
     fat_buf_sector = dir_buf_lba = NO_SECTOR;
     fat_buf_changed = 0;
+    free_state = COUNT;
     cwd_cluster = 0;
     cwd_path[0] = '/';
     cwd_path[1] = '\0';
@@ -241,6 +250,7 @@ static void fat_forget(void)
 {
     fat_buf_sector = NO_SECTOR;
     fat_buf_changed = 0;
+    free_state = COUNT;
 }
 
 static int fat_load(uint16_t cluster)
@@ -271,6 +281,10 @@ static int fat_set(uint16_t cluster, uint16_t value)
 {
     if (!cluster_ok(cluster) || fat_load(cluster) < 0)
         return -1;
+    if (rd16(fat_buf + cluster % 256 * 2) == CLUSTER_FREE)
+        free_clusters--;
+    if (value == CLUSTER_FREE)
+        free_clusters++;
     fat_buf[cluster % 256 * 2] = (uint8_t)value;
     fat_buf[cluster % 256 * 2 + 1] = (uint8_t)(value >> 8);
     fat_buf_changed = 1;
@@ -287,6 +301,39 @@ static int next_cluster(uint16_t cluster)
     if (IS_EOC(next))
         return 0;
     return cluster_ok((uint32_t)next) ? next : -1;
+}
+
+static void count_free(void)
+{
+    uint32_t n = 0;
+    for (uint32_t c = 2; c <= fs.max_cluster; c++) {
+        int entry = fat_get((uint16_t)c);
+        if (entry < 0) {        /* don't try that again every second */
+            free_state = UNREADABLE;
+            return;
+        }
+        n += entry == CLUSTER_FREE;
+    }
+    free_clusters = n;
+    free_state = KNOWN;
+}
+
+void fat_space(uint32_t *total, uint32_t *left)
+{
+    *total = 0;
+    *left = NO_NUMBER;
+    if (!fs.mounted)
+        return;
+    if (free_state == COUNT)
+        count_free();
+    *total = (fs.max_cluster - 1) * fs.sectors_per_cluster / 2;
+    if (free_state == KNOWN)
+        *left = free_clusters * fs.sectors_per_cluster / 2;
+}
+
+uint32_t fat_changes(void)
+{
+    return changes;
 }
 
 /* Claim a free cluster as the end of a chain. 0 if there is none. */
@@ -1314,8 +1361,10 @@ static int same_file(const struct found *a, const struct found *b)
 /* What speaks against moving src to dir, where dst exists or not? */
 static const char *move_problem(const struct found *src,
                                 const struct found *dir, int exists,
-                                const struct found *dst)
+                                const struct found *dst, int replace)
 {
+    static const char is_file[] = "there is a file of that name";
+
     if (src->d.attr & ATTR_RDONLY)
         return "read-only";
     if (exists < 0)
@@ -1338,12 +1387,16 @@ static const char *move_problem(const struct found *src,
         if (into_itself)
             return "the new place is inside it";
         if (exists && !(dst->d.attr & ATTR_DIR))
-            return "there is a file of that name";
+            return is_file;
     }
     /* Two names for one directory are left from a mv that was cut short. */
     if (exists && (dst->d.attr & ATTR_DIR) &&
         dst->d.cluster_lo != src->d.cluster_lo)
         return "there is a directory of that name";
+    /* And so are two for one file, but empty ones can't be told apart. */
+    if (exists && !replace && (!src->d.cluster_lo ||
+                               dst->d.cluster_lo != src->d.cluster_lo))
+        return is_file;
     return 0;
 }
 
@@ -1384,7 +1437,7 @@ static int renamed_entry(const struct found *src, uint16_t dir, int parts,
     return parts;
 }
 
-int fat_rename(const char *from, const char *to)
+int fat_rename(const char *from, const char *to, int replace)
 {
     static struct name own;     /* what the file is called so far */
     struct found src, dir, dst;
@@ -1437,7 +1490,7 @@ int fat_rename(const char *from, const char *to)
         kprintf("%s: %s\n", bad_name, to);
         return -1;
     }
-    const char *problem = move_problem(&src, &dir, exists, &dst);
+    const char *problem = move_problem(&src, &dir, exists, &dst, replace);
     if (!problem && !into && !(src.d.attr & ATTR_DIR) &&
         to[strlen(to) - 1] == '/')
         problem = "there is no such directory";

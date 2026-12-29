@@ -1,0 +1,27 @@
+#ifndef MACHINE_H
+#define MACHINE_H
+
+#include <stdint.h>
+
+/* The computer as a whole: what there is to know about it, and its end. */
+
+#define VERSION "0.5"           /* of OctoOS */
+
+struct machine {                /* also in user/screen.h */
+    int year, month, day, hour, minute, second;
+    uint32_t disk_total, disk_free;
+    uint32_t memory_total, memory_free;
+    uint32_t disk_changes;
+    char version[16];
+};
+
+void machine_info(struct machine *m);
+
+/* End all programs, so that their redirected output gets saved, and switch
+ * off or start again. This only returns if the current task is told to end
+ * itself meanwhile. */
+#define POWER_OFF     1
+#define POWER_RESTART 2
+void machine_power(int how);
+
+#endif

@@ -4,6 +4,7 @@ Every VM works on a private copy of the disk image, so tests can run in
 parallel and can damage their disk freely.
 """
 
+import json
 import os
 import re
 import shutil
@@ -38,11 +39,12 @@ class VM:
         """setup(vm) runs before the first boot, to prepare the disk.
         wait=False returns without waiting for a prompt on the serial port."""
         self.dir = tempfile.mkdtemp(prefix="octo-")
+        self.map = os.path.join(os.path.dirname(image), "kernel.map")
         self.img = os.path.join(self.dir, "disk.img")
         shutil.copyfile(image, self.img)
         self.args = [*drive.format(self.img, dir=self.dir).split(), "-serial", serial,
                      "-display", "none", "-no-reboot", *QEMU_ARGS, *args]
-        self.proc = self.mon = None
+        self.proc = self.mon = self.qmp_file = None
         self.out = bytearray()  # what comes from the machine
         self.mark = 0           # everything before this has been consumed
         self.fds = fds          # more files for QEMU, such as sockets
@@ -62,17 +64,19 @@ class VM:
             raise InterruptedError("the tests are being stopped")
         self.out = bytearray()
         self.mark = 0
-        mon = os.path.join(self.dir, "mon")
-        if os.path.exists(mon):
-            os.unlink(mon)
+        mon, qmp = (os.path.join(self.dir, name) for name in ("mon", "qmp"))
+        for path in mon, qmp:
+            if os.path.exists(path):
+                os.unlink(path)
         self.proc = subprocess.Popen(
-            [QEMU, "-monitor", f"unix:{mon},server,nowait", *self.args],
+            [QEMU, "-monitor", f"unix:{mon},server,nowait",
+             "-qmp", f"unix:{qmp},server,nowait", *self.args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, pass_fds=self.fds)
         threading.Thread(target=self._pump, args=(self.proc, self.out),
                          daemon=True).start()
-        self.mon_path = mon
-        self.mon = None
+        self.mon_path, self.qmp_path = mon, qmp
+        self.mon = self.qmp_file = None
         if wait:
             self.expect(PROMPT, 30)
 
@@ -99,6 +103,8 @@ class VM:
             self.proc.wait()
         if self.mon:
             self.mon.close()
+        if self.qmp_file:
+            self.qmp_file.close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def __enter__(self):
@@ -169,18 +175,18 @@ class VM:
     # ---- keyboard and screen -------------------------------------------
 
     def monitor(self, command):
-        """Run a QEMU monitor command and return its output."""
+        """Run QEMU monitor commands, one in a line, and return the output."""
         if not self.mon:
             self.mon = socket.socket(socket.AF_UNIX)
             self.mon.settimeout(10)
             self.wait_for(lambda: self.mon.connect_ex(self.mon_path) == 0)
             self._mon_read()
         self.mon.sendall(command.encode() + b"\n")
-        return self._mon_read()
+        return self._mon_read(command.count("\n") + 1)
 
-    def _mon_read(self):
+    def _mon_read(self, prompts=1):
         data = b""
-        while not data.endswith(b"(qemu) "):
+        while data.count(b"(qemu) ") < prompts:
             chunk = self.mon.recv(4096)
             if not chunk:
                 break
@@ -214,6 +220,129 @@ class VM:
         self.monitor(f"o /b 0x3d4 {chosen}")
         self.monitor("cont")
         return value
+
+    # ---- the screen as a picture, and the mouse --------------------------
+
+    def dump(self):
+        """The screen as it is, whatever it shows: width, height and the
+        bytes for red, green and blue of every dot."""
+        path = os.path.join(self.dir, "dump")
+        self.monitor(f'screendump "{path}"')
+        with open(path, "rb") as f:
+            kind, size, depth, dots = f.read().split(b"\n", 3)
+        assert (kind, depth) == (b"P6", b"255"), (kind, depth)
+        return (*map(int, size.split()), dots)
+
+    def is_text(self):
+        return self.dump()[:2] == (720, 400)
+
+    def picture(self):
+        """The 342 rows of the picture, as strings of 512: # is black and
+        . is white. See settle."""
+        width, height, dots = self.dump()
+        assert (width, height) == (512, 342), f"it is {width}x{height}"
+        assert set(dots) <= {0, 255} and dots[::3] == dots[1::3] == dots[2::3]
+        rows = dots[::3].translate(bytes([ord("#")]) + b"." * 255).decode()
+        return [rows[i:i + 512] for i in range(0, 512 * 342, 512)]
+
+    def screen_state(self):
+        """What the kernel knows, from its memory: where the pointer is, which
+        buttons are down, how many keys and clicks have come, and at how many
+        ticks the program with the screen had nothing left to do."""
+        if not hasattr(self, "state_at"):
+            with open(self.map) as f:
+                self.state_at = re.search(r"(0x\w+) +screen_state\n",
+                                          f.read())[1]
+        said = self.monitor(f"xp /5dw {self.state_at}")
+        numbers = [int(n) for line in re.findall(r"[0-9a-f]+: (.*)", said)
+                   for n in line.split()]
+        return dict(zip(("x", "y", "buttons", "queued", "quiet"), numbers,
+                        strict=True))
+
+    def pointer(self):
+        state = self.screen_state()
+        return state["x"], state["y"]
+
+    def settle(self, ticks=2, timeout=20):
+        """Wait until the program that has the screen has done all that there
+        is to do, and sleeps in next_event (not in sleep). Then the picture
+        stays as it is. Of what was typed on the serial port, only that counts
+        to which the shell or a program has reacted: expect that first. A
+        higher number of ticks gives it a rest."""
+        start = self.screen_state()["quiet"]
+        self.wait_for(lambda: self.screen_state()["quiet"] - start >= ticks,
+                      timeout)
+
+    def move_to(self, x, y):
+        """Move the mouse until the pointer is at this dot."""
+        while (at := self.pointer()) != (x, y):
+            # QEMU has room for five packets, so one after the other.
+            step = [max(-100, min(100, to - now))
+                    for to, now in zip((x, y), at)]
+            goal = at[0] + step[0], at[1] + step[1]
+            self.monitor("mouse_move {} {}".format(*step))
+            self.wait_for(lambda: self.pointer() == goal)
+
+    def button(self, down):
+        """Press the left mouse button (1), or let it go (0). 2 is the right
+        one, and 3 both."""
+        self.monitor(f"mouse_button {down}")
+        self.wait_for(lambda: self.screen_state()["buttons"] == down)
+
+    def click(self, x, y, times=1):
+        """Click there, or twice, so fast that nobody could take it for two
+        clicks, however slow this computer is."""
+        self.move_to(x, y)
+        before = self.screen_state()["queued"]
+        self.monitor("\n".join(["mouse_button 1", "mouse_button 0"] * times))
+        self.wait_for(lambda: self.screen_state()["queued"] ==
+                      before + 2 * times)
+
+    def drag(self, x, y, to_x, to_y):
+        self.move_to(x, y)
+        self.button(1)
+        self.move_to(to_x, to_y)
+        self.button(0)
+
+    def press(self, *names):
+        """Press PS/2 keys, as keys() does, and wait until the program with
+        the screen could get them. Each has to be one that types something."""
+        for name in names:
+            before = self.screen_state()["queued"]
+            self.monitor(f"sendkey {name} 20")
+            self.wait_for(lambda: self.screen_state()["queued"] > before)
+
+    def qmp(self, command, **arguments):
+        """The other monitor of QEMU, for what the first one can't do."""
+        if not self.qmp_file:
+            with socket.socket(socket.AF_UNIX) as qmp:
+                qmp.settimeout(10)
+                self.wait_for(lambda: qmp.connect_ex(self.qmp_path) == 0)
+                self.qmp_file = qmp.makefile("rw")
+            self.qmp_file.readline()
+            self.qmp("qmp_capabilities")
+        json.dump({"execute": command, "arguments": arguments}, self.qmp_file)
+        self.qmp_file.flush()
+        while "event" in (answer := json.loads(self.qmp_file.readline())):
+            pass
+        return answer["return"]
+
+    def host_pointer(self, x, y, button=None):
+        """Where the pointer of the computer is in QEMU's window, if there was
+        one, and whether its left button is pressed or let go."""
+        events = [{"type": "abs", "data": {"axis": axis,
+                                           "value": v * 0x7FFF // size}}
+                  for axis, v, size in (("x", x, 512), ("y", y, 342))]
+        if button is not None:
+            events.append({"type": "btn", "data": {"button": "left",
+                                                   "down": bool(button)}})
+        self.qmp("input-send-event", events=events)
+
+    def key(self, name, down):
+        """Press a key and hold it, or let it go."""
+        self.qmp("input-send-event", events=[
+            {"type": "key", "data": {"down": bool(down), "key": {
+                "type": "qcode", "data": name}}}])
 
     # ---- disk, from the outside ------------------------------------------
 

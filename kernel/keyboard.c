@@ -1,13 +1,14 @@
 #include <stdint.h>
 #include "keyboard.h"
-#include "io.h"
 #include "console.h"
+#include "screen.h"
 #include "string.h"
 #include "utf8.h"
 
 /* PS/2 keyboard, scancode set 1. Translated characters are pushed into
  * the console input buffer, in UTF-8; special keys become escape
- * sequences. */
+ * sequences. While a program has the screen as a picture, it gets them
+ * instead. */
 
 /* ---- layouts ------------------------------------------------------------- */
 
@@ -173,6 +174,13 @@ static uint32_t partner(const char *s, uint32_t c)
 static int shift, ctrl, alt;    /* a bit for each of the two keys */
 static int caps, ext;
 static const struct accent *dead;       /* the dead key before this one, or 0 */
+static int repeats;             /* how often an arrow has moved the pointer */
+
+int keyboard_mods(void)
+{
+    return (shift ? MOD_SHIFT : 0) | (ctrl ? MOD_CTRL : 0) |
+           (alt & 1 ? MOD_ALT : 0);     /* the right one is AltGr */
+}
 
 static void send(const char *s)
 {
@@ -181,8 +189,9 @@ static void send(const char *s)
         dead = 0;
         send(accent);
     }
-    while (*s)
-        console_input(*s++);
+    if (*s && !screen_key(s))
+        while (*s)
+            console_input(*s++);
 }
 
 /* A character of the layout, with the accent that waits for it. */
@@ -210,6 +219,17 @@ static void send_char(uint32_t c)
     send(text);
 }
 
+/* An arrow. For those without a mouse it moves the pointer if Ctrl is held:
+ * the longer, the faster, or with Shift dot by dot. */
+static void arrow(const char *keys, int dx, int dy)
+{
+    int step = shift ? 1 : 8 + 4 * repeats;
+    if (!ctrl || !screen_push(dx * step, dy * step))
+        send(keys);
+    else if (repeats < 6)
+        repeats++;
+}
+
 /* Scancodes after an E0 prefix: right Ctrl and Alt, and the grey keys. */
 static void extended(uint8_t sc)
 {
@@ -220,10 +240,11 @@ static void extended(uint8_t sc)
     case 0xB8: alt &= ~2; break;
     case 0x1C: send("\n"); break;       /* keypad Enter */
     case 0x35: send("/"); break;        /* keypad / */
-    case 0x48: send("\x1b[A"); break;
-    case 0x50: send("\x1b[B"); break;
-    case 0x4D: send("\x1b[C"); break;
-    case 0x4B: send("\x1b[D"); break;
+    case 0x48: arrow("\x1b[A", 0, -1); break;
+    case 0x50: arrow("\x1b[B", 0, 1); break;
+    case 0x4D: arrow("\x1b[C", 1, 0); break;
+    case 0x4B: arrow("\x1b[D", -1, 0); break;
+    case 0xC8: case 0xD0: case 0xCD: case 0xCB: repeats = 0; break;
     case 0x47: send("\x1b[H"); break;
     case 0x4F: send("\x1b[F"); break;
     case 0x53: send("\x1b[3~"); break;
@@ -282,10 +303,8 @@ static void layout_key(uint8_t sc)
     send_char(c);
 }
 
-void keyboard_irq(void)
+void keyboard_byte(uint8_t sc)
 {
-    uint8_t sc = inb(0x60);
-
     if (sc == 0xE0) {           /* extended prefix */
         ext = 1;
         return;
@@ -306,6 +325,11 @@ void keyboard_irq(void)
     case 0x38: alt |= 1; return;
     case 0xB8: alt &= ~1; return;
     case 0x3A: caps = !caps; return;
+    case 0x39:                  /* Ctrl and the space bar are the button */
+        if (ctrl && screen_buttons(MOUSE_KEYS, 1))
+            return;
+        break;
+    case 0xB9: screen_buttons(MOUSE_KEYS, 0); return;
     }
     if (sc & 0x80)              /* other key release */
         return;
