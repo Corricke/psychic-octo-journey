@@ -185,16 +185,26 @@ char lower(char c)
 /* ---- output ---------------------------------------------------------------- */
 
 struct out {
-    int fd, len;
+    int fd;                     /* or -1: it goes to text, which has room */
+    char *text;                 /* for so many bytes */
+    size_t room;
+    int len;
     char buf[128];
 };
 
+static void flush(struct out *o)
+{
+    if (o->fd >= 0 && o->len)
+        write(o->fd, o->buf, o->len);
+    for (int i = 0; o->fd < 0 && i < o->len && o->room; i++, o->room--)
+        *o->text++ = o->buf[i];
+    o->len = 0;
+}
+
 static void out_char(struct out *o, char c)
 {
-    if (o->len == sizeof(o->buf)) {
-        write(o->fd, o->buf, o->len);
-        o->len = 0;
-    }
+    if (o->len == sizeof(o->buf))
+        flush(o);
     o->buf[o->len++] = c;
 }
 
@@ -227,11 +237,15 @@ static int format_number(const char **fmt)
     return n;
 }
 
-static void format(int fd, const char *fmt, va_list ap)
+/* Returns where the text ends, if it doesn't go to a descriptor. */
+static char *format(int fd, char *to, size_t room, const char *fmt,
+                    va_list ap)
 {
     struct out o;
     char text[DOUBLE_TEXT], *end = text + sizeof(text);
     o.fd = fd;
+    o.text = to;
+    o.room = room;
     o.len = 0;
     for (; *fmt; fmt++) {
         if (*fmt != '%') {
@@ -278,15 +292,15 @@ static void format(int fd, const char *fmt, va_list ap)
             out_char(&o, *fmt);
         }
     }
-    if (o.len)
-        write(fd, o.buf, o.len);
+    flush(&o);
+    return o.text;
 }
 
 void printf(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    format(1, fmt, ap);
+    format(1, 0, 0, fmt, ap);
     va_end(ap);
 }
 
@@ -294,8 +308,22 @@ void fdprintf(int fd, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    format(fd, fmt, ap);
+    format(fd, 0, 0, fmt, ap);
     va_end(ap);
+}
+
+void snprintf(char *text, size_t size, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    char *end = format(-1, text, size - 1, fmt, ap), *last = end;
+    va_end(ap);
+    /* If it was cut off in a character, that goes as well. */
+    while (last > text && (last[-1] & 0xC0) == 0x80)
+        last--;
+    if (last > text && utf8_rest((uint8_t)last[-1]) != end - last)
+        end = last - 1;
+    *end = '\0';
 }
 
 /* ---- arguments and input ----------------------------------------------------- */

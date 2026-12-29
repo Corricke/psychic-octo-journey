@@ -43,7 +43,9 @@ USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
               inet)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
               snake blocks net ping fetch serve
-USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS))
+# The desktop is one program made of several files.
+DESKTOP    := $(patsubst user/%.c,$(BUILD)/user/%.o,$(wildcard user/desktop/*.c))
+USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 
 # Programs that misbehave on purpose; only the test image gets them.
 TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
@@ -52,7 +54,7 @@ TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 .PHONY: all disk run run-vga run-web test clean
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
-.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT)
+.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP)
 
 all: os.img
 
@@ -100,7 +102,7 @@ $(BUILD)/fat.img: README.md $(USER_BINS) Makefile | $(BUILD)
 
 # User programs: static ELF executables linked at USER_BASE.
 $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
-	@mkdir -p $(BUILD)/user
+	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 # The programs use this one file of the kernel, too.
@@ -112,6 +114,9 @@ LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
 	    --no-warn-rwx-segments $(filter %.o,$^) -o $@
 
 $(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
+	$(LINK_USER)
+
+$(BUILD)/user/desktop.elf: $(DESKTOP) $(USER_RT) user/user.ld
 	$(LINK_USER)
 
 $(BUILD)/test/%.o: tests/user/%.c Makefile | $(BUILD)
@@ -202,4 +207,5 @@ test: $(BUILD)/test.img
 clean:
 	rm -rf $(BUILD) os.img
 
--include $(BUILD)/*.d $(BUILD)/user/*.d $(BUILD)/test/*.d
+-include $(BUILD)/*.d $(BUILD)/user/*.d $(BUILD)/user/desktop/*.d \
+         $(BUILD)/test/*.d

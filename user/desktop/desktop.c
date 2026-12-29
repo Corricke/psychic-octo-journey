@@ -1,0 +1,240 @@
+#include "desktop.h"
+
+/*
+ * desktop: windows, menus and icons, and small applications in the windows.
+ * This file has the ground with its icons, the commands that don't belong to
+ * a window, and the start. desktop.h tells how the rest works.
+ */
+
+/* What the first menu offers. */
+void open_calculator(void);
+void open_clock(void);
+void open_puzzle(void);
+
+const struct application applications[] = {
+    { "Calculator", open_calculator },
+    { "Clock", open_clock },
+    { "Puzzle", open_puzzle },
+    { 0, 0 }
+};
+
+/* ---- the ground, with the disk and the bin -------------------------------- */
+
+static struct place {
+    const char *name, *path;
+    int icon, x, y;             /* the icon's square */
+} places[] = {
+    { "OctoOS", "/", DISK, 462, 8 },
+    { "Trash", TRASH, BIN, 462, 268 },
+};
+#define PLACES (int)(sizeof(places) / sizeof(places[0]))
+
+static struct window *ground;
+static int selected = -1;
+
+void draw_icon(int icon, int x, int y, const char *name, int inverted)
+{
+    const struct picture *p = &art[icon];
+    int w = text_width(SMALL, name) + 3, left = x + 16 - w / 2;
+    draw_picture(p, x + (32 - p->w) / 2, y + 32 - p->h, inverted);
+    fill(left, y + 33, w, SMALL_HEIGHT, WHITE);
+    draw_text(SMALL, left + 2, y + 33, name, BLACK);
+    if (inverted)
+        fill(left, y + 33, w, SMALL_HEIGHT, INVERTED);
+}
+
+static void draw(struct window *w)
+{
+    fill(0, 0, w->w, w->h, GREY);
+    for (int i = 0; i < PLACES; i++)
+        draw_icon(places[i].icon, places[i].x, places[i].y, places[i].name,
+                  i == selected);
+}
+
+/* The icon there, or -1. */
+static int place_at(int x, int y)
+{
+    for (int i = 0; i < PLACES; i++) {
+        struct rect r = { places[i].x - 4, places[i].y, 40, 45 };
+        if (inside(&r, x, y))
+            return i;
+    }
+    return -1;
+}
+
+const char *path_on_ground(int x, int y)
+{
+    int i = window_at(x, y) == ground ? place_at(x, y - ground->y) : -1;
+    return i < 0 ? 0 : places[i].path;
+}
+
+static void click(struct window *w, int x, int y, int clicks, int mods)
+{
+    (void)mods;
+    selected = place_at(x, y);
+    redraw(w);
+    if (clicks == 2 && possible(DO_OPEN))
+        do_command(DO_OPEN);
+}
+
+static void key(struct window *w, int key, const struct event *e)
+{
+    (void)e;
+    if (key == '\n' && possible(DO_OPEN)) {
+        do_command(DO_OPEN);
+    } else if (key == KEY_UP || key == KEY_DOWN) {
+        selected = key == KEY_DOWN;
+        redraw(w);
+    }
+}
+
+/* Is there something in the bin? Somebody else may have changed that. */
+static void tick(struct window *w)
+{
+    static unsigned seen;
+    struct dir_entry e;
+    unsigned pos = 0;
+    char text[8];
+    if (seen == machine.disk_changes)
+        return;
+    seen = machine.disk_changes;
+    places[1].icon = list_dir(TRASH, &pos, &e) == 1 ? FULL_BIN : BIN;
+    last_message(text, sizeof(text));   /* it needn't be there */
+    redraw(w);
+}
+
+/* ---- commands ------------------------------------------------------------- */
+
+/* Without a function for them these commands can't be chosen. */
+static int can(struct window *w, int command)
+{
+    switch (command) {
+    case DO_NOTHING:
+        return 0;
+    case DO_ABOUT:
+    case DO_TEXT_SCREEN:
+    case DO_RESTART:
+    case DO_SHUT_DOWN:
+        return 1;
+    case DO_OPEN:
+        return w == active && selected >= 0 && open_directory;
+    case DO_EMPTY_TRASH:
+        return places[1].icon == FULL_BIN && empty_trash;
+    }
+    return command >= DO_APPLICATION;
+}
+
+static void command(struct window *w, int command)
+{
+    (void)w;
+    switch (command) {
+    case DO_ABOUT:
+        open_about();
+        break;
+    case DO_OPEN:
+        open_directory(places[selected].path);
+        break;
+    case DO_EMPTY_TRASH:
+        empty_trash();
+        break;
+    case DO_TEXT_SCREEN:
+        if (close_all())
+            exit(0);
+        break;
+    case DO_RESTART:
+    case DO_SHUT_DOWN:
+        if (close_all()) {
+            power(command == DO_RESTART ? POWER_RESTART : POWER_OFF);
+            complain("The computer goes on running.");
+        }
+        break;
+    default:
+        applications[command - DO_APPLICATION].open();
+    }
+}
+
+static const struct window_kind ground_kind = {
+    .flags = GROUND, .draw = draw, .click = click, .key = key, .tick = tick,
+    .can = can, .command = command,
+};
+
+/* The active window comes first, then the ground, for what it can do at any
+ * time. */
+int possible(int command)
+{
+    int answer = 0;
+    if (command == DO_CLOSE)
+        return active != ground;
+    if (active != ground && active->kind->can)
+        answer = active->kind->can(active, command);
+    return answer ? answer : can(ground, command);
+}
+
+void do_command(int what)
+{
+    if (what == DO_CLOSE)
+        close_window(active);
+    else if (active != ground && active->kind->can &&
+             active->kind->can(active, what))
+        active->kind->command(active, what);
+    else if (can(ground, what))
+        command(ground, what);
+}
+
+/* ---- the start ------------------------------------------------------------ */
+
+void size_text(char text[24], unsigned kib)
+{
+    if (kib < 1000)
+        snprintf(text, 24, "%u KB", kib);
+    else if (kib < 1000 * 1024)
+        snprintf(text, 24, "%u.%u MB", kib / 1024, kib % 1024 * 10 / 1024);
+    else
+        snprintf(text, 24, "%u.%u GB", kib / 1048576,
+                 kib % 1048576 / 1024 * 10 / 1024);
+}
+
+static void draw_welcome(struct window *w)
+{
+    (void)w;
+    draw_picture(&art[BIG_OCTOPUS], 22, 16, 0);
+    draw_text(SYSTEM, 74, 25, "Welcome to OctoOS.", BLACK);
+}
+
+/* For a second, or until a key or the button is pressed. */
+static void welcome(void)
+{
+    static const struct window_kind kind = {
+        .flags = DIALOG, .draw = draw_welcome,
+    };
+    struct window *w = open_window(&kind, "", 230, 64, 0);
+    struct event e;
+    unsigned end = ticks() + SECOND;
+    int left;
+    if (!w)
+        return;
+    while ((left = (int)(end - ticks())) > 0)
+        if (wait_event(&e, (unsigned)left) &&
+            (e.type == EV_KEY || e.type == EV_DOWN))
+            break;
+    close_window(w);
+    activate(ground);
+}
+
+int main(const char *args)
+{
+    (void)args;
+    if (screen_take(1) < 0)
+        return 1;
+    load_fonts();
+    load_art();
+    machine_info(&machine);
+    ground = open_window(&ground_kind, "", SCREEN_W, SCREEN_H - MENU_HEIGHT,
+                         0);
+    if (!ground)
+        return 1;
+    redraw_screen(0, 0, SCREEN_W, SCREEN_H);
+    welcome();
+    for (;;)
+        next_turn();
+}

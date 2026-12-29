@@ -1,0 +1,806 @@
+#include "desktop.h"
+
+/* The windows, and the loop in which everything happens. */
+
+#define TITLE_HEIGHT 19
+#define BAR          16         /* a scroll bar's width, with its left line */
+#define TICK         50         /* from one call of tick to the next */
+
+struct window *windows, *active;
+struct machine machine;
+
+static int mouse_x, mouse_y, mouse_down;
+static unsigned next_tick;
+
+/* What is pressed now. */
+static struct {
+    struct window *w;
+    struct rect r;
+    int radius;
+} pressed;
+static struct window *closing;          /* its close box is */
+
+static struct rect outlines[32];
+static int outline_count;
+
+static const struct rect screen = { 0, 0, SCREEN_W, SCREEN_H };
+
+static int max(int a, int b) { return a > b ? a : b; }
+static int min(int a, int b) { return a < b ? a : b; }
+
+/* ---- where things are ---------------------------------------------------- */
+
+static int has(const struct window *w, int flag)
+{
+    return w->kind->flags & flag;
+}
+
+/* The part that it draws in. */
+static struct rect inner(const struct window *w)
+{
+    return (struct rect){ w->x, w->y, w->w, w->h };
+}
+
+/* With everything around it, but without the shadow. */
+static struct rect outer(const struct window *w)
+{
+    struct rect r = inner(w);
+    if (has(w, GROUND))
+        return r;
+    if (has(w, DIALOG))
+        return (struct rect){ r.x - 4, r.y - 4, r.w + 8, r.h + 8 };
+    int above = TITLE_HEIGHT + w->kind->header;
+    r = (struct rect){ r.x - 1, r.y - above, r.w + 2, r.h + above + 1 };
+    if (has(w, SCROLLS))
+        r.w += BAR;
+    return r;
+}
+
+static struct rect close_box(const struct window *w)
+{
+    struct rect r = outer(w);
+    return (struct rect){ r.x + 9, r.y + 4, 11, 11 };
+}
+
+static struct rect size_box(const struct window *w)
+{
+    struct rect r = outer(w);
+    return (struct rect){ r.x + r.w - BAR - 1, r.y + r.h - BAR - 1, BAR + 1,
+                          BAR + 1 };
+}
+
+/* The scroll bar with the lines around it. */
+static struct rect scroll_bar(const struct window *w)
+{
+    int h = w->h + 2 - (has(w, RESIZES) ? BAR : 0);
+    return (struct rect){ w->x + w->w, w->y - 1, BAR + 1, h };
+}
+
+static struct rect thumb(const struct window *w)
+{
+    struct rect r = scroll_bar(w);
+    int way = r.h - 3 * BAR - 1, hidden = w->total - w->h;
+    int done = hidden > 0 ? way * w->scroll / hidden : 0;
+    return (struct rect){ r.x, r.y + BAR + done, BAR + 1, BAR + 1 };
+}
+
+struct window *window_at(int x, int y)
+{
+    for (struct window *w = windows; w; w = w->below) {
+        struct rect r = outer(w);
+        if (inside(&r, x, y))
+            return w;
+    }
+    return 0;
+}
+
+/* ---- drawing ------------------------------------------------------------- */
+
+/* What has to be drawn again before the next event. */
+static struct rect dirty[8];
+static int dirty_count;
+
+void redraw_screen(int x, int y, int w, int h)
+{
+    struct rect r = { x, y, w, h };
+    r = common(&r, &screen);
+    if (r.w <= 0 || r.h <= 0)
+        return;
+    /* One rectangle around those that touch, and for the last place in the
+     * list around anything. */
+    int i = 0;
+    while (i < dirty_count && i < 7 && !overlap(&dirty[i], &r))
+        i++;
+    if (i < dirty_count) {
+        struct rect *d = &dirty[i];
+        int right = max(d->x + d->w, r.x + r.w);
+        int bottom = max(d->y + d->h, r.y + r.h);
+        r.x = min(d->x, r.x);
+        r.y = min(d->y, r.y);
+        r.w = right - r.x;
+        r.h = bottom - r.y;
+    } else {
+        dirty_count++;
+    }
+    dirty[i] = r;
+}
+
+/* With its frame. The ground has none, and looks the same when it isn't
+ * active. */
+static void redraw_all_of(const struct window *w)
+{
+    struct rect r = outer(w);
+    if (!has(w, GROUND))
+        redraw_screen(r.x, r.y, r.w + 1, r.h + 1);
+}
+
+void redraw(struct window *w)
+{
+    int header = w->kind->header;
+    redraw_screen(w->x, w->y, w->w, w->h);
+    if (header)
+        redraw_screen(w->x, w->y - header, outer(w).w - 2, header);
+}
+
+void redraw_part(struct window *w, int x, int y, int width, int height)
+{
+    struct rect r = { w->x + x, w->y + y - w->scroll, width, height };
+    struct rect in = inner(w);
+    r = common(&r, &in);
+    redraw_screen(r.x, r.y, r.w, r.h);
+}
+
+static void draw_title(const struct window *w, const struct rect *r)
+{
+    int width = text_width(SYSTEM, w->title), most = r->w - 56;
+    fill(r->x, r->y, r->w, TITLE_HEIGHT, WHITE);
+    frame(r->x, r->y, r->w, TITLE_HEIGHT);
+    if (width > most)
+        width = most;
+    int x = r->x + (r->w - width) / 2;
+    if (w == active) {
+        struct rect box = close_box(w);
+        for (int y = 4; y < 16; y += 2)
+            fill(r->x + 2, r->y + y, r->w - 4, 1, BLACK);
+        fill(box.x - 1, box.y, box.w + 2, box.h, WHITE);
+        frame(box.x, box.y, box.w, box.h);
+        if (w == closing)
+            fill(box.x + 3, box.y + 3, box.w - 6, box.h - 6, BLACK);
+        fill(x - 7, r->y + 1, width + 13, TITLE_HEIGHT - 2, WHITE);
+    }
+    draw_text_in(SYSTEM, x, r->y + 2, width, w->title, BLACK, CENTER);
+}
+
+/* An arrow for one of the ends of a scroll bar. */
+static void draw_arrow(int x, int y, int down)
+{
+    for (int i = 0; i < 5; i++)
+        fill(x + 8 - i, y + (down ? 10 - i : 6 + i), 2 * i + 1, 1, BLACK);
+}
+
+static void draw_scroll_bar(const struct window *w)
+{
+    struct rect r = scroll_bar(w);
+    fill(r.x, r.y, r.w, w->h + 2, WHITE);
+    fill(r.x, r.y, 1, w->h + 2, BLACK);
+    if (w != active)
+        return;
+    frame(r.x, r.y, r.w, r.h);
+    frame(r.x, r.y, r.w, BAR + 1);
+    frame(r.x, r.y + r.h - BAR - 1, r.w, BAR + 1);
+    draw_arrow(r.x, r.y, 0);
+    draw_arrow(r.x, r.y + r.h - BAR - 1, 1);
+    if (w->total > w->h) {
+        struct rect t = thumb(w);
+        fill(r.x + 1, r.y + BAR + 1, BAR - 1, r.h - 2 * BAR - 2, LIGHT_GREY);
+        fill(t.x, t.y, t.w, t.h, WHITE);
+        frame(t.x, t.y, t.w, t.h);
+    }
+    if (has(w, RESIZES)) {
+        struct rect s = size_box(w);
+        for (int i = 3; i < BAR - 2; i += 3)
+            draw_line(s.x + i, s.y + BAR - 3, s.x + BAR - 3, s.y + i, 1);
+    }
+}
+
+/* The outline and all around the part that the window draws itself. */
+static void draw_frame(const struct window *w)
+{
+    struct rect r = outer(w);
+    if (has(w, DIALOG)) {
+        fill(r.x, r.y, r.w, r.h, WHITE);
+        frame(r.x, r.y, r.w, r.h);
+        frame(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
+        frame(r.x + 3, r.y + 3, r.w - 6, r.h - 6);
+        return;
+    }
+    fill(r.x + r.w, r.y + 1, 1, r.h, BLACK);            /* the shadow */
+    fill(r.x + 1, r.y + r.h, r.w, 1, BLACK);
+    fill(r.x, r.y, r.w, r.h, WHITE);
+    draw_title(w, &r);
+    if (has(w, SCROLLS))
+        draw_scroll_bar(w);
+    frame(r.x, r.y, r.w, r.h);
+}
+
+/* This window and those below it as far as last, the lowest one first. */
+static void draw_windows(struct window *w, const struct window *last,
+                         const struct rect *r)
+{
+    if (w != last && w->below)
+        draw_windows(w->below, last, r);
+
+    struct rect around = outer(w), in = inner(w), clip;
+    around.w++;
+    around.h++;
+    if (!overlap(&around, r))
+        return;
+    if (!has(w, GROUND)) {
+        draw_on(0, 0, r);
+        draw_frame(w);
+    }
+    if (w->kind->draw_header) {
+        struct rect top = { w->x, w->y - w->kind->header, around.w - 3,
+                            w->kind->header };
+        clip = common(&top, r);
+        draw_on(top.x, top.y, &clip);
+        w->kind->draw_header(w, top.w);
+    }
+    clip = common(&in, r);
+    if (clip.w > 0 && clip.h > 0) {
+        draw_on(w->x, w->y - w->scroll, &clip);
+        w->kind->draw(w);
+        if (pressed.w == w) {
+            fill_round(pressed.r.x, pressed.r.y, pressed.r.w, pressed.r.h,
+                       pressed.radius, INVERTED);
+        }
+    }
+}
+
+/* Dragging leaves the picture under the outline as it is: every other dot of
+ * the outline is turned round. */
+static void draw_outlines(void)
+{
+    for (int i = 0; i < outline_count; i++) {
+        const struct rect *r = &outlines[i];
+        fill(r->x, r->y, r->w, 1, GREY_INVERTED);
+        fill(r->x, r->y + r->h - 1, r->w, 1, GREY_INVERTED);
+        fill(r->x, r->y + 1, 1, r->h - 2, GREY_INVERTED);
+        fill(r->x + r->w - 1, r->y + 1, 1, r->h - 2, GREY_INVERTED);
+    }
+}
+
+static void draw_corners(void)
+{
+    /* How much of the first rows is black. */
+    static const unsigned char inset[] = { 5, 3, 2, 1, 1 };
+    for (int i = 0; i < 5; i++) {
+        int n = inset[i], right = SCREEN_W - n, y = SCREEN_H - 1 - i;
+        fill(0, i, n, 1, BLACK);
+        fill(right, i, n, 1, BLACK);
+        fill(0, y, n, 1, BLACK);
+        fill(right, y, n, 1, BLACK);
+    }
+}
+
+/* Draw again what has changed, and show it. */
+void refresh(void)
+{
+    for (int i = 0; i < dirty_count; i++) {
+        const struct rect *r = &dirty[i];
+        /* Nothing has to be drawn below a window that covers all of it. */
+        const struct window *last = windows;
+        while (last->below) {
+            struct rect o = outer(last);
+            if (r->x >= o.x && r->x + r->w <= o.x + o.w &&
+                r->y >= o.y && r->y + r->h <= o.y + o.h)
+                break;
+            last = last->below;
+        }
+        draw_windows(windows, last, r);
+        draw_on(0, 0, r);
+        draw_menus();
+        draw_outlines();
+        draw_corners();
+        screen_show(screen_bits, r->y, r->y + r->h);
+    }
+    dirty_count = 0;
+}
+
+void show_outlines(const struct rect *r, int n)
+{
+    int top = SCREEN_H, bottom = 0;
+    refresh();
+    draw_on(0, 0, &screen);
+    /* Drawing the old ones once more takes them away. */
+    for (int turn = 0; turn < 2; turn++) {
+        draw_outlines();
+        for (int i = 0; i < outline_count; i++) {
+            top = min(top, outlines[i].y);
+            bottom = max(bottom, outlines[i].y + outlines[i].h);
+        }
+        if (turn == 0) {
+            outline_count = min(n, sizeof(outlines) / sizeof(outlines[0]));
+            memcpy(outlines, r, (size_t)outline_count * sizeof(*r));
+        }
+    }
+    top = max(top, 0);
+    bottom = min(bottom, SCREEN_H);
+    if (top < bottom)
+        screen_show(screen_bits, top, bottom);
+}
+
+/* ---- opening and closing -------------------------------------------------- */
+
+static int limit(int v, int low, int high)
+{
+    return v > high ? (high < low ? low : high) : v < low ? low : v;
+}
+
+/* A title bar must not get out of reach. */
+static void place_window(struct window *w, int x, int y)
+{
+    w->x = limit(x, 40 - w->w, SCREEN_W - 40);
+    w->y = limit(y, MENU_HEIGHT + TITLE_HEIGHT + w->kind->header,
+                 SCREEN_H + w->kind->header - 8);
+}
+
+struct window *open_window(const struct window_kind *kind, const char *title,
+                           int w, int h, void *data)
+{
+    static int steps;           /* each one a little further down */
+    struct window *new = malloc(sizeof(*new));
+    if (!new) {
+        if (!(kind->flags & DIALOG))
+            complain("There isn't enough memory for another window.");
+        return 0;
+    }
+    memset(new, 0, sizeof(*new));
+    new->kind = kind;
+    new->data = data;
+    new->w = w;
+    new->h = new->total = h;
+    snprintf(new->title, sizeof(new->title), "%s", title);
+    if (kind->flags & GROUND) {
+        new->y = SCREEN_H - h;
+    } else if (kind->flags & DIALOG) {
+        new->x = (SCREEN_W - w) / 2;
+        new->y = MENU_HEIGHT + (SCREEN_H - MENU_HEIGHT - h) / 3;
+    } else {
+        int x = 24 + steps % 6 * 18, y = 50 + steps % 5 * 20;
+        steps++;
+        place_window(new, limit(x, 1, SCREEN_W - 70 - w),
+                     limit(y + kind->header, 0, SCREEN_H - 8 - h));
+    }
+    new->below = windows;
+    windows = new;
+    if (active)
+        redraw_all_of(active);
+    active = new;
+    redraw_all_of(new);
+    return new;
+}
+
+/* Out of the list, or back at its top. */
+static void take_out(struct window *w)
+{
+    struct window **p = &windows;
+    while (*p != w)
+        p = &(*p)->below;
+    *p = w->below;
+}
+
+void activate(struct window *w)
+{
+    if (w == active)
+        return;
+    redraw_all_of(active);
+    if (!has(w, GROUND)) {
+        take_out(w);
+        w->below = windows;
+        windows = w;
+    }
+    active = w;
+    redraw_all_of(w);
+}
+
+int raise_window(const struct window_kind *kind)
+{
+    struct window *w = windows;
+    while (w && w->kind != kind)
+        w = w->below;
+    if (w)
+        activate(w);
+    return w != 0;
+}
+
+int close_window(struct window *w)
+{
+    if (has(w, GROUND) || (w->kind->close && !w->kind->close(w)))
+        return 0;
+    redraw_all_of(w);
+    take_out(w);
+    if (active == w)
+        active = windows;
+    redraw_all_of(active);
+    free(w);
+    return 1;
+}
+
+int close_all(void)
+{
+    while (windows->below)
+        if (!close_window(windows))
+            return 0;
+    return 1;
+}
+
+void set_title(struct window *w, const char *title)
+{
+    snprintf(w->title, sizeof(w->title), "%s", title);
+    redraw_all_of(w);
+}
+
+/* ---- scrolling ------------------------------------------------------------ */
+
+void scroll_to(struct window *w, int y)
+{
+    y = limit(y, 0, w->total - w->h);
+    if (y != w->scroll) {
+        w->scroll = y;
+        redraw_all_of(w);
+    }
+}
+
+void set_total(struct window *w, int total)
+{
+    if (total != w->total) {
+        w->total = total;
+        redraw_all_of(w);
+    }
+    scroll_to(w, w->scroll);
+}
+
+void scroll_into_view(struct window *w, int y, int height)
+{
+    if (y < w->scroll)
+        scroll_to(w, y);
+    else if (y + height > w->scroll + w->h)
+        scroll_to(w, y + height - w->h);
+}
+
+/* An arrow goes on for as long as it is held, and so does the track until the
+ * thumb is there. */
+static void use_scroll_bar(struct window *w, int x, int y)
+{
+    struct rect r = scroll_bar(w), t = thumb(w);
+    int way = r.h - 3 * BAR - 1, hidden = w->total - w->h, by;
+    struct event e;
+    if (hidden <= 0)
+        return;
+
+    if (inside(&t, x, y)) {
+        int start = w->scroll;
+        while (mouse_down) {
+            wait_event(&e, FOREVER);
+            scroll_to(w, start + (mouse_y - y) * hidden / max(way, 1));
+        }
+        return;
+    }
+
+    if (y < r.y + BAR || y >= r.y + r.h - BAR)
+        by = w->kind->line;
+    else
+        by = w->h - w->kind->line;
+    if (y < t.y)
+        by = -by;
+    for (unsigned pause = 30; mouse_down; pause = 5) {
+        t = thumb(w);
+        if (inside(&r, mouse_x, mouse_y) && !inside(&t, mouse_x, mouse_y))
+            scroll_to(w, w->scroll + by);
+        unsigned until = ticks() + pause;
+        while (mouse_down && (int)(until - ticks()) > 0)
+            wait_event(&e, until - ticks());
+    }
+}
+
+/* ---- moving a window and changing its size ------------------------------- */
+
+/* An outline follows the mouse, and the window itself only when the button is
+ * let go. */
+static void drag_window(struct window *w, int x, int y)
+{
+    struct rect r = outer(w), start = r;
+    struct event e;
+    int moved = 0;
+    while (mouse_down) {
+        wait_event(&e, FOREVER);
+        if (mouse_x != x || mouse_y != y)
+            moved = 1;
+        if (moved) {
+            r.x = start.x + mouse_x - x;
+            r.y = max(start.y + mouse_y - y, MENU_HEIGHT);
+            show_outlines(&r, 1);
+        }
+    }
+    show_outlines(0, 0);
+    if (moved) {
+        redraw_all_of(w);
+        place_window(w, w->x + r.x - start.x, w->y + r.y - start.y);
+        redraw_all_of(w);
+    }
+}
+
+static void resize_window(struct window *w, int x, int y)
+{
+    struct rect r = outer(w);
+    struct event e;
+    int width = w->w, height = w->h;
+    while (mouse_down) {
+        wait_event(&e, FOREVER);
+        width = limit(w->w + mouse_x - x, w->kind->min_w,
+                      SCREEN_W - 2 - BAR);
+        height = limit(w->h + mouse_y - y, w->kind->min_h,
+                       SCREEN_H - w->y - 2);
+        struct rect new = { r.x, r.y, r.w + width - w->w,
+                            r.h + height - w->h };
+        show_outlines(&new, 1);
+    }
+    show_outlines(0, 0);
+    if (width == w->w && height == w->h)
+        return;
+    redraw_all_of(w);
+    w->w = width;
+    w->h = height;
+    if (w->kind->resized)
+        w->kind->resized(w);
+    redraw_all_of(w);
+    scroll_to(w, w->scroll);
+}
+
+/* ---- the mouse ------------------------------------------------------------ */
+
+int mouse_held(struct window *w, int *x, int *y)
+{
+    struct event e;
+    if (mouse_down)
+        wait_event(&e, 5);
+    *x = mouse_x - w->x;
+    *y = mouse_y - w->y + w->scroll;
+    return mouse_down;
+}
+
+static void show_pressed(struct window *w, const struct rect *r, int radius)
+{
+    if (pressed.w)
+        redraw_part(pressed.w, pressed.r.x, pressed.r.y, pressed.r.w,
+                    pressed.r.h);
+    pressed.w = w;
+    if (w) {
+        pressed.r = *r;
+        pressed.radius = radius;
+        redraw_part(w, r->x, r->y, r->w, r->h);
+    }
+}
+
+int press(struct window *w, const struct rect *r, int radius)
+{
+    struct event e;
+    int on, shown = 0;
+    for (;;) {
+        on = inside(r, mouse_x - w->x, mouse_y - w->y + w->scroll);
+        if (on != shown)
+            show_pressed(on ? w : 0, r, radius);
+        shown = on;
+        if (!mouse_down)
+            break;
+        wait_event(&e, FOREVER);
+    }
+    show_pressed(0, 0, 0);
+    return on;
+}
+
+void flash(struct window *w, const struct rect *r, int radius)
+{
+    show_pressed(w, r, radius);
+    refresh();
+    sleep(6);
+    show_pressed(0, 0, 0);
+}
+
+static void use_close_box(struct window *w)
+{
+    struct rect r = close_box(w);
+    struct event e;
+    do {
+        struct window *now = inside(&r, mouse_x, mouse_y) ? w : 0;
+        if (now != closing) {
+            closing = now;
+            redraw_screen(r.x, r.y, r.w, r.h);
+        }
+        wait_event(&e, FOREVER);
+    } while (mouse_down);
+    closing = 0;
+    redraw_screen(r.x, r.y, r.w, r.h);
+    if (inside(&r, mouse_x, mouse_y))
+        close_window(w);
+}
+
+/* The pointer for the place where the mouse is. */
+static void show_pointer(int which)
+{
+    static const int hot[][2] = { { 1, 1 }, { 3, 7 }, { 7, 7 } };
+    static int shown = -1;
+    struct pointer p;
+    if (which == shown)
+        return;
+    shown = which;
+    memset(&p, 0, sizeof(p));
+    for (int i = 0; i < art[which].h; i++) {
+        p.bits[i] = (unsigned short)(art[which].bits[i] >> 16);
+        p.mask[i] = (unsigned short)(art[which].mask[i] >> 16);
+    }
+    p.hot_x = hot[which - ARROW][0];
+    p.hot_y = hot[which - ARROW][1];
+    set_pointer(&p);
+}
+
+static int pointer_here(void)
+{
+    struct window *w = window_at(mouse_x, mouse_y);
+    if (menu_is_open || w != active || !w->kind->pointer)
+        return ARROW;
+    struct rect r = inner(w);
+    if (!inside(&r, mouse_x, mouse_y))
+        return ARROW;
+    return w->kind->pointer(w, mouse_x - w->x, mouse_y - w->y + w->scroll);
+}
+
+void busy(void)
+{
+    refresh();
+    show_pointer(WAIT);
+}
+
+static void click(struct window *w, const struct event *e, int clicks)
+{
+    struct rect in = inner(w), r = outer(w);
+    if (w != active) {
+        /* It only comes to the front, unless it is held by its title. */
+        activate(w);
+        if (!has(w, GROUND) && e->y >= r.y + TITLE_HEIGHT)
+            return;
+    }
+    struct rect close = close_box(w), size = size_box(w), bar = scroll_bar(w);
+    if (inside(&in, e->x, e->y)) {
+        if (w->kind->click)
+            w->kind->click(w, e->x - w->x, e->y - w->y + w->scroll, clicks,
+                           e->mods);
+    } else if (has(w, DIALOG)) {
+        return;
+    } else if (inside(&close, e->x, e->y)) {
+        use_close_box(w);
+    } else if (e->y < r.y + TITLE_HEIGHT) {
+        drag_window(w, e->x, e->y);
+    } else if (has(w, SCROLLS) && inside(&bar, e->x, e->y)) {
+        use_scroll_bar(w, e->x, e->y);
+    } else if (has(w, RESIZES) && inside(&size, e->x, e->y)) {
+        resize_window(w, e->x, e->y);
+    }
+}
+
+/* ---- the loop ------------------------------------------------------------- */
+
+int key_of(const struct event *e)
+{
+    static const struct {
+        char text[6];
+        int key;
+    } special[] = {
+        { "\x1b[A", KEY_UP }, { "\x1b[B", KEY_DOWN }, { "\x1b[C", KEY_RIGHT },
+        { "\x1b[D", KEY_LEFT }, { "\x1b[H", KEY_HOME }, { "\x1b[F", KEY_END },
+        { "\x1b[3~", KEY_DELETE }, { "\x1b[5~", KEY_PAGE_UP },
+        { "\x1b[6~", KEY_PAGE_DOWN },
+    };
+    uint32_t c;
+    for (unsigned i = 0; i < sizeof(special) / sizeof(special[0]); i++)
+        if (strcmp(special[i].text, e->key) == 0)
+            return special[i].key;
+    return utf8_get(e->key, sizeof(e->key), &c) ? (int)c : 0;
+}
+
+static void press_key(const struct event *e)
+{
+    int key = key_of(e);
+    if ((e->mods & MOD_CTRL) && key < ' ' && !has(active, ALL_KEYS) &&
+        !has(active, DIALOG)) {
+        menu_key(key + 'A' - 1);
+    } else if (key && active->kind->key) {
+        active->kind->key(active, key, e);
+    }
+}
+
+/* What has to be done twice in a second. */
+static void tick(void)
+{
+    struct machine now;
+    if (machine_info(&now) == 0) {
+        int same = now.minute == machine.minute && now.hour == machine.hour;
+        machine = now;
+        if (!same)
+            redraw_time();
+    }
+    caret = !caret;
+    for (struct window *w = windows; w; w = w->below)
+        if (w->kind->tick)
+            w->kind->tick(w);
+}
+
+void caret_now(void)
+{
+    caret = 1;
+    next_tick = ticks() + TICK;
+}
+
+int wait_event(struct event *e, unsigned n)
+{
+    unsigned start = ticks();
+    for (;;) {
+        refresh();
+        show_pointer(pointer_here());
+
+        int left = (int)(next_tick - ticks());
+        if (left <= 0) {
+            next_tick = ticks() + TICK;
+            tick();
+            continue;
+        }
+        unsigned gone = ticks() - start;
+        if (n != FOREVER && gone > n)
+            gone = n;
+        if (n != FOREVER && n - gone < (unsigned)left)
+            left = (int)(n - gone);
+        int got = next_event(e, (unsigned)left);
+        if (got < 0)
+            exit(1);
+        if (!got && n != FOREVER && ticks() - start >= n)
+            return 0;
+        if (!got)
+            continue;
+
+        if (e->type == EV_CONSOLE) {
+            for (struct window *w = windows; w; w = w->below)
+                if (w->kind->console)
+                    w->kind->console(w);
+            continue;
+        }
+        mouse_x = e->x;
+        mouse_y = e->y;
+        mouse_down = e->buttons & 1;
+        return 1;
+    }
+}
+
+void next_turn(void)
+{
+    static struct event last;           /* the button before this one */
+    static int clicks;
+    struct event e;
+    wait_event(&e, FOREVER);
+    if (e.type == EV_KEY) {
+        press_key(&e);
+    } else if (e.type == EV_DOWN) {
+        int dx = e.x - last.x, dy = e.y - last.y;
+        int again = e.when - last.when < 50 && dx * dx + dy * dy < 16;
+        clicks = again ? clicks + 1 : 1;
+        last = e;
+        if (has(windows, DIALOG)) {
+            if (window_at(e.x, e.y) == windows)
+                click(windows, &e, clicks);
+        } else if (e.y < MENU_HEIGHT) {
+            use_menus(&e);
+        } else {
+            click(window_at(e.x, e.y), &e, clicks);
+        }
+    }
+}

@@ -1,0 +1,237 @@
+#ifndef DESKTOP_H
+#define DESKTOP_H
+
+#include "art.h"
+#include "draw.h"
+
+/*
+ * What the desktop offers to the applications in it. Each of them is one
+ * file here that knows nothing of the others: it has a function that opens
+ * its window, with a line in the table in desktop.c for it, and a struct
+ * window_kind that says what the window does. clock.c is a small example.
+ *
+ * Everything happens in one loop. It waits for an event, calls the function
+ * of the window that it is for, and then draws again what has changed. So a
+ * function never draws, except for the ones that are there for that: it
+ * changes what the window has to show, and calls redraw.
+ */
+
+/* ---- windows ------------------------------------------------------------- */
+
+struct window {
+    const struct window_kind *kind;
+    void *data;                 /* for the application */
+    char title[64];
+    /* Where it draws, on the screen. Its title, header and scroll bar are
+     * outside. */
+    int x, y, w, h;
+    /* A window that scrolls: the height of all that it has to show, and the
+     * row of that which is at the top now. Change them with set_total and
+     * scroll_to. */
+    int total, scroll;
+    struct window *below;
+};
+
+/* The first row of all there is to show has y = 0, also when it isn't in the
+ * window now, and the leftmost column has x = 0. These are the coordinates
+ * for drawing, clicks and redraw_part. */
+struct window_kind {
+    int flags;
+    int min_w, min_h;           /* for one that RESIZES */
+    int line;                   /* a click on an arrow scrolls so far */
+    int header;                 /* a part above that doesn't scroll */
+
+    /* All of these but draw may be missing. */
+    void (*draw)(struct window *w);             /* on white ground */
+    /* It is as wide as the window, scroll bar and all. */
+    void (*draw_header)(struct window *w, int width);
+    void (*click)(struct window *w, int x, int y, int clicks, int mods);
+    void (*key)(struct window *w, int key, const struct event *e);
+    void (*tick)(struct window *w);             /* twice in a second */
+    void (*console)(struct window *w);          /* EV_CONSOLE has come */
+    void (*resized)(struct window *w);
+    int (*close)(struct window *w);             /* 0: it has to stay open */
+    /* Is this command possible now? With CHECKED the menu shows a tick. */
+    int (*can)(struct window *w, int command);
+    void (*command)(struct window *w, int command);
+    int (*pointer)(struct window *w, int x, int y);     /* ARROW or BEAM */
+};
+
+#define RESIZES  1
+#define SCROLLS  2              /* has a scroll bar */
+#define ALL_KEYS 4              /* even those of the menus */
+#define DIALOG   8              /* for dialog.c: nothing else can be used */
+#define GROUND   16             /* for desktop.c: below all others */
+
+/* From the top one down to the ground, where the icons are. The active one
+ * gets the keys and the commands of the menus. It is the top one, or the
+ * ground. */
+extern struct window *windows, *active;
+
+/* w and h are for the part that it draws in, as in struct window. */
+struct window *open_window(const struct window_kind *kind, const char *title,
+                           int w, int h, void *data);
+/* For an application with one window: is there one of that kind? Then it
+ * comes to the front. */
+int raise_window(const struct window_kind *kind);
+int close_window(struct window *w);     /* 0 if it has refused */
+int close_all(void);
+void activate(struct window *w);
+void set_title(struct window *w, const char *title);
+
+void redraw(struct window *w);          /* with its header */
+void redraw_part(struct window *w, int x, int y, int width, int height);
+void set_total(struct window *w, int total);
+void scroll_to(struct window *w, int y);
+void scroll_into_view(struct window *w, int y, int height);
+
+struct window *window_at(int x, int y); /* a place on the screen */
+
+/* ---- the mouse ----------------------------------------------------------- */
+
+/* In a function for a click: wait until the mouse moves, and get its place in
+ * the window. 0 when the button has been let go. It also returns now and then
+ * without a move, so that a selection can scroll the window: see
+ * scroll_into_view. */
+int mouse_held(struct window *w, int *x, int *y);
+
+/* The same for a thing to press, such as a button: it is inverted while the
+ * mouse is on it. 1 if that is where the button was let go. */
+int press(struct window *w, const struct rect *r, int radius);
+/* A key of the keyboard does the same as this button: show that. */
+void flash(struct window *w, const struct rect *r, int radius);
+
+/* Grey outlines over everything, on the screen: what is being dragged. The
+ * array has to stay where it is. None if n is 0. */
+void show_outlines(const struct rect *r, int n);
+
+/* This takes a while: show the clock until the next event. */
+void busy(void);
+
+/* ---- keys ---------------------------------------------------------------- */
+
+/* Others are their character: '\n' is Enter, '\b' the one that deletes to the
+ * left, 27 Esc. A letter with Ctrl is a menu's command, or nothing; with
+ * ALL_KEYS and in dialogs it comes as '\1' to '\32'. */
+enum {
+    KEY_UP = 0x110000, KEY_DOWN, KEY_RIGHT, KEY_LEFT, KEY_HOME, KEY_END,
+    KEY_DELETE, KEY_PAGE_UP, KEY_PAGE_DOWN,
+};
+
+/* ---- the commands of the menus ------------------------------------------- */
+
+enum {
+    DO_NOTHING, DO_ABOUT,
+    DO_NEW_FOLDER, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_DUPLICATE,
+    DO_GET_INFO, DO_TRASH,
+    DO_UNDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
+    DO_ICONS, DO_LIST,
+    DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
+    DO_APPLICATION,             /* + its place in the table */
+};
+#define CHECKED 2
+
+int possible(int command);      /* 0, 1 or CHECKED */
+void do_command(int command);
+
+/* ---- dialogs ------------------------------------------------------------- */
+
+/* These return when they have been answered. The buttons are given as
+ * "Save|Don't Save|Cancel": the first is for Enter, the last also for Esc.
+ * The answer is 0 for the first, and so on. The icon is NOTE, CAUTION or
+ * STOP. */
+int ask(int icon, const char *text, const char *buttons);
+/* The same with a line to type in. answer has size bytes, and its contents
+ * are there to begin with. */
+int ask_text(int icon, const char *text, char *answer, int size,
+             const char *buttons);
+/* Something didn't work: with what the kernel has said about it. */
+void complain(const char *what);
+
+/* A round button with its name. The first one has a ring outside of r. */
+#define BUTTON_HEIGHT 20
+#define BUTTON_RADIUS 6
+void draw_button(const struct rect *r, const char *name, int first);
+
+/* ---- a line to type in --------------------------------------------------- */
+
+struct field {
+    int font;
+    struct rect r;              /* where its text is, in the window */
+    char text[256];
+    int size;                   /* at most, with the NUL */
+    int from, to;               /* what is selected; the caret is at to */
+    int hidden;                 /* so many dots are out at the left */
+};
+
+/* All of its text is selected. */
+void field_init(struct field *f, int font, const struct rect *r,
+                const char *text, int size);
+void field_draw(const struct field *f);         /* without a frame */
+void field_click(struct window *w, struct field *f, int x, int clicks,
+                 int mods);
+/* 1 if it was a key for the field, with Ctrl-X, C, V and A. */
+int field_key(struct field *f, int key, const struct event *e);
+
+/* Is a caret shown in this half of the second? caret_now shows it at once,
+ * for example after a key. A window with a caret redraws it in tick. */
+extern int caret;
+void caret_now(void);
+
+/* ---- what all of them share ---------------------------------------------- */
+
+/* Cut and Copy put text here, for Paste. */
+extern char *clipboard;
+extern int clipboard_size;
+void set_clipboard(const char *text, int n);
+
+/* The time, the disk and so on, not older than half a second. */
+extern struct machine machine;
+
+/* How a size is shown: "512 bytes", "24 KB", "3.1 MB". */
+void size_text(char text[24], unsigned kib);
+
+/* The next key or button, within so many ticks: 0 if there was none. Draws
+ * what has changed before it waits, and keeps the clocks going. */
+int wait_event(struct event *e, unsigned n);
+/* One turn of the loop: it lets the next event do its work. */
+void next_turn(void);
+void refresh(void);                     /* draw at once what has changed */
+int key_of(const struct event *e);      /* see KEY_UP and so on */
+
+/* ---- what one application does for the others ----------------------------- */
+
+/* Until there is a file with these functions, their commands are grey. */
+#define LATER __attribute__((weak))
+
+/* Show the files in a directory. */
+void open_directory(const char *path) LATER;
+/* Ask first. The directory needn't exist. */
+#define TRASH "/Trash"
+void empty_trash(void) LATER;
+
+/* An icon in a square of 32 dots, and its name below. */
+void draw_icon(int icon, int x, int y, const char *name, int inverted);
+/* The directory of the disk's or the bin's icon, if one is at that place on
+ * the screen and no window over it: files can be dropped there. */
+const char *path_on_ground(int x, int y);
+
+/* ---- between the files of the desktop itself ------------------------------ */
+
+#define MENU_HEIGHT 20
+
+void redraw_screen(int x, int y, int w, int h);
+extern int menu_is_open;
+void draw_menus(void);
+void use_menus(const struct event *e);  /* the button is down in their bar */
+void menu_key(int letter);              /* with Ctrl */
+void redraw_time(void);
+void open_about(void);
+
+struct application {
+    const char *name;
+    void (*open)(void);
+};
+extern const struct application applications[];
+
+#endif

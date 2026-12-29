@@ -1,0 +1,338 @@
+#include "draw.h"
+
+/* The fonts: from the drawings to dots, and text made of them. */
+
+/* No font has more rows than the system font, and none has a character wider
+ * than 15 dots. */
+#define ROWS       16
+#define CHARACTERS 400
+
+struct glyph {
+    unsigned short code, width;         /* with the free dot at the right */
+    unsigned short rows[ROWS];          /* the leftmost dot: highest bit */
+};
+
+/* [0] is shown for characters that a font hasn't got. */
+static struct glyph glyphs[FONTS][1 + CHARACTERS];
+/* For quick access to the first ones: their places in glyphs. */
+static unsigned short latin[FONTS][0x180];
+
+static struct font {
+    const char *const *drawing;
+    int drawn;                  /* rows in the drawing */
+    int above;                  /* and over it, for the accents of capitals */
+    int capitals;               /* their height */
+    int height;                 /* of a line */
+    struct glyph *glyphs;
+    unsigned short *latin;
+    int count;
+} fonts[FONTS] = {
+    { font_system_drawing, 12, 3, 9, SYSTEM_HEIGHT, glyphs[SYSTEM],
+      latin[SYSTEM], 0 },
+    { font_small_drawing, 9, 2, 7, SMALL_HEIGHT, glyphs[SMALL], latin[SMALL],
+      0 },
+    { font_terminal_drawing, 10, 0, 8, TERMINAL_HEIGHT, glyphs[TERMINAL],
+      latin[TERMINAL], 0 },
+};
+
+static int max(int a, int b) { return a > b ? a : b; }
+
+/* ---- loading ------------------------------------------------------------- */
+
+/*
+ * The letters that are put together: each one, what it consists of, and the
+ * accent. That goes one free row above the letter, or below its foot, or in
+ * the case of ' beside it. The i and the j lose their dots.
+ */
+static const char composed[] =
+    "ÀA` ÁA´ ÂAˆ ÃA˜ ÄA¨ ÅA˚ ÇC¸ ÈE` ÉE´ ÊEˆ ËE¨ ÌI` ÍI´ ÎIˆ ÏI¨ ÑN˜ ÒO` ÓO´ "
+    "ÔOˆ ÕO˜ ÖO¨ ÙU` ÚU´ ÛUˆ ÜU¨ ÝY´ àa` áa´ âaˆ ãa˜ äa¨ åa˚ çc¸ èe` ée´ êeˆ "
+    "ëe¨ ìı` íı´ îıˆ ïı¨ ñn˜ òo` óo´ ôoˆ õo˜ öo¨ ùu` úu´ ûuˆ üu¨ ýy´ ÿy¨ ĀA¯ "
+    "āa¯ ĂA˘ ăa˘ ĄA˛ ąa˛ ĆC´ ćc´ ĈCˆ ĉcˆ ĊC˙ ċc˙ ČCˇ čcˇ ĎDˇ ďd' ĒE¯ ēe¯ ĔE˘ "
+    "ĕe˘ ĖE˙ ėe˙ ĘE˛ ęe˛ ĚEˇ ěeˇ ĜGˆ ĝgˆ ĞG˘ ğg˘ ĠG˙ ġg˙ ĢG, ģg´ ĤHˆ ĥhˆ ĨI˜ "
+    "ĩı˜ ĪI¯ īı¯ ĬI˘ ĭı˘ ĮI˛ įi˛ İI˙ ĴJˆ ĵȷˆ ĶK, ķk, ĹL´ ĺl´ ĻL, ļl, ĽL' ľl' "
+    "ŃN´ ńn´ ŅN, ņn, ŇNˇ ňnˇ ŌO¯ ōo¯ ŎO˘ ŏo˘ ŐO˝ őo˝ ŔR´ ŕr´ ŖR, ŗr, ŘRˇ řrˇ "
+    "ŚS´ śs´ ŜSˆ ŝsˆ ŞS¸ şs¸ ŠSˇ šsˇ ŢT¸ ţt¸ ŤTˇ ťt' ŨU˜ ũu˜ ŪU¯ ūu¯ ŬU˘ ŭu˘ "
+    "ŮU˚ ůu˚ ŰU˝ űu˝ ŲU˛ ųu˛ ŴWˆ ŵwˆ ŶYˆ ŷyˆ ŸY¨ ŹZ´ źz´ ŻZ˙ żz˙ ŽZˇ žzˇ ȘS, "
+    "șs, ȚT, țt,";
+
+/* The next character of s, which moves on; a byte that isn't UTF-8 counts as
+ * one that no font has. 0 at the end. */
+static unsigned next(const char **s, int *n)
+{
+    uint32_t c;
+    if (*n <= 0)
+        return 0;
+    int length = utf8_get(*s, (unsigned)*n, &c);
+    if (length == 0) {
+        c = 0xFFFD;
+        length = 1;
+    }
+    *s += length;
+    *n -= length;
+    return c;
+}
+
+static int place(const struct font *f, unsigned c)
+{
+    if (c < 0x180)
+        return f->latin[c];
+    for (int i = 1; i <= f->count; i++)
+        if (f->glyphs[i].code == c)
+            return i;
+    return 0;
+}
+
+static struct glyph *add(struct font *f, unsigned code, int width)
+{
+    struct glyph *g = &f->glyphs[++f->count];
+    g->code = (unsigned short)code;
+    g->width = (unsigned short)width;
+    if (code < 0x180)
+        f->latin[code] = (unsigned short)f->count;
+    return g;
+}
+
+/* A letter with its accent. */
+static void compose(struct font *f, unsigned code, unsigned base,
+                    unsigned accent)
+{
+    const struct glyph *l = &f->glyphs[place(f, base)];
+    const struct glyph *a = &f->glyphs[place(f, accent)];
+    int rows = f->above + f->drawn, width = max(l->width, a->width);
+    int top = 0, first = 0, last = rows - 1;
+
+    if (accent == '\'') {
+        struct glyph *g = add(f, code, l->width + a->width);
+        for (int i = 0; i < rows; i++)
+            g->rows[i] = l->rows[i] | a->rows[i] >> l->width;
+        return;
+    }
+
+    while (!l->rows[top])
+        top++;
+    while (!a->rows[first])
+        first++;
+    while (!a->rows[last])
+        last--;
+
+    struct glyph *g = add(f, code, width);
+    int left = (width - l->width) / 2, y;
+    for (int i = 0; i < rows; i++)
+        g->rows[i] = l->rows[i] >> left;
+    if (accent == 0xB8 || accent == 0x2DB || accent == ',') {
+        y = f->above + f->capitals;
+    } else {
+        y = top - 1 - (last - first + 1);
+        /* No room above a capital: it gives up a row that is the same as
+         * the one before it. */
+        for (int i = top + 1; y < 0 && i < top + 5; i++) {
+            if (g->rows[i] == g->rows[i - 1]) {
+                for (; i > 0; i--)
+                    g->rows[i] = g->rows[i - 1];
+                y++;
+                break;
+            }
+        }
+        y = max(y, 0);
+    }
+    /* The one of a and e hangs from their right end. */
+    left = accent == 0x2DB ? width - a->width : (width - a->width) / 2;
+    for (int i = first; i <= last && y < rows; i++, y++)
+        g->rows[y] |= a->rows[i] >> left;
+}
+
+static void load(struct font *f)
+{
+    for (const char *const *line = f->drawing; *line; line += f->drawn + 1) {
+        const char *names = *line;
+        int n = (int)strlen(names), column = 0;
+        unsigned code;
+        while ((code = next(&names, &n)) != 0) {
+            if (code == ' ')
+                continue;
+            if (code == 0x2423)         /* the sign for a space */
+                code = ' ';
+            int width = 0;
+            for (const char *s = line[1] + column; *s && *s != ' '; s++)
+                width++;
+            struct glyph *g = add(f, code, width + 1);
+            for (int i = 0; i < f->drawn; i++)
+                for (int x = 0; x < width; x++)
+                    if (line[1 + i][column + x] == '#')
+                        g->rows[f->above + i] |= 0x8000 >> x;
+            column += width + 1;
+        }
+    }
+
+    f->latin[0xA0] = f->latin[' '];
+}
+
+void load_fonts(void)
+{
+    for (int i = 0; i < FONTS; i++) {
+        struct font *f = &fonts[i];
+        load(f);
+        f->glyphs[0] = f->glyphs[place(f, i == TERMINAL ? 0x25A0 : 0x25A1)];
+    }
+    /* The terminal's font has all its letters as they are. */
+    for (int i = SYSTEM; i <= SMALL; i++) {
+        const char *s = composed;
+        int n = sizeof(composed) - 1;
+        unsigned code;
+        while ((code = next(&s, &n)) != 0) {
+            unsigned base = next(&s, &n);
+            compose(&fonts[i], code, base, next(&s, &n));
+            next(&s, &n);
+        }
+    }
+}
+
+/* ---- text ---------------------------------------------------------------- */
+
+int line_height(int font)
+{
+    return fonts[font].height;
+}
+
+int char_width(int font, unsigned c)
+{
+    return fonts[font].glyphs[place(&fonts[font], c)].width;
+}
+
+int bytes_width(int font, const char *s, int n)
+{
+    unsigned c;
+    int width = 0;
+    while ((c = next(&s, &n)) != 0)
+        width += char_width(font, c);
+    return width;
+}
+
+int text_width(int font, const char *s)
+{
+    return bytes_width(font, s, (int)strlen(s));
+}
+
+int bytes_that_fit(int font, const char *s, int n, int width)
+{
+    const char *start = s, *end = s;
+    unsigned c;
+    while ((c = next(&s, &n)) != 0) {
+        width -= char_width(font, c);
+        if (width < 0)
+            break;
+        end = s;
+    }
+    return (int)(end - start);
+}
+
+int byte_at(int font, const char *s, int n, int x)
+{
+    const char *start = s, *end = s;
+    unsigned c;
+    while ((c = next(&s, &n)) != 0) {
+        int width = char_width(font, c);
+        if (x < width / 2 + 1)
+            break;
+        x -= width;
+        end = s;
+    }
+    return (int)(end - start);
+}
+
+int draw_bytes(int font, int x, int y, const char *s, int n, int color)
+{
+    const struct font *f = &fonts[font];
+    int rows = f->above + f->drawn;
+    unsigned c;
+    while ((c = next(&s, &n)) != 0) {
+        const struct glyph *g = &f->glyphs[place(f, c)];
+        if (is_seen(x, y, g->width, rows))
+            for (int i = 0; i < rows; i++)
+                if (g->rows[i])
+                    draw_row(x, y + i, (unsigned)g->rows[i] << 16, color);
+        x += g->width;
+    }
+    return x;
+}
+
+int draw_text(int font, int x, int y, const char *s, int color)
+{
+    return draw_bytes(font, x, y, s, (int)strlen(s), color);
+}
+
+void draw_text_in(int font, int x, int y, int width, const char *s, int color,
+                  int where)
+{
+    static const char ellipsis[] = "…";
+    /* The free dot after the last character doesn't count. */
+    int all = text_width(font, s) - 1;
+    if (all > width) {
+        int n = bytes_that_fit(font, s, (int)strlen(s),
+                               width + 1 - text_width(font, ellipsis));
+        while (n > 0 && s[n - 1] == ' ')
+            n--;
+        x = draw_bytes(font, x, y, s, n, color);
+        draw_text(font, x, y, ellipsis, color);
+        return;
+    }
+    if (where == CENTER)
+        x += (width - all) / 2;
+    else if (where == RIGHT)
+        x += width - all;
+    draw_text(font, x, y, s, color);
+}
+
+int draw_paragraph(int font, int x, int y, int width, const char *s,
+                   int height_only)
+{
+    int start = y;
+    while (*s) {
+        const char *newline = strchr(s, '\n');
+        int n = newline ? (int)(newline - s) : (int)strlen(s);
+        int fits = bytes_that_fit(font, s, n, width + 1), skip = fits == n;
+        if (fits < n) {                 /* back to the end of a word */
+            int end = fits;
+            while (end > 0 && s[end] != ' ')
+                end--;
+            if (end > 0) {
+                fits = end;
+                skip = 1;
+            } else if (fits == 0) {
+                fits = 1;
+            }
+        }
+        if (!height_only)
+            draw_bytes(font, x, y, s, fits, BLACK);
+        y += line_height(font);
+        s += fits;
+        if (skip && *s)                 /* the space or the newline */
+            s++;
+    }
+    return y - start;
+}
+
+void draw_cells(int x, int y, const unsigned char *s, int n, int style)
+{
+    const struct glyph *table = fonts[TERMINAL].glyphs + 1;
+    unsigned flip = style & CELL_INVERSE ? 0xFFFFFFFF : 0;
+    if (!is_seen(x, y, n * TERMINAL_WIDTH, TERMINAL_HEIGHT))
+        return;
+    /* Five of them at a time, in one word. */
+    for (int done = 0; done < n; done += 5) {
+        int some = n - done < 5 ? n - done : 5;
+        unsigned mask = 0xFFFFFFFF << (32 - some * TERMINAL_WIDTH);
+        for (int i = 0; i < TERMINAL_HEIGHT; i++) {
+            unsigned bits = 0;
+            for (int k = 0; k < some; k++)
+                bits |= ((unsigned)table[s[done + k]].rows[i] << 16)
+                        >> k * TERMINAL_WIDTH;
+            if (style & CELL_BOLD)
+                bits |= bits >> 1;
+            bits ^= flip;
+            draw_row(x + done * TERMINAL_WIDTH, y + i, ~bits & mask, WHITE);
+            draw_row(x + done * TERMINAL_WIDTH, y + i, bits & mask, BLACK);
+        }
+    }
+}
