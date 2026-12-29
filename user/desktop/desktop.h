@@ -145,7 +145,8 @@ void do_command(int command);
 /* ---- dialogs ------------------------------------------------------------ */
 
 /* These return when they have been answered. The buttons are given as
- * "Save|Don't Save|Cancel": the first is for Enter, the last also for Esc.
+ * "Save|Don't Save|Cancel": the first is for Enter, and Esc means Cancel, or
+ * else the last one. So Cancel comes first where Enter would be dangerous.
  * The answer is 0 for the first, and so on. The icon is NOTE, CAUTION or
  * STOP. There is room for 13 lines of text; what goes on isn't shown. */
 int ask(int icon, const char *text, const char *buttons);

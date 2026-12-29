@@ -70,11 +70,20 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
         field_click(w, d->field, x, clicks, mods);
 }
 
+/* What Esc means: Cancel, or else the last button. */
+static int for_esc(const struct dialog *d)
+{
+    for (int i = 0; i < d->count; i++)
+        if (strcmp(d->names[i], "Cancel") == 0)
+            return i;
+    return d->count - 1;
+}
+
 static void key(struct window *w, int key, const struct event *e)
 {
     struct dialog *d = w->data;
     if (key == '\n' || key == 27) {
-        int i = key == 27 ? d->count - 1 : 0;
+        int i = key == 27 ? for_esc(d) : 0;
         flash(w, &d->buttons[i], BUTTON_RADIUS);
         d->answer = i;
     } else if (d->field && field_key(d->field, key, e)) {
@@ -136,7 +145,7 @@ static int run(int icon, const char *text, struct field *field,
     struct window *w = open_window(&dialog_kind, "", WIDTH,
                                    h + BUTTON_HEIGHT + 16, &d);
     if (!w)
-        return d.count - 1;
+        return for_esc(&d);
     while (d.answer < 0)
         next_turn();
     close_window(w);

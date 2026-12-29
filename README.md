@@ -303,7 +303,7 @@ title to the item. Items that mean nothing now are grey. In an open menu, the
 arrows, Enter and Esc work as well, and Ctrl with the letter beside an item
 does the same without the menu. Clicking on a window brings it to the front.
 Drag it by its title, and click on the box at the left of that to close it.
-In a dialog, Enter is the button with the thick ring, and Esc the last one.
+In a dialog, Enter is the button with the thick ring, and Esc is *Cancel*.
 
 The menu at the left end has the small applications:
 
