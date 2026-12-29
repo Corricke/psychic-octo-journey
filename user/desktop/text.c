@@ -37,7 +37,7 @@ static struct font {
 
 static int max(int a, int b) { return a > b ? a : b; }
 
-/* ---- loading ------------------------------------------------------------- */
+/* ---- loading ------------------------------------------------------------ */
 
 /*
  * The letters that are put together: each one, what it consists of, and the
@@ -188,7 +188,7 @@ void load_fonts(void)
     }
 }
 
-/* ---- text ---------------------------------------------------------------- */
+/* ---- text --------------------------------------------------------------- */
 
 int line_height(int font)
 {

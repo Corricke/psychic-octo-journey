@@ -16,7 +16,7 @@
  * changes what the window has to show, and calls redraw.
  */
 
-/* ---- windows ------------------------------------------------------------- */
+/* ---- windows ------------------------------------------------------------ */
 
 struct window {
     const struct window_kind *kind;
@@ -41,7 +41,8 @@ struct window_kind {
     int line;                   /* a click on an arrow scrolls so far */
     int header;                 /* a part above that doesn't scroll */
 
-    /* All of these but draw may be missing. */
+    /* All of these but draw may be missing. In tick and console there must
+     * not be a dialog, because one may be shown already. */
     void (*draw)(struct window *w);             /* on white ground */
     /* It is as wide as the window, scroll bar and all. */
     void (*draw_header)(struct window *w, int width);
@@ -50,7 +51,9 @@ struct window_kind {
     void (*tick)(struct window *w);             /* twice in a second */
     void (*console)(struct window *w);          /* EV_CONSOLE has come */
     void (*resized)(struct window *w);
-    int (*close)(struct window *w);             /* 0: it has to stay open */
+    /* It is going to be closed: free data and return 1, or return 0 if it
+     * has to stay open. */
+    int (*close)(struct window *w);
     /* Is this command possible now? With CHECKED the menu shows a tick. */
     int (*can)(struct window *w, int command);
     void (*command)(struct window *w, int command);
@@ -87,7 +90,7 @@ void scroll_into_view(struct window *w, int y, int height);
 
 struct window *window_at(int x, int y); /* a place on the screen */
 
-/* ---- the mouse ----------------------------------------------------------- */
+/* ---- the mouse ---------------------------------------------------------- */
 
 /* In a function for a click: wait until the mouse moves, and get its place in
  * the window. 0 when the button has been let go. It also returns now and then
@@ -108,7 +111,7 @@ void show_outlines(const struct rect *r, int n);
 /* This takes a while: show the clock until the next event. */
 void busy(void);
 
-/* ---- keys ---------------------------------------------------------------- */
+/* ---- keys --------------------------------------------------------------- */
 
 /* Others are their character: '\n' is Enter, '\b' the one that deletes to the
  * left, 27 Esc. A letter with Ctrl is a menu's command, or nothing; with
@@ -118,7 +121,7 @@ enum {
     KEY_DELETE, KEY_PAGE_UP, KEY_PAGE_DOWN,
 };
 
-/* ---- the commands of the menus ------------------------------------------- */
+/* ---- the commands of the menus ------------------------------------------ */
 
 enum {
     DO_NOTHING, DO_ABOUT,
@@ -134,7 +137,7 @@ enum {
 int possible(int command);      /* 0, 1 or CHECKED */
 void do_command(int command);
 
-/* ---- dialogs ------------------------------------------------------------- */
+/* ---- dialogs ------------------------------------------------------------ */
 
 /* These return when they have been answered. The buttons are given as
  * "Save|Don't Save|Cancel": the first is for Enter, the last also for Esc.
@@ -153,7 +156,7 @@ void complain(const char *what);
 #define BUTTON_RADIUS 6
 void draw_button(const struct rect *r, const char *name, int first);
 
-/* ---- a line to type in --------------------------------------------------- */
+/* ---- a line to type in -------------------------------------------------- */
 
 struct field {
     int font;
@@ -178,7 +181,7 @@ int field_key(struct field *f, int key, const struct event *e);
 extern int caret;
 void caret_now(void);
 
-/* ---- what all of them share ---------------------------------------------- */
+/* ---- what all of them share --------------------------------------------- */
 
 /* Cut and Copy put text here, for Paste. */
 extern char *clipboard;
@@ -199,7 +202,7 @@ void next_turn(void);
 void refresh(void);                     /* draw at once what has changed */
 int key_of(const struct event *e);      /* see KEY_UP and so on */
 
-/* ---- what one application does for the others ----------------------------- */
+/* ---- what one application does for the others --------------------------- */
 
 /* Until there is a file with these functions, their commands are grey. */
 #define LATER __attribute__((weak))
@@ -210,13 +213,15 @@ void open_directory(const char *path) LATER;
 #define TRASH "/Trash"
 void empty_trash(void) LATER;
 
-/* An icon in a square of 32 dots, and its name below. */
+/* An icon in a square of 32 dots, and its name below, from y + 33 on, as long
+ * as it isn't wider than this. */
+#define ICON_NAME_WIDTH 78
 void draw_icon(int icon, int x, int y, const char *name, int inverted);
 /* The directory of the disk's or the bin's icon, if one is at that place on
  * the screen and no window over it: files can be dropped there. */
 const char *path_on_ground(int x, int y);
 
-/* ---- between the files of the desktop itself ------------------------------ */
+/* ---- between the files of the desktop itself ---------------------------- */
 
 #define MENU_HEIGHT 20
 

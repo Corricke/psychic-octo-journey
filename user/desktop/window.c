@@ -28,7 +28,7 @@ static const struct rect screen = { 0, 0, SCREEN_W, SCREEN_H };
 static int max(int a, int b) { return a > b ? a : b; }
 static int min(int a, int b) { return a < b ? a : b; }
 
-/* ---- where things are ---------------------------------------------------- */
+/* ---- where things are --------------------------------------------------- */
 
 static int has(const struct window *w, int flag)
 {
@@ -79,9 +79,11 @@ static struct rect scroll_bar(const struct window *w)
 static struct rect thumb(const struct window *w)
 {
     struct rect r = scroll_bar(w);
-    int way = r.h - 3 * BAR - 1, hidden = w->total - w->h;
-    int done = hidden > 0 ? way * w->scroll / hidden : 0;
-    return (struct rect){ r.x, r.y + BAR + done, BAR + 1, BAR + 1 };
+    int way = r.h - 3 * BAR - 1, hidden = w->total - w->h, y = w->scroll;
+    for (; hidden > 1000000; hidden /= 2)       /* way * y has to fit */
+        y /= 2;
+    y = hidden > 0 ? way * y / hidden : 0;
+    return (struct rect){ r.x, r.y + BAR + y, BAR + 1, BAR + 1 };
 }
 
 struct window *window_at(int x, int y)
@@ -94,7 +96,7 @@ struct window *window_at(int x, int y)
     return 0;
 }
 
-/* ---- drawing ------------------------------------------------------------- */
+/* ---- drawing ------------------------------------------------------------ */
 
 /* What has to be drawn again before the next event. */
 static struct rect dirty[8];
@@ -300,8 +302,8 @@ void refresh(void)
         draw_windows(windows, last, r);
         draw_on(0, 0, r);
         draw_menus();
-        draw_outlines();
         draw_corners();
+        draw_outlines();
         screen_show(screen_bits, r->y, r->y + r->h);
     }
     dirty_count = 0;
@@ -330,7 +332,7 @@ void show_outlines(const struct rect *r, int n)
         screen_show(screen_bits, top, bottom);
 }
 
-/* ---- opening and closing -------------------------------------------------- */
+/* ---- opening and closing ------------------------------------------------ */
 
 static int limit(int v, int low, int high)
 {
@@ -441,7 +443,7 @@ void set_title(struct window *w, const char *title)
     redraw_all_of(w);
 }
 
-/* ---- scrolling ------------------------------------------------------------ */
+/* ---- scrolling ---------------------------------------------------------- */
 
 void scroll_to(struct window *w, int y)
 {
@@ -481,9 +483,12 @@ static void use_scroll_bar(struct window *w, int x, int y)
 
     if (inside(&t, x, y)) {
         int start = w->scroll;
+        way = max(way, 1);
         while (mouse_down) {
             wait_event(&e, FOREVER);
-            scroll_to(w, start + (mouse_y - y) * hidden / max(way, 1));
+            int by = mouse_y - y;
+            scroll_to(w, start + by * (hidden / way) +
+                         by * (hidden % way) / way);
         }
         return;
     }
@@ -504,7 +509,7 @@ static void use_scroll_bar(struct window *w, int x, int y)
     }
 }
 
-/* ---- moving a window and changing its size ------------------------------- */
+/* ---- moving a window and changing its size ------------------------------ */
 
 /* An outline follows the mouse, and the window itself only when the button is
  * let go. */
@@ -558,7 +563,7 @@ static void resize_window(struct window *w, int x, int y)
     scroll_to(w, w->scroll);
 }
 
-/* ---- the mouse ------------------------------------------------------------ */
+/* ---- the mouse ---------------------------------------------------------- */
 
 int mouse_held(struct window *w, int *x, int *y)
 {
@@ -689,7 +694,7 @@ static void click(struct window *w, const struct event *e, int clicks)
     }
 }
 
-/* ---- the loop ------------------------------------------------------------- */
+/* ---- the loop ----------------------------------------------------------- */
 
 int key_of(const struct event *e)
 {
@@ -731,9 +736,11 @@ static void tick(void)
             redraw_time();
     }
     caret = !caret;
-    for (struct window *w = windows; w; w = w->below)
+    for (struct window *w = windows, *next; w; w = next) {
+        next = w->below;                /* it may close itself */
         if (w->kind->tick)
             w->kind->tick(w);
+    }
 }
 
 void caret_now(void)
@@ -769,9 +776,11 @@ int wait_event(struct event *e, unsigned n)
             continue;
 
         if (e->type == EV_CONSOLE) {
-            for (struct window *w = windows; w; w = w->below)
+            for (struct window *w = windows, *next; w; w = next) {
+                next = w->below;
                 if (w->kind->console)
                     w->kind->console(w);
+            }
             continue;
         }
         mouse_x = e->x;

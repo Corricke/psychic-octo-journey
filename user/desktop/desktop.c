@@ -18,7 +18,7 @@ const struct application applications[] = {
     { 0, 0 }
 };
 
-/* ---- the ground, with the disk and the bin -------------------------------- */
+/* ---- the ground, with the disk and the bin ------------------------------ */
 
 static struct place {
     const char *name, *path;
@@ -35,10 +35,13 @@ static int selected = -1;
 void draw_icon(int icon, int x, int y, const char *name, int inverted)
 {
     const struct picture *p = &art[icon];
-    int w = text_width(SMALL, name) + 3, left = x + 16 - w / 2;
+    int w = text_width(SMALL, name) + 3;
+    if (w > ICON_NAME_WIDTH)
+        w = ICON_NAME_WIDTH;
+    int left = x + 16 - w / 2;
     draw_picture(p, x + (32 - p->w) / 2, y + 32 - p->h, inverted);
     fill(left, y + 33, w, SMALL_HEIGHT, WHITE);
-    draw_text(SMALL, left + 2, y + 33, name, BLACK);
+    draw_text_in(SMALL, left + 2, y + 33, w - 4, name, BLACK, LEFT);
     if (inverted)
         fill(left, y + 33, w, SMALL_HEIGHT, INVERTED);
 }
@@ -103,7 +106,7 @@ static void tick(struct window *w)
     redraw(w);
 }
 
-/* ---- commands ------------------------------------------------------------- */
+/* ---- commands ----------------------------------------------------------- */
 
 /* Without a function for them these commands can't be chosen. */
 static int can(struct window *w, int command)
@@ -181,7 +184,7 @@ void do_command(int what)
         command(ground, what);
 }
 
-/* ---- the start ------------------------------------------------------------ */
+/* ---- the start ---------------------------------------------------------- */
 
 void size_text(char text[24], unsigned kib)
 {

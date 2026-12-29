@@ -56,7 +56,7 @@ static struct menu *lit;        /* its title is inverted, and it is open if
                                  * menu_is_open */
 static int chosen;              /* a row of it, or -1 */
 
-/* ---- where things are ---------------------------------------------------- */
+/* ---- where things are --------------------------------------------------- */
 
 static void arrange(void)
 {
@@ -107,7 +107,7 @@ static int row_at(int x, int y)
     return row;
 }
 
-/* ---- drawing -------------------------------------------------------------- */
+/* ---- drawing ------------------------------------------------------------ */
 
 static void draw_open_menu(void)
 {
@@ -169,7 +169,7 @@ void draw_menus(void)
         draw_open_menu();
 }
 
-/* ---- using them ----------------------------------------------------------- */
+/* ---- using them --------------------------------------------------------- */
 
 static void redraw_menu(void)
 {

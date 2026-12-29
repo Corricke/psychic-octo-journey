@@ -17,7 +17,7 @@ static unsigned *row_words(int y)
     return (unsigned *)(void *)screen_bits + y * WORDS;
 }
 
-/* ---- rectangles ---------------------------------------------------------- */
+/* ---- rectangles --------------------------------------------------------- */
 
 static int max(int a, int b) { return a > b ? a : b; }
 static int min(int a, int b) { return a < b ? a : b; }
@@ -69,7 +69,7 @@ int is_seen(int x, int y, int w, int h)
     return overlap(&r, &clip);
 }
 
-/* ---- filling ------------------------------------------------------------- */
+/* ---- filling ------------------------------------------------------------ */
 
 /* The dots of a row that are to be black, or turned round. All bytes of a
  * pattern are the same, so there is nothing to be swapped in it. */
@@ -118,7 +118,7 @@ void frame(int x, int y, int w, int h)
     fill(x + w - 1, y, 1, h, BLACK);
 }
 
-/* ---- what is round ------------------------------------------------------- */
+/* ---- what is round ------------------------------------------------------ */
 
 static int square_root(int v)
 {
@@ -173,7 +173,7 @@ void draw_line(int x0, int y0, int x1, int y1, int pen)
     }
 }
 
-/* ---- rows of dots --------------------------------------------------------- */
+/* ---- rows of dots ------------------------------------------------------- */
 
 void draw_row(int x, int y, unsigned bits, int color)
 {

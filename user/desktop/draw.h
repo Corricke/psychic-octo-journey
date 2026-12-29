@@ -58,7 +58,7 @@ struct picture {
 
 void draw_picture(const struct picture *p, int x, int y, int inverted);
 
-/* ---- text ---------------------------------------------------------------- */
+/* ---- text --------------------------------------------------------------- */
 
 enum { SYSTEM, SMALL, TERMINAL, FONTS };
 
@@ -71,7 +71,8 @@ void load_fonts(void);
 int line_height(int font);
 
 /* Text is in UTF-8. y is where its line begins, and there is a dot of room at
- * the right of each character. GREY is for what can't be chosen now. */
+ * the right of each character. GREY is for what can't be chosen now; only the
+ * system font can still be read then. */
 int draw_text(int font, int x, int y, const char *s, int color);
 int draw_bytes(int font, int x, int y, const char *s, int n, int color);
 int text_width(int font, const char *s);

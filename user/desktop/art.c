@@ -61,7 +61,7 @@ static const char *const big_octopus[] = {
     0
 };
 
-/* ---- icons ---------------------------------------------------------------- */
+/* ---- icons -------------------------------------------------------------- */
 
 static const char *const disk[] = {
     "......####################......",
@@ -380,7 +380,7 @@ static const char *const stop[] = {
     0
 };
 
-/* ---- small icons, for lists ------------------------------------------------- */
+/* ---- small icons, for lists --------------------------------------------- */
 
 static const char *const small_folder[] = {
     ".####.......",
@@ -436,7 +436,7 @@ static const char *const small_other_file[] = {
     0
 };
 
-/* ---- pointers --------------------------------------------------------------- */
+/* ---- pointers ----------------------------------------------------------- */
 
 static const char *const arrow[] = {
     "  .........",
@@ -498,7 +498,7 @@ static const char *const wait[] = {
     0
 };
 
-/* ---- from drawings to dots ------------------------------------------------- */
+/* ---- from drawings to dots ---------------------------------------------- */
 
 struct picture art[PICTURES];
 
