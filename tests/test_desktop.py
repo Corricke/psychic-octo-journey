@@ -237,6 +237,16 @@ def test_text_field(image):
             v.wait_for(lambda: see(v, "caret", SMALL))
             assert not caret(0)
 
+        # The place where the button is let go counts, also if the program has
+        # had no turn to see how the mouse got there.
+        for _ in range(8):
+            v.spin()
+        v.click(*place(v, "Form"))
+        v.press("n", "e", "w")
+        v.drag(left + 10, top + 12, left + 60, top + 12)
+        v.move_to(*AWAY)
+        v.wait_for(lambda: SMALL.find(inverted(v.picture()), "new"))
+
 
 def test_scroll_bar_and_size(image):
     with VM(image, args=RTC) as v:
