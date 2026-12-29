@@ -18,6 +18,7 @@
 #include "utf8.h"
 #include "machine.h"
 #include "screen.h"
+#include "serial.h"
 
 #define LINE_MAX   256          /* in bytes, with the NUL */
 #define HIST_MAX   8
@@ -682,9 +683,9 @@ static void print_hex_digits(uint32_t v, int digits)
 static void cmd_about(char *args)
 {
     (void)args;
-    outf("OctoOS " VERSION " -- a tiny command-line OS for x86\n"
+    outf("OctoOS " VERSION " -- a tiny operating system for x86\n"
          "Boot sector -> 32-bit protected mode -> flat C kernel.\n"
-         "Console on VGA text mode and COM1 serial.\n");
+         "A console on the VGA and COM1, and a black-and-white desktop.\n");
 }
 
 static void cmd_echo(char *args)
@@ -1147,7 +1148,7 @@ static const struct command *find_command(const char *name)
 static void cmd_help(char *args)
 {
     (void)args;
-    outf("Built-in commands:\n");
+    outf("'desktop' starts windows and a mouse. All built-in commands:\n");
     for (uint32_t i = 0; i < NCOMMANDS; i++) {
         const struct command *c = &commands[i];
         if (!*c->usage)
@@ -1415,6 +1416,10 @@ static void cmd_desktop(char *args)
     fat_release(&t->cwd_hold);
     memcpy(t->cwd, "/", 2);
     task_resched = 1;
+    /* At the serial port there is nothing else to be seen of it. */
+    for (const char *c = "The windows are on the computer's own screen, "
+                         "not here.\n"; *c; c++)
+        serial_putc(*c);
 }
 
 /* Has Ctrl-C ended programs of this job? */

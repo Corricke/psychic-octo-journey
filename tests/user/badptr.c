@@ -58,6 +58,13 @@ int main(const char *args)
     want_fail("net_wait", net_wait(CAN_READ(9), 1));    /* not open */
     want_fail("net_wait", net_wait(1u << 31, 1));
 
+    /* Memory that was given back, and more of it than there is. */
+    char *lent = sbrk(8192);
+    want_fail("sbrk", (int)sbrk(-0x7FFFFFFF));
+    want_fail("sbrk", (int)sbrk(-0x7FFFFFFF - 1));
+    sbrk(-8192);
+    want_fail("given back", write(out, lent + 4096, 1));
+
     /* An unterminated string running off the top of the stack. */
     char *top = (char *)0x403FFFF0;
     for (int i = 0; i < 16; i++)

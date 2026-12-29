@@ -1,11 +1,12 @@
 # OctoOS
 
-A tiny command-line operating system for x86, written from scratch in C and
-NASM assembly: no GRUB, no libc, no dependencies beyond a compiler. It boots
-from a raw disk image, so far only tried in QEMU.
+A tiny operating system for x86 with a command line and a small
+black-and-white desktop, written from scratch in C and NASM assembly: no
+GRUB, no libc, no dependencies beyond a compiler. It boots from a raw disk
+image, so far only tried in QEMU.
 
 ```
-  OctoOS 0.5 -- x86 command-line operating system
+  OctoOS 0.5 -- a tiny operating system for x86
   Type 'desktop' for windows and a mouse, 'help' for a list of commands.
 
 octo:/> mkdir docs
@@ -30,16 +31,20 @@ octo:/> kill 4
 [4] ticker killed
 ```
 
+`desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
+mouse: files with a trash, Notes for writing, the command line in a window, a
+calculator, a clock and a puzzle.
+
 To try it on Debian or Ubuntu, in this directory:
 
 ```sh
 sudo apt install gcc make nasm dosfstools mtools qemu-system-x86
-make run
+make run-vga
 ```
 
-`help` lists the commands, and `shutdown` ends it. `make run-vga` shows the
-screen as well, and there `desktop` starts [windows and a mouse](#the-desktop).
-[Running](#running) tells the rest.
+Type `desktop` in its window, or `help` for a list of the commands; `shutdown`
+ends it. `make run` opens no window: then the command line is in your terminal,
+and there is no desktop to be seen. [Running](#running) tells the rest.
 
 ## Design
 
@@ -439,7 +444,7 @@ make clean      # removes what was built, but not disk.img with your files
 
 ```sh
 make run        # QEMU, serial console on stdio (headless)
-make run-vga    # QEMU with the VGA window, serial mirrored to stdio
+make run-vga    # QEMU with its window, for the desktop, and stdio as well
 make run-web    # like run, and a browser can look at the files
 ```
 

@@ -157,6 +157,10 @@ def with_desktop(v):
     v.put("/bin/desktop.elf", v.mtools("mtype", "::/test/screen.elf"))
 
 
+# What the shell says at the serial port, and only there.
+ELSEWHERE = "The windows are on the computer's own screen, not here.\n"
+
+
 def same_text(image, *args):
     """Compare the screen with that of a computer that was in text mode all
     the time: there, `desktop` ends at once."""
@@ -169,7 +173,7 @@ def same_text(image, *args):
             each.cmd("cat lorem.txt")
             each.cmd("color 7 0")
             each.cmd(utf8("echo Größe: ½ m² ║"))
-            assert each.cmd("desktop q") == ""
+            assert each.cmd("desktop q") == ELSEWHERE
             if each is v:
                 v.settle()
                 assert not v.is_text()
@@ -312,9 +316,14 @@ def events(image, *args):
         v.expect("down 210 150 b1 m0\r\nup 210 150 b0 m0\r\n")
         v.click(210, 150, 2)
         v.expect("down 210 150 b1 m0\r\nup 210 150 b0 m0\r\n" * 2)
-        v.drag(100, 100, 130, 90)
-        v.expect("down 100 100 b1 m0\r\nmove 130 90 b1 m0\r\n"
-                 "up 130 90 b0 m0\r\n")
+        # The program gets a movement only if nothing else waits.
+        v.move_to(100, 100)
+        v.button(1)
+        v.expect("down 100 100 b1 m0\r\n")
+        v.move_to(130, 90)
+        v.expect("move 130 90 b1 m0\r\n")
+        v.button(0)
+        v.expect("up 130 90 b0 m0\r\n")
         v.button(2)                     # no event of its own
         v.expect("move 130 90 b2 m0\r\n")
         v.button(3)
@@ -330,6 +339,8 @@ def events(image, *args):
         v.key("shift", 0)
         v.key("ctrl_r", 1)
         v.key("alt", 1)
+        v.press("delete")               # after that, they have come as well
+        v.expect("key 130 91 b0 m6 1b5b337e\r\n")
         v.click(130, 91)
         v.expect("down 130 91 b1 m6\r\nup 130 91 b0 m6\r\n")
         v.key("ctrl_r", 0)
@@ -499,9 +510,9 @@ def test_no_grabbing(image):
         v.host_pointer(120, 60, button=0)
         v.expect("up 120 60 b0 m0\r\n")
         v.move_to(200, 200)
+        v.expect("move 200 200 b0 m0\r\n")
         v.click(200, 200)
-        v.expect("move 200 200 b0 m0\r\n"
-                 "down 200 200 b1 m0\r\nup 200 200 b0 m0\r\n")
+        v.expect("down 200 200 b1 m0\r\nup 200 200 b0 m0\r\n")
         v.host_pointer(121, 60)
         v.wait_for(lambda: v.pointer() == (121, 60))
         # Many at once, with buttons: none of them leaves a trace.
@@ -906,15 +917,18 @@ def test_the_command(image):
 
         # It doesn't stay in the way of anything.
         assert v.cmd("mkdir d") == v.cmd("cd d") == ""
-        assert v.cmd("desktop q") == v.cmd("cd") == v.cmd("mv d e") == ""
+        assert v.cmd("desktop q") == ELSEWHERE
+        assert v.cmd("cd") == v.cmd("mv d e") == ""
         v.settle()
         v.press("q")
-        v.wait_for(v.is_text)
+        v.wait_for(lambda: "\nocto:/d> desktop q\nocto:/d> cd\n" in
+                   "\n".join(v.screen()))
 
         v.send("desktop x\r")
         v.expect("page fault in 'desktop'")
         v.wait_for(v.is_text)
-        assert any("page fault in 'desktop'" in row for row in v.screen())
+        v.wait_for(lambda: any("page fault in 'desktop'" in row
+                               for row in v.screen()))
         v.prompt_until(lambda: b"desktop killed\r\n" in v.out)
 
         v.cmd("test/screen.elf q &")

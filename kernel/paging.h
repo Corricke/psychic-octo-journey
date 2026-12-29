@@ -42,6 +42,8 @@ uint32_t paging_new_user(void);
 /* Ensure a user page is mapped; returns the backing frame's physical
  * address (zeroed when fresh), or 0 on failure. */
 uint32_t paging_user_page(uint32_t pgdir, uint32_t vaddr);
+/* Free the pages that begin in [from, to), of the address space in use. */
+void paging_drop_user(uint32_t pgdir, uint32_t from, uint32_t to);
 /* Is every byte of [addr, addr + len) mapped user memory? */
 int paging_user_ok(uint32_t pgdir, uint32_t addr, uint32_t len);
 void paging_destroy_user(uint32_t pgdir);

@@ -1,7 +1,9 @@
 #include "lib.h"
+#include "screen.h"
 
 /* Exercises malloc with a changing set of blocks, each filled with its
- * own pattern, then uses up all memory and checks it comes back. */
+ * own pattern, then uses up all memory and checks that it comes back, also for
+ * others. */
 
 #define N 64
 
@@ -22,9 +24,16 @@ static void fill(int i)
         block[i][k] = (unsigned char)(i + k);
 }
 
+static unsigned free_memory(void)
+{
+    struct machine m;
+    machine_info(&m);
+    return m.memory_free;
+}
+
 int main(const char *args)
 {
-    unsigned seed = 12345;
+    unsigned seed = 12345, before = free_memory();
 
     (void)args;
     for (int step = 0; step < 4000; step++) {
@@ -76,6 +85,10 @@ int main(const char *args)
             return 1;
         }
         free(block[i]);
+    }
+    if (free_memory() != before) {
+        printf("memory: %u KiB didn't come back\n", before - free_memory());
+        return 1;
     }
     void *most = malloc(3000000);
     if (total < 3000000 || n == N || !most) {

@@ -41,6 +41,7 @@ def test_help_fits_on_the_screen(image):
         s = v.screen()
         assert s[0] == "octo:/> help" and s[1] + "\n" in out, s
         assert s[23:] == ["octo:/>", ""], s
+        assert "'desktop' starts windows" in s[1]
         for word in "run", "shutdown", "edit", "blocks", "fetch", "serve":
             assert f" {word} " in out.replace("\n", " "), word
 
