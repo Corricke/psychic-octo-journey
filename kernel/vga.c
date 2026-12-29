@@ -11,12 +11,14 @@ static int off;                 /* gfx.c has the VGA: there are only cells */
 static int cur_row, cur_col;    /* cur_col is VGA_COLS after a full line; the
                                  * wrap waits for the next character */
 static int wrapped;             /* the text began in a row further up */
+static uint8_t goes_on[VGA_ROWS];       /* a line does, in the next row */
 static uint8_t base_attr = 0x07;        /* light grey on black */
 static uint8_t attr = 0x07;     /* base_attr, or what ESC [ m made of it */
 
 /* A full-screen program can have a second screen, from ESC [ ?1049h to l.
  * What is on the first one is kept here meanwhile. */
 static uint16_t aside[VGA_COLS * VGA_ROWS];
+static uint8_t aside_goes_on[VGA_ROWS];
 static int aside_row, aside_col, aside_wrapped;
 static int other;               /* the second one is shown */
 static int hidden;              /* the cursor is, by ESC [ ?25l */
@@ -139,6 +141,7 @@ void vga_look(struct console_view *v)
 {
     int pos = cursor_pos();
     memcpy(v->cells, cells, sizeof(cells));
+    memcpy(v->goes_on, goes_on, sizeof(goes_on));
     v->row = pos / VGA_COLS;
     v->col = pos % VGA_COLS;
     v->cursor_shown = !hidden;
@@ -170,11 +173,15 @@ static void scroll(void)
         set_cell(i, cells[i + VGA_COLS]);
     for (int i = last; i < last + VGA_COLS; i++)
         set_cell(i, (uint16_t)(attr << 8) | ' ');
+    memmove(goes_on, goes_on + 1, VGA_ROWS - 1);
+    goes_on[VGA_ROWS - 1] = 0;
     cur_row = VGA_ROWS - 1;
 }
 
 static void erase(int from, int to)
 {
+    for (int row = from / VGA_COLS; (row + 1) * VGA_COLS <= to; row++)
+        goes_on[row] = 0;
     for (int i = from; i < to; i++)
         set_cell(i, (uint16_t)(attr << 8) | ' ');
 }
@@ -211,6 +218,7 @@ static void switch_screen(int second)
     other = second;
     if (other) {
         memcpy(aside, cells, sizeof(cells));
+        memcpy(aside_goes_on, goes_on, sizeof(goes_on));
         aside_row = cur_row;
         aside_col = cur_col;
         aside_wrapped = wrapped;
@@ -218,6 +226,7 @@ static void switch_screen(int second)
     } else {
         for (int i = 0; i < VGA_COLS * VGA_ROWS; i++)
             set_cell(i, aside[i]);
+        memcpy(goes_on, aside_goes_on, sizeof(goes_on));
         cur_row = aside_row;
         cur_col = aside_col;
         wrapped = aside_wrapped;
@@ -378,6 +387,7 @@ void vga_putc(char c)
 
     switch (c) {
     case '\n':
+        goes_on[cur_row] = 0;
         wrapped = 0;
         cur_col = 0;
         cur_row++;
@@ -399,6 +409,7 @@ void vga_putc(char c)
         break;
     default:
         if (cur_col >= VGA_COLS) {
+            goes_on[cur_row] = 1;
             wrapped = 1;
             cur_col = 0;
             if (++cur_row >= VGA_ROWS)
@@ -406,7 +417,8 @@ void vga_putc(char c)
         }
         set_cell(cur_row * VGA_COLS + cur_col,
                  (uint16_t)(attr << 8) | (uint8_t)c);
-        cur_col++;
+        if (++cur_col == VGA_COLS)
+            goes_on[cur_row] = 0;
         break;
     }
 
@@ -417,6 +429,12 @@ void vga_putc(char c)
 int vga_partial(void)
 {
     return utf8_left || state != TEXT;
+}
+
+void vga_goes_on(int yes)
+{
+    if (cur_row)
+        goes_on[cur_row - 1] = (uint8_t)yes;
 }
 
 int vga_wrapped(void)

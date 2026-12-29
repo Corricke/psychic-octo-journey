@@ -85,7 +85,7 @@ static void put(struct edit *e, const char *c, int n)
         console_putc(*c++);
     e->col++;
     if (at_edge(e))
-        console_putc('\n');
+        console_wrap();
 }
 
 static void back(struct edit *e)
@@ -213,7 +213,7 @@ static void show_prompt(struct edit *e)
         for (const char *s = parts[i]; *s; s++) {
             console_putc(*s);
             if (vga_column() == VGA_COLS && !vga_partial())
-                console_putc('\n');
+                console_wrap();
         }
     }
     console_puts(PASTE_ON);
@@ -249,10 +249,12 @@ static void end_line(struct edit *e)
     if (e->len && at_edge(e))
         move_to(e, prev_char(e, e->len));
     console_puts(PASTE_OFF);
-    if (e->cur < e->len)
+    if (e->cur < e->len) {
         move_to(e, e->len);
-    else
+        vga_goes_on(0);
+    } else {
         console_putc('\n');
+    }
 }
 
 /* The Tab key: see below. */

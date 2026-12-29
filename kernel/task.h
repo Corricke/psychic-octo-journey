@@ -62,6 +62,7 @@ struct task {
     char cwd[NAME_SIZE];        /* the shell's when it was started */
     struct fat_hold cwd_hold;
     char name[16];
+    char file[64];              /* without the directories before its name */
     char args[TASK_ARGS];
     /* Floating-point registers, while another task runs. */
     uint8_t fpu[FPU_STATE] __attribute__((aligned(16)));

@@ -605,7 +605,7 @@ def test_console(image):
         v.cmd("color 7 0")
         begin(v)
         assert ok(v, "look 3") == "{1e47}{1e72}{1e94}{1ee1}{1e65}" \
-            "| 10 0 c1 i0 'test/screen.elf'\n"
+            "| 10 0 c1 i0 'screen.elf'\n"
         # It has said something since then, and will hear of it once.
         v.expect("console 256 171 b0 m0\r\n")
         ok(v, "sleep 5")
@@ -613,9 +613,40 @@ def test_console(image):
         v.expect("console 256 171 b0 m0\r\n")
         # Does the program in front want marks around a paste?
         ok(v, "marks 1")
-        assert ok(v, "look").endswith("'test/screen.elf' marks\n")
+        assert ok(v, "look").endswith("'screen.elf' marks\n")
         ok(v, "marks 0")
-        assert ok(v, "look").endswith("'test/screen.elf'\n")
+        assert ok(v, "look").endswith("'screen.elf'\n")
+
+
+def test_lines_in_several_rows(image):
+    """The program can tell which rows are one line, and which are only full."""
+    def setup(v):
+        v.put("/long", b"%s\n%s\n%s z\n" % (b"x" * 80, b"y" * 81, b"z" * 79))
+        v.put("/over", b"\x1b[H%s\x1b[H%s\x1b[3;1H" % (b"w" * 81, b"v" * 80))
+
+    with VM(image, setup=setup) as v:
+        v.cmd("cat long")
+        v.cmd("cat long")
+        v.cmd("clear")
+        v.cmd("cat over")
+        begin(v)
+        assert ok(v, "rows").rstrip(" \n") == "vwoscr"
+        finish(v)
+        for _ in range(12):             # so that the screen scrolls
+            v.cmd("echo")
+        v.cmd("cat long")
+        # Commands, and lines for a program. One can also become shorter.
+        for n in 67, 68:
+            v.cmd("echo " + "a" * n)
+        v.cmd("echo " + "b" * 80 + "\b" * 20)
+        v.send("wc\r")
+        v.expect(LINE_END)
+        v.send("c" * 80 + "\r" + "c" * 81 + "\r" +
+               "d" * 90 + "\b" * 20 + "\r\x04")
+        v.expect(PROMPT)
+        begin(v)
+        assert ok(v, "rows").endswith(
+            "xy>yz>z" "oa" "o>aa" "ob" "oc" "c>cd3" "oscr \n")
 
 
 def message(v, n=""):
@@ -677,6 +708,7 @@ def test_typing(image):
         # While nobody reads there is room for 4 KiB, and for Ctrl-C. That
         # stays so, although the serial port drops things after a second.
         begin(v)
+        assert tell(v, "half") == ("", 0)
         assert tell(v, "fill 200") == ("", 4096)
         v.send("\x03")
         v.expect("^C")
@@ -706,6 +738,14 @@ def test_who_is_in_front(image):
         v.expect("idle 0 'grep'\r\n")
         v.send("a\r\x04")
         v.expect("idle 1 ''\r\n")
+        # It is called like its file, as far as there is room for the name.
+        for file, name in (("two words.elf", "two words.elf"),
+                           ("n" * 62 + "é.elf", "n" * 62)):
+            v.cmd(utf8(f"cp /bin/greet.elf '/test/{file}'"))
+            v.send(utf8(f"'/test/{file}'\r"))
+            v.expect(f"idle 0 '{name}'\r\n")
+            v.send("me\r")
+            v.expect("idle 1 ''\r\n")
 
 
 def test_a_waiting_program_uses_no_time(image):

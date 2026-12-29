@@ -36,10 +36,11 @@ struct pointer {
 
 struct console_view {
     uint16_t cells[25][80];
+    uint8_t goes_on[25];
     int row, col, cursor_shown;
     int marks;
     int idle;
-    char running[16];
+    char running[64];
 };
 
 struct task;

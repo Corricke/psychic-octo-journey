@@ -13,6 +13,10 @@ void vga_tick(void);            /* from the timer interrupt */
 int vga_column(void);           /* of the cursor; VGA_COLS after a full line */
 int vga_wrapped(void);          /* did its text begin in a row further up? A
                                  * wider terminal is in another column then */
+void vga_goes_on(int yes);      /* The row above the cursor's is full, and the
+                                 * newline that is out already doesn't end
+                                 * its line, or it does. The desktop copies
+                                 * such rows as one line. */
 int vga_partial(void);          /* is a UTF-8 character or an escape sequence
                                  * still incomplete? */
 int vga_other(void);            /* is it the second screen that is shown? */

@@ -223,6 +223,10 @@ static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
         screen_look((struct console_view *)a);
         return 0;
     case SYS_TYPE:
+        if (!a) {
+            console_forget();
+            return 0;
+        }
         return user_range(a, b) ? console_type((const char *)a, (int)b) : -1;
     case SYS_MESSAGE:
         return b && user_range(a, b)
