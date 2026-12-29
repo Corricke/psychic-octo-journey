@@ -8,6 +8,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+from desktop import open_menu, place, start
 from netpeer import ACK, RST, Peer, checksum, seq_diff
 from octo import PROMPT, VM, utf8
 from test_edit import CUT, DOWN, QUIT, UP, Editor
@@ -206,6 +207,41 @@ def test_editing_a_page_while_it_is_looked_at(image):
         v.poweroff()
         lines.remove("line 12")
         assert v.disk_file("/p.htm").decode().split("\n") == lines
+
+
+def test_from_the_windows_to_the_shell(image):
+    """The text screen says how to get back, whatever goes on there."""
+    back = "Type 'desktop' to go back to the windows."
+
+    def leave():
+        open_menu(v, "System")
+        v.click(*place(v, "Text Screen"))
+        v.wait_for(v.is_text)
+
+    with VM(image) as v:
+        start(v)
+        v.cmd("clear")
+        leave()
+        v.wait_for(lambda: v.screen()[:4] == ["octo:/>", back, "octo:/>", ""])
+
+        start(v)
+        v.send("echo ha")
+        v.expect("echo ha")
+        leave()
+        v.wait_for(lambda: v.screen()[3:6] == ["octo:/> echo ha", back,
+                                               "octo:/> echo ha"])
+        assert v.cmd("lf") == "half\n"
+
+        # The editor has the screen to itself.
+        start(v)
+        v.send("edit hello.txt\r")
+        v.expect("Line 1  Col 1")
+        leave()
+        v.wait_for(lambda: any("Line 1  Col 1" in row for row in v.screen()))
+        assert back not in v.screen()
+        v.send(QUIT)
+        v.expect(back + "\r\nocto:/> ")
+        v.wait_for(lambda: back in v.screen())
 
 
 def test_a_script_does_not_stop_the_server(image):

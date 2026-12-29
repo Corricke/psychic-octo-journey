@@ -157,6 +157,10 @@ def with_desktop(v):
     v.put("/bin/desktop.elf", v.mtools("mtype", "::/test/screen.elf"))
 
 
+# What the shell says at the serial port, and only there.
+ELSEWHERE = "The windows are on the computer's own screen, not here.\n"
+
+
 def same_text(image, *args):
     """Compare the screen with that of a computer that was in text mode all
     the time: there, `desktop` ends at once."""
@@ -169,7 +173,7 @@ def same_text(image, *args):
             each.cmd("cat lorem.txt")
             each.cmd("color 7 0")
             each.cmd(utf8("echo Größe: ½ m² ║"))
-            assert each.cmd("desktop q") == ""
+            assert each.cmd("desktop q") == ELSEWHERE
             if each is v:
                 v.settle()
                 assert not v.is_text()
@@ -913,10 +917,12 @@ def test_the_command(image):
 
         # It doesn't stay in the way of anything.
         assert v.cmd("mkdir d") == v.cmd("cd d") == ""
-        assert v.cmd("desktop q") == v.cmd("cd") == v.cmd("mv d e") == ""
+        assert v.cmd("desktop q") == ELSEWHERE
+        assert v.cmd("cd") == v.cmd("mv d e") == ""
         v.settle()
         v.press("q")
-        v.wait_for(v.is_text)
+        v.wait_for(lambda: "\nocto:/d> desktop q\nocto:/d> cd\n" in
+                   "\n".join(v.screen()))
 
         v.send("desktop x\r")
         v.expect("page fault in 'desktop'")

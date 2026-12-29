@@ -184,8 +184,14 @@ static void command(struct window *w, int command)
         empty_trash();
         break;
     case DO_TEXT_SCREEN:
-        if (close_all())
+        if (close_all()) {
+            /* There, nothing else may tell the way back. Ctrl-L has the shell
+             * show its line again, below this one. */
+            puts("\nType 'desktop' to go back to the windows.\n");
+            if (!running_in_terminal())
+                console_type("\f", 1);
             exit(0);
+        }
         break;
     case DO_RESTART:
     case DO_SHUT_DOWN:

@@ -18,6 +18,7 @@
 #include "utf8.h"
 #include "machine.h"
 #include "screen.h"
+#include "serial.h"
 
 #define LINE_MAX   256          /* in bytes, with the NUL */
 #define HIST_MAX   8
@@ -1415,6 +1416,10 @@ static void cmd_desktop(char *args)
     fat_release(&t->cwd_hold);
     memcpy(t->cwd, "/", 2);
     task_resched = 1;
+    /* At the serial port there is nothing else to be seen of it. */
+    for (const char *s = "The windows are on the computer's own screen, "
+                         "not here.\n"; *s; s++)
+        serial_putc(*s);
 }
 
 /* Has Ctrl-C ended programs of this job? */
