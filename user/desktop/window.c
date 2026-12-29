@@ -338,6 +338,10 @@ void show_outlines(const struct rect *r, int n)
 
 /* ---- opening and closing ------------------------------------------------ */
 
+/* For a dialog, which may have to say that there is no more memory. Only if
+ * that happens in another dialog, both need one. */
+static struct window for_dialog;
+
 /* A title bar must not get out of reach. */
 static void place_window(struct window *w, int x, int y)
 {
@@ -350,7 +354,9 @@ struct window *open_window(const struct window_kind *kind, const char *title,
                            int w, int h, void *data)
 {
     static int steps;           /* each one a little further down */
-    struct window *new = malloc(sizeof(*new));
+    struct window *new = &for_dialog;
+    if (!(kind->flags & DIALOG) || for_dialog.kind)
+        new = malloc(sizeof(*new));
     if (!new) {
         if (!(kind->flags & DIALOG))
             complain("There isn't enough memory for another window.");
@@ -435,7 +441,10 @@ int close_window(struct window *w)
     if (active == w)
         active = windows;
     redraw_all_of(active);
-    free(w);
+    if (w == &for_dialog)
+        w->kind = 0;
+    else
+        free(w);
     return 1;
 }
 
