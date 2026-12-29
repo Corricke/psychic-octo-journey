@@ -43,6 +43,8 @@ struct window_kind {
     int min_w, min_h;           /* for one that RESIZES: at least 64 high */
     int line;                   /* a click on an arrow scrolls so far */
     int header;                 /* a part above that doesn't scroll */
+    const char *new_item;       /* the File menu has this for DO_NEW, in the
+                                 * place of New Folder */
 
     /* All of these but draw may be missing. tick and console are called at
      * any moment: they can't open a dialog, and when they close a window it
@@ -132,7 +134,7 @@ enum {
 
 enum {
     DO_NOTHING, DO_ABOUT,
-    DO_NEW_FOLDER, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_GET_INFO,
+    DO_NEW, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_GET_INFO,
     DO_DUPLICATE, DO_RENAME, DO_TRASH,
     DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
     DO_ICONS, DO_LIST,
@@ -238,8 +240,9 @@ void new_folder(void) PERHAPS;
 #define TRASH "/Trash"
 void empty_trash(void) PERHAPS;
 
-/* Notes: show a text in a window. If one has it already, that comes to the
- * front. */
+/* Notes: a window for a new text. */
+void open_notes(void);
+/* Show a text in a window. If one has it already, that comes to the front. */
 void open_document(const char *path);
 /* A file or a directory with all that is in it has moved or has another name
  * now, or it is gone: then to is null. The open documents have to know. */

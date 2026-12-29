@@ -7,10 +7,9 @@
  * a window, and the start. desktop.h tells how the rest works.
  */
 
-/* What the first menu offers. */
+/* What the first menu offers, besides Notes. */
 void open_calculator(void);
 void open_clock(void);
-void open_notes(void);
 void open_puzzle(void);
 void open_terminal(void);
 
@@ -145,7 +144,7 @@ static int can(struct window *w, int command)
         return 1;
     case DO_OPEN:
         return w == active && selected >= 0 && open_directory;
-    case DO_NEW_FOLDER:
+    case DO_NEW:
         return new_folder != 0;
     case DO_EMPTY_TRASH:
         return places[1].icon == FULL_BIN && empty_trash;
@@ -176,7 +175,7 @@ static void command(struct window *w, int command)
     case DO_OPEN:
         open_directory(places[selected].path);
         break;
-    case DO_NEW_FOLDER:
+    case DO_NEW:
         new_folder();
         break;
     case DO_EMPTY_TRASH:

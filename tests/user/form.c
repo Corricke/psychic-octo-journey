@@ -44,18 +44,16 @@ static void key(struct window *w, int key, const struct event *e)
 static int can(struct window *w, int command)
 {
     (void)w;
-    return command == DO_NEW_FOLDER || command == DO_OPEN ||
-           command == DO_SAVE ||
+    return command == DO_NEW || command == DO_OPEN || command == DO_SAVE ||
            command == DO_SAVE_AS || command == DO_GET_INFO ||
-           command == DO_DUPLICATE ||
-           field_can(&name, command);
+           command == DO_DUPLICATE || field_can(&name, command);
 }
 
 static void command(struct window *w, int command)
 {
     char text[800] = "";
     switch (command) {
-    case DO_NEW_FOLDER:
+    case DO_NEW:
         snprintf(said, sizeof(said), "answer %d",
                  ask(CAUTION, "Is this a question?", "Yes|No|Cancel"));
         break;

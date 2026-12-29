@@ -165,7 +165,10 @@ def test_writing_and_saving(image):
 
         # Without a name, Save asks for one. A second text has another name,
         # and each window has its own text.
-        second = new_note(v, "Untitled 2")
+        open_menu(v, "File")
+        assert see(v, "New Note") and not see(v, "New Folder")
+        v.press("esc", "ctrl-n")
+        second = Note(v, "Untitled 2")
         type_text(v, "ab")
         v.press("ctrl-s")
         assert says(v, "Save this text in “OctoOS” as:")

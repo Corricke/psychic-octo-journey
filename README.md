@@ -363,10 +363,10 @@ are shown as boxes, as the fonts of the windows don't have them.
 
 ### Notes
 
-Notes is for writing. The menu at the left end opens an empty window, and a
-double click on a text, or *Open*, shows it in one. Lines are broken between
-words where the window ends, so another size of the window breaks them
-elsewhere.
+Notes is for writing. The menu at the left end opens an empty window, and so
+does *File → New Note* while a text is in front. A double click on a text, or
+*Open*, shows it in one. Lines are broken between words where the window ends,
+so another size of the window breaks them elsewhere.
 
 The arrows, Home, End, Page Up and Page Down move, Ctrl-Home and Ctrl-End go to
 the beginning and the end of the text, and with Shift all of these select. So

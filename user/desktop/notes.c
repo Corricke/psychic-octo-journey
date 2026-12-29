@@ -590,6 +590,7 @@ static int can(struct window *w, int command)
     const struct note *n = w->data;
     const struct document *d = &n->text;
     switch (command) {
+    case DO_NEW:        return 1;
     case DO_SAVE:       return !*n->path || doc_changed(d);
     case DO_SAVE_AS:    return 1;
     case DO_UNDO:       return d->undo != 0;
@@ -606,6 +607,9 @@ static void command(struct window *w, int command)
 {
     struct document *d = &((struct note *)w->data)->text;
     switch (command) {
+    case DO_NEW:
+        open_notes();
+        break;
     case DO_SAVE:
         save(w);
         break;
@@ -698,6 +702,7 @@ static int close_note(struct window *w)
 static const struct window_kind kind = {
     .flags = SCROLLS | RESIZES | BY_LINES,
     .min_w = 120, .min_h = TOP + 7 * LINE, .line = LINE,
+    .new_item = "New Note",
     .draw = draw, .click = click, .key = key, .tick = tick,
     .resized = resized, .close = close_note, .can = can, .command = command,
     .pointer = pointer,
@@ -751,7 +756,6 @@ static struct window *window_of(const char *name, const char *path)
     return 0;
 }
 
-/* A new, empty text. */
 void open_notes(void)
 {
     char name[32] = "Untitled";

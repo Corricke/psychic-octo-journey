@@ -6,7 +6,8 @@
 #define MARGIN 16               /* at the left of a menu's rows, for a tick */
 
 struct item {
-    const char *name;           /* null for a line between two groups */
+    const char *name;           /* null for a line between two groups; see
+                                 * label_of */
     char key;                   /* with Ctrl */
     int command;
 };
@@ -18,7 +19,7 @@ static struct item octopus_menu[2 + 10] = {
     /* and up to ten applications */
 };
 static const struct item file_menu[] = {
-    { "New Folder", 'N', DO_NEW_FOLDER }, { "Open", 'O', DO_OPEN },
+    { "New Folder", 'N', DO_NEW }, { "Open", 'O', DO_OPEN },
     { "Close", 'W', DO_CLOSE }, LINE, { "Save", 'S', DO_SAVE },
     { "Save As…", 0, DO_SAVE_AS }, LINE, { "Get Info", 'I', DO_GET_INFO },
     { "Duplicate", 'D', DO_DUPLICATE }, { "Rename", 'R', DO_RENAME },
@@ -82,13 +83,19 @@ static char key_for(const struct item *item)
     return active->kind->flags & ALL_KEYS ? 0 : item->key;
 }
 
+static const char *label_of(const struct item *item)
+{
+    const char *new = active->kind->new_item;
+    return item->command == DO_NEW && new ? new : item->name;
+}
+
 /* With its frame, but without the shadow. */
 static struct rect box(const struct menu *m)
 {
     int width = 0, keys = 0;
     for (int i = 0; i < m->count; i++) {
-        int w = m->items[i].name ? text_width(SYSTEM, m->items[i].name) : 0;
-        width = w > width ? w : width;
+        const char *name = label_of(&m->items[i]);
+        width = max(width, name ? text_width(SYSTEM, name) : 0);
         if (key_for(&m->items[i]))
             keys = 32;
     }
@@ -134,7 +141,7 @@ static void draw_open_menu(void)
         }
         if (can == CHECKED)
             draw_text(SYSTEM, r.x + 3, y, "✓", color);
-        draw_text(SYSTEM, r.x + MARGIN, y, item->name, color);
+        draw_text(SYSTEM, r.x + MARGIN, y, label_of(item), color);
         if (key_for(item)) {
             char key[] = { '^', key_for(item), 0 };
             draw_text(SYSTEM, r.x + r.w - 26, y, key, color);
