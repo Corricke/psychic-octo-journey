@@ -37,6 +37,7 @@ struct pointer {
 struct console_view {
     uint16_t cells[25][80];
     int row, col, cursor_shown;
+    int marks;
     int idle;
     char running[16];
 };

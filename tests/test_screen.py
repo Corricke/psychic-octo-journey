@@ -611,6 +611,11 @@ def test_console(image):
         ok(v, "sleep 5")
         assert ok(v, "look 0").startswith("octo:/> color 14 1| ")
         v.expect("console 256 171 b0 m0\r\n")
+        # Does the program in front want marks around a paste?
+        ok(v, "marks 1")
+        assert ok(v, "look").endswith("'test/screen.elf' marks\n")
+        ok(v, "marks 0")
+        assert ok(v, "look").endswith("'test/screen.elf'\n")
 
 
 def message(v, n=""):

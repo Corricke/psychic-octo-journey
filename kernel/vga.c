@@ -20,6 +20,7 @@ static uint16_t aside[VGA_COLS * VGA_ROWS];
 static int aside_row, aside_col, aside_wrapped;
 static int other;               /* the second one is shown */
 static int hidden;              /* the cursor is, by ESC [ ?25l */
+static int marks;               /* ESC [ ?2004h: around what is pasted */
 
 /* What has happened since the last vga_look? */
 static int changed;             /* a cell did */
@@ -141,6 +142,7 @@ void vga_look(struct console_view *v)
     v->row = pos / VGA_COLS;
     v->col = pos % VGA_COLS;
     v->cursor_shown = !hidden;
+    v->marks = marks;
     changed = 0;
     cursor_then = cursor_state();
 }
@@ -284,6 +286,8 @@ static void control(char final)
         }
         if (private && param[0] == 1049)
             switch_screen(final == 'h');
+        if (private && param[0] == 2004)
+            marks = final == 'h';
         break;
     }
 }

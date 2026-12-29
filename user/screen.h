@@ -75,6 +75,8 @@ struct console_view {
      * the high one its colours. */
     unsigned short cells[CONSOLE_ROWS][CONSOLE_COLS];
     int row, col, cursor_shown;
+    int marks;                  /* the program in front wants ESC [ 200~ and
+                                 * ESC [ 201~ around what is pasted */
     int idle;                   /* the shell waits, and its line is empty */
     char running[16];           /* the program in front, or "" */
 };

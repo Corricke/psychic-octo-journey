@@ -73,8 +73,8 @@ static void look(int row)
         else
             printf("{%x}", c);
     }
-    printf("| %d %d c%d i%d '%s'\n", v.row, v.col, v.cursor_shown, v.idle,
-           v.running);
+    printf("| %d %d c%d i%d '%s'%s\n", v.row, v.col, v.cursor_shown, v.idle,
+           v.running, v.marks ? " marks" : "");
 }
 
 /* \n and \xNN in a word become characters, and a \ alone ends it. */
@@ -182,6 +182,8 @@ static void command(const char *line)
         r = set_pointer(r == 0 ? 0 : r == 1 ? &arrow : &cross);
     } else if (strcmp(word, "look") == 0) {
         look(number(&args));
+    } else if (strcmp(word, "marks") == 0) {
+        printf("\x1b[?2004%c", number(&args) ? 'h' : 'l');
     } else if (strcmp(word, "type") == 0) {
         static char text[256];
         memcpy(text, args, strlen(args) + 1);
