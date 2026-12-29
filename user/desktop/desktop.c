@@ -94,14 +94,17 @@ static void key(struct window *w, int key, const struct event *e)
 /* Is there something in the bin? Somebody else may have changed that. */
 static void tick(struct window *w)
 {
-    static unsigned seen;
+    static unsigned seen = 0xFFFFFFFF;  /* not yet */
     struct dir_entry e;
     unsigned pos = 0;
     char text[8];
     if (seen == machine.disk_changes)
         return;
     seen = machine.disk_changes;
-    places[1].icon = list_dir(TRASH, &pos, &e) == 1 ? FULL_BIN : BIN;
+    places[1].icon = BIN;
+    while (places[1].icon == BIN && list_dir(TRASH, &pos, &e) == 1)
+        if (strcmp(e.name, ".") != 0 && strcmp(e.name, "..") != 0)
+            places[1].icon = FULL_BIN;
     last_message(text, sizeof(text));   /* it needn't be there */
     redraw(w);
 }
@@ -188,9 +191,9 @@ void do_command(int what)
 
 void size_text(char text[24], unsigned kib)
 {
-    if (kib < 1000)
+    if (kib < 1024)
         snprintf(text, 24, "%u KB", kib);
-    else if (kib < 1000 * 1024)
+    else if (kib < 1024 * 1024)
         snprintf(text, 24, "%u.%u MB", kib / 1024, kib % 1024 * 10 / 1024);
     else
         snprintf(text, 24, "%u.%u GB", kib / 1048576,
@@ -200,8 +203,8 @@ void size_text(char text[24], unsigned kib)
 static void draw_welcome(struct window *w)
 {
     (void)w;
-    draw_picture(&art[BIG_OCTOPUS], 22, 16, 0);
-    draw_text(SYSTEM, 74, 25, "Welcome to OctoOS.", BLACK);
+    draw_picture(&art[BIG_OCTOPUS], 26, 16, 0);
+    draw_text(SYSTEM, 78, 25, "Welcome to OctoOS.", BLACK);
 }
 
 /* For a second, or until a key or the button is pressed. */

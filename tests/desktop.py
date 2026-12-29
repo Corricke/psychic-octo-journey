@@ -75,9 +75,9 @@ def is_grey(picture, x, y, w, h):
                    for j in range(y, y + h) for i in range(x, x + w))
 
 
-def start(v):
+def start(v, command="desktop"):
     """From the shell to the desktop, with the welcome gone again."""
-    v.send("desktop\r")
+    v.send(command + "\r")
     v.expect(PROMPT)
     v.wait_for(lambda: not v.is_text() and see(v, "Welcome to OctoOS."))
     v.wait_for(lambda: not see(v, "Welcome to OctoOS."))

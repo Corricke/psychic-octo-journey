@@ -21,7 +21,7 @@
 struct window {
     const struct window_kind *kind;
     void *data;                 /* for the application */
-    char title[64];
+    char title[256];            /* cut off with an ellipsis if need be */
     /* Where it draws, on the screen. Its title, header and scroll bar are
      * outside. */
     int x, y, w, h;
@@ -40,7 +40,7 @@ struct window {
  */
 struct window_kind {
     int flags;
-    int min_w, min_h;           /* for one that RESIZES */
+    int min_w, min_h;           /* for one that RESIZES: at least 64 high */
     int line;                   /* a click on an arrow scrolls so far */
     int header;                 /* a part above that doesn't scroll */
 
@@ -64,8 +64,9 @@ struct window_kind {
     int (*pointer)(struct window *w, int x, int y);     /* ARROW or BEAM */
 };
 
-#define RESIZES  1
-#define SCROLLS  2              /* has a scroll bar */
+#define SCROLLS  1              /* has a scroll bar */
+#define RESIZES  2              /* and below that, not without it, a box to
+                                 * change its size */
 #define ALL_KEYS 4              /* even those of the menus */
 #define DIALOG   8              /* for dialog.c: nothing else can be used */
 #define GROUND   16             /* for desktop.c: below all others */
@@ -146,7 +147,7 @@ void do_command(int command);
 /* These return when they have been answered. The buttons are given as
  * "Save|Don't Save|Cancel": the first is for Enter, the last also for Esc.
  * The answer is 0 for the first, and so on. The icon is NOTE, CAUTION or
- * STOP. */
+ * STOP. There is room for 13 lines of text; what goes on isn't shown. */
 int ask(int icon, const char *text, const char *buttons);
 /* The same with a line to type in. answer has size bytes, and its contents
  * are there to begin with. */
@@ -174,28 +175,35 @@ struct field {
 /* All of its text is selected. */
 void field_init(struct field *f, int font, const struct rect *r,
                 const char *text, int size);
-void field_draw(const struct field *f);         /* without a frame */
+/* Without a frame, and with its caret only in the active window. */
+void field_draw(const struct window *w, const struct field *f);
 void field_click(struct window *w, struct field *f, int x, int clicks,
                  int mods);
-/* 1 if it was a key for the field, with Ctrl-X, C, V and A. */
+/* 1 if it was a key for the field. */
 int field_key(struct field *f, int key, const struct event *e);
+/* Cut, Copy, Paste and Select All: for the functions can and command of a
+ * window while it has a field. */
+int field_can(const struct field *f, int command);
+void field_command(struct field *f, int command);
 
-/* Is a caret shown in this half of the second? caret_now shows it at once,
- * for example after a key. A window with a caret redraws it in tick. */
+/* Is a caret shown in this half of the second? Only the active window has
+ * one, and redraws it in tick. caret_now shows it at once, for example after
+ * a key. */
 extern int caret;
 void caret_now(void);
 
 /* ---- what all of them share --------------------------------------------- */
 
-/* Cut and Copy put text here, for Paste. */
-extern char *clipboard;
+/* Cut and Copy put text here, for Paste. set_clipboard returns 0 if there
+ * wasn't enough memory: then nothing should be cut. */
+extern char *clipboard;                 /* null before the first time */
 extern int clipboard_size;
-void set_clipboard(const char *text, int n);
+int set_clipboard(const char *text, int n);
 
 /* The time, the disk and so on, not older than half a second. */
 extern struct machine machine;
 
-/* How a size is shown: "512 bytes", "24 KB", "3.1 MB". */
+/* How a size is shown: "24 KB", "3.1 MB". */
 void size_text(char text[24], unsigned kib);
 
 /* The next key or button, within so many ticks: 0 if there was none. Draws

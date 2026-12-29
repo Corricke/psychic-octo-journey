@@ -545,10 +545,11 @@ static void resize_window(struct window *w, int x, int y)
     struct rect r = outer(w);
     struct event e;
     int width = w->w, height = w->h;
+    /* Its title must stay in reach, as in place_window. */
+    int least = max(w->kind->min_w, 40 - w->x);
     while (mouse_down) {
         wait_event(&e, FOREVER);
-        width = limit(w->w + mouse_x - x, w->kind->min_w,
-                      SCREEN_W - 2 - BAR);
+        width = limit(w->w + mouse_x - x, least, SCREEN_W - 2 - BAR);
         height = limit(w->h + mouse_y - y, w->kind->min_h,
                        SCREEN_H - w->y - 2);
         struct rect new = { r.x, r.y, r.w + width - w->w,
@@ -674,10 +675,14 @@ void busy(void)
 static void click(struct window *w, const struct event *e, int clicks)
 {
     struct rect in = inner(w), r = outer(w);
+    int title = !has(w, GROUND) && e->y < r.y + TITLE_HEIGHT;
     if (w != active) {
-        /* It only comes to the front, unless it is held by its title. */
+        /* It only comes to the front, but it can be dragged at once. There
+         * was no close box to be seen yet. */
         activate(w);
-        if (!has(w, GROUND) && e->y >= r.y + TITLE_HEIGHT)
+        if (title)
+            drag_window(w, e->x, e->y);
+        if (!has(w, GROUND))
             return;
     }
     struct rect close = close_box(w), size = size_box(w), bar = scroll_bar(w);
@@ -689,7 +694,7 @@ static void click(struct window *w, const struct event *e, int clicks)
         return;
     } else if (inside(&close, e->x, e->y)) {
         use_close_box(w);
-    } else if (e->y < r.y + TITLE_HEIGHT) {
+    } else if (title) {
         drag_window(w, e->x, e->y);
     } else if (has(w, SCROLLS) && inside(&bar, e->x, e->y)) {
         use_scroll_bar(w, e->x, e->y);

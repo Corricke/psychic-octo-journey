@@ -10,7 +10,7 @@ enum {
     NOTE, CAUTION, STOP,
     /* for lists, up to 12 x 10 */
     SMALL_FOLDER, SMALL_TEXT_FILE, SMALL_PROGRAM, SMALL_OTHER_FILE,
-    /* pointers, see show_pointer in desktop.h */
+    /* pointers, see show_pointer in window.c */
     ARROW, BEAM, WAIT,
     PICTURES
 };

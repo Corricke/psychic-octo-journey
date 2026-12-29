@@ -25,6 +25,9 @@ def test_fonts(image):
         assert set("–—‘’‚“”„…•€£«»¡¿ßæøŁı´ˆ˜¨˚ˇ˘¯˙˝¸˛□") <= set(names)
         # Only these may look the same.
         drawn = {}
+        # Columns of numbers have to line up.
+        assert len({len(font.by_name[digit][0]) for digit in "0123456789"}) \
+            == 1
         for name, dots in font.glyphs:
             drawn["/".join(dots)] = drawn.get("/".join(dots), "") + name
         assert {both for both in drawn.values() if len(both) > 1} <= \
@@ -130,11 +133,23 @@ def test_windows(image):
         v.click(*place(v, "Puzzle"))
         v.move_to(*AWAY)
         assert stripes("Puzzle") and not see(v, "Clock")
-
-        # Its close box only counts if the button is let go there.
         x, y = SYSTEM.find(v.picture(), "Puzzle")[0]
         picture = v.picture()
         left = picture[y + 1].rindex(".#" + "." * 9 + "#.", 0, x) + 6
+
+        # Where a close box is going to be there is none before: a click there
+        # does the same. But a window can be dragged at once.
+        choose(v, "OctoOS", "Clock")
+        assert stripes("Clock") and not stripes("Puzzle")
+        v.click(left, y + 5)
+        v.move_to(*AWAY)
+        assert stripes("Puzzle") and not see(v, "Clock")
+        choose(v, "OctoOS", "Clock")
+        drag(v, *place(v, "Puzzle"), 330, 70)
+        assert place(v, "Puzzle") == (330, 70) and stripes("Puzzle")
+        drag(v, 330, 70, 330, 60)
+
+        # The close box only counts if the button is let go there.
         v.move_to(left, y + 5)
         v.button(1)
         v.move_to(left, y + 40)
@@ -154,6 +169,191 @@ def test_windows(image):
         v.settle()
         assert is_grey(v.picture(), 0, 50, 440, 280)
 
+
+# ---- what the windows of tests/user/form.c use ------------------------------
+
+FORM = "test/form.elf &"
+
+
+def open_form(v):
+    """Its window, by a double click on the disk's icon. Returns the upper
+    left corner of the part that it draws in."""
+    start(v, FORM)
+    v.click(*place(v, "OctoOS", SMALL), 2)
+    v.move_to(*AWAY)
+    x, y = place(v, "Form")
+    assert see(v, "opened /", SMALL)
+    return x - 217, y + 23
+
+
+def test_text_field(image):
+    with VM(image, args=RTC) as v:
+        left, top = open_form(v)
+
+        def caret(at):
+            """Is there one after a text so wide, and nothing else?"""
+            picture = v.picture()
+            return [row[left + 8 + at:left + 88]
+                    for row in picture[top + 8:top + 19]] == \
+                ["#" + "." * (79 - at)] * 11
+
+        def width(text):
+            return len(SMALL.draw(text)[0])
+
+        def has(text):
+            """The caret must be gone for a moment: it touches the letters."""
+            v.wait_for(lambda: reads(v.picture(), left + 8, top + 8, 80, 11,
+                                     text, SMALL))
+
+        # All of the long name is selected and gives way to what is typed.
+        assert SMALL.find(inverted(v.picture()), "than its field")
+        v.press("n", "e", "w")
+        has("new")
+        v.press("ctrl-a", "ctrl-c", "ctrl-v", "ctrl-v")
+        has("newnew")
+
+        # With the mouse, with Shift and an arrow, and at both ends.
+        drag(v, left + 9 + width("new"), top + 12, left + 200, top + 12)
+        v.press("shift-left", "x")
+        has("newxw")
+        v.press("home", "delete", "backspace", *"i" * 30, "shift-home",
+                "shift-dot")
+        has(">ewxw")
+        v.press("end", "shift-left", "ctrl-x")
+        has(">ewx")
+
+        # Once more a text that is wider than the field, now without its end.
+        v.press("home", *"abcdefghijklmnop", "end", *["backspace"] * 5)
+        v.settle()
+        assert see(v, "klmnop"[:-1], SMALL)
+        v.press("shift-home", "backspace")
+
+        # A caret blinks in the active window, and only there.
+        v.wait_for(lambda: caret(0))
+        v.wait_for(lambda: not caret(0))
+        v.click(250, 330)
+        for _ in range(2):
+            v.wait_for(lambda: not see(v, "caret", SMALL))
+            v.wait_for(lambda: see(v, "caret", SMALL))
+            assert not caret(0)
+
+
+def test_scroll_bar_and_size(image):
+    with VM(image, args=RTC) as v:
+        left, top = open_form(v)
+        up, down, middle = top + 8, top + 106, left + 428
+
+        def shows(scroll, height):
+            """Exactly the lines of that part? Their letters are 7 high."""
+            v.settle()
+            picture = v.picture()
+            return [n for n in range(40) if
+                    SMALL.find(picture, f"Line {n}.")] == \
+                [n for n in range(40) if
+                 scroll <= 26 + 12 * n <= scroll + height - 7]
+
+        assert shows(0, 130)
+        # The arrows, the track, and the thumb to its end and back.
+        v.click(middle, down)
+        v.click(middle, down)
+        assert shows(24, 130)
+        v.click(middle, up)
+        assert shows(12, 130)
+        v.click(middle, down - 20)
+        assert shows(12 + 118, 130)
+        v.click(middle, up + 12)
+        assert shows(12, 130)
+        v.drag(middle, up + 20, middle, 330)
+        assert shows(504 - 130, 130)
+        v.drag(middle, down - 20, middle, 30)
+        assert shows(0, 130)
+
+        # Its size: the new one, and then the smallest.
+        v.drag(left + 428, top + 122, left + 328, top + 222)
+        assert shows(0, 230)
+        v.drag(left + 328, top + 222, left + 328, 25)
+        assert shows(0, 64)
+        assert not is_grey(v.picture(), left, top + 50, 100, 10)
+        assert is_grey(v.picture(), left, top + 70, 100, 100)
+
+        # Far out at the left it can't be made so narrow that it is lost.
+        y = place(v, "Form")[1]
+        v.drag(left + 320, y, left + 90, y)
+        v.drag(left + 328 - 230, top + 56, 0, top + 56)
+        v.drag(20, y, 220, y)
+        assert place(v, "Form")
+
+
+def test_dialogs(image):
+    with VM(image, args=RTC) as v:
+        left, top = open_form(v)
+
+        # Enter is the first button and Esc the last. A button only counts if
+        # it is let go there, and a click outside doesn't count at all.
+        for answer, key in ((0, "ret"), (2, "esc")):
+            v.press("ctrl-n", key)
+            v.settle()
+            assert see(v, f"answer {answer}", SMALL)
+        v.press("ctrl-n")
+        x, y = place(v, "No")
+        v.drag(x, y, x, y + 40)
+        v.click(20, 330)
+        assert place(v, "No") == (x, y)
+        v.click(x, y)
+        v.settle()
+        assert see(v, "answer 1", SMALL) and not see(v, "No")
+
+        # A text that is too long leaves room for the buttons.
+        v.press("ctrl-i")
+        assert place(v, "Many") and place(v, "Bad")
+        v.click(*place(v, "Good"))
+        v.settle()
+        assert not see(v, "Good")
+
+        # A line to type in, with a long one in it.
+        choose(v, "File", "Save As…")
+        assert SYSTEM.find(inverted(v.picture()), "in the dialog")
+        v.press("n", "e", "w")
+        v.settle()
+        assert see(v, "new")
+        v.press("ret")
+        v.settle()
+        assert see(v, "answer 0: new", SMALL)
+
+        # A title of any length ends with an ellipsis if it has to.
+        v.press("ctrl-s")
+        v.settle()
+        assert see(v, "i t…")
+
+        # Bold characters in a terminal stay in their cells.
+        row = v.picture()[top + 10][left + 149:left + 210]
+        assert row == "." + "######......" * 5
+
+
+def test_trash(image):
+    def fill_it(v):
+        v.mtools("mmd", "::/Trash")
+        v.put("/Trash/old.txt", b"old")
+
+    with VM(image, args=RTC, setup=fill_it) as v:
+        start(v, FORM)
+        x, y = see(v, "Trash", SMALL)
+        full = [row[x:x + 25] for row in v.picture()[y - 32:y - 3]]
+        choose(v, "System", "Empty Trash…")
+        # The program for the test only tries it. Here is the kernel's reason.
+        assert see(v, "The trash can't be emptied.")
+        assert see(v, "cannot remove /Trash: directory not")
+        v.press("ret")
+
+        # It notices what others do. The directory itself stays.
+        v.cmd("rm /Trash/old.txt")
+        v.wait_for(lambda: full != [row[x:x + 25] for row in
+                                    v.picture()[y - 32:y - 3]])
+        open_menu(v, "System")
+        assert see(v, "Text Screen") and not see(v, "Empty Trash…")
+
+
+# ---- the applications -------------------------------------------------------
 
 def test_about(image):
     with VM(image, args=(*RTC, "-m", "4M")) as v:
@@ -197,14 +397,26 @@ def test_calculator(image):
                 ("c dot 1 shift-equal dot 2 ret", "0.3"),
                 ("c 1 slash 3 ret", "0.333333333333"),
                 ("c dot 3 minus dot 1 minus dot 2 ret", "0"),
+                ("c 5 0 0 0 0 dot 0 1 minus 5 0 0 0 0 ret", "0.01"),
+                ("c 1 minus dot 9 9 9 9 9 9 9 9 9 9 ret", "1e-10"),
+                # What isn't shown counts as well.
+                ("c 1 slash 3 ret asterisk 3 ret", "1"),
                 ("c 5 slash 0 ret", "Error"),
-                ("8 1 2 backspace slash 9 equal", "9")):
+                ("8 1 2 backspace slash 9 equal", "9"),
+                ("shift-c", "0")):
             v.press(*keys.split())
             assert shows(text), keys
 
-        # Copy, and paste after something else.
-        v.press("ctrl-c", "c", "4", "ctrl-v", "asterisk", "2", "ret")
+        # There is room for all of the longest number.
+        v.press("c", *"9" * 12, *"asterisk ret".split() * 4)
+        v.click(*buttons["±"])
+        assert shows("-9.99999999984e+191")
+
+        # Copy, and paste after something else, also as the second number.
+        v.press("c", "9", "ctrl-c", "c", "4", "ctrl-v", "asterisk", "2", "ret")
         assert shows("18")
+        v.press("c", "4", "shift-equal", "ctrl-v", "shift-equal", "1", "ret")
+        assert shows("14")
 
 
 # ---- the puzzle, played ------------------------------------------------------

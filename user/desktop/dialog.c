@@ -5,6 +5,9 @@
 #define WIDTH   344
 #define TEXT_X  64              /* the icon is at the left of it */
 #define TEXT_W  (WIDTH - TEXT_X - 20)
+#define TEXT_Y  12
+/* With more lines there would be no room for the buttons on the screen. */
+#define MOST_H  (13 * SYSTEM_HEIGHT)
 #define BUTTONS 4
 
 struct dialog {
@@ -36,11 +39,14 @@ static void draw(struct window *w)
 {
     const struct dialog *d = w->data;
     draw_picture(&art[d->icon], 18, 14, 0);
-    draw_paragraph(SYSTEM, TEXT_X, 12, TEXT_W, d->text, 0);
+    struct rect r = { TEXT_X, TEXT_Y, TEXT_W, MOST_H };
+    struct rect before = clip_to(&r);
+    draw_paragraph(SYSTEM, r.x, r.y, r.w, d->text, 0);
+    clip_back(&before);
     if (d->field) {
-        const struct rect *r = &d->field->r;
-        frame(r->x - 4, r->y - 3, r->w + 8, r->h + 6);
-        field_draw(d->field);
+        r = d->field->r;
+        frame(r.x - 4, r.y - 3, r.w + 8, r.h + 6);
+        field_draw(w, d->field);
     }
     for (int i = 0; i < d->count; i++)
         draw_button(&d->buttons[i], d->names[i], i == 0);
@@ -113,16 +119,18 @@ static int run(int icon, const char *text, struct field *field,
     struct dialog d;
     struct window *before = active;
     int h = draw_paragraph(SYSTEM, 0, 0, TEXT_W, text, 1);
+    if (h > MOST_H)
+        h = MOST_H;
     memset(&d, 0, sizeof(d));
     d.icon = icon;
     d.text = text;
     d.field = field;
     d.answer = -1;
     if (field) {
-        field->r.y = 12 + h + 9;
+        field->r.y = TEXT_Y + h + 9;
         h += 12 + field->r.h;
     }
-    h = 12 + (h < 36 ? 36 : h) + 18;
+    h = TEXT_Y + (h < 36 ? 36 : h) + 18;
     add_buttons(&d, names, h);
 
     struct window *w = open_window(&dialog_kind, "", WIDTH,

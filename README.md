@@ -307,8 +307,8 @@ In a dialog, Enter is the button with the thick ring, and Esc the last one.
 The menu at the left end has the small applications:
 
 - **Calculator**: like one on a desk: every key works at once, so that
-  2 + 3 × 4 is 20. The keyboard does it, too. It shows 12 digits. *Copy* takes
-  the number, and *Paste* gets one.
+  2 + 3 × 4 is 20. The keyboard does it, too. It shows 12 digits, and goes on
+  with a few more. *Copy* takes the number, and *Paste* gets one.
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.

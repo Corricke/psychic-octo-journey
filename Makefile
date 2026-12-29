@@ -126,6 +126,9 @@ $(BUILD)/test/%.o: tests/user/%.c Makefile | $(BUILD)
 $(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
 
+# This one is a window in the desktop, in the place of the files' windows.
+$(BUILD)/test/form.elf: $(filter-out %/files.o,$(DESKTOP))
+
 # A boot sector for test_usb.py.
 $(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
 	@mkdir -p $(BUILD)/test

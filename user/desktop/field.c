@@ -6,18 +6,19 @@ int caret;
 char *clipboard;
 int clipboard_size;
 
-void set_clipboard(const char *text, int n)
+int set_clipboard(const char *text, int n)
 {
     char *copy = malloc((size_t)n + 1);
     if (!copy) {
         complain("There isn't enough memory for the clipboard.");
-        return;
+        return 0;
     }
     memcpy(copy, text, (size_t)n);
     copy[n] = '\0';
     free(clipboard);
     clipboard = copy;
     clipboard_size = n;
+    return 1;
 }
 
 static int first(const struct field *f)
@@ -30,10 +31,14 @@ static int last(const struct field *f)
     return f->from < f->to ? f->to : f->from;
 }
 
-/* Move the text so that the caret can be seen. */
+/* Move the text so that the caret can be seen, but not further to the left
+ * than it takes to see its end. */
 static void show_caret(struct field *f)
 {
     int x = bytes_width(f->font, f->text, f->to);
+    int most = text_width(f->font, f->text) - f->r.w + 1;
+    if (f->hidden > most)
+        f->hidden = most > 0 ? most : 0;
     if (x < f->hidden)
         f->hidden = x;
     if (x > f->hidden + f->r.w - 1)
@@ -54,7 +59,7 @@ void field_init(struct field *f, int font, const struct rect *r,
     show_caret(f);
 }
 
-void field_draw(const struct field *f)
+void field_draw(const struct window *w, const struct field *f)
 {
     int x = f->r.x + 1 - f->hidden, height = line_height(f->font);
     int y = f->r.y + (f->r.h - height) / 2;
@@ -65,7 +70,7 @@ void field_draw(const struct field *f)
     /* Each character has a free dot at the right, where the caret goes. */
     if (from != to)
         fill(x + from - 1, f->r.y, to - from + 1, f->r.h, INVERTED);
-    else if (caret)
+    else if (caret && w == active)
         fill(x + to - 1, f->r.y, 1, f->r.h, BLACK);
     clip_back(&before);
 }
@@ -130,31 +135,44 @@ static void paste(struct field *f)
         replace(f, clipboard, n);
 }
 
+int field_can(const struct field *f, int command)
+{
+    switch (command) {
+    case DO_CUT:
+    case DO_COPY:       return f->from != f->to;
+    case DO_PASTE:      return clipboard != 0;
+    case DO_SELECT_ALL: return 1;
+    }
+    return 0;
+}
+
+void field_command(struct field *f, int command)
+{
+    if (!field_can(f, command))
+        return;
+    if (command == DO_SELECT_ALL) {
+        f->from = 0;
+        f->to = (int)strlen(f->text);
+    } else if (command == DO_PASTE) {
+        paste(f);
+    } else if (set_clipboard(f->text + first(f), last(f) - first(f)) &&
+               command == DO_CUT) {
+        replace(f, "", 0);
+    }
+    show_caret(f);
+    caret_now();
+}
+
 int field_key(struct field *f, int key, const struct event *e)
 {
     int selected = f->from != f->to, to = f->to, moves = 0;
-    if (e->mods & MOD_CTRL && key < ' ') {
-        switch (key + 'A' - 1) {
-        case 'A':
-            f->from = 0;
-            f->to = (int)strlen(f->text);
-            break;
-        case 'X':
-        case 'C':
-            if (selected)
-                set_clipboard(f->text + first(f), last(f) - first(f));
-            if (selected && key == 'X' - 'A' + 1)
-                replace(f, "", 0);
-            break;
-        case 'V':
-            paste(f);
-            break;
-        default:
-            return 0;
-        }
-        show_caret(f);
-        caret_now();
-        return 1;
+    if (e->mods & MOD_CTRL && key < ' ') {      /* only in dialogs */
+        char letter = (char)(key + 'A' - 1);
+        int command = letter == 'X' ? DO_CUT : letter == 'C' ? DO_COPY :
+                      letter == 'V' ? DO_PASTE :
+                      letter == 'A' ? DO_SELECT_ALL : DO_NOTHING;
+        field_command(f, command);
+        return command != DO_NOTHING;
     }
 
     switch (key) {

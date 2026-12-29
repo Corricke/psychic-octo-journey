@@ -327,9 +327,10 @@ void draw_cells(int x, int y, const unsigned char *s, int n, int style)
             unsigned bits = 0;
             for (int k = 0; k < some; k++) {
                 unsigned row = (unsigned)table[s[done + k]].rows[i] << 16;
-                /* Twice as wide, but where a gap would be filled. */
+                /* Twice as wide, but where a gap would be filled, and not
+                 * into the next cell. */
                 if (style & CELL_BOLD)
-                    row |= row >> 1 & ~(row << 1);
+                    row = (row | (row >> 1 & ~(row << 1))) & 0xFC000000;
                 bits |= row >> k * TERMINAL_WIDTH;
             }
             bits ^= flip;
