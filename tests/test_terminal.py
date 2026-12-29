@@ -14,10 +14,11 @@ EDGE = ["######"] + 8 * ["#....#"] + ["######"]
 
 
 def bold(glyph):
-    """As in draw_cells: twice as wide, but not where that fills a gap."""
-    return tuple("".join("#" if row[x] == "#" or (x and row[x - 1] == "#" and
-                                                  row[x + 1:x + 2] != "#")
-                         else "." for x in range(6)) for row in glyph)
+    """As in draw_cells: twice as wide, but not where that fills a gap, and
+    not in the last column."""
+    return tuple("".join("#" if row[x] == "#" or (
+        0 < x < 5 and row[x - 1] == "#" and row[x + 1] != "#") else "."
+        for x in range(6)) for row in glyph)
 
 
 def cells_that_look_so():
@@ -99,6 +100,20 @@ def type_text(v, text):
     v.press(*(names.get(c, c) for c in text))
 
 
+def open_form(v):
+    """The window that tests/user/form.c has for the disk."""
+    v.click(3, 330)                         # the ground, and the disk on it
+    v.press("up", "ret")
+    v.settle()
+
+
+def fill_clipboard(v):
+    """With what is in /clipboard, which is gone then."""
+    open_form(v)
+    choose(v, "File", "Duplicate")
+    v.press("ctrl-w")
+
+
 # ---- what it shows ----------------------------------------------------------
 
 COLORS = [(fore, back) for back in range(8) for fore in range(8)]
@@ -158,6 +173,26 @@ def test_text_and_colors(image):
         assert all(cell[2] for cell in cells[22][:79])
         assert not any(cell[2] for row in cells[:22] + cells[23:]
                        for cell in row[1:])
+        v.press("ctrl-q")
+        v.expect(PROMPT)
+
+        # With other colours for all text that looks the same, as soon as the
+        # old one has scrolled away.
+        for colors in "15 1", "0 7":
+            v.cmd("color " + colors)
+            v.cmd("help")
+            v.cmd("help")
+            w.wait(lambda _: w.text()[-1 - len(said):] == [*said, "octo:/>"])
+            cursor = ROWS - 1, 8
+            assert {(r, c) for r, row in enumerate(w.cells())
+                    for c, cell in enumerate(row)
+                    if cell[1] or cell[2]} <= {cursor}
+            v.send("edit new.txt\r")
+            w.wait(lambda _: "New file" in w.text()[22])
+            assert [[cell[2] for cell in row[1:79]] for row in w.cells()] == \
+                [[row == 22] * 78 for row in range(ROWS)]
+            v.press("ctrl-q")
+            v.expect(PROMPT)
 
 
 def test_cursor(image):
@@ -216,6 +251,7 @@ def test_games(image):
         w = Window(v)
         for name, keys in (("snake", "up up left down down down right"),
                            ("blocks", "up left left down spc right down spc")):
+            v.cmd("color 0 7")          # a game has its own, on black
             v.cmd("clear")
             g = Game(v, f"{name} -s 5 -t")
             w.wait(lambda _: same(g, w))
@@ -305,6 +341,24 @@ TEXT = "one  two\n  Größe ½ │ x   \n\nthe end\n" + \
     "a/long_path" * 9 + " after\n"
 
 
+def copied(v):
+    choose(v, "Edit", "Copy")
+    return pasted(v)
+
+
+def pasted(v):
+    """As a program gets it that reads lines."""
+    v.send("head -n 99 > got\r")
+    v.expect(LINE_END)
+    choose(v, "Edit", "Paste")
+    v.send("\x04\x04")
+    v.expect(PROMPT)
+    # The shell may add a newline to that. There is none in the file.
+    got = v.cmd("cat got").encode("latin1").decode().rstrip("\n")
+    assert f" {len(got.encode())} bytes" in v.cmd("wc got")
+    return got
+
+
 def test_selecting_and_copying(image):
     def setup(v):
         v.put("/text", TEXT.encode())
@@ -319,20 +373,6 @@ def test_selecting_and_copying(image):
             v.cmd("clear")
             v.cmd("cat text")
             w.wait(lambda _: w.text()[7:8] == ["octo:/>"])
-
-        def copied():
-            """What Copy takes, as a program gets it that reads lines."""
-            choose(v, "Edit", "Copy")
-            v.send("head -n 99 > got\r")
-            v.expect(LINE_END)
-            choose(v, "Edit", "Paste")
-            v.send("\x04\x04")
-            v.expect(PROMPT)
-            # The shell may add a newline to that. There is none in the file.
-            got = v.cmd("cat got").encode("latin1").decode().rstrip("\n")
-            assert f" {len(got.encode())} bytes" in v.cmd("wc got")
-            show()
-            return got
 
         # Whole lines from one place to the other. It doesn't matter which
         # comes first. The next click takes it away.
@@ -354,8 +394,9 @@ def test_selecting_and_copying(image):
                 ((4, 0), (6, 23), "the end\n" + "a/long_path" * 9 + " aft"),
                 ((4, 4), (3, 80), "the")):
             w.select(start_, end)
-            got = copied()
+            got = copied(v)
             assert got == want, (got, want)
+            show()
 
         # A word, which can be a path, with a double click, and the end of it
         # with Shift.
@@ -368,7 +409,8 @@ def test_selecting_and_copying(image):
         v.click(x, y + 5)
         v.key("shift", 0)
         v.move_to(*AWAY)
-        assert copied() == "Größe ½ │ x\n\nthe"
+        assert copied(v) == "Größe ½ │ x\n\nthe"
+        show()
         choose(v, "Edit", "Select All")
         assert w.selected() | {(7, 8)} == {(r, c) for r in range(ROWS)
                                            for c in range(COLS)}
@@ -380,6 +422,40 @@ def test_selecting_and_copying(image):
             (2, c) for c in range(80)} | {(3, 0), (3, 1)}
         v.cmd("clear")
         assert w.selected() <= {(0, 8)}
+
+
+def test_copying_lines_in_several_rows(image):
+    """What goes on in the next row is one line, also with a space at the edge.
+    A row that is only full is not."""
+    lines = "e" * 79 + " f\n" + "g" * 80 + "\nh"
+    command = "echo " + "a" * 66 + " >> long.txt"
+
+    def setup(v):
+        v.put("/lines", lines.encode() + b"\n")
+        v.put("/short", b"one\ntwo\nthree\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        w = Window(v)
+        v.cmd("clear")
+        v.cmd("cat lines")
+        w.wait(lambda _: w.text()[4:6] == ["h", "octo:/>"])
+        # The editor has a screen of its own, with other rows.
+        v.send("edit short\r")
+        w.wait(lambda _: "short" in w.text()[22])
+        w.select((0, 0), (2, 5))
+        choose(v, "Edit", "Copy")
+        v.press("ctrl-q")
+        w.wait(lambda _: w.text()[4:7:2] == ["h", "octo:/>"])
+        assert pasted(v) == "one\ntwo\nthree"
+        w.select((1, 0), (4, 1))
+        assert copied(v) == lines
+
+        v.cmd("clear")
+        v.cmd(command)
+        w.wait(lambda _: w.text()[2:3] == ["octo:/>"])
+        w.select((0, 8), (1, 80))
+        assert copied(v) == command
 
 
 def test_pasting(image):
@@ -463,16 +539,92 @@ def test_pasting(image):
         assert v.disk_file("/new.txt") == plain.rstrip("\n").encode()
 
 
+def test_ending_a_paste(image):
+    """Nobody gets what hasn't been read by then."""
+    def setup(v):
+        v.put("/accents", ("a" + "é" * 78 + "\n").encode() * 200)
+        v.put("/signs", b"a\tb\x1b[201~c\7\r\nd")
+        v.put("/commands", b"echo a command\n" * 4000)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v, FORM)
+
+        def clip(name):
+            v.cmd(f"cp {name} clipboard")
+            fill_clipboard(v)
+
+        def typed():
+            return bytes(int(n, 16) for n in v.expect("\x1b").split()[:-1])
+
+        # Control characters aren't text, and could end it.
+        clip("signs")
+        Window(v)
+        v.send("test/keys.elf\r")
+        v.expect("keys:\r\n")
+        choose(v, "Edit", "Paste")
+        v.press("q")
+        assert typed() == b"\x1b[200~a\tb[201~c\nd\x1b[201~"
+        v.expect(PROMPT)
+
+        # Ctrl-C, and closing the window. The program doesn't read before the
+        # file has gone to the clipboard once more.
+        clip("accents")
+        for how in "Ctrl-C", "Close", "Kill":
+            v.cmd("cp accents clipboard")
+            v.send("test/keys.elf /clipboard\r")
+            v.expect("keys:\r\n")
+            choose(v, "Edit", "Paste")
+            if how == "Ctrl-C":
+                v.press("ctrl-c")
+            else:
+                choose(v, "File", "Close")
+            if how == "Kill":
+                v.send("\x1c")
+            else:
+                fill_clipboard(v)
+                v.send("q")
+                assert typed() == (b"\3" if how == "Ctrl-C" else b"") + \
+                    b"\x1b[201~"
+            v.expect(PROMPT)
+            if how == "Close":
+                Window(v)
+
+        # Nothing is left for later.
+        clip("commands")
+        w = Window(v)
+        w.shows("^C", "octo:/> cp commands clipboard", "60000 bytes copied",
+                "octo:/>")
+
+        # The shell stops, too, and nothing is left of half a command.
+        for how in "Ctrl-C", "Close":
+            open_menu(v, "Edit")
+            v.click(*place(v, "Paste"))         # and don't wait until it's done
+            v.expect("\r\na command\r\n")
+            if how == "Close":
+                v.click(w.left + 9, w.top - 14)
+                v.wait_for(lambda: not see(v, "Terminal"))
+                w = Window(v)
+            else:
+                v.press("ctrl-c")
+                v.expect("^C")
+            v.settle()
+            assert v.cmd("echo end") == "end\n"
+            w.shows("octo:/> echo end", "end", "octo:/>")
+
+
 # ---- a command from another window ------------------------------------------
 
 def test_commands_from_other_windows(image):
     """run_in_terminal, by the desktop for tests."""
-    with VM(image, args=RTC) as v:
+    def setup(v):
+        v.put("/busy", b"cat lorem.txt > got\n" * 9999)
+
+    with VM(image, args=RTC, setup=setup) as v:
         start(v, FORM)
 
         def run(command):
-            v.click(3, 330)             # the ground, and the disk on it
-            v.press("up", "ret", "ctrl-o")
+            open_form(v)
+            v.press("ctrl-o")
             type_text(v, command)
             v.settle()
             v.click(*place(v, "Program"))
@@ -486,12 +638,27 @@ def test_commands_from_other_windows(image):
             v.expect(PROMPT)
         w = Window(v, is_open=True)
         w.shows("octo:/> echo number2", "number2", "octo:/>")
+        # It is always in the same place, where it covers as little as it can.
+        choose(v, "File", "Close")
+        run("echo number3")
+        v.expect("\r\nnumber3\r\n")
+        v.expect(PROMPT)
+        w.shows("octo:/> echo number3", "number3", "octo:/>")
 
-        run("more /lorem.txt")
-        w.wait(lambda _: any("-- more --" in row for row in w.text()))
+        # What runs has the name that one would type, also with a path.
+        for command in "more /lorem.txt", "/bin/more.elf /lorem.txt":
+            run(command)
+            w.wait(lambda _: any("-- more --" in row for row in w.text()))
+            run("echo no")
+            assert see(v, "more is still running in the Terminal.")
+            v.press("q", "ret", "q")    # the first one is for the dialog
+            v.expect(PROMPT)
+        # The shell does some commands itself.
+        v.send("do busy\r")
+        v.expect(LINE_END)
         run("echo no")
-        assert see(v, "more is still running in the Terminal.")
-        v.press("q", "ret", "q")        # the first one is for the dialog
+        assert see(v, "A command is still running in the")
+        v.press("ret", "ctrl-c")
         v.expect(PROMPT)
 
         # A line that has been begun stays what it is.

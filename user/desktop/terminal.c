@@ -11,6 +11,7 @@
 
 /* The cells are counted from the first one of the top row on. */
 static struct console_view view;        /* what the window shows */
+static unsigned letters, ground;        /* the colours of plain text there */
 static int from, to;            /* what is selected lies between these places */
 static int selecting;           /* the mouse is held */
 
@@ -36,16 +37,32 @@ static int last(void)
     return from < to ? to : from;
 }
 
-/* Black on white is what was light on black. Whatever has a ground of another
- * colour is white on black here, and bright letters are bold. Dark grey ones
- * only count as bright for the VGA. */
+/* The colour that most cells have, of their letters (shift 8) or their grounds
+ * (12). The shell's can be changed with 'color', and a game brings its own. */
+static unsigned most(int shift)
+{
+    const unsigned short *c = view.cells[0];
+    int count[16] = { 0 };
+    unsigned best = 0;
+    for (int i = 0; i < CELLS; i++)
+        count[c[i] >> shift & 15]++;
+    for (unsigned i = 1; i < 16; i++)
+        if (count[i] > count[best])
+            best = i;
+    return best;
+}
+
+/* Plain text is black on white here. Whatever has another ground is white on
+ * black, and other bright letters are bold. Dark grey ones only count as
+ * bright for the VGA. */
 static int style(int i)
 {
-    unsigned letter = cell(i) >> 8 & 15, ground = cell(i) >> 12;
-    int inverse = ground != 0;
+    unsigned letter = cell(i) >> 8 & 15;
+    int bold = letter > 8 && letter != letters;
+    int inverse = cell(i) >> 12 != ground;
     if (i >= first() && i < last())
         inverse = !inverse;
-    return (inverse ? CELL_INVERSE : 0) | (letter > 8 ? CELL_BOLD : 0);
+    return (inverse ? CELL_INVERSE : 0) | (bold ? CELL_BOLD : 0);
 }
 
 static struct rect place(int i)
@@ -116,6 +133,7 @@ static void select(struct window *w, int start, int end)
 static void look(struct window *w)
 {
     static struct console_view now;
+    unsigned old_letters = letters, old_ground = ground;
     if (console_look(&now) < 0)
         return;
     redraw_cursor(w);
@@ -135,6 +153,10 @@ static void look(struct window *w)
     }
     view = now;
     redraw_cursor(w);
+    letters = most(8);
+    ground = most(12);
+    if (letters != old_letters || ground != old_ground)
+        redraw(w);
 }
 
 /* ---- typing ------------------------------------------------------------- */
@@ -143,7 +165,6 @@ static void look(struct window *w)
  * it now, such as for the rest of a long paste. */
 static char *waiting;
 static int waiting_len, typed;  /* so much of it has been typed */
-static int mark;                /* where the one after a paste is, or 0 */
 
 #define PASTE_BEGIN "\x1b[200~"
 #define PASTE_END   "\x1b[201~"
@@ -159,17 +180,21 @@ static void go_on_typing(void)
     if (typed == waiting_len) {
         free(waiting);
         waiting = 0;
-        waiting_len = typed = mark = 0;
+        waiting_len = typed = 0;
     }
 }
 
-/* Forget the rest, but not the mark after a paste that has begun. */
-static void stop_typing(void)
+/* Forget the rest of a paste, and what of it nobody has read yet. A program
+ * that has seen where it began has to see an end, too: here, after the key. */
+static void stop_paste(const char *key)
 {
-    if (typed < mark)
-        typed = mark;
-    waiting_len = mark && typed < mark + MARK ? mark + MARK : typed;
-    go_on_typing();
+    free(waiting);
+    waiting = 0;
+    waiting_len = typed = 0;
+    console_type(0, 0);
+    console_type(key, (int)strlen(key));
+    if (view.marks)
+        console_type(PASTE_END, MARK);
 }
 
 /* Where n bytes more can wait, or null. */
@@ -212,7 +237,6 @@ static void paste(void)
             *s++ = (char)c;
     }
     if (view.marks) {
-        mark = waiting_len + (int)(s - room);
         memcpy(s, PASTE_END, MARK);
         s += MARK;
     }
@@ -221,14 +245,18 @@ static void paste(void)
 }
 
 /* Every key is for the console. Ctrl-C and Ctrl-\ don't wait for what is
- * before them: they are there to end it, and there is always room for them. */
+ * before them: they are there to end it, and there is always room for them.
+ * But a program that reads key by key may want all that was typed. */
 static void key(struct window *w, int key, const struct event *e)
 {
-    if (key == ('C' & 31) || key == ('\\' & 31)) {
-        console_type(e->key, 1);
-        stop_typing();
-    } else {
+    if (key != ('C' & 31) && key != ('\\' & 31)) {
         type(e->key);
+    } else {
+        look(w);
+        if (waiting || !view.running[0])
+            stop_paste(e->key);
+        else
+            console_type(e->key, 1);
     }
     caret_now();
     redraw_cursor(w);
@@ -289,20 +317,20 @@ static int pointer(struct window *w, int x, int y)
     return BEAM;
 }
 
-/* Without the spaces at the ends of the rows. If a row is full to its last
- * cell, the line goes on in the next one. */
+/* Without the spaces at the ends of the lines. A line can go on in the next
+ * row. */
 static void copy(void)
 {
-    char *text = malloc(3 * CELLS), *s = text, *end = text;
+    char *text = malloc(3 * CELLS + CONSOLE_ROWS), *s = text, *end = text;
     if (!text) {
         complain("There isn't enough memory for the clipboard.");
         return;
     }
     for (int i = first(); i < last(); i++) {
         s += utf8_put(cell_char((unsigned char)cell(i)), s);
-        if (!is_space(i)) {
+        if (!is_space(i))
             end = s;
-        } else if ((i + 1) % CONSOLE_COLS == 0) {
+        if ((i + 1) % CONSOLE_COLS == 0 && !view.goes_on[i / CONSOLE_COLS]) {
             *end = '\n';
             s = ++end;
         }
@@ -355,10 +383,13 @@ static void tick(struct window *w)
     go_on_typing();
 }
 
+/* Nothing stops but a paste that isn't complete. Of its last command the shell
+ * may have a part already, which Ctrl-U takes away. */
 static int closing(struct window *w)
 {
-    (void)w;
-    stop_typing();
+    look(w);
+    if (waiting)
+        stop_paste(view.running[0] ? "" : "\x15");
     from = to = 0;
     return 1;
 }
@@ -381,9 +412,21 @@ void open_terminal(void)
         look(w);
 }
 
+/* The name of a program without .elf, as one types it. */
+static const char *running(void)
+{
+    static const char elf[] = ".elf";
+    size_t n = strlen(view.running), i = 0;
+    while (i < 4 && n > 4 && lower(view.running[n - 4 + i]) == elf[i])
+        i++;
+    if (i == 4)
+        view.running[n - 4] = '\0';
+    return view.running;
+}
+
 void run_in_terminal(const char *command)
 {
-    char text[100];
+    char text[150];
     open_terminal();
     if (!raise_window(&kind))
         return;
@@ -397,12 +440,15 @@ void run_in_terminal(const char *command)
         }
         if (view.running[0]) {
             snprintf(text, sizeof(text), "%s is still running in the "
-                     "Terminal. End it there first.", view.running);
+                     "Terminal. End it there first.", running());
             ask(NOTE, text, "OK");
             return;
         }
         sleep(1);
     }
-    ask(NOTE, "Something has been typed in the Terminal. Finish that line, "
-              "or delete it, and then try again.", "OK");
+    /* The shell wants marks only while it reads a line. */
+    ask(NOTE, view.marks ? "Something has been typed in the Terminal. Finish "
+              "that line, or delete it, and then try again." :
+              "A command is still running in the Terminal. End it there first.",
+        "OK");
 }
