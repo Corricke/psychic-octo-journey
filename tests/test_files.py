@@ -185,11 +185,16 @@ def test_windows(image):
         v.press("esc", "ctrl-w", "ctrl-w")
         assert shows(v, "OctoOS") and not shows(v, "docs")
 
-        # The first window is always at the same place, and one that isn't
-        # opened from another has the view that was chosen last.
+        # Opened again, a window is where it was, also if there are others.
+        # One that isn't opened from another has the view that was chosen
+        # last.
         choose(v, "View", "as List")
         before = shows(v, "OctoOS")
-        for _ in range(2):
+        for others in 0, 1, 1:
+            if others:
+                choose(v, "OctoOS", "Clock")
+                assert shows(v, "Clock")
+                v.click(300, 41)
             v.press("ctrl-w")
             assert not shows(v, "OctoOS")
             click(v, "OctoOS", 2)

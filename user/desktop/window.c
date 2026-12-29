@@ -350,10 +350,34 @@ static void place_window(struct window *w, int x, int y)
                  SCREEN_H + w->kind->header - 8);
 }
 
+/* A new window goes to the first of these places, each a little further down
+ * than the one before, where no other begins. So one that is closed and
+ * opened again is where it was. */
+static void find_place(struct window *new)
+{
+    int w = new->w, h = new->h, most = SCREEN_W - 70 - w;
+    if (most < 1) {             /* it covers the icons: as little as it can */
+        place_window(new, (SCREEN_W - w) / 2,
+                     MENU_HEIGHT + TITLE_HEIGHT + 4 + new->kind->header);
+        return;
+    }
+    for (int i = 0; i < 30; i++) {
+        const struct window *other = windows;
+        place_window(new, limit(24 + i % 6 * 18, 1, most),
+                     limit(50 + i % 5 * 20 + new->kind->header, 0,
+                           SCREEN_H - 8 - h));
+        struct rect r = outer(new);
+        r = (struct rect){ r.x - 9, r.y - 9, 19, 19 };
+        while (other && !inside(&r, outer(other).x, outer(other).y))
+            other = other->below;
+        if (!other)
+            break;
+    }
+}
+
 struct window *open_window(const struct window_kind *kind, const char *title,
                            int w, int h, void *data)
 {
-    static int steps;           /* each one a little further down */
     struct window *new = &for_dialog;
     if (!(kind->flags & DIALOG) || for_dialog.kind)
         new = malloc(sizeof(*new));
@@ -374,18 +398,7 @@ struct window *open_window(const struct window_kind *kind, const char *title,
         new->x = (SCREEN_W - w) / 2;
         new->y = MENU_HEIGHT + (SCREEN_H - MENU_HEIGHT - h) / 3;
     } else {
-        if (!windows->below)    /* there is only the ground */
-            steps = 0;
-        int x = 24 + steps % 6 * 18, y = 50 + steps % 5 * 20;
-        int most = SCREEN_W - 70 - w;   /* or it would cover the icons */
-        if (most < 1) {         /* it does: then as little as it can */
-            x = most = (SCREEN_W - w) / 2;
-            y = MENU_HEIGHT + TITLE_HEIGHT + 4;
-        } else {
-            steps++;
-        }
-        place_window(new, limit(x, 1, most),
-                     limit(y + kind->header, 0, SCREEN_H - 8 - h));
+        find_place(new);
     }
     new->below = windows;
     windows = new;
