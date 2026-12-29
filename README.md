@@ -317,6 +317,43 @@ The menu at the left end has the small applications:
 
 ### Files and the trash
 
+A double click on the disk at the top right shows what is on it, and one on a
+folder what is in that. Each folder has a window of its own. The line at its
+top says how many things are in there, and how much of the disk is used and
+free. *View* shows them as icons, or as a list with sizes and dates; folders
+come first. A window follows whatever changes in its folder, also from the
+shell, and closes if the folder is gone.
+
+| to | |
+|---|---|
+| select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letter of a name |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes. OctoOS can't show other files |
+| move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
+| rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
+| copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
+
+*New Folder* makes one in the window at the front, or on the disk if there is
+none. *Get Info* tells the kind, the size, the date and the place; for a
+folder, the size of all that is in it.
+
+Moving never replaces anything: if there is something of that name already,
+it stays where it is, and a dialog says so. A copy is there completely or not
+at all. Files of more than 1 MiB can't be copied, as no program can write
+them. Before you move or rename `/bin`, where OctoOS looks for its programs,
+it asks.
+
+*Move to Trash* and the bin at the bottom right put things into the directory
+`/Trash`, where they get another name if there is one like it. Open the bin to
+get them out again. *System → Empty Trash* deletes them for good, after a
+question, also what is read-only. If the disk is so full that there is no
+room for `/Trash`, you can delete something directly instead.
+
+What a file is goes by the end of its name, such as `.txt` or `.elf`, and for
+all others by its first bytes; the icons of unknown files above 64 KiB don't
+tell. While the shell or a program works in a folder, that can't be moved.
+Names have the characters that the shell knows, and Greek or Cyrillic ones
+are shown as boxes, as the fonts of the windows don't have them.
+
 ### Notes
 
 ### The terminal window
@@ -617,6 +654,7 @@ user/desktop/      the desktop and its applications:
   window.c         windows, the mouse, and the loop with all events
   menu.c           the menu bar
   dialog.c         questions; field.c: a line to type in, and the clipboard
+  files.c          the windows for files; disk.c: copying, moving, deleting
   draw.c           areas, lines and pictures; text.c: text in three fonts
   font_*.c, art.c  the fonts, icons and pointers as drawings
   desktop.c        the icons, commands for all, and the start

@@ -1,0 +1,80 @@
+#ifndef DESKTOP_DISK_H
+#define DESKTOP_DISK_H
+
+#include "../lib.h"
+
+/*
+ * The work on the disk for the windows with files: this knows nothing of
+ * windows. All paths begin with a slash. Where a function returns 0 because
+ * something is wrong, why() tells what.
+ */
+
+#define PATH_SIZE 766           /* the longest path that the kernel takes, */
+#define NAME_SIZE 241           /* and the longest name that it shows */
+
+/* ---- paths -------------------------------------------------------------- */
+
+/* Less than 0, 0 or more, for sorting. Small and capital letters are the
+ * same, as they are for the kernel. */
+int compare(const char *a, const char *b);
+/* If a path leads to this folder or into it: what comes after the folder's
+ * own path, "" or "/name". Else null. */
+const char *rest_of_path(const char *path, const char *folder);
+/* The last name in it; for "/" the name of the disk. */
+const char *name_of(const char *path);
+/* folder/name. 0 if that is too long. */
+int join(char path[PATH_SIZE], const char *folder, const char *name);
+/* The same for something new, which gets `more` added to its name before the
+ * extension, and a number if that is taken: "text copy 2.txt". */
+int new_path(char path[PATH_SIZE], const char *folder, const char *name,
+             const char *more, int is_folder);
+
+/* ---- looking ------------------------------------------------------------ */
+
+int is_dots(const char *name);          /* "." or "..", in every folder */
+/* 1, or 0 if it is gone, or -1 if that can't be found out now. */
+int folder_exists(const char *path);
+
+/* What kind of file it is, by its icon in art.h: TEXT_FILE, PROGRAM or
+ * OTHER_FILE. By its name, that may be 0: only its contents can tell.
+ * Looking inside takes the kernel as long as reading all of it; -1 if that
+ * can't be done. why() is also for an OTHER_FILE that was looked into. */
+int kind_by_name(const char *name);
+int kind_by_look(const char *path);
+
+/* How many files and folders there are in a folder, and how large the files
+ * are together. */
+void measure(const char *folder, unsigned *count, unsigned *bytes);
+
+/* ---- changing something ------------------------------------------------- */
+
+/* A sentence. It stays until something else fails. */
+const char *why(void);
+int no_memory(void);            /* that is why; always 0 */
+
+int make_folder(const char *path);
+/* Another name in the same folder. */
+int give_name(const char *path, const char *new_path);
+/* Move something into a folder. In the trash it gets another name if there
+ * is one like it, anywhere else that is an error. `to` says where it is
+ * now. */
+int move_into(const char *folder, const char *path, int is_folder,
+              char to[PATH_SIZE]);
+/* A file, or a folder with all that is in it, to a place where there is
+ * nothing yet. All of it, or nothing. */
+int copy_all(const char *path, const char *to, int is_folder);
+
+/* What has been done, and what couldn't be: for one dialog at the end. */
+struct report {
+    int done, failed;
+    char name[NAME_SIZE];       /* of what has failed first, */
+    char why[200];              /* and why */
+};
+void add_to_report(struct report *r, const char *path, int ok);
+
+/* Delete something for good, or all that is in a folder, as far as that is
+ * possible. The report counts each file and folder. */
+void delete_all(const char *path, int is_folder, struct report *r);
+void delete_inside(const char *folder, struct report *r);
+
+#endif

@@ -1,0 +1,475 @@
+#include "desktop.h"
+#include "disk.h"
+
+/* What the windows with files do on the disk. */
+
+/* ---- paths -------------------------------------------------------------- */
+
+/* The next character as a small letter; 0 at the end. */
+static unsigned next_small(const char **s)
+{
+    uint32_t c = 0;
+    int n = **s ? utf8_get(*s, 4, &c) : 0;
+    if (**s && !n) {            /* not UTF-8: a byte by itself */
+        c = (unsigned char)**s;
+        n = 1;
+    }
+    *s += n;
+    return utf8_small(c);
+}
+
+int compare(const char *a, const char *b)
+{
+    unsigned c, d;
+    do {
+        c = next_small(&a);
+        d = next_small(&b);
+    } while (c == d && c);
+    return (int)c - (int)d;
+}
+
+const char *rest_of_path(const char *path, const char *folder)
+{
+    if (!folder[1])
+        return path[1] ? path : "";
+    while (*folder)
+        if (next_small(&path) != next_small(&folder))
+            return 0;
+    return !*path || *path == '/' ? path : 0;
+}
+
+/* Where the last name in a path begins. */
+static char *last_name(const char *path)
+{
+    const char *name = path;
+    for (; *path; path++)
+        if (*path == '/')
+            name = path + 1;
+    return (char *)name;
+}
+
+const char *name_of(const char *path)
+{
+    return path[1] ? last_name(path) : "OctoOS";
+}
+
+static const char *reason = "";         /* for why() */
+static const char too_long[] =
+    "The names of the folders around it are too long.";
+
+int join(char path[PATH_SIZE], const char *folder, const char *name)
+{
+    size_t n = strlen(folder);
+    if (n == 1)
+        n = 0;
+    if (n + 1 + strlen(name) >= PATH_SIZE) {
+        reason = too_long;
+        return 0;
+    }
+    memmove(path, folder, n);
+    snprintf(path + n, PATH_SIZE - n, "/%s", name);
+    return 1;
+}
+
+/* How long a name is without " copy" or " copy 2" at its end. */
+static int without(const char *name, int length, const char *more)
+{
+    int end = length, n = (int)strlen(more);
+    while (end > 0 && name[end - 1] >= '0' && name[end - 1] <= '9')
+        end--;
+    if (end == length || end == 0 || name[--end] != ' ')
+        end = length;
+    return n && end > n && memcmp(name + end - n, more, (size_t)n) == 0
+           ? end - n : length;
+}
+
+int new_path(char path[PATH_SIZE], const char *folder, const char *name,
+             const char *more, int is_folder)
+{
+    char new[NAME_SIZE], end[40], number[12] = "";
+    int length = (int)strlen(name), dot = length;
+    if (!is_folder)             /* no longer than .config, and not first */
+        for (int i = length - 1; i > 0 && i > length - 8; i--)
+            if (name[i] == '.')
+                dot = i;
+    length = without(name, dot, more);
+    for (int n = 2; n < 1000; n++) {
+        snprintf(end, sizeof(end), "%s%s%s", more, number, name + dot);
+        int keep = NAME_SIZE - 1 - (int)strlen(end);
+        if (keep > length)
+            keep = length;
+        while (keep > 0 && (name[keep] & 0xC0) == 0x80)
+            keep--;
+        memcpy(new, name, (size_t)keep);
+        snprintf(new + keep, NAME_SIZE - (size_t)keep, "%s", end);
+        if (!join(path, folder, new))
+            return 0;
+        int fd = open(path, O_TRY);
+        if (fd == E_MISSING)
+            return 1;
+        if (fd >= 0)
+            close(fd);
+        snprintf(number, sizeof(number), " %d", n);
+    }
+    reason = "No name could be found for it.";
+    return 0;
+}
+
+/* ---- what goes wrong ---------------------------------------------------- */
+
+const char *why(void)
+{
+    return reason;
+}
+
+static int contains(const char *text, const char *part)
+{
+    size_t length = strlen(text), n = strlen(part);
+    for (; length >= n; text++, length--)
+        if (memcmp(text, part, n) == 0)
+            return 1;
+    return 0;
+}
+
+static const char taken[] = "There is something of that name already.";
+static const char into_itself[] = "A folder can't go into itself.";
+static const char gone[] = "It isn't there any more.";
+static const char memory[] = "There isn't enough memory.";
+
+int no_memory(void)
+{
+    reason = memory;
+    return 0;
+}
+
+/* The kernel has said why it couldn't do something. Put that in the words of
+ * the desktop, without the paths. Always 0. */
+static int failed(void)
+{
+    static const struct {
+        const char *said, *means;
+    } words[] = {
+        { "of that name", taken }, { "already exists", taken },
+        { "current directory", "The Terminal is in this folder now." },
+        { "a running program", "A running program works in it." },
+        { "being written", "A program is still writing a file in it." },
+        { "read-only", "It is protected against changes." },
+        { "inside it", into_itself }, { "too long", too_long },
+        { "too big", "OctoOS can't write files of more than 1 MB." },
+        { "memory", memory },
+        { "only be read",
+          "The disk can only be read. Perhaps it is write-protected." },
+        { "disk full", "The disk is full, or something is wrong with it." },
+        { "directory full", "There is no room for more in this folder." },
+        { "no such", gone }, { "not a directory", gone },
+        { "error", "Something is wrong with the disk." },
+        { "damaged", "Something is wrong with the disk." },
+    };
+    static char other[200];
+    char said[1000];
+    int n = 0;
+    last_message(said, sizeof(said));
+
+    /* Leave out the parts that have a path in them. A name on the disk can't
+     * have a colon and a space. */
+    for (const char *s = said, *end; *s; s = end) {
+        int path = 0;
+        for (end = s; *end && *end != '\n' && !(*end == ':' && end[1] == ' ');
+             end++)
+            path |= *end == '/';
+        if (!path)
+            for (; s < end && n < (int)sizeof(other) - 1; s++)
+                other[n++] = *s;
+        while (*end == ':' || *end == ' ' || *end == '\n')
+            end++;
+    }
+    other[n] = '\0';
+
+    reason = n ? other : "It isn't possible.";
+    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (contains(other, words[i].said)) {
+            reason = words[i].means;
+            break;
+        }
+    }
+    return 0;
+}
+
+/* The kernel's messages about what was only tried don't matter. */
+static void forget(void)
+{
+    char text[4];
+    last_message(text, sizeof(text));
+}
+
+void add_to_report(struct report *r, const char *path, int ok)
+{
+    if (ok) {
+        r->done++;
+    } else if (!r->failed++) {
+        snprintf(r->name, sizeof(r->name), "%s", name_of(path));
+        snprintf(r->why, sizeof(r->why), "%s", why());
+    }
+}
+
+int is_dots(const char *name)
+{
+    return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
+}
+
+int folder_exists(const char *path)
+{
+    static struct dir_entry e;
+    unsigned pos = 0;
+    forget();
+    if (list_dir(path, &pos, &e) >= 0)
+        return 1;
+    failed();
+    return reason == gone ? 0 : -1;
+}
+
+/* ---- a walk through a folder -------------------------------------------- */
+
+/*
+ * All that is in a folder, and in the folders there, as deep as they go. No
+ * function calls itself for that, as the stack is small: the way back up is
+ * in the path, and where to go on is found again there. What was found last
+ * may be deleted before the next step.
+ */
+struct walk {
+    char path[PATH_SIZE];       /* what this step is about */
+    size_t top;                 /* the length of the first folder's path */
+    enum step {
+        FIRST, A_FILE,
+        INTO,                   /* a folder, before all that is in it, */
+        OUT_OF,                 /* and once more after that */
+        LOST,                   /* here it can't go on, but further up */
+        LAST
+    } step;
+    unsigned pos;
+    struct dir_entry e;
+};
+
+static void walk_into(struct walk *w, const char *folder)
+{
+    memset(w, 0, sizeof(*w));
+    snprintf(w->path, sizeof(w->path), "%s", folder);
+    w->top = strlen(w->path);
+}
+
+static enum step next_step(struct walk *w)
+{
+    int got = 0;
+    forget();
+    if (w->step == A_FILE || w->step == OUT_OF)
+        last_name(w->path)[-1] = '\0';
+    if (w->step != LOST)
+        while ((got = list_dir(w->path, &w->pos, &w->e)) == 1)
+            if (!is_dots(w->e.name))
+                break;
+    if (got < 0)
+        failed();
+    if (got == 1 && !join(w->path, w->path, w->e.name))
+        got = -1;
+    if (got == 1 && w->e.is_dir)
+        w->pos = 0;
+    if (got)
+        return w->step = got < 0 ? LOST : w->e.is_dir ? INTO : A_FILE;
+
+    if (strlen(w->path) == w->top)
+        return w->step = LAST;
+    char *name = last_name(w->path);
+    name[-1] = '\0';
+    w->pos = 0;
+    while (list_dir(w->path, &w->pos, &w->e) == 1 &&
+           strcmp(w->e.name, name) != 0)
+        ;
+    name[-1] = '/';
+    return w->step = OUT_OF;
+}
+
+void measure(const char *folder, unsigned *count, unsigned *bytes)
+{
+    static struct walk w;
+    *count = *bytes = 0;
+    walk_into(&w, folder);
+    while (next_step(&w) != LAST) {
+        if (w.step == A_FILE)
+            *bytes += w.e.size;
+        *count += w.step == A_FILE || w.step == INTO;
+    }
+}
+
+/* ---- looking into files ------------------------------------------------- */
+
+int kind_by_name(const char *name)
+{
+    static const char texts[] =
+        " txt md c h asm s py sh cfg conf ini log csv html css js json xml ";
+    static const char others[] =
+        " bin img o a com exe gif png jpg jpeg bmp ico pdf zip gz wav mp3 ";
+    char word[10];
+    const char *dot = 0;
+    for (const char *s = name; *s; s++)
+        if (*s == '.')
+            dot = s;
+    if (!dot || strlen(dot) > sizeof(word) - 2 || strchr(dot, ' '))
+        return 0;
+    snprintf(word, sizeof(word), " %s ", dot + 1);
+    for (char *s = word; *s; s++)
+        *s = lower(*s);
+    if (strcmp(word, " elf ") == 0)
+        return PROGRAM;
+    return contains(texts, word) ? TEXT_FILE
+                                 : contains(others, word) ? OTHER_FILE : 0;
+}
+
+int kind_by_look(const char *path)
+{
+    char text[512];
+    forget();
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        failed();
+        return -1;
+    }
+    int n = read(fd, text, sizeof(text));
+    close(fd);
+    if (n >= 4 && memcmp(text, "\x7F" "ELF", 4) == 0)
+        return PROGRAM;
+    /* Texts have no other control characters than these. Which letters the
+     * bytes from 0x80 on are doesn't matter. */
+    for (int i = 0; i < n; i++) {
+        if ((unsigned char)text[i] < ' ' &&
+            (!text[i] || !strchr("\t\n\f\r\x1b", text[i]))) {
+            reason = "OctoOS only knows texts and programs.";
+            return OTHER_FILE;
+        }
+    }
+    return TEXT_FILE;
+}
+
+/* ---- changing something ------------------------------------------------- */
+
+int make_folder(const char *path)
+{
+    forget();
+    return make_dir(path) == 0 || failed();
+}
+
+int give_name(const char *path, const char *new_path)
+{
+    /* The kernel would move it into a folder of that name. */
+    if (compare(path, new_path) != 0 && folder_exists(new_path) == 1) {
+        reason = taken;
+        return 0;
+    }
+    forget();
+    return rename(path, new_path) == 0 || failed();
+}
+
+int move_into(const char *folder, const char *path, int is_folder,
+              char to[PATH_SIZE])
+{
+    static char inside[PATH_SIZE];
+    const char *name = last_name(path);
+    if (is_folder && rest_of_path(folder, path)) {
+        reason = into_itself;
+        return 0;
+    }
+    /* Without the dot, a folder that is gone would be taken for a new name
+     * of what is moved. */
+    if (!join(inside, folder, ".") || !join(to, folder, name))
+        return 0;
+    forget();
+    if (rename(path, inside) == 0)
+        return 1;
+    failed();
+    if (reason != taken || compare(folder, TRASH) != 0)
+        return 0;
+    if (!new_path(to, folder, name, "", is_folder))
+        return 0;
+    forget();
+    return rename(path, to) == 0 || failed();
+}
+
+/* The kernel collects what is written, and close puts all of it on the disk
+ * or nothing. */
+static int copy_file(const char *path, const char *to)
+{
+    static char part[4096];
+    int n, out = -1;
+    forget();
+    int in = open(path, O_RDONLY);
+    if (in >= 0)
+        out = open(to, O_WRONLY);
+    if (out < 0) {
+        failed();
+        close(in);
+        return 0;
+    }
+    while ((n = read(in, part, sizeof(part))) > 0)
+        if (write(out, part, n) != n)
+            break;
+    close(in);
+    return close(out) == 0 || failed();
+}
+
+int copy_all(const char *path, const char *to, int is_folder)
+{
+    static struct walk w;
+    static char place[PATH_SIZE];
+    if (!is_folder)
+        return copy_file(path, to);
+    if (!make_folder(to))
+        return 0;
+    walk_into(&w, path);
+    int ok = 1;
+    while (ok && next_step(&w) != LAST) {
+        if (w.step != OUT_OF)
+            ok = w.step != LOST && join(place, to, w.path + w.top + 1) &&
+                 (w.step == INTO ? make_folder(place)
+                                 : copy_file(w.path, place));
+    }
+    if (!ok) {
+        const char *first = reason;
+        struct report r = { 0 };
+        delete_all(to, 1, &r);
+        reason = r.failed ? "Something is wrong with the disk. "
+                            "A part of the copy is still there." : first;
+    }
+    return ok;
+}
+
+/* ---- deleting ----------------------------------------------------------- */
+
+static void delete_one(const char *path, struct report *r)
+{
+    forget();
+    int ok = remove_any(path) == 0 || failed();
+    /* This one is there because of another, which the report has. */
+    if (!ok && contains(reason, "not empty"))
+        return;
+    add_to_report(r, path, ok);
+    if (ok)
+        path_changed(path, 0);
+}
+
+void delete_inside(const char *folder, struct report *r)
+{
+    static struct walk w;
+    walk_into(&w, folder);
+    while (next_step(&w) != LAST) {
+        if (w.step == LOST)
+            add_to_report(r, w.path, 0);
+        else if (w.step != INTO)
+            delete_one(w.path, r);
+    }
+}
+
+void delete_all(const char *path, int is_folder, struct report *r)
+{
+    if (is_folder)
+        delete_inside(path, r);
+    delete_one(path, r);
+}
