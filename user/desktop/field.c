@@ -56,16 +56,17 @@ void field_init(struct field *f, int font, const struct rect *r,
 
 void field_draw(const struct field *f)
 {
-    int x = f->r.x - f->hidden, height = line_height(f->font);
+    int x = f->r.x + 1 - f->hidden, height = line_height(f->font);
     int y = f->r.y + (f->r.h - height) / 2;
     int from = bytes_width(f->font, f->text, first(f));
     int to = bytes_width(f->font, f->text, last(f));
     struct rect before = clip_to(&f->r);
     draw_text(f->font, x, y, f->text, BLACK);
+    /* Each character has a free dot at the right, where the caret goes. */
     if (from != to)
-        fill(x + from, f->r.y, to - from, f->r.h, INVERTED);
+        fill(x + from - 1, f->r.y, to - from + 1, f->r.h, INVERTED);
     else if (caret)
-        fill(x + to, f->r.y, 1, f->r.h, BLACK);
+        fill(x + to - 1, f->r.y, 1, f->r.h, BLACK);
     clip_back(&before);
 }
 
@@ -82,7 +83,7 @@ void field_click(struct window *w, struct field *f, int x, int clicks,
     int y;
     do {
         f->to = byte_at(f->font, f->text, (int)strlen(f->text),
-                        x - f->r.x + f->hidden);
+                        x - f->r.x - 1 + f->hidden);
         if (clicks == 2) {
             for (f->from = f->to; f->from > 0; f->from--)
                 if (!in_word(f->text[f->from - 1]))

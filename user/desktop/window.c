@@ -9,8 +9,10 @@
 struct window *windows, *active;
 struct machine machine;
 
-static int mouse_x, mouse_y, mouse_down;
+static int mouse_x = SCREEN_W / 2, mouse_y = SCREEN_H / 2, mouse_down;
 static unsigned next_tick;
+static int ticking;             /* a function for tick or console is called */
+static int caret_is_new;        /* it stays for one tick more */
 
 /* What is pressed now. */
 static struct {
@@ -99,7 +101,8 @@ struct window *window_at(int x, int y)
 /* ---- drawing ------------------------------------------------------------ */
 
 /* What has to be drawn again before the next event. */
-static struct rect dirty[8];
+#define DIRTY 8
+static struct rect dirty[DIRTY];
 static int dirty_count;
 
 void redraw_screen(int x, int y, int w, int h)
@@ -111,7 +114,7 @@ void redraw_screen(int x, int y, int w, int h)
     /* One rectangle around those that touch, and for the last place in the
      * list around anything. */
     int i = 0;
-    while (i < dirty_count && i < 7 && !overlap(&dirty[i], &r))
+    while (i < dirty_count && i < DIRTY - 1 && !overlap(&dirty[i], &r))
         i++;
     if (i < dirty_count) {
         struct rect *d = &dirty[i];
@@ -383,7 +386,6 @@ struct window *open_window(const struct window_kind *kind, const char *title,
     return new;
 }
 
-/* Out of the list, or back at its top. */
 static void take_out(struct window *w)
 {
     struct window **p = &windows;
@@ -418,6 +420,9 @@ int raise_window(const struct window_kind *kind)
 
 int close_window(struct window *w)
 {
+    /* From tick at any moment, but not while somebody works with it. */
+    if (ticking && (mouse_down || has(windows, DIALOG)))
+        return 0;
     if (has(w, GROUND) || (w->kind->close && !w->kind->close(w)))
         return 0;
     redraw_all_of(w);
@@ -471,38 +476,37 @@ void scroll_into_view(struct window *w, int y, int height)
         scroll_to(w, y + height - w->h);
 }
 
-/* An arrow goes on for as long as it is held, and so does the track until the
- * thumb is there. */
+static void drag_thumb(struct window *w, int y)
+{
+    int way = max(scroll_bar(w).h - 3 * BAR - 1, 1);
+    int hidden = w->total - w->h, start = w->scroll;
+    struct event e;
+    while (mouse_down) {
+        wait_event(&e, FOREVER);
+        int by = mouse_y - y;           /* by * hidden may be too much */
+        scroll_to(w, start + by * (hidden / way) + by * (hidden % way) / way);
+    }
+}
+
+/* An arrow goes on for as long as it is held, and the track until the thumb
+ * is there. */
 static void use_scroll_bar(struct window *w, int x, int y)
 {
     struct rect r = scroll_bar(w), t = thumb(w);
-    int way = r.h - 3 * BAR - 1, hidden = w->total - w->h, by;
+    int arrow = y < r.y + BAR || y >= r.y + r.h - BAR, up = y < t.y;
+    int by = arrow ? w->kind->line : w->h - w->kind->line;
     struct event e;
-    if (hidden <= 0)
+    if (w->total <= w->h)
         return;
-
     if (inside(&t, x, y)) {
-        int start = w->scroll;
-        way = max(way, 1);
-        while (mouse_down) {
-            wait_event(&e, FOREVER);
-            int by = mouse_y - y;
-            scroll_to(w, start + by * (hidden / way) +
-                         by * (hidden % way) / way);
-        }
+        drag_thumb(w, y);
         return;
     }
-
-    if (y < r.y + BAR || y >= r.y + r.h - BAR)
-        by = w->kind->line;
-    else
-        by = w->h - w->kind->line;
-    if (y < t.y)
-        by = -by;
     for (unsigned pause = 30; mouse_down; pause = 5) {
         t = thumb(w);
-        if (inside(&r, mouse_x, mouse_y) && !inside(&t, mouse_x, mouse_y))
-            scroll_to(w, w->scroll + by);
+        if (inside(&r, mouse_x, mouse_y) &&
+            (arrow || (up ? mouse_y < t.y : mouse_y >= t.y + t.h)))
+            scroll_to(w, w->scroll + (up ? -by : by));
         unsigned until = ticks() + pause;
         while (mouse_down && (int)(until - ticks()) > 0)
             wait_event(&e, until - ticks());
@@ -735,18 +739,21 @@ static void tick(void)
         if (!same)
             redraw_time();
     }
-    caret = !caret;
+    if (!caret_is_new)
+        caret = !caret;
+    caret_is_new = 0;
+    ticking = 1;
     for (struct window *w = windows, *next; w; w = next) {
         next = w->below;                /* it may close itself */
         if (w->kind->tick)
             w->kind->tick(w);
     }
+    ticking = 0;
 }
 
 void caret_now(void)
 {
-    caret = 1;
-    next_tick = ticks() + TICK;
+    caret = caret_is_new = 1;
 }
 
 int wait_event(struct event *e, unsigned n)
@@ -776,11 +783,13 @@ int wait_event(struct event *e, unsigned n)
             continue;
 
         if (e->type == EV_CONSOLE) {
+            ticking = 1;
             for (struct window *w = windows, *next; w; w = next) {
                 next = w->below;
                 if (w->kind->console)
                     w->kind->console(w);
             }
+            ticking = 0;
             continue;
         }
         mouse_x = e->x;
@@ -793,23 +802,27 @@ int wait_event(struct event *e, unsigned n)
 void next_turn(void)
 {
     static struct event last;           /* the button before this one */
+    static struct window *there;        /* and what it was for */
     static int clicks;
     struct event e;
     wait_event(&e, FOREVER);
     if (e.type == EV_KEY) {
         press_key(&e);
     } else if (e.type == EV_DOWN) {
+        struct window *w = window_at(e.x, e.y);
         int dx = e.x - last.x, dy = e.y - last.y;
-        int again = e.when - last.when < 50 && dx * dx + dy * dy < 16;
+        int again = w == there && e.when - last.when < 50 &&
+                    dx * dx + dy * dy < 16;
         clicks = again ? clicks + 1 : 1;
         last = e;
+        there = w;
         if (has(windows, DIALOG)) {
-            if (window_at(e.x, e.y) == windows)
-                click(windows, &e, clicks);
+            if (w == windows)
+                click(w, &e, clicks);
         } else if (e.y < MENU_HEIGHT) {
             use_menus(&e);
         } else {
-            click(window_at(e.x, e.y), &e, clicks);
+            click(w, &e, clicks);
         }
     }
 }

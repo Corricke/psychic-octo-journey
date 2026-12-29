@@ -32,17 +32,21 @@ struct window {
     struct window *below;
 };
 
-/* The first row of all there is to show has y = 0, also when it isn't in the
+/*
+ * The first row of all there is to show has y = 0, also when it isn't in the
  * window now, and the leftmost column has x = 0. These are the coordinates
- * for drawing, clicks and redraw_part. */
+ * for drawing, clicks and redraw_part. On the screen (x, y) is at w->x + x,
+ * w->y + y - w->scroll.
+ */
 struct window_kind {
     int flags;
     int min_w, min_h;           /* for one that RESIZES */
     int line;                   /* a click on an arrow scrolls so far */
     int header;                 /* a part above that doesn't scroll */
 
-    /* All of these but draw may be missing. In tick and console there must
-     * not be a dialog, because one may be shown already. */
+    /* All of these but draw may be missing. tick and console are called at
+     * any moment: they can't open a dialog, and when they close a window it
+     * may refuse, because somebody is using it. */
     void (*draw)(struct window *w);             /* on white ground */
     /* It is as wide as the window, scroll bar and all. */
     void (*draw_header)(struct window *w, int width);
@@ -104,8 +108,8 @@ int press(struct window *w, const struct rect *r, int radius);
 /* A key of the keyboard does the same as this button: show that. */
 void flash(struct window *w, const struct rect *r, int radius);
 
-/* Grey outlines over everything, on the screen: what is being dragged. The
- * array has to stay where it is. None if n is 0. */
+/* Up to 32 grey outlines over everything, in the coordinates of the screen:
+ * what is being dragged. None if n is 0. */
 void show_outlines(const struct rect *r, int n);
 
 /* This takes a while: show the clock until the next event. */

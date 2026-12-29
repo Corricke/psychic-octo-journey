@@ -13,9 +13,9 @@ struct item {
 
 #define LINE { 0, 0, DO_NOTHING }
 
-static struct item octopus_menu[12] = {
+static struct item octopus_menu[2 + 10] = {
     { "About OctoOS…", 0, DO_ABOUT }, LINE,
-    /* and the applications */
+    /* and up to ten applications */
 };
 static const struct item file_menu[] = {
     { "New Folder", 'N', DO_NEW_FOLDER }, { "Open", 'O', DO_OPEN },
