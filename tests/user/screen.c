@@ -143,6 +143,7 @@ static int bad_calls(void)
 {
     static struct machine m;
     static struct event e;
+    static struct keyboard_layout l;
     char *end = (char *)0x40400000;     /* of the stack, and of all memory */
     char text[8];
     return (screen_show(bits, -1, 10) != -1) +
@@ -169,7 +170,13 @@ static int bad_calls(void)
            (make_dir(end - 1 < end ? (const char *)0xFFFFFFFF : "") != -1) +
            (machine_info((struct machine *)0x10000) != -1) +
            (power(0) != -1) + (power(3) != -1) +
-           (_sys(42, 0, 0, 0) != -1) +
+           (setting(SET_KEYBOARD, 8) != -1) + (setting(3, 0) != -1) +
+           (setting(-1, -1) != -1) +
+           (keyboard_layout(8, &l) != -1) + (keyboard_layout(-1, &l) != -1) +
+           (keyboard_layout(0, (struct keyboard_layout *)0x10000) != -1) +
+           (keyboard_layout(0, (struct keyboard_layout *)(end - 40)) != -1) +
+           (keyboard_layout(0, &l) != 1) + (strcmp(l.name, "us") != 0) +
+           (_sys(44, 0, 0, 0) != -1) +
            (next_event(&e, 0) < 0) + (machine_info(&m) != 0);
 }
 
@@ -178,10 +185,12 @@ static int without_screen(void)
 {
     static struct event e;
     static struct console_view v;
+    static struct keyboard_layout l;
     char text[8];
     return (screen_show(bits, 0, 1) != -1) + (next_event(&e, 0) != -1) +
            (set_pointer(&arrow) != -1) + (console_look(&v) != -1) +
            (console_type("x", 1) != -1) + (last_message(text, 8) != -1) +
+           (setting(SET_SOUND, 0) != -1) + (keyboard_layout(0, &l) != -1) +
            (power(POWER_OFF) != -1) + (screen_take(0) != -1);
 }
 

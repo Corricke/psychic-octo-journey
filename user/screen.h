@@ -150,4 +150,25 @@ static inline int machine_info(struct machine *m)
 #define POWER_RESTART 2
 static inline int power(int how) { return _sys(41, how, 0, 0); }
 
+/* What holds for the whole computer until it is switched off, for the program
+ * that has the screen: the number of the layout that the keyboard uses,
+ * whether any program can be heard, and a number that means nothing to the
+ * kernel, at first 0. Returns what it is now. A value less than 0 only asks,
+ * and one that isn't possible gives -1. */
+enum { SET_KEYBOARD, SET_SOUND, SET_NOTE };
+static inline int setting(int which, int value)
+{
+    return _sys(42, which, value, 0);
+}
+
+/* The layouts that there are, from number 0 on. Returns -1 after the last,
+ * else whether it is in use. */
+struct keyboard_layout {
+    char name[8], country[40];  /* "de", "Germany, Austria" */
+};
+static inline int keyboard_layout(int i, struct keyboard_layout *l)
+{
+    return _sys(43, i, (int)l, 0);
+}
+
 #endif

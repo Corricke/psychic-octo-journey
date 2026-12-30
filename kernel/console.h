@@ -109,6 +109,9 @@ int console_set_raw(int on);
 /* A tone for the calling task, which must be in the foreground, until it
  * asks for another one or for silence (0 Hz). Returns 0 on success. */
 int console_tone(uint32_t hz);
+/* Without the sound, all tones are silent, and no program notices. Less than
+ * 0 changes nothing. Is it on now? */
+int console_sound(int on);
 void console_release(struct task *t);   /* it is about to exit */
 
 /* For the shell's own long-running commands: has Ctrl-C been typed? If so,

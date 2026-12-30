@@ -42,6 +42,8 @@
 #define SYS_MESSAGE 39
 #define SYS_MACHINE 40          /* see machine.h */
 #define SYS_POWER   41
+#define SYS_SETTING 42
+#define SYS_LAYOUT  43
 
 /* Failed calls return -1, but those for the network and for reading from it
  * return one of the numbers in net.h, and opening a file that isn't there

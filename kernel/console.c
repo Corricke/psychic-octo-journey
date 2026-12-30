@@ -27,6 +27,7 @@ static uint32_t last_input;     /* when the last key came */
 
 static volatile int fg_job;
 static struct task *sounding;   /* who has the speaker on, or 0 */
+static int silent;              /* it would, but nobody wants to hear it */
 
 static int muted;
 static uint32_t printed;        /* characters, a running total */
@@ -538,9 +539,18 @@ int console_tone(uint32_t hz)
     struct task *t = task_current();
     if (t->job != fg_job || (hz && (hz < TONE_MIN || hz > TONE_MAX)))
         return -1;
-    timer_tone(hz);
+    timer_tone(silent ? 0 : hz);
     sounding = hz ? t : 0;
     return 0;
+}
+
+int console_sound(int on)
+{
+    if (on >= 0)
+        silent = !on;
+    if (silent)
+        timer_tone(0);
+    return !silent;
 }
 
 void console_release(struct task *t)

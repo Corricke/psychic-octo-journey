@@ -292,11 +292,12 @@ def test_a_read_error_is_called_one(image):
         def setup(v):
             v.mtools("mmd", "::DOCS")
             v.put("/DOCS/NOTE.TXT", b"old\n")
-            # At boot the shell looks for /startup, so that error comes first.
+            # At boot the shell looks for /settings and /startup, so there
+            # are two errors before that one.
             with open(v.dir + "/rules", "w") as f:
                 f.write(f'[inject-error]\nevent = "read_aio"\nonce = "on"\n'
                         f'sector = "{2048 + find(v) // 512}"\nerrno = "5"\n'
-                        * (2 if find == root else 1))
+                        * (3 if find == root else 1))
         return VM(image, setup=setup, drive=FAULTY)
 
     def inside(name83):
@@ -321,7 +322,8 @@ def test_a_read_error_is_called_one(image):
             (inside(b"BIN        "), "run bin/wc.elf hello.txt",
              "bin/wc.elf")):
         with faulty(find) as v:
-            assert (b"read error: /startup" in v.out) == (find == root)
+            for path in b"/settings", b"/startup":
+                assert (b"read error: " + path in v.out) == (find == root)
             assert v.cmd(line).startswith(f"read error: {name}\n"), line
             assert "error" not in v.cmd(line), line
             check(v)
