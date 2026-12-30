@@ -11,7 +11,8 @@ import time
 
 from octo import FAT_OFFSET, PROMPT, VM, Timeout
 from test_net import total
-from test_storage import check, layout, rules_from
+from test_storage import check, layout, look_at_mess, mess, only_harmless, \
+    random_bytes, rules_from
 
 STICK = "-drive if=none,id=stick,format=raw,file={} "
 PLUG = "-device usb-storage,id=plug,drive=stick,bootindex=1"
@@ -85,6 +86,32 @@ def use_a_disk(image, name, drive):
         v.start()               # and it finds all that again
         assert v.cmd("ls 'a directory'").endswith(
             f"the copy  {len(big)} bytes\n"), name
+
+
+def test_files_larger_than_the_memory(image):
+    big = random_bytes(5 << 20)
+    with VM(image, ["-m", "4M"], drive=XHCI,
+            setup=lambda v: v.put("/big", big)) as v:
+        before = v.cmd("heap")
+        assert v.cmd("cp big copy", 60) == f"{len(big)} bytes copied\n"
+        assert v.cmd("cat hello.txt >> copy") == ""
+        v.cmd("rm big")
+        assert v.cmd("cat copy > again", 60) == ""
+        assert v.cmd("heap") == before
+        check(v)
+        assert v.disk_file("/copy") == v.disk_file("/again") == \
+            big + v.disk_file("/hello.txt")
+
+
+def test_all_that_can_happen_to_files_at_once(image):
+    with VM(image, drive=XHCI, setup=lambda v: v.mtools("mmd", "::/mess")) \
+            as v:
+        mess(v, 5, 60)
+        v.wait_for(lambda: v.out.count(b"mess ends, 0 bad") == 4, 100)
+        v.prompt_until(lambda: "mess" not in v.cmd("ps"))
+        v.poweroff()
+        assert look_at_mess(v)
+        assert v.fsck()[0]
 
 
 # ---- other disks ------------------------------------------------------------
@@ -166,6 +193,31 @@ def test_a_stick_that_is_pulled_out(image):
         assert v.cmd("echo still here") == "still here\n"
         check(v)
         assert v.disk_file("/a.txt") == b"safe\n"
+
+
+def test_a_stick_that_is_pulled_out_in_the_middle_of_a_file(image):
+    """There is nothing of the copy then, and what was to be replaced is as
+    it was."""
+    big = random_bytes(3 << 20)
+
+    def setup(v):
+        v.put("/big", big)
+        v.put("/keep", b"precious")
+
+    with VM(image, drive=XHCI, setup=setup) as v:
+        v.monitor("block_set_io_throttle stick 1000000 0 0 0 0 0")
+        v.mark = len(v.out)
+        v.send("cp big keep\r")
+        # More than one piece of it is on the stick.
+        v.wait_for(lambda: read(v.img).count(big[200_000:201_024]) == 2, 30)
+        v.monitor("device_del plug")
+        text = v.expect(PROMPT, 120)
+        assert "error" in text and "copied" not in text, text
+        assert v.cmd("echo still here") == "still here\n"
+        v.poweroff()
+        only_harmless(v, r"", "pulled out")
+        assert v.disk_file("/big") == big
+        assert v.disk_file("/keep") == b"precious"
 
 
 def test_a_stick_that_is_exchanged(image):

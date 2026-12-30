@@ -363,7 +363,8 @@ static int do_line(void)
     return 1;
 }
 
-/* Read a line. Returns -1 at the end of the input, 0 if it is too long. */
+/* Read a line. Returns -1 at the end of the input, or if there is only a part
+ * of one because of an error; 0 if it is too long. */
 static int get_line(struct reader *r)
 {
     const int max = sizeof(line) - 1;
@@ -377,7 +378,7 @@ static int get_line(struct reader *r)
     line[n < max ? n : max] = '\0';
     if (c < 0 && console)
         fdprintf(0, "\n");      /* Ctrl-D leaves the cursor in the line */
-    return c < 0 && !n ? -1 : n <= max;
+    return r->failed || (c < 0 && !n) ? -1 : n <= max;
 }
 
 int main(const char *args)

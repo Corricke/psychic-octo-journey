@@ -9,7 +9,7 @@ from octo import VM, utf8
 from test_desktop import RTC
 from test_float import NO_FPU
 from test_names import patch_name
-from test_storage import FAULTY, check, fill, rules_from
+from test_storage import FAULTY, check, fail_to_read, fill, rules_from
 from test_usb import XHCI
 
 
@@ -1130,6 +1130,105 @@ def test_stopping_a_copy(image):
         check(v)
         assert files(v) == v.before | {"/few2": b"x\n", "/few copy/": None,
                                        "/few copy/words": b"few"}
+
+
+def test_one_large_file(image):
+    """The bar moves within it, and so does Stop. A program in the background
+    and the clock go on."""
+    film = os.urandom(4 << 20)
+
+    def setup(v):
+        v.put("/film.avi", film)
+        v.put("/other", b"other")
+        v.before = before_and_after(v)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        for how in "stop", "taken", "done":
+            click(v, "film.avi")
+            slow(v, 5000)
+            v.press("ctrl-d")
+            wait_for_work(v, "Copying “film.avi”", 20)
+            # It is in the first line, and not once more below the bar.
+            x, y = see(v, "Copying “film.avi”")
+            assert not any(row[x:x + 100].count("#") for row in
+                           v.picture()[y + 40:y + 60])
+            assert "film copy.avi" not in v.cmd("ls", 60)
+            if how == "stop":
+                hold_stop(v)
+                black = bar(v, "Copying")
+                assert 20 < black < 230
+                let_go(v, stop=True)
+                slow(v, 0)
+                v.settle()
+                assert not see(v, "Stop")
+                assert "film copy.avi" not in v.cmd("ls")
+            elif how == "taken":
+                # Somebody else is faster. What he has made stays.
+                v.cmd("write 'film copy.avi' mine", 60)
+                slow(v, 0)
+                says(v, "“film.avi” can't be copied.",
+                     "There is something of that name already.")
+                assert v.cmd("cat 'film copy.avi'") == "mine\n"
+                v.cmd("rm 'film copy.avi'")
+            else:
+                # The copy is one of what was there at the start.
+                v.cmd("cp other film.avi", 60)
+                slow(v, 0)
+                v.wait_for(lambda: "film copy.avi" in v.cmd("ls"), 60)
+                v.settle()
+                assert selected(v, "film copy.avi") == ["film copy.avi"]
+        check(v)
+        assert files(v) == v.before | {"/film.avi": b"other",
+                                       "/film copy.avi": film}
+
+
+def test_half_a_file(image):
+    """What can't be read to its end isn't copied, and isn't shown."""
+    def setup(v):
+        v.put("/STORY.TXT", b"a line of text\n" * 10_000)
+        v.before = before_and_after(v)
+        fail_to_read(v, b"STORY   TXT", 100_000)
+
+    with VM(image, args=RTC, setup=setup, drive=FAULTY) as v:
+        open_disk(v)
+        click(v, "STORY.TXT")
+        v.press("ctrl-d")
+        says(v, "“STORY.TXT” can't be copied.",
+             "Something is wrong with the disk.")
+        click(v, "STORY.TXT", 2)
+        says(v, "“STORY.TXT” can't be read.")
+        check(v)
+        assert files(v) == v.before
+
+
+def test_no_room_for_a_copy(image):
+    """If that is clear from the beginning, it is said before anything is
+    done."""
+    def setup(v):
+        v.mtools("mmd", "::/docs")
+        v.put("/docs/a", bytes(90_000))
+        v.put("/docs/b", bytes(90_000))
+        v.put("/film.avi", bytes(400_000))
+        fill(v, 150_000)
+        v.before = before_and_after(v)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        for names, line in ((["film.avi"], "“film.avi” can't be copied."),
+                            (["docs", "hello.txt"],
+                             "“docs” and 1 more can't be copied."),
+                            (["docs"], "“docs” can't be copied.")):
+            click(v, names[0])
+            v.key("shift", 1)
+            for name in names[1:]:
+                v.click(*on_icon(v, name))
+            v.key("shift", 0)
+            v.press("ctrl-d")
+            says(v, line, "There isn't enough room on the disk.")
+            assert selected(v, *names) == names
+        check(v)
+        assert files(v) == v.before
 
 
 def test_stopping_moves_and_deletions(image):

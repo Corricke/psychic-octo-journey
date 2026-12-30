@@ -181,8 +181,8 @@ void complain(const char *what);
  */
 void work_begins(int icon, const char *text, int all);
 int work_ends(void);
-/* This file or folder is next (its path, but only the name is shown), and it
- * is so much of the work. Less than 0 takes something back. Returns 0 if the
+/* This file or folder is next, or a piece of it (its path, but only the name is
+ * shown), and it is so much of the work. Less than 0 takes something back. Returns 0 if the
  * user has stopped the work: then it mustn't be done any more. */
 int work_goes_on(const char *path, int part);
 /* For a while it does something else, which perhaps can't be stopped. */

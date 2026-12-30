@@ -110,7 +110,7 @@ static int get_line(char **line)
         }
         buf[len++] = (char)c;
     }
-    return len ? len : -1;
+    return len && !failed ? len : -1;
 }
 
 /* How many bytes at a and b are the same, 0 if they differ: one, or a whole
