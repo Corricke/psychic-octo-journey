@@ -749,6 +749,34 @@ def test_what_others_do_to_a_file(image):
         assert v.disk_file("/Trash/b.txt") == b"from the shell\n"
 
 
+def test_a_change_in_the_same_moment(image):
+    """The time of a file has steps of two seconds. Even if the clock stands
+    still, and the size is the same, a change is noticed."""
+    with VM(image, args=RTC, setup=lambda v: v.put("/a.txt", b"0")) as v:
+        # Bit 7 of the clock's register 11 is for whoever wants to set it.
+        v.monitor("stop\no /b 0x70 0x0b\no /b 0x71 0x82\ncont")
+        v.cmd("write a.txt one")
+        first = v.cmd("ls -l a.txt")
+        begin(v)
+        open_text(v, "/a.txt")
+        v.cmd("write a.txt two")
+        assert v.cmd("ls -l a.txt") == first
+        v.press("x", "ctrl-s")
+        assert says(v, "“a.txt” has changed on the disk since")
+        v.press("esc", "ctrl-w")
+        answer(v, "Don't Save")
+
+        # But moving it is no change of the text.
+        open_text(v, "/a.txt")
+        v.cmd("mkdir box")
+        v.cmd("mv a.txt box/b.txt")
+        tell_form(v, "/a.txt:/box/b.txt", "Moved")
+        v.click(400, 200)
+        v.press("ctrl-end", "x", "ctrl-s")
+        assert not is_changed(v)
+        assert v.cmd("cat box/b.txt") == "two\nx"
+
+
 def test_little_memory(image):
     """With 4 MB, small texts are no problem and big ones say so."""
     def setup(v):
