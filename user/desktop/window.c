@@ -366,7 +366,8 @@ static void find_place(struct window *new)
         int x = limit(24 + i % 6 * 18, 1, most), near = 9;
         int y = limit(50 + i % 5 * 20, 0, SCREEN_H - 8 - h - new->kind->header);
         /* For one as large as that of Paint there is little room. But the
-         * upper edge of the first four can be seen, to click there. */
+         * upper edge of the first four can be seen, to click there, and no
+         * two are at the same place. */
         if (most < 24) {
             x = 3 + (i + i / 5 + 1) % 5 * 4;
             y = 42 + (i + 1) % 5 * 4;

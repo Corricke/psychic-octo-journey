@@ -50,11 +50,10 @@ struct paint {
      * place that it was taken from is white. */
     struct rect selected, hole;
     struct bitmap lifted;       /* words is null if it isn't in the air */
-    /* What is being typed, where its first line begins, and what comes
-     * next. */
+    /* What is being typed, and where its first line begins. */
     int writing, text_x, text_y, length;
     char text[TEXT_MOST];
-    struct rect caret;
+    struct rect caret;          /* behind it */
 };
 
 struct dot {
@@ -530,9 +529,8 @@ static void show_text(struct window *w)
     }
 
     struct rect c = p->caret, now = shown(p);   /* it has to be seen */
-    look_at(w, now.x + max(c.x + 1 - now.x - now.w, 0) + min(c.x - now.x, 0),
-            now.y + max(c.y + c.h - now.y - now.h, 0) +
-                min(c.y - now.y, 0));
+    look_at(w, limit(now.x, c.x + 1 - now.w, c.x),
+            limit(now.y, c.y + c.h - now.h, c.y));
     caret_now();
     show_caret(w);
     paper_title(&p->paper);
