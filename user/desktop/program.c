@@ -287,10 +287,24 @@ static int is_control(char c)
 static void print(void *data, const char *s, int n)
 {
     struct program *p = data;
+    int lines = 0, last = 0, most = 2 * p->rows + 2;
+    /* A text can have thousands of lines. If there are so many that nothing of
+     * the picture stays, only the last ones have to be drawn. */
+    for (int i = n; i > 0 && lines < most; )
+        if (s[--i] == '\n' && ++lines == p->rows + 1)
+            last = i + 1;
+    if (lines == most) {
+        clear(p);
+        p->row = p->rows;
+        s += last;
+        n -= last;
+    }
+
     draw_into(&p->canvas.dots);
     while (n > 0) {
         int some = 0;
-        while (some < n && !is_control(s[some]))
+        /* Up to 4 bytes for a letter: there are more than fit into a line. */
+        while (some < min(n, 4 * p->cols) && !is_control(s[some]))
             some++;
         if (!some) {
             if (*s == '\n')
@@ -549,7 +563,6 @@ static unsigned run(struct window *w)
     return FOREVER;
 }
 
-/* From the beginning. Returns 0, or what is wrong already. */
 static struct basic *compile(struct program *p)
 {
     struct basic_host host = {
@@ -584,7 +597,7 @@ static int get_text(struct program *p)
     return 1;
 }
 
-/* Returns 0 if there is nothing to be run, and has said why. */
+/* From the beginning. Returns 0 if that isn't possible, and has said why. */
 static int start(struct program *p)
 {
     static const char no_memory[] = "There isn't enough memory for this.";
@@ -612,6 +625,7 @@ static int start(struct program *p)
         return 0;
     }
     p->key_count = p->one_by_one = p->clicked = p->held = 0;
+    p->shown = ticks();
     return 1;
 }
 

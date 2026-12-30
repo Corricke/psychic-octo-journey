@@ -351,7 +351,15 @@ def test_typing(image):
          '  PAUSE 0.02\nLOOP UNTIL k$ = "q"\nINPUT "Now: ", a$\n'
          'PRINT "["; a$; "]"\n'),
         ("small", 'WINDOW 64, 64\nDO\n  INPUT a$\n  PRINT LEN(a$)\n'
-         'LOOP UNTIL a$ = ""')]
+         'LOOP UNTIL a$ = ""'),
+        # The same in one piece and in many.
+        ("lines", 'FOR i = 1 TO 80\n  a$ = a$ + STR$(i * i) + CHR$(10)\nNEXT\n'
+         'FILLBOX 0, 0, 384, 256: PRINT a$;: one = dots()\n'
+         'FILLBOX 0, 0, 384, 256: FOR i = 1 TO 80: PRINT i * i: NEXT\n'
+         'PRINT dots() = one; one > 0\nFUNCTION dots()\n  LOCAL x, y, n\n'
+         '  FOR x = 0 TO 40\n    FOR y = 0 TO 255\n'
+         '      n = n + POINT(x, y) * (x * 256 + y)\n    NEXT\n  NEXT\n'
+         '  RETURN n\nEND FUNCTION\n')]
     with VM(image, args=RTC, setup=lambda v: put(v, *programs)) as v:
         start(v)
         click_icon(v, "OctoOS", 2)
@@ -407,6 +415,12 @@ def test_typing(image):
         assert TERMINAL.find(v.picture(), "36") == [(x, y + 40 - 10)]
         v.press("ret")
         v.settle()
+        close(v, 2)
+
+        open_program(v, "lines")
+        program = run(v, "lines")
+        ended(v, "lines")
+        program.says("6241", "6400", "-1-1", first=22)
 
 
 # ---- the picture ------------------------------------------------------------
