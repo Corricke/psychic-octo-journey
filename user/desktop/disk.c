@@ -77,6 +77,8 @@ static const char *reason = "";         /* for why() */
 static const char too_long[] =
     "The names of the folders around it are too long.";
 static const char no_folder[] = "The folder isn't there any more.";
+static const char damaged[] = "Something is wrong with the disk.";
+static int failed(void);
 
 int is_name(const char *name)
 {
@@ -141,11 +143,17 @@ int new_path(char path[PATH_SIZE], const char *folder, const char *name,
         snprintf(new + keep, NAME_SIZE - (size_t)keep, "%s", end);
         if (!join(path, folder, new))
             return 0;
+        forget();
         int fd = open(path, O_TRY);
         if (fd == E_MISSING)
             return 1;
-        if (fd >= 0)
+        if (fd >= 0) {
             close(fd);
+        } else {
+            failed();
+            if (reason == damaged)      /* and each try can take seconds */
+                return 0;
+        }
         snprintf(number, sizeof(number), " %d", n);
     }
     reason = "No name could be found for it.";
@@ -177,7 +185,6 @@ static const char into_itself[] = "A folder can't go into itself.";
 static const char gone[] = "It isn't there any more.";
 static const char for_trash[] = "This name belongs to the trash.";
 static const char locked[] = "It is protected against changes.";
-static const char damaged[] = "Something is wrong with the disk.";
 static const char not_empty[] = "There is still something in it.";
 static const char memory[] = "There isn't enough memory.";
 
@@ -307,13 +314,14 @@ int look_up(const char *path, struct dir_entry *e)
 
 /*
  * All that is in a folder, and in the folders there, as deep as they go. No
- * function calls itself for that, as the stack is small: the way back up is
- * in the path, and where to go on is found again there. What was found last
- * may be deleted before the next step.
+ * function calls itself for that, as the stack is small. What was found last
+ * may be deleted before the next step, and somebody else may change anything:
+ * what is left keeps its place in its folder.
  */
 struct walk {
     char path[PATH_SIZE];       /* what this step is about */
     size_t top;                 /* the length of the first folder's path */
+    int depth;                  /* so many folders further down */
     enum step {
         FIRST, A_FILE,
         INTO,                   /* a folder, before all that is in it, */
@@ -321,8 +329,8 @@ struct walk {
         LOST,                   /* here it can't go on, but further up */
         LAST
     } step;
-    unsigned pos;
     struct dir_entry e;
+    unsigned pos[PATH_SIZE / 2];        /* where to go on, at each depth */
 };
 
 static void walk_into(struct walk *w, const char *folder)
@@ -339,7 +347,7 @@ static enum step next_step(struct walk *w)
     if (w->step == A_FILE || w->step == OUT_OF)
         last_name(w->path)[-1] = '\0';
     if (w->step != LOST)
-        while ((got = list_dir(w->path, &w->pos, &w->e)) == 1)
+        while ((got = list_dir(w->path, &w->pos[w->depth], &w->e)) == 1)
             if (!is_dots(w->e.name))
                 break;
     if (got < 0)
@@ -347,19 +355,12 @@ static enum step next_step(struct walk *w)
     if (got == 1 && !join(w->path, w->path, w->e.name))
         got = -1;
     if (got == 1 && w->e.is_dir)
-        w->pos = 0;
+        w->pos[++w->depth] = 0;
     if (got)
         return w->step = got < 0 ? LOST : w->e.is_dir ? INTO : A_FILE;
-
-    if (strlen(w->path) == w->top)
+    if (w->depth == 0)
         return w->step = LAST;
-    char *name = last_name(w->path);
-    name[-1] = '\0';
-    w->pos = 0;
-    while (list_dir(w->path, &w->pos, &w->e) == 1 &&
-           strcmp(w->e.name, name) != 0)
-        ;
-    name[-1] = '/';
+    w->depth--;
     return w->step = OUT_OF;
 }
 
@@ -369,16 +370,29 @@ static int is_next(const struct walk *w)
     return w->step == A_FILE || w->step == INTO;
 }
 
-void measure(const char *folder, unsigned *count, unsigned *bytes)
+/* Don't look into the folder of this step. */
+static void walk_past(struct walk *w)
+{
+    w->depth--;
+    w->step = OUT_OF;
+}
+
+int measure(const char *folder, struct contents *c, may_go_on *go_on)
 {
     static struct walk w;
-    *count = *bytes = 0;
+    memset(c, 0, sizeof(*c));
     walk_into(&w, folder);
     while (next_step(&w) != LAST) {
-        if (w.step == A_FILE)
-            *bytes += w.e.size;
-        *count += is_next(&w);
+        unsigned size = w.step == A_FILE ? w.e.size : 0;
+        if (!is_next(&w))
+            continue;
+        if (!go_on(w.path, ONE))
+            return -1;
+        c->count++;
+        c->bytes += size;
+        c->parts += part_of(size);
     }
+    return 1;
 }
 
 /* ---- looking into files ------------------------------------------------- */
@@ -493,51 +507,135 @@ int move_into(const char *folder, const char *path, int is_folder,
     return rename(path, to) == 0 || failed();
 }
 
+/* ---- copying ------------------------------------------------------------ */
+
 /* The kernel collects what is written, and close puts all of it on the disk
  * or nothing. */
-static int copy_file(const char *path, const char *to)
+int copy_file(const char *path, const char *to, unsigned size, int look,
+              may_go_on *go_on)
 {
     static char part[4096];
-    int n, out = -1;
+    int n, there = E_MISSING, out = -1, all = part_of(size);
+    if (!go_on(path, all / 2))
+        return -1;
     forget();
-    int in = open(path, O_RDONLY);
-    if (in >= 0)
-        out = open(to, O_WRONLY);
-    if (out < 0) {
-        failed();
+    int in = open(path, O_RDONLY);      /* this reads all of it */
+    if (in < 0)
+        return failed();
+    if (!go_on(path, all - all / 2)) {
         close(in);
-        return 0;
+        return -1;
     }
-    while ((n = read(in, part, sizeof(part))) > 0)
+    forget();
+    if (look)
+        there = open(to, O_TRY);
+    if (there == E_MISSING)
+        out = open(to, O_WRONLY);
+    else if (there >= 0)
+        close(there);
+    while (out >= 0 && (n = read(in, part, sizeof(part))) > 0)
         if (write(out, part, n) != n)
             break;
     close(in);
-    return close(out) == 0 || failed();
+    if (out >= 0 && close(out) == 0)
+        return 1;
+    failed();
+    if (there >= 0)
+        reason = taken;
+    return 0;
 }
 
-int copy_all(const char *path, const char *to, int is_folder)
+/* What the copy of a folder has made so far, the newest first. If it has to
+ * go away again, only that does: somebody else may have put something there
+ * meanwhile. */
+static struct made {
+    struct made *before;
+    char path[];
+} *made;
+static int made_count, made_parts;      /* so much work it was */
+
+static void drop_newest(void)
+{
+    struct made *newest = made;
+    made = newest->before;
+    free(newest);
+}
+
+static int make_one(const char *path, const char *to, int is_folder,
+                    unsigned size, may_go_on *go_on)
+{
+    size_t length = strlen(to) + 1;
+    struct made *new = malloc(sizeof(*new) + length);
+    if (!new)
+        return no_memory();
+    /* A look for each file would take a third of the time, only to see that
+     * nothing is in a folder that wasn't there before. */
+    int ok = !is_folder ? copy_file(path, to, size, 0, go_on) :
+             go_on(path, ONE) ? make_folder(to) : -1;
+    if (ok <= 0) {
+        free(new);
+        return ok;
+    }
+    memcpy(new->path, to, length);
+    new->before = made;
+    made = new;
+    made_count++;
+    made_parts += part_of(size);
+    return 1;
+}
+
+int copy_folder(const char *path, const char *to, may_go_on *go_on)
 {
     static struct walk w;
     static char place[PATH_SIZE];
-    if (!is_folder)
-        return copy_file(path, to);
-    if (!make_folder(to))
-        return 0;
+    made_count = made_parts = 0;
     walk_into(&w, path);
-    int ok = 1;
-    while (ok && next_step(&w) != LAST) {
-        if (w.step != OUT_OF)
-            ok = w.step != LOST && join(place, to, w.path + w.top + 1) &&
-                 (w.step == INTO ? make_folder(place)
-                                 : copy_file(w.path, place));
+    int ok = make_one(path, to, 1, 0, go_on);
+    while (ok > 0 && next_step(&w) != LAST) {
+        if (is_next(&w))
+            ok = join(place, to, w.path + w.top + 1)
+                 ? make_one(w.path, place, w.e.is_dir, w.e.size, go_on) : 0;
+        else if (w.step == LOST)
+            ok = 0;
     }
-    if (!ok) {
-        const char *first = reason;
-        struct report r = { 0 };
-        delete_all(to, 1, &r);
-        reason = r.failed ? "Something is wrong with the disk. "
-                            "A part of the copy is still there." : first;
+    if (!ok && (reason == gone || reason == no_folder))
+        reason = "Something in it has changed meanwhile.";
+    while (ok > 0 && made)
+        drop_newest();
+    return ok;
+}
+
+int take_back(may_go_on *go_on)
+{
+    static char text[300];
+    int ok = 1, disk_works = 1;
+    snprintf(text, sizeof(text), "%s", reason);
+    for (; made && disk_works; drop_newest()) {
+        /* A large file goes away as fast as a small one. */
+        int part = made_parts / made_count--;
+        made_parts -= part;
+        go_on(made->path, -part);
+        forget();
+        if (remove_any(made->path) == 0) {
+            path_changed(made->path, 0);
+            continue;
+        }
+        failed();
+        disk_works = reason != damaged;     /* else each try takes seconds */
+        if (!ok)
+            continue;
+        ok = 0;
+        if (reason == gone || reason == no_folder)
+            snprintf(text, sizeof(text), "The copy has been moved or changed."
+                     "\nIt isn't complete.");
+        else
+            snprintf(text, sizeof(text), "A part of the copy is still there."
+                     "\n%s", reason == not_empty
+                     ? "There is something else in it now." : reason);
     }
+    while (made)
+        drop_newest();
+    reason = text;
     return ok;
 }
 
@@ -547,53 +645,80 @@ static void delete_one(const char *path, struct report *r)
 {
     forget();
     int ok = remove_any(path) == 0 || failed();
-    /* This one is there because of another, which the report has. */
-    if (!ok && reason == not_empty)
+    /* This folder is there because of something in it, which the report has,
+     * or somebody else was faster. */
+    if (!ok && ((reason == not_empty && r->failed) || reason == gone ||
+                reason == no_folder))
         return;
     add_to_report(r, path, ok);
     if (ok)
         path_changed(path, 0);
 }
 
-void delete_inside(const char *folder, struct report *r)
+int delete_inside(const char *folder, struct report *r, may_go_on *go_on)
 {
     static struct walk w;
     walk_into(&w, folder);
     while (next_step(&w) != LAST) {
-        if (w.step == LOST)
-            add_to_report(r, w.path, 0);
-        else if (w.step != INTO)
+        if (w.step == LOST) {
+            if (reason != gone)
+                add_to_report(r, w.path, 0);
+        } else if (w.step != INTO) {
+            if (!go_on(w.path, ONE))
+                return -1;
             delete_one(w.path, r);
+        }
     }
+    return 1;
 }
 
-void delete_all(const char *path, int is_folder, struct report *r)
+int delete_all(const char *path, int is_folder, struct report *r,
+               may_go_on *go_on)
 {
-    if (is_folder)
-        delete_inside(path, r);
+    if ((is_folder && delete_inside(path, r, go_on) < 0) || !go_on(path, ONE))
+        return -1;
     delete_one(path, r);
+    return 1;
 }
 
 /* A bit for each place on the disk where something in a folder begins. */
 static unsigned char begins[65536 / 8];
 
-/* 1 if there was something to undo, 0 if not, -1 if that didn't work. */
-static int undo_half_move(const char *folder, struct report *r)
+enum { NONE, UNDONE, IMPOSSIBLE, STOPPED };
+
+/* Look for one, and undo it. */
+static int undo_half_move(const char *folder, int *count, struct report *r,
+                          may_go_on *go_on)
 {
     static struct walk in, all;
     memset(begins, 0, sizeof(begins));
+    *count = 0;
     walk_into(&in, folder);
-    while (next_step(&in) != LAST)
-        if (is_next(&in))
-            begins[in.e.start / 8] |= (unsigned char)(1 << in.e.start % 8);
+    while (next_step(&in) != LAST) {
+        if (!is_next(&in))
+            continue;
+        if (!go_on(in.path, ONE))
+            return STOPPED;
+        begins[in.e.start / 8] |= (unsigned char)(1 << in.e.start % 8);
+        ++*count;
+    }
 
     walk_into(&all, "/.");
     while (next_step(&all) != LAST) {
         const char *path = all.path + 2;
         unsigned start = all.e.start;
-        if (!is_next(&all) || !start || rest_of_path(path, folder) ||
-            !(begins[start / 8] >> start % 8 & 1))
+        if (!is_next(&all))
             continue;
+        if (same_path(path, folder)) {
+            walk_past(&all);
+            continue;
+        }
+        if (!start || !(begins[start / 8] >> start % 8 & 1)) {
+            if (!go_on(path, ONE))
+                return STOPPED;
+            continue;
+        }
+        /* No go_on from here on: what was found has to be still so. */
         walk_into(&in, folder);
         while (next_step(&in) != LAST)
             if (is_next(&in) && in.e.start == start)
@@ -610,9 +735,9 @@ static int undo_half_move(const char *folder, struct report *r)
             path_changed(in.path, path);
         else
             add_to_report(r, in.path, 0);
-        return ok ? 1 : -1;
+        return ok ? UNDONE : IMPOSSIBLE;
     }
-    return 0;
+    return NONE;
 }
 
 /*
@@ -621,11 +746,11 @@ static int undo_half_move(const char *folder, struct report *r)
  * deleting one would take those from the other. The same move back takes only
  * the name away, and puts the ".." of a folder right.
  */
-int undo_half_moves(const char *folder, struct report *r)
+int undo_half_moves(const char *folder, struct report *r, may_go_on *go_on)
 {
-    int more;
+    int found, count;
     do
-        more = undo_half_move(folder, r);
-    while (more > 0);
-    return more == 0;
+        found = undo_half_move(folder, &count, r, go_on);
+    while (found == UNDONE);
+    return found == NONE ? count : 0;
 }

@@ -67,9 +67,27 @@ int look_up(const char *path, struct dir_entry *e);
 int kind_by_name(const char *name);
 int kind_by_look(const char *path);
 
-/* How many files and folders there are in a folder, and how large the files
- * are together. */
-void measure(const char *folder, unsigned *count, unsigned *bytes);
+/* ---- what can take long ------------------------------------------------- */
+
+/*
+ * The functions for that call one like this before each file and folder, with
+ * its path and how much of the work that is. If it returns 0, they stop and
+ * return -1. It lets others go on, who may change the same folders and what
+ * why() says.
+ */
+typedef int may_go_on(const char *path, int part);
+#define ONE 16                  /* each file or folder is so much, */
+static inline int part_of(unsigned size)
+{
+    return ONE + (int)(size / 1024);    /* and copying its contents, too */
+}
+
+/* All that is in a folder. */
+struct contents {
+    unsigned count, bytes;      /* of all files together */
+    int parts;                  /* to copy them */
+};
+int measure(const char *folder, struct contents *c, may_go_on *go_on);
 
 /* ---- changing something ------------------------------------------------- */
 
@@ -82,9 +100,17 @@ int give_name(const char *path, const char *new_path);
  * now. */
 int move_into(const char *folder, const char *path, int is_folder,
               char to[PATH_SIZE]);
-/* A file, or a folder with all that is in it, to a place where there is
- * nothing yet. All of it, or nothing. */
-int copy_all(const char *path, const char *to, int is_folder);
+/* A file of so many bytes, to a place where there is nothing. All of it, or
+ * nothing. With `look`, it sees once more whether there is still nothing, right
+ * before it writes. */
+int copy_file(const char *path, const char *to, unsigned size, int look,
+              may_go_on *go_on);
+/* A folder with all that is in it. If this returns 0 or -1, a part of the copy
+ * may be there, which take_back deletes, as far as that is possible. That can't
+ * be stopped, and the parts are less than 0. why() stays as it is, unless
+ * take_back returns 0. */
+int copy_folder(const char *path, const char *to, may_go_on *go_on);
+int take_back(may_go_on *go_on);
 
 /* What has been done, and what couldn't be: for one dialog at the end. */
 struct report {
@@ -95,13 +121,15 @@ struct report {
 void add_to_report(struct report *r, const char *path, int ok);
 
 /* Delete something for good, or all that is in a folder, as far as that is
- * possible. The report counts each file and folder. */
-void delete_all(const char *path, int is_folder, struct report *r);
-void delete_inside(const char *folder, struct report *r);
+ * possible. The report counts each file and folder. 1 unless stopped. */
+int delete_all(const char *path, int is_folder, struct report *r,
+               may_go_on *go_on);
+int delete_inside(const char *folder, struct report *r, may_go_on *go_on);
 /* First do this, or something else may lose its contents: what is in the
  * folder and also somewhere else, after a move that was cut short, stays only
- * there. 0 if that isn't possible: then nothing may be deleted, and the report
- * says why. */
-int undo_half_moves(const char *folder, struct report *r);
+ * there. Returns how much there is in the folder, or 0 if nothing may be
+ * deleted: it was stopped, or it isn't possible, and then the report says
+ * why. */
+int undo_half_moves(const char *folder, struct report *r, may_go_on *go_on);
 
 #endif

@@ -1,9 +1,10 @@
 """The windows for files: what they show, and what they do to the disk."""
 
 import os
+import time
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, inverted,
-                     open_menu, place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
+                     inverted, open_menu, place, see, start, type_text)
 from octo import VM, utf8
 from test_desktop import RTC
 from test_names import patch_name
@@ -875,3 +876,385 @@ def test_many_files_in_little_memory(image):
         click(v, "Trash", 2)
         assert shows(v, "300 items", SMALL)
         check(v)
+
+
+# ---- work that takes long ---------------------------------------------------
+
+def slow(v, n, only_writes=False):
+    """Only n reads and writes of the disk in a second, or with 0 as many as it
+    can. So work takes long, however fast this computer is."""
+    n = f"0 0 {n}" if only_writes else f"{n} 0 0"
+    v.monitor(f"block_set_io_throttle ide0-hd0 0 0 0 {n}")
+
+
+def bar(v, text):
+    """How much of the bar below this text is black. All of it is 256."""
+    picture = v.picture()
+    for x, y in SYSTEM.find(picture, text):
+        row = picture[y + 28][x + 3:]
+        return len(row) - len(row.lstrip("#"))
+    return 0
+
+
+def wait_for_work(v, text, black=0):
+    """Until there is a dialog that says this, and the bar is so long."""
+    v.wait_for(lambda: see(v, "Stop") and see(v, text), 60)
+    v.wait_for(lambda: not black or bar(v, text) >= black, 60)
+
+
+def hold_stop(v):
+    """Press the button Stop, but don't let it go yet. The work stands still
+    meanwhile."""
+    x, y = see(v, "Stop")
+    v.move_to(x + 10, y + 5)
+    v.button(1)
+    v.settle()
+
+
+def let_go(v, stop):
+    """On the button, or beside it: then it hasn't been pressed."""
+    if not stop:
+        v.move_to(*AWAY)
+    v.button(0)
+
+
+def pointer_in_bar(v):
+    """What the pointer looks like in the menu bar, where nothing else is. A
+    picture can be taken while it is being drawn, so two have to be the same."""
+    v.move_to(400, 10)
+    looks = before = [""]
+    while looks != before or "#" not in "".join(looks):
+        before = looks
+        looks = [row[390:420] for row in v.picture()[1:19]]
+    return looks
+
+
+def list_of(v, path):
+    """The names in a folder, also while the disk is slow. But if it gets more
+    and more of them, this doesn't end."""
+    lines = v.cmd(f"ls '{path}'", 60).splitlines()
+    return {line.rsplit("  ", 1)[0] for line in lines} - {".", ".."}
+
+
+def before_and_after(v):
+    """What there is on the disk now, for a comparison."""
+    there = files(v)
+    os.rename(v.dir + "/all", v.dir + "/before")
+    return there
+
+
+def test_stopping_a_copy(image):
+    def setup(v):
+        v.mtools("mmd", "::/few", "::/letters", "::/letters/old",
+                 "::/letters/old/older")
+        v.put("/few/words", b"few")
+        v.put("/test/lines", b"0123456789 " * 7000)
+        v.put("/test/much", b"cat test/lines\n" * 1000)
+        for folder in "", "old/", "old/older/":
+            for n in range(20):
+                v.put(f"/letters/{folder}{n}", f"{folder}{n}".encode() * 300)
+        v.before = before_and_after(v)
+
+    clock = "-rtc", "base=2026-12-29T14:05:54,clock=vm"
+    with VM(image, args=clock, setup=setup) as v:
+        open_disk(v)
+        choose(v, "OctoOS", "Terminal")
+        drag(v, *place(v, "Terminal"), 300, 200)
+        v.click(100, 60)
+        click(v, "few")
+        v.key("shift", 1)
+        v.click(*on_icon(v, "letters"))
+        v.key("shift", 0)
+        arrow = pointer_in_bar(v)
+        slow(v, 100)
+        # The Esc comes before there is a dialog, so it doesn't stop anything.
+        before = v.screen_state()["queued"]
+        v.monitor("sendkey ctrl-d 20\nsendkey esc 20")
+        v.wait_for(lambda: v.screen_state()["queued"] == before + 2)
+
+        # Everything else goes on: the clock and the Terminal. But it can't be
+        # used, as the pointer shows. Enter isn't meant for this dialog.
+        wait_for_work(v, "Copying 2 items")
+        assert pointer_in_bar(v) != arrow
+        v.press("ret")
+        v.send("ticker\r")
+        v.wait_for(lambda: TERMINAL.find(v.picture(), "[tick]"), 30)
+        v.wait_for(lambda: see(v, "14:06"), 30)
+        v.wait_for(lambda: b"ticker done" in v.out, 30)
+        wait_for_work(v, "Copying", 30)
+
+        # Nothing happens while the button is down, nor if it isn't let go
+        # there. The folders come first, as they are the oldest there.
+        hold_stop(v)
+        first = "letters copy/old/older"
+        there, black = list_of(v, first), bar(v, "Copying")
+        assert there and list_of(v, first) == there
+        let_go(v, stop=False)
+        v.wait_for(lambda: bar(v, "Copying") > black, 60)
+
+        # The folder that is complete stays, the other one goes away again.
+        # What somebody else has made isn't selected with the copy.
+        hold_stop(v)
+        v.cmd("write few2 x", 60)
+        slow(v, 30)
+        let_go(v, stop=True)
+        v.wait_for(lambda: see(v, "Removing the unfinished copy"), 30)
+        assert not see(v, "Stop")
+        black = bar(v, "Removing")
+        v.press("esc")
+        v.wait_for(lambda: bar(v, "Removing") < black, 30)
+        slow(v, 0)
+        v.settle()
+        assert not see(v, "Removing the unfinished copy")
+        assert selected(v, "few copy", "few2", "letters", "bin") == \
+            ["few copy"]
+        assert shows(v, "9 items", SMALL)
+        assert pointer_in_bar(v) == arrow
+
+        # Looking into a folder can be stopped as well. Esc is the button.
+        click(v, "letters")
+        slow(v, 10)
+        v.press("ctrl-i")
+        wait_for_work(v, "Looking into “letters”")
+        v.press("esc")
+        slow(v, 0)
+        v.settle()
+        assert not see(v, "Stop") and not see(v, "Kind: folder")
+        assert selected(v, "few copy", "letters") == ["letters"]
+        v.press("ctrl-i")
+        says(v, "Kind: folder", "in 62 items")
+
+        # A program that prints without end leaves time for the work. (It isn't
+        # slowed down itself, as only writing is slow now.)
+        v.send("do test/much\r")
+        slow(v, 60, only_writes=True)
+        v.press("ctrl-d")
+        wait_for_work(v, "Copying “letters”", 40)
+        v.press("esc")
+        slow(v, 0)
+        v.wait_for(lambda: not SYSTEM.find(v.picture(), "Stop"))
+        v.send("\x03")
+        v.expect("^C")
+        v.settle()
+        assert shows(v, "9 items", SMALL)
+        check(v)
+        assert files(v) == v.before | {"/few2": b"x\n", "/few copy/": None,
+                                       "/few copy/words": b"few"}
+
+
+def test_stopping_moves_and_deletions(image):
+    def setup(v):
+        v.mtools("mmd", "::/many", "::/many/box")
+        for n in range(40):
+            v.put(f"/many/n{n:02}", b"%d" % n * 500)
+        v.put("/many/box/n00", b"old")
+        v.before = before_and_after(v)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click(v, "many", 2)
+        v.press("ctrl-a")
+        v.key("shift", 1)
+        v.click(*on_icon(v, "box"))
+        v.key("shift", 0)
+        slow(v, 60)
+        v.drag(*on_icon(v, "n00"), *on_icon(v, "box"))
+        v.move_to(*AWAY)
+        wait_for_work(v, "Moving 40 items", 40)
+        hold_stop(v)
+        let_go(v, stop=True)
+        slow(v, 0)
+
+        # What wasn't possible is still told.
+        v.wait_for(lambda: see(v, "“n00” can't be moved."))
+        moved = list_of(v, "many/box")
+        says(v, "There is something of that name already.",
+             f"{len(moved) - 1} others have been moved.")
+        rest = list_of(v, "many")
+        assert moved | rest == {"box", *(f"n{n:02}" for n in range(40))}
+        assert moved & rest == {"n00"} and len(rest) > 2
+        assert shows(v, f"{len(rest)} items", SMALL)
+
+        # All of it into the trash, and only a part of that is deleted.
+        v.press("ctrl-a")
+        choose(v, "File", "Move to Trash")
+        v.wait_for(lambda: not list_of(v, "many"))
+        choose(v, "System", "Empty Trash…")
+        slow(v, 20)
+        v.press("ret")
+        wait_for_work(v, "Looking through the disk")
+        slow(v, 60)
+        wait_for_work(v, "Emptying the trash", 20)
+        v.press("esc")
+        slow(v, 0)
+        v.settle()
+        assert not see(v, "Stop")
+        left = list_of(v, "Trash")
+        click(v, "Trash", 2)
+        assert shows(v, "Trash") and shows(v, f"{len(left)} items", SMALL)
+        check(v)
+        there = files(v, "/Trash")
+        assert {path.split("/")[2] for path in there if path[1:]} == \
+            {"", *left}
+        assert 3 < len(there) < 44
+        for path in there:
+            if path[-1] != "/":     # it was in there, or has been moved there
+                at = path.replace("Trash", "many")
+                assert there[path] == \
+                    v.before.get(at, v.before[at.replace("box/", "")])
+
+
+def test_others_change_what_is_worked_on(image):
+    """The shell does it while the button is held, so nothing depends on who
+    is faster."""
+    all_names = {f"n{n:02}" for n in range(20)}
+    old = {f"{n}" for n in range(100)}
+
+    def setup(v):
+        v.mtools("mmd", "::/letters", "::/Trash", "::/Trash/more")
+        for name in all_names:
+            v.put(f"/letters/{name}", name.encode())
+        v.put("/Trash/more/x", b"x")
+        # So many that they aren't gone before the button is pressed, however
+        # long that takes.
+        os.mkdir(v.dir + "/old")
+        for name in old:
+            with open(f"{v.dir}/old/{name}", "w") as f:
+                f.write("old")
+        v.mtools("mcopy", "-s", v.dir + "/old", "::/Trash")
+
+    def begin_a_copy(v):
+        slow(v, 100)
+        v.press("l", "ctrl-d")
+        wait_for_work(v, "Copying “letters”", 60)
+        hold_stop(v)
+
+    def end(v, stop):
+        let_go(v, stop)
+        slow(v, 0)
+        v.settle()
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        begin_a_copy(v)
+        v.cmd("mv letters elsewhere", 60)
+        end(v, stop=False)
+        says(v, "“letters” can't be copied.",
+             "Something in it has changed meanwhile.")
+        assert "letters copy" not in list_of(v, "/")
+        v.cmd("mv elsewhere letters")
+        v.wait_for(lambda: SMALL.find(v.picture(), "letters"))
+
+        # Of the copy, only what belongs to it goes away again.
+        begin_a_copy(v)
+        v.cmd("mv letters 'letters copy'", 60)
+        end(v, stop=False)
+        says(v, "“letters” can't be copied.",
+             "A part of the copy is still there.",
+             "There is something else in it now.")
+        assert list_of(v, "letters copy") == {"letters"}
+        v.cmd("mv 'letters copy/letters' .")
+        v.cmd("rm 'letters copy'")
+        assert list_of(v, "letters") == all_names
+        v.wait_for(lambda: SMALL.find(v.picture(), "letters") and
+                   not SMALL.find(v.picture(), "copy"))
+
+        # A copy that isn't complete and can't be found is told as well.
+        begin_a_copy(v)
+        v.cmd("mv 'letters copy' part", 60)
+        end(v, stop=True)
+        says(v, "“letters” can't be copied.",
+             "The copy has been moved or changed.", "It isn't complete.")
+        assert len(list_of(v, "part")) > 2
+        assert "letters copy" not in list_of(v, "/")
+
+        # Nor does a copy replace anything.
+        click(v, "letters", 2)
+        v.press("ctrl-a")
+        slow(v, 60)
+        v.press("ctrl-d")
+        wait_for_work(v, "Copying 20 items")
+        x, y = see(v, "Stop")
+        hold_stop(v)
+        name, = [name for name in all_names if any(
+            at[0] < x and abs(at[1] - y) < 9
+            for at in SMALL.find(v.picture(), name))]
+        v.cmd(f"write 'letters/{name} copy' mine", 60)
+        end(v, stop=False)
+        says(v, f"“{name}” can't be copied.",
+             "There is something of that name already.",
+             "19 others have been copied.")
+        assert v.cmd(f"cat 'letters/{name} copy'") == "mine\n"
+
+        # What is taken out of the trash in time isn't deleted, and nothing
+        # else is left there.
+        def is_full():
+            """The menu doesn't know at once what the shell has done."""
+            open_menu(v, "System")
+            v.settle()
+            full = see(v, "Empty Trash…")
+            v.press("esc")
+            return full
+
+        def begin_to_empty(v):
+            v.wait_for(is_full)
+            choose(v, "System", "Empty Trash…")
+            slow(v, 40, only_writes=True)
+            v.press("ret")
+            wait_for_work(v, "Emptying the trash", 5)
+            hold_stop(v)
+
+        begin_to_empty(v)
+        v.cmd("mv Trash/old saved", 60)
+        end(v, stop=False)
+        assert not see(v, "Stop") and not list_of(v, "Trash")
+        saved = list_of(v, "saved")
+        assert 1 < len(saved) < len(old)
+
+        # What is put there in the place of something that is gone already is
+        # noticed at the end.
+        v.cmd("mv saved Trash")
+        begin_to_empty(v)
+        v.cmd("write Trash/saved/new x", 60)
+        end(v, stop=False)
+        says(v, "“saved” can't be deleted.", "There is still something in it.",
+             f"{len(saved)} others have been deleted.")
+        v.cmd("mv Trash/saved .")
+        check(v)
+        there = files(v)
+        assert {path: there[path] for path in there if "saved" in path} == \
+            {"/saved/": None, "/saved/new": b"x\n"}
+        for n in all_names:
+            assert there[f"/letters/{n}"] == n.encode()
+            assert there[f"/letters/{n} copy"] == (
+                b"mine\n" if n == name else n.encode())
+
+
+def test_quick_work_shows_no_dialog(image):
+    def setup(v):
+        v.mtools("mmd", "::/few")
+        for n in range(3):
+            v.put(f"/few/{n}", b"x")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        # Half a second: something that flashes up could be seen. If this
+        # computer is too busy for that, it doesn't count.
+        slow(v, 300)
+        quick = 0
+        for _ in range(12):
+            v.press("f")
+            v.settle()
+            start, before = time.time(), v.screen_state()["quiet"]
+            v.press("ctrl-d")
+            pictures = []
+            while v.screen_state()["quiet"] < before + 5:
+                pictures.append(v.picture())
+            if time.time() - start < 1:
+                assert len(pictures) > 3
+                assert not any(SYSTEM.find(picture, "Stop")
+                               for picture in pictures)
+                quick += 1
+            if quick == 5:
+                break
+        assert quick, "this computer is too slow for the test"

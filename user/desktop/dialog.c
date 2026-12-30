@@ -177,3 +177,186 @@ void complain(const char *what)
     snprintf(text, sizeof(text), "%s%s%s", what, *why ? "\n" : "", why);
     ask(CAUTION, text, "OK");
 }
+
+/* ---- work that takes long ----------------------------------------------- */
+
+#define WORK_H   92
+#define BAR_Y    36
+#define BAR_H    12
+#define BUTTON_Y 56
+#define PAUSE    5              /* the others get their turn so often */
+
+static const struct rect stop_button = {
+    WIDTH - 20 - 64, BUTTON_Y, 64, BUTTON_HEIGHT
+};
+static const struct rect name_place = {
+    TEXT_X, BUTTON_Y + 5, WIDTH - 20 - 64 - 16 - TEXT_X, SMALL_HEIGHT
+};
+
+static struct {
+    struct window *w, *before;  /* the dialog, once it is there, and what was
+                                 * active before */
+    int icon, can_stop, stopped;
+    char text[NAME_SIZE + 40], name[NAME_SIZE];
+    int all, done;              /* without what is going on now: */
+    int part;
+    unsigned count;             /* of files and folders so far */
+    unsigned start, began;      /* the work, or 0, and this part of it */
+    unsigned shown, last;       /* the dialog, and the last pause */
+} work;
+
+/* How much of the bar is black. */
+static int bar_width(void)
+{
+    double part = (double)work.done / work.all;
+    return limit((int)(part * (TEXT_W - 4)), 0, TEXT_W - 4);
+}
+
+static void draw_work(struct window *w)
+{
+    (void)w;
+    draw_picture(&art[work.icon], 18, 14, 0);
+    draw_text_in(SYSTEM, TEXT_X, TEXT_Y, TEXT_W, work.text, BLACK, LEFT);
+    if (work.all) {
+        frame(TEXT_X, BAR_Y, TEXT_W, BAR_H);
+        fill(TEXT_X + 2, BAR_Y + 2, bar_width(), BAR_H - 4, BLACK);
+    } else {
+        char text[40];
+        snprintf(text, sizeof(text), "%u item%s so far", work.count,
+                 work.count == 1 ? "" : "s");
+        draw_text(SMALL, TEXT_X, BAR_Y, text, BLACK);
+    }
+    draw_text_in(SMALL, name_place.x, name_place.y, name_place.w, work.name,
+                 BLACK, LEFT);
+    if (work.can_stop)
+        draw_button(&stop_button, "Stop", 0);
+}
+
+/* Enter does nothing: it may have been meant for something else. */
+static void work_key(struct window *w, int key, const struct event *e)
+{
+    (void)e;
+    if (key == 27 && work.can_stop) {
+        flash(w, &stop_button, BUTTON_RADIUS);
+        work.stopped = 1;
+    }
+}
+
+static void work_click(struct window *w, int x, int y, int clicks, int mods)
+{
+    (void)clicks;
+    (void)mods;
+    if (work.can_stop && inside(&stop_button, x, y) &&
+        press(w, &stop_button, BUTTON_RADIUS))
+        work.stopped = 1;
+}
+
+static int work_pointer(struct window *w, int x, int y)
+{
+    (void)w;
+    (void)x;
+    (void)y;
+    return work.can_stop ? ARROW : WAIT;
+}
+
+static const struct window_kind work_kind = {
+    .flags = DIALOG | WAITS, .draw = draw_work, .click = work_click,
+    .key = work_key, .pointer = work_pointer,
+};
+
+void work_says(const char *text, int can_stop)
+{
+    snprintf(work.text, sizeof(work.text), "%s", text);
+    *work.name = '\0';
+    work.can_stop = can_stop;
+    if (work.w)
+        redraw(work.w);
+}
+
+void work_begins(int icon, const char *text, int all)
+{
+    if (!work.start) {
+        busy();
+        work.start = ticks() | 1;
+    }
+    work.began = ticks();
+    work.icon = icon;
+    work.all = all;
+    work.done = work.part = work.stopped = 0;
+    work.count = 0;
+    work_says(text, 1);
+}
+
+static int is_stopped(void)
+{
+    return work.stopped && work.can_stop;
+}
+
+/* Let all that has happened do its work. */
+static void take_turns(void)
+{
+    struct event e;
+    while (!is_stopped() && wait_event(&e, 0))
+        use_event(&e);
+}
+
+static void redraw_bar(void)
+{
+    redraw_part(work.w, TEXT_X, BAR_Y, TEXT_W, BAR_H);
+}
+
+/* A dialog that comes and goes at once can't be read. */
+int work_ends(void)
+{
+    if (work.w) {
+        work.done += work.part;
+        redraw_bar();
+        while (!work.stopped && ticks() - work.shown < SECOND / 2) {
+            take_turns();
+            sleep(PAUSE);
+        }
+        close_window(work.w);
+        activate(work.before);
+    }
+    work.w = 0;
+    work.start = 0;
+    return work.stopped;
+}
+
+/* Is it time for the dialog? Not if this will be done in a moment, by the time
+ * it took so far. */
+static int takes_long(unsigned now)
+{
+    double left = work.all - work.done, time = now - work.began;
+    return (int)(now - work.start) >= SECOND &&
+           (!work.all || !work.can_stop || left * time > work.done * SECOND);
+}
+
+int work_goes_on(const char *path, int part)
+{
+    unsigned now = ticks();
+    struct event e;
+    work.done += work.part;
+    work.part = part;
+    work.count++;
+    if (!work.w && takes_long(now)) {
+        /* What was typed and clicked before isn't meant for this dialog. */
+        while (wait_event(&e, 0))
+            ;
+        work.before = active;
+        work.w = open_window(&work_kind, "", WIDTH, WORK_H, 0);
+        work.shown = now;
+        work.last = now - PAUSE;
+    }
+    if (work.w && now - work.last >= PAUSE) {
+        snprintf(work.name, sizeof(work.name), "%s", name_of(path));
+        redraw_bar();
+        redraw_part(work.w, name_place.x, name_place.y, name_place.w,
+                    name_place.h);
+        take_turns();
+        work.last = ticks();
+    }
+    if (is_stopped())
+        work.part = 0;
+    return !is_stopped();
+}

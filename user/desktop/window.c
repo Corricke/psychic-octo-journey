@@ -689,6 +689,8 @@ static void show_pointer(int which)
 static int pointer_here(void)
 {
     struct window *w = window_at(mouse_x, mouse_y);
+    if (has(active, WAITS) && w != active)
+        return WAIT;
     if (menu_is_open || w != active || !w->kind->pointer)
         return ARROW;
     struct rect r = inner(w);
@@ -826,6 +828,10 @@ int wait_event(struct event *e, unsigned n)
                     w->kind->console(w);
             }
             ticking = 0;
+            /* A program that prints without end has the next one ready at
+             * once. */
+            if (n != FOREVER && ticks() - start >= n)
+                return 0;
             continue;
         }
         mouse_x = e->x;
@@ -835,35 +841,40 @@ int wait_event(struct event *e, unsigned n)
     }
 }
 
-void next_turn(void)
+void use_event(const struct event *e)
 {
     static struct event last;           /* the button before this one */
     static struct window *there;        /* and what it was for */
     static int clicks;
-    struct event e;
-    wait_event(&e, FOREVER);
-    if (e.type == EV_KEY) {
-        press_key(&e);
-    } else if (e.type == EV_DOWN) {
-        struct window *w = window_at(e.x, e.y);
-        int dx = e.x - last.x, dy = e.y - last.y;
-        int again = w == there && e.when - last.when < 50 &&
+    if (e->type == EV_KEY) {
+        press_key(e);
+    } else if (e->type == EV_DOWN) {
+        struct window *w = window_at(e->x, e->y);
+        int dx = e->x - last.x, dy = e->y - last.y;
+        int again = w == there && e->when - last.when < 50 &&
                     dx * dx + dy * dy < 16;
         clicks = again ? clicks + 1 : 1;
-        last = e;
+        last = *e;
         there = w;
         if (has(windows, DIALOG)) {
             if (w == windows)
-                click(w, &e, clicks);
-        } else if (e.y < MENU_HEIGHT) {
-            use_menus(&e);
+                click(w, e, clicks);
+        } else if (e->y < MENU_HEIGHT) {
+            use_menus(e);
         } else {
-            click(w, &e, clicks);
+            click(w, e, clicks);
         }
         /* What was dragged from here hasn't been clicked on. */
-        dx = mouse_x - e.x;
-        dy = mouse_y - e.y;
+        dx = mouse_x - e->x;
+        dy = mouse_y - e->y;
         if (dx * dx + dy * dy >= 16)
             there = 0;
     }
+}
+
+void next_turn(void)
+{
+    struct event e;
+    wait_event(&e, FOREVER);
+    use_event(&e);
 }
