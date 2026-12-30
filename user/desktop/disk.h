@@ -59,11 +59,11 @@ int folder_exists(const char *path);
  * that is found as well: see its name. */
 int look_up(const char *path, struct dir_entry *e);
 
-/* What kind of file it is, by its icon in art.h: TEXT_FILE, PROGRAM or
- * OTHER_FILE. By its name, that may be 0: only its contents can tell.
- * Looking inside takes the kernel as long as reading all of it, so it isn't
- * done if the name says OTHER_FILE; -1 if it can't be done. After both, why()
- * tells why the file can't be shown. */
+/* What kind of file it is, by its icon in art.h: TEXT_FILE, PICTURE_FILE,
+ * PROGRAM or OTHER_FILE. By its name, that may be 0: only its contents can
+ * tell. Looking inside takes the kernel as long as reading all of it, so it
+ * isn't done if the name says OTHER_FILE; -1 if it can't be done. After both,
+ * why() tells why the file can't be shown. */
 int kind_by_name(const char *name);
 int kind_by_look(const char *path);
 

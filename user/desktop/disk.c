@@ -388,7 +388,7 @@ int kind_by_name(const char *name)
     static const char texts[] =
         " txt md c h asm s py sh cfg conf ini log csv html css js json xml ";
     static const char others[] =
-        " bin img o a com exe gif png jpg jpeg bmp ico pdf zip gz wav mp3 ";
+        " bin img o a com exe gif png jpg jpeg ico pdf zip gz wav mp3 ";
     char word[10];
     const char *dot = 0;
     for (const char *s = name; *s; s++)
@@ -401,13 +401,16 @@ int kind_by_name(const char *name)
         *s = lower(*s);
     if (strcmp(word, " elf ") == 0)
         return PROGRAM;
+    if (strcmp(word, " bmp ") == 0)
+        return PICTURE_FILE;
     return contains(texts, word) ? TEXT_FILE
                                  : contains(others, word) ? OTHER_FILE : 0;
 }
 
 int kind_by_look(const char *path)
 {
-    static const char unknown[] = "OctoOS only knows texts and programs.";
+    static const char unknown[] =
+        "OctoOS only knows texts, pictures (.bmp) and programs.";
     char text[512];
     if (kind_by_name(last_name(path)) == OTHER_FILE) {
         reason = unknown;
@@ -425,6 +428,10 @@ int kind_by_look(const char *path)
     close(fd);
     if (n >= 4 && memcmp(text, "\x7F" "ELF", 4) == 0)
         return PROGRAM;
+    /* The number at 14 is the length of what follows, see bmp.c. */
+    if (n >= 18 && memcmp(text, "BM", 2) == 0 && text[14] >= 12 &&
+        !text[15] && !text[16] && !text[17])
+        return PICTURE_FILE;
     /* Texts have no other control characters than these. Which letters the
      * bytes from 0x80 on are doesn't matter. */
     for (int i = 0; i < n; i++) {
