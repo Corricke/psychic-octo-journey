@@ -42,7 +42,9 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
 USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
               inet)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
-              snake blocks net ping fetch serve
+              snake blocks net ping fetch serve basic
+# The interpreter for BASIC.
+BASIC      := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/basic/*.c))
 # The desktop is one program made of several files.
 DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
               $(BUILD)/user/settings.o
@@ -55,7 +57,8 @@ TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 .PHONY: all disk run run-vga run-web test clean
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
-.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP)
+.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP) \
+            $(BASIC)
 
 all: os.img
 
@@ -118,6 +121,8 @@ LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
 $(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
 
+$(BUILD)/user/basic.elf: $(BASIC)
+
 $(BUILD)/user/desktop.elf: $(DESKTOP) $(USER_RT) user/user.ld
 	$(LINK_USER)
 
@@ -130,6 +135,9 @@ $(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
 
 # This one is a window in the desktop, in the place of the files' windows.
 $(BUILD)/test/form.elf: $(filter-out %/files.o,$(DESKTOP))
+
+# And this one runs programs in BASIC.
+$(BUILD)/test/shapes.elf: $(BASIC)
 
 # A boot sector for test_usb.py.
 $(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
@@ -215,4 +223,4 @@ clean:
 	rm -rf $(BUILD) os.img
 
 -include $(BUILD)/*.d $(BUILD)/user/*.d $(BUILD)/user/desktop/*.d \
-         $(BUILD)/test/*.d
+         $(BUILD)/user/basic/*.d $(BUILD)/test/*.d
