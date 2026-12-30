@@ -32,8 +32,8 @@ octo:/> kill 4
 ```
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
-mouse: files with a trash, Notes for writing, the command line in a window, a
-calculator, a clock and a puzzle.
+mouse: files with a trash, Notes for writing, Paint for drawing, the command
+line in a window, a calculator, a clock and a puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
@@ -346,7 +346,7 @@ shell, and closes if the folder is gone.
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
 | open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
-| move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
+| move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
 
@@ -368,8 +368,8 @@ What has been moved, copied or deleted by then stays so. Only the copy of a
 folder that isn't complete yet goes away again. Something else that the shell
 or a program has put into it meanwhile stays there, and a dialog says so.
 
-*Move to Trash* and the bin at the bottom right put things into the directory
-`/Trash`, where they get another name if there is one like it. Open the bin to
+*Move to Trash* and the trash at the bottom right put things into the directory
+`/Trash`, where they get another name if there is one like it. Open the trash to
 get them out again. *System → Empty Trash* deletes them for good, after a
 question, also what is read-only. If the disk is so full that there is no
 room for `/Trash`, you can delete something directly instead. Outside of all
@@ -413,11 +413,11 @@ was opened, Notes asks before it writes over it. If it was deleted meanwhile,
 its text counts as not saved, and if it is in the trash, *Save* asks for
 another place.
 
-A text can have up to 1 MB. All that are open, what *Undo* needs and the
-clipboard share less than 4 MB, however much memory the computer has. Tabs,
-line endings, a missing newline at the end and bytes that aren't UTF-8 are kept
-as they are. Characters without a drawing, such as Greek letters, are shown as
-boxes and kept as well. A file with NUL bytes isn't a text.
+A text can have up to 1 MB. All texts and pictures that are open, what *Undo*
+needs and the clipboard share less than 4 MB, however much memory the computer
+has. Tabs, line endings, a missing newline at the end and bytes that aren't
+UTF-8 are kept as they are. Characters without a drawing, such as Greek letters,
+are shown as boxes and kept as well. A file with NUL bytes isn't a text.
 
 ### Paint
 
@@ -450,7 +450,8 @@ typed at one place is one step, and so is all that is done with something
 selected until it is put down. What it changes is always shown: if need be, the
 picture moves in its window. The steps of a picture have 256 KB together: that
 is room for hundreds of strokes, but only for some twenty that change all of
-it. A very large picture keeps the last four of those at least.
+it. A very large picture keeps the last four of those at least. All pictures and
+texts that are open share their memory, see [Notes](#notes).
 
 *Cut* and *Copy* take what is selected. *Paste* puts it into the middle of the
 window, selected, also in another picture. The clipboard has what was copied
@@ -494,8 +495,8 @@ games are `snake.elf` and `blocks.elf` in the folder `bin`.) If something else
 is still running, or somebody has begun a line, a dialog says so instead.
 
 *Restart* and *Shut Down* ask first if a program is running here, as they can't
-know what it hasn't saved. But `shutdown` typed here doesn't ask about texts in
-other windows.
+know what it hasn't saved. But `shutdown` typed here doesn't ask about texts and
+pictures in other windows.
 
 ### Settings
 
