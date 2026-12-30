@@ -161,7 +161,7 @@ static int oval_inset(int w, int h, int i)
 {
     int up = h - 2 * i - 1;
     int half = square_root((h * h - up * up) * w / h * w / h);
-    return (w - half) / 2;
+    return (w - max(half, 1)) / 2;      /* there is something in each row */
 }
 
 void fill_oval(int x, int y, int w, int h, int color)
@@ -176,8 +176,13 @@ void draw_oval(int x, int y, int w, int h, int pen)
 {
     for (int i = 0; i < h; i++) {
         int in = oval_inset(w, h, i), k = i - pen, thick = w - 2 * in;
-        if (w > 2 * pen && k >= 0 && k < h - 2 * pen)
-            thick = pen + oval_inset(w - 2 * pen, h - 2 * pen, k) - in;
+        if (w > 2 * pen && k >= 0 && k < h - 2 * pen) {
+            int inner = pen + oval_inset(w - 2 * pen, h - 2 * pen, k);
+            /* In a flat one that isn't enough: it has to join up with the row
+             * further out, or a pattern would run out of it. */
+            int out = oval_inset(w, h, i < h / 2 ? i - 1 : i + 1);
+            thick = max(max(inner, out), in + 1) - in;
+        }
         fill(x + in, y + i, thick, 1, BLACK);
         fill(x + w - in - thick, y + i, thick, 1, BLACK);
     }
