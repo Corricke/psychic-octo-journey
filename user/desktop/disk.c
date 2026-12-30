@@ -527,13 +527,14 @@ int move_into(const char *folder, const char *path, int is_folder,
 
 /* ---- copying ------------------------------------------------------------ */
 
-/* Whatever goes wrong, only a complete file gets its name: with close. */
+/* Whatever goes wrong, only a complete file gets its name: with close. Until
+ * then its folder can't be moved, so a small one is made without a break. */
 int copy_file(const char *path, const char *to, unsigned size, int look,
               may_go_on *go_on)
 {
     static char part[16384];
-    int n, go = 1;
-    if (!go_on(path, ONE))
+    int n, go = go_on(path, part_of(size % sizeof(part)));
+    if (!go)
         return -1;
     forget();
     int in = open(path, O_RDONLY);
@@ -545,7 +546,8 @@ int copy_file(const char *path, const char *to, unsigned size, int look,
     while (out >= 0 && (n = read(in, part, sizeof(part))) != 0) {
         if (n < 0)
             failed();
-        if (n < 0 || !(go = go_on(path, n / 1024))) {
+        if (n < 0 ||
+            (n == (int)sizeof(part) && !(go = go_on(path, n / 1024)))) {
             discard(out);
             out = -1;
             break;
