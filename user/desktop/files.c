@@ -225,7 +225,8 @@ static int icon_of(struct folder *f, int i)
     if (item->is_folder)
         return joined && is_open(path) ? OPEN_FOLDER : FOLDER;
     if (!item->kind) {
-        int look = joined ? kind_by_look(path) : -1;
+        /* Many large ones would take long. */
+        int look = joined && item->size <= 65536 ? kind_by_look(path) : -1;
         item->kind = (unsigned char)(look < 0 ? OTHER_FILE : look);
     }
     return item->kind;
@@ -459,6 +460,7 @@ static int read_again(struct window *w)
     if (got >= 0)               /* else the next tick tries it again */
         f->seen = disk.disk_changes;
     set_total(w, height(w));
+    redraw_menu();              /* what was selected may be gone */
     return got;
 }
 
@@ -495,6 +497,14 @@ static void select_only(struct window *w, int i)
     select_all(w, 0);
     f->list.items[i].selected = 1;
     f->last = i;
+}
+
+static int first_selected(const struct folder *f)
+{
+    int i = 0;
+    while (!f->list.items[i].selected)
+        i++;
+    return i;
 }
 
 /* Not for a click: what the mouse is on must stay there. */
@@ -723,10 +733,8 @@ static void duplicate(struct window *w)
     struct report r = { 0 };
     struct contents c;
     const struct item *item = f->list.items;
-    int n = count_selected(f), parts = 0, ok = 1, first = 0;
+    int n = count_selected(f), parts = 0, ok = 1, first = first_selected(f);
     unsigned needs = 0;         /* so many KB of the disk, at least */
-    while (!item[first].selected)
-        first++;
     const char *name = name_in(&f->list, first);
     int icon = n > 1 ? FOLDER : item[first].kind ? item[first].kind
                                                  : OTHER_FILE;
@@ -912,9 +920,7 @@ static void get_info(struct window *w)
 {
     static char path[PATH_SIZE], text[PATH_SIZE + 500];
     const struct folder *f = w->data;
-    int i = 0;
-    while (!f->list.items[i].selected)
-        i++;
+    int i = first_selected(f);
     const struct item *item = &f->list.items[i];
     const char *name = name_in(&f->list, i);
     int icon = icon_of(w->data, i);
@@ -1368,9 +1374,29 @@ static void key(struct window *w, int key, const struct event *e)
     }
 }
 
+/* The icon tells what can be run. */
+static int is_to_run(struct folder *f)
+{
+    int icon = icon_of(f, first_selected(f));
+    return icon == BASIC_FILE || icon == PROGRAM;
+}
+
+/* A program in BASIC gets the window of its text as well: a mistake in it is
+ * shown there. */
+static void run_selected(struct window *w)
+{
+    static char path[PATH_SIZE];
+    struct folder *f = w->data;
+    int i = first_selected(f);
+    if (icon_of(f, i) != BASIC_FILE)
+        open_selected(w);
+    else if (join(path, f->path, name_in(&f->list, i)))
+        run_document(path);
+}
+
 static int can(struct window *w, int command)
 {
-    const struct folder *f = w->data;
+    struct folder *f = w->data;
     int n = count_selected(f);
     if (f->renaming >= 0 && field_can(&f->field, command))
         return 1;
@@ -1381,6 +1407,8 @@ static int can(struct window *w, int command)
     case DO_GET_INFO:
     case DO_RENAME:
         return n == 1;
+    case DO_RUN:
+        return n == 1 && is_to_run(f);
     case DO_TRASH:
         return n > 0 && !rest_of_path(f->path, TRASH);
     case DO_SELECT_ALL:
@@ -1407,7 +1435,6 @@ static void change_view(struct window *w, int in_rows)
 static void command(struct window *w, int command)
 {
     struct folder *f = w->data;
-    int i = 0;
     if (f->renaming >= 0) {
         if (field_can(&f->field, command)) {
             f->field.r.w = room_for_field(w);
@@ -1427,6 +1454,9 @@ static void command(struct window *w, int command)
     case DO_OPEN:
         open_selected(w);
         break;
+    case DO_RUN:
+        run_selected(w);
+        break;
     case DO_DUPLICATE:
         duplicate(w);
         break;
@@ -1434,9 +1464,7 @@ static void command(struct window *w, int command)
         get_info(w);
         break;
     case DO_RENAME:
-        while (!f->list.items[i].selected)
-            i++;
-        start_rename(w, i);
+        start_rename(w, first_selected(f));
         break;
     case DO_TRASH:
         move_to(TRASH, w);

@@ -120,11 +120,15 @@ static const char *open_bitmap(const struct program *p, const char *name,
     static char path[PATH_SIZE], wrong[PATH_SIZE + 80];
     char folder[PATH_SIZE];
     const char *problem = "can't be read.";
-    int fd = -1, exact;
+    int fd = -1, fits = strlen(name) < PATH_SIZE, exact;
     folder_around(folder, p->note ? ((struct paper *)p->note->data)->path
                                   : p->path);
-    if (*name == '/' ? strlen(name) < PATH_SIZE : join(path, folder, name))
-        fd = open(*name == '/' ? name : path, O_TRY);
+    if (*name != '/')
+        fits = join(path, folder, name);
+    else if (fits)
+        snprintf(path, sizeof(path), "%s", name);
+    if (fits)
+        fd = open(path, O_TRY);
     if (fd >= 0) {
         problem = bmp_read(fd, b, &exact);
         close(fd);
@@ -132,7 +136,9 @@ static const char *open_bitmap(const struct program *p, const char *name,
     forget();                   /* the program says what is wrong */
     if (!problem)
         return 0;
-    if (fd == E_MISSING)
+    /* It may also be its folder that isn't there. */
+    folder_around(folder, fits ? path : "/");
+    if (fd == E_MISSING || (fd < 0 && !folder_exists(folder)))
         snprintf(wrong, sizeof(wrong), "there is no file %s.", name);
     else
         snprintf(wrong, sizeof(wrong), "%s %s", name, problem);
@@ -179,7 +185,7 @@ static const char *draw_file(struct program *p, const struct basic_shape *s)
     if (d)
         b = d->dots;
     draw_into(&p->canvas.dots);
-    draw_bitmap(&b, s->x, s->y);
+    draw_dots(&b, s->x, s->y, s->color ? BLACK : WHITE);
     touch(p, s->x, s->y, b.w, b.h);
     if (!d && !keep(p, s->text, &b))
         free(b.words);
@@ -636,6 +642,23 @@ static int get_text(struct program *p)
     return 1;
 }
 
+/* "something is missing: BOX x, y, w, h": what is behind the last colon gets a
+ * row of its own, so that it isn't broken in the middle. The first colon is
+ * that of the line's number. */
+static void break_at_form(char *text)
+{
+    char *last = 0;
+    int colons = 0;
+    for (char *s = text; *s; s++) {
+        if (s[0] == ':' && s[1] == ' ') {
+            last = s;
+            colons++;
+        }
+    }
+    if (colons > 1)
+        last[1] = '\n';
+}
+
 /* From the beginning. Returns 0 if that isn't possible, and has said why. */
 static int start(struct program *p)
 {
@@ -649,6 +672,7 @@ static int start(struct program *p)
         int line = basic_line(p->basic);
         char text[300];
         snprintf(text, sizeof(text), "%s", basic_mistake(p->basic));
+        break_at_form(text);
         basic_free(p->basic);
         p->basic = 0;
         if (p->note && line) {
@@ -709,7 +733,8 @@ static void tick(struct window *w)
 static int can(struct window *w, int command)
 {
     const struct program *p = w->data;
-    return command == DO_COPY || command == (p->runs ? DO_STOP : DO_RUN);
+    return command == DO_NEW || command == DO_COPY ||
+           command == (p->runs ? DO_STOP : DO_RUN);
 }
 
 static void copy(const struct program *p)
@@ -728,7 +753,9 @@ static void copy(const struct program *p)
 static void command(struct window *w, int command)
 {
     struct program *p = w->data;
-    if (command == DO_COPY)
+    if (command == DO_NEW)
+        open_basic();
+    else if (command == DO_COPY)
         copy(p);
     else if (command == DO_STOP)
         end(p);
@@ -793,6 +820,7 @@ void run_program(struct window *note)
         free_program(p);
         return;
     }
+    p->w->new_item = "New Program";
     p->next = programs;
     programs = p;
 }

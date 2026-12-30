@@ -4,11 +4,11 @@ which they run."""
 import re
 
 from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
-                     inverted, open_menu, place, reads, see, start, trim,
-                     type_text)
+                     inverted, is_grey, open_menu, place, reads, see, start,
+                     trim, type_text)
 from octo import VM
 from test_desktop import RTC
-from test_files import click as click_icon
+from test_files import click as click_icon, pointer_in_bar, slow, wait_for_work
 from test_float import NO_FPU
 from test_games import heard
 from test_make import ROOT
@@ -285,6 +285,85 @@ def test_the_name_says_what_it_is(image):
         run(v, "sum").says("5")
 
 
+def test_the_next_program(image):
+    """New makes a program where one is in front, and in a folder Run opens
+    and runs one."""
+    def setup(v):
+        v.mtools("mmd", "::/mine")
+        put(v, ("one", 'PRINT "one"\n'), ("wrong", "PRINT 1\nNEXT\n"),
+            ("empty", ""), folder="/mine")
+        v.put("/mine/letter.txt", b"Dear Ada,\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "mine", 2)
+        # Nothing, a text or two things can't be run.
+        for names in "", "l", "lo":
+            for name in names[:1]:
+                v.press(name)
+            if names[1:]:
+                v.key("shift", 1)
+                click_icon(v, "one.bas")
+                v.key("shift", 0)
+            open_menu(v, "File")
+            x, y = see(v, "New Folder")
+            assert is_grey(v.picture(), x, y + 6 * 16, 120, 12), names
+            v.press("esc", "ctrl-g")
+            v.settle()
+            assert is_active(v, "mine")
+        click_icon(v, "one.bas")
+        choose(v, "File", "Run")
+        ended(v, "one")
+        Program(v, "one").says("one")
+        # Once more: it is the same window.
+        bring(v, "mine")
+        v.press("o")
+        run(v, "one").says("one")
+        ended(v, "one")
+        open_menu(v, "Windows")
+        assert rows(v, *FIRST, "OctoOS", "mine", "one.bas", "✓one" + ENDED)
+        v.press("esc")
+
+        # The next one, from the program's window and from that of a text.
+        open_menu(v, "File")
+        assert see(v, "New Program")
+        v.press("esc", "ctrl-n")
+        type_text(v, "print 2")
+        Text(v, "• Untitled").shows("print 2")
+        run(v, "Untitled").says("2")
+        ended(v, "Untitled")
+        v.press("ctrl-e")
+        bring(v, "• Untitled")
+        open_menu(v, "File")
+        assert see(v, "New Program")
+        v.press("esc", "ctrl-n")
+        type_text(v, "print 3")
+        run(v, "Untitled 2").says("3")
+        bring(v, "• Untitled 2")
+        # A text is followed by a text.
+        choose(v, "File", "Save As…")
+        type_text(v, "/words.txt\n")
+        v.wait_for(lambda: is_front(v, "words.txt"))
+        open_menu(v, "File")
+        assert see(v, "New Note")
+        v.press("esc", "ctrl-n")
+        type_text(v, "print 4")
+        v.wait_for(lambda: SMALL.find(v.picture(), "print 4"))
+
+        # What is wrong is shown in the text, as with Run from there.
+        bring(v, "mine")
+        v.press("w", "ctrl-g")
+        assert place(v, "Line 2: there is no FOR for this NEXT.")
+        v.press("ret")
+        Text(v, "wrong.bas").selected(1, "NEXT")
+        # There is nothing to be run in this one.
+        bring(v, "mine")
+        v.press("e", "ctrl-g")
+        v.settle()
+        assert is_active(v, "empty.bas")
+
+
 # ---- mistakes ---------------------------------------------------------------
 
 def test_mistakes(image):
@@ -296,7 +375,11 @@ def test_mistakes(image):
         ("other", 'INPUT a$\nPRINT 1/0\n'),
         ("text", 'a = 1\nname = "Ada, countess of Lovelace"\n'),
         ("long", 'LOCATE 25, 1\nPRINT "at the foot"\nPICTURE "' +
-         "a very long name " * 5 + 'for it.bmp", 1, 1\n')]
+         "a very long name " * 5 + 'for it.bmp", 1, 1\n'),
+        ("form", "BOX 10, 10, 50\n"),
+        ("place", 'PICTURE "photos/tree.bmp", 1, 1\n'),
+        # The program's share is 1 MB, however much there is.
+        ("huge", "DIM a(100000)\nDIM b(150000)\n")]
     def setup(v):
         v.mtools("mmd", "::/mine")
         put(v, *programs, folder="/mine")
@@ -387,6 +470,24 @@ def test_mistakes(image):
                         "very long name a")
         program.mistake(24, "very long name a very long name a very long name "
                         "for it.bmp.")
+        close(v, 2)
+
+        # What it should look like isn't broken in the middle.
+        open_program(v, "form")
+        v.press("ctrl-g")
+        assert place(v, "Line 1: something is missing:")
+        assert place(v, "BOX x, y, w, h")
+        v.press("ret")
+        close(v)
+        for name, line in (
+                ("place", "Line 1: there is no file photos/tree.bmp."),
+                ("huge", "Line 2: there isn't enough memory for the array "
+                 "b.")):
+            open_program(v, name)
+            program = run(v, name)
+            ended(v, name)
+            program.mistake(0, line)
+            close(v, 2)
 
 
 # ---- text and keys ----------------------------------------------------------
@@ -496,6 +597,33 @@ def test_typing(image):
         run(v, "wide").says("-1-1", first=2)
 
 
+def test_tables(image):
+    """Columns are straight, also below a row that was full. TAB counts in the
+    row where the last letter is."""
+    text = """FOR i = 1 TO 9: PRINT i,: NEXT: PRINT
+PRINT "a", "b", "c", STRING$(15, "d"), "e"
+PRINT STRING$(70, "="); TAB(10); CHR$(7); "x", "y"
+LOCATE 9, 99: PRINT "1", "2"
+INPUT "", a$
+WINDOW 480, 300: PRINT 1, 2, 3, 4, 5, 6
+"""
+    with VM(image, args=RTC, setup=lambda v: put(v, ("table", text))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "table")
+        program = run(v, "table")
+        gap = 15 * " "
+        program.says(
+            f"1{gap}2{gap}3{gap}4", f"5{gap}6{gap}7{gap}8", "9",
+            f"a{gap}b{gap}c{gap}" + 15 * "d", "e", 63 * "=",
+            "=======  x      y", "", 62 * " " + "1", "2")
+        v.press("ret")
+        ended(v, "table")
+        assert TERMINAL.find(v.picture(), f"1{gap}2{gap}3{gap}4{gap}5")
+        x, y = TERMINAL.find(v.picture(), "1")[0]
+        assert (x, y + 10) in TERMINAL.find(v.picture(), "6")
+
+
 # ---- the picture ------------------------------------------------------------
 
 def test_drawing(image):
@@ -512,6 +640,10 @@ PICTURE "tree.bmp", 100, 200: PICTURE "/there/on.bmp", 370, 250
 PICTURE "tree.bmp", 150, 201
 LOCATE 20, 10: PRINT "on it"
 PRINT POINT(201, 25); POINT(200, 25); WIDTH; HEIGHT
+' What is white in a picture leaves the ground as it is, and with COLOR 0 the
+' black dots are white.
+PICTURE "tree.bmp", 240, 30
+COLOR 0: PICTURE "tree.bmp", 100, 200: PICTURE "tree.bmp", 330, 25
 """
     def tree(x, y):
         return int((x * y) % 5 != 0)
@@ -569,8 +701,10 @@ INPUT "", a$: WINDOW 384, 256
         write(20, 218, "Large", SYSTEM)
         for y in range(30):
             for x in range(40):
-                want[200 + y][100 + x] = "#."[tree(x, y)]
                 want[201 + y][150 + x] = "#."[tree(x, y)]
+                if not tree(x, y):
+                    want[30 + y][240 + x] = "#"
+                    want[25 + y][330 + x] = "."
         fill(370, 250, 14, 6, 1)
         fill(EDGE + 9 * 6, EDGE + 190, 30, 10, 0)
         write(EDGE + 9 * 6, EDGE + 190, "on it", TERMINAL)
@@ -843,6 +977,58 @@ def test_an_endless_loop_disturbs_nobody(image):
         program.says("5", first=19)
 
 
+def test_it_goes_on_while_files_are_copied(image):
+    """Also in the first second, when there is no dialog yet that says how far
+    that is."""
+    def setup(v):
+        put(v, ("count", "DO\ni = i + 1\nLOCATE 20, 1: PRINT i\n"
+                "PAUSE 0.02\nLOOP"))
+        v.mtools("mmd", "::/docs")
+        for i in range(60):
+            v.put(f"/docs/{i}", b"x")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "count")
+        program = run(v, "count")
+        v.click(478, 50, 2)
+        v.wait_for(lambda: is_front(v, "OctoOS"))
+        x, y = SMALL.find(v.picture(), "docs")[0]
+        v.click(x + 10, y - 15)
+        v.wait_for(lambda: SMALL.find(inverted(v.picture()), "docs"))
+        arrow, clock = pointer_in_bar(v), None
+
+        def copy():
+            """The numbers that the program shows until the dialog comes. That
+            the work has begun is seen by the pointer."""
+            numbers = set()
+            slow(v, 100)
+            v.press("ctrl-d")
+            while not SYSTEM.find(picture := v.picture(), "Stop"):
+                if [row[390:420] for row in picture[1:19]] == clock:
+                    x, y = program.at(EDGE, EDGE + 190)
+                    numbers.add("".join(row[x:x + 60]
+                                        for row in picture[y:y + 10]))
+            return numbers
+
+        def stop():
+            v.press("esc")
+            slow(v, 0)
+            v.wait_for(lambda: pointer_in_bar(v) == arrow, 60)
+        copy()
+        wait_for_work(v, "Copying “docs”")
+        clock = pointer_in_bar(v)
+        stop()
+        # If this computer stands still for that second, once more.
+        for _ in range(20):
+            if len(copy()) > 2:
+                break
+            stop()
+        else:
+            assert False, "it stood still"
+
+
 def place_now(v, text):
     x, y = SYSTEM.find(v.picture(), text)[0]
     return x + 5, y + 6
@@ -920,10 +1106,16 @@ def test_a_computer_with_little_memory(image):
         ("small", 'PRINT "It works."\nCIRCLE 100, 100, 50\n'),
         ("greedy", 'PRINT "x"\nDIM a(200000)\nPRINT "never"\n'),
         ("grows", 'DIM t$(30000)\nDO\n  t$(i) = STRING$(500, "x") + STR$(i)\n'
-         '  i = i + 1\nLOOP\n')]
+         '  i = i + 1\nLOOP\n'),
+        ("photo", 'PICTURE "photo.bmp", 0, 0: INPUT a$\n')]
     full = "Line 2: there isn't enough memory for the array a."
-    with VM(image, args=[*RTC, "-m", "4"], setup=lambda v: put(
-            v, *programs)) as v:
+
+    def setup(v):
+        put(v, *programs)
+        v.put("/photo.bmp", make_bmp(1024, 1024, 1, lambda x, y: 1,
+                                     (0, 0xFFFFFF)))
+
+    with VM(image, args=[*RTC, "-m", "4"], setup=setup) as v:
         start(v)
         click_icon(v, "OctoOS", 2)
         open_program(v, "small")
@@ -945,6 +1137,14 @@ def test_a_computer_with_little_memory(image):
         close(v, 2)
         choose(v, "OctoOS", "Paint")
         v.wait_for(lambda: is_active(v, "Untitled"))
+        close(v)
+        # So is that of pictures, each time that a program ends.
+        open_program(v, "photo")
+        for _ in range(30):
+            v.press("ctrl-g")
+            v.wait_for(lambda: is_front(v, "photo"))
+            v.press("ret")
+            ended(v, "photo")
 
 
 def test_without_an_fpu(image):
@@ -1077,11 +1277,19 @@ def test_the_examples(image):
         leave()
 
         program = example("life")
-        v.press("spc", "c")
-        v.wait_for(lambda: black(program) == 0)
+        v.wait_for(lambda: black(program, 0, 0, W, 240) > 1000)
+        assert SMALL.find(v.picture(), "Draw with the mouse. Space: stop, go "
+                                       "on. N: new. C: clear.")
+        v.press("c")
+        v.wait_for(lambda: black(program, 0, 0, W, 240) == 0)
+        # What is drawn stays, until the time goes on. A click on the line
+        # below does nothing.
+        v.click(*program.at(100, 250))
         for x, y in (100, 100), (108, 100), (116, 100):
             v.click(*program.at(x + 4 - 100 % 8, y + 4 - 100 % 8))
             v.wait_for(lambda: black(program, x - 4, 96, 8, 8) > 20)
+        v.settle(20)
+        assert black(program, 96, 96, 24, 8) > 90
         v.press("spc")
         # Three in a row turn round, and back.
         v.move_to(*AWAY)
