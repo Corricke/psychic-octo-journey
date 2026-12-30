@@ -911,6 +911,12 @@ def checksum(data):
     return f"{len(data)} bytes, sum {total:x}\n"
 
 
+def have_read(v, start):
+    """What it says when it has read a file. All of the line has to be there,
+    not only its beginning."""
+    return re.findall(rb" is read: .*\n", v.out[start:])
+
+
 def test_files_larger_than_the_memory(image):
     big = random_bytes(5 << 20)
     with VM(image, ["-m", "4M"], setup=lambda v: v.put("/big", big)) as v:
@@ -1210,7 +1216,7 @@ def test_reading_what_others_change(image):
         v.cmd("echo > go")
         wanted = [f"{name} is read: {checksum(data)}" for name, data in
                   [*old.items(), ("twice", old["twice"])] if name != "killed"]
-        v.wait_for(lambda: v.out[start:].count(b" is read: ") == len(wanted))
+        v.wait_for(lambda: len(have_read(v, start)) == len(wanted))
         text = v.out[start:].decode().replace("\r", "")
         assert all(text.count(line) == wanted.count(line)
                    for line in wanted), text
@@ -1249,7 +1255,7 @@ def test_two_names_for_what_is_read(image):
             assert v.cmd("mv one two") == ""
             start = len(v.out)
             v.cmd("echo > go")
-            v.wait_for(lambda: v.out[start:].count(b" is read: ") == 2)
+            v.wait_for(lambda: len(have_read(v, start)) == 2)
             said = v.out[start:].decode().replace("\r", "")
             for name in "one", "two":
                 assert f"{name} is read: {checksum(data)}" in said, said
@@ -1335,7 +1341,7 @@ def mess(v, seed, times):
 
 
 def mess_ends(v, errors=False):
-    v.wait_for(lambda: v.out.count(b"mess ends, ") == 4, 100)
+    v.wait_for(lambda: v.out.count(b" bad\r\n") == 4, 100)
     assert v.out.count(b"mess ends, 0 bad") == 4
     # If somebody else got the clusters of a file, that can look like this.
     assert errors or b"read error" not in v.out
