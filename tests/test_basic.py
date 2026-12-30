@@ -528,7 +528,8 @@ def test_keys(image):
     pause = "PRINT \"ready\": k$ = INKEY$: PAUSE 1000000"
     full = "k$ = INKEY$: SOUND 440: PRINT STRING$(32000, \"x\")"
     before = ("PRINT \"ready\": WHILE INKEY$ <> \"a\": WEND\n"
-              "PRINT \"a pause\": PAUSE 2: INPUT n$: PRINT \"<\"; n$; \">\"")
+              "PRINT \"a pause\": PAUSE 2: INPUT n$: "
+              "PRINT \"<\"; n$; \">\"; INKEY$; \".\"")
     with with_programs(image, [KEYS, forever, pause, full, before]) as v:
         v.send("basic 0.bas\r")
         v.expect("ready\r\n")
@@ -557,7 +558,7 @@ def test_keys(image):
         v.send("def")
         v.expect("? ")
         v.send("Ada\r")
-        v.expect("Ada\r\n<Ada>\r\n")
+        v.expect("Ada\r\n<Ada>.\r\n")
         v.expect(PROMPT)
         # Ctrl-C ends a program and the script that it is in, also while it
         # gets the keys one by one.

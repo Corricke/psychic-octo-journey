@@ -1118,13 +1118,14 @@ def clusters(v):
 
 
 def lose(v, count):
-    """Mark so many clusters as used that no file has."""
+    """Mark so many clusters as used that no file has. Returns the first."""
     fat, root, _, _ = layout(v)
     table = clusters(v)
     free = [c for c in range(2, len(table)) if table[c] == 0][:count]
     for a, b in zip(free, free[1:] + [0xFFFF]):
         table[a] = b
     v.poke(fat, struct.pack(f"<{len(table)}H", *table) * 2)
+    return free[0]
 
 
 FOUND = re.compile(rb"(\d+) KiB of the disk belonged to no file and are free "
@@ -1158,9 +1159,10 @@ def test_room_is_only_given_back_if_all_is_clear(image):
     """If a directory can't be read or a file is damaged, what seems to be
     lost may be what somebody wants to rescue."""
     def deep(v):
-        """Directories in each other, one of them longer than a cluster, and
-        two that have two names, as after a move that was cut short."""
-        lose(v, 50)
+        """Directories in each other, one of them longer than a cluster. As
+        after moves that were cut short, one has two names, and the ".." of
+        another leads to a place that nobody has any more."""
+        lost = lose(v, 50)
         v.mtools("mmd", "::/a", "::/a/b", "::/a/b/c", "::/two", "::/other")
         for i in range(90):
             v.put(f"/a/b/file number {i}", b"%d" % i * 900)
@@ -1170,6 +1172,9 @@ def test_room_is_only_given_back_if_all_is_clear(image):
             f.seek(FAT_OFFSET + dirent_offset(v, b"A          ") + 26)
             start = f.read(2)
         v.poke(dirent_offset(v, b"TWO        ") + 26, start)
+        _, _, data, size = layout(v)
+        c = int(re.search(rb"<(\d+)", v.mtools("mshowfat", "::/a/b/c"))[1])
+        v.poke(data + (c - 2) * size + 32 + 26, struct.pack("<H", lost))
 
     def unreadable(v):
         deep(v)
@@ -1447,19 +1452,25 @@ def test_much_at_once(image):
     """One call that reads or writes 3 MB doesn't keep the others from their
     turns, and kill needn't wait for its end."""
     size = 3_000_000
+
+    def moved(v):
+        said = re.search(r"ide0-hd0: rd_bytes=(\d+) wr_bytes=(\d+)",
+                         v.monitor("info blockstats"))
+        return int(said[1]) + int(said[2])
+
     with VM(image, setup=lambda v: v.put("/big", bytes(size))) as v:
         for what in "gulp big", "pour new":
             v.monitor("block_set_io_throttle ide0-hd0 0 0 0 0 0 0")
             assert v.cmd(f"test/pieces.elf {what} {size}", 60).endswith(
                 f"\n{size} bytes at once\n")
             v.monitor("block_set_io_throttle ide0-hd0 150000 0 0 0 0 0")
-            start = len(v.out)
+            start, before = len(v.out), moved(v)
             v.send(f"test/pieces.elf {what} {size} &\r")
             v.wait_for(lambda: b" is open\r\n" in v.out[start:], 60)
             number = re.search(rb"\n\[(\d+)\]", v.out[start:])[1].decode()
             v.cmd("kill " + number, 60)
             v.wait_for(lambda: b" killed\r\n" in v.out[start:])
-            assert b"at once" not in v.out[start:], what
+            assert moved(v) - before < size / 2, what
         v.monitor("block_set_io_throttle ide0-hd0 0 0 0 0 0 0")
         check(v)
 
