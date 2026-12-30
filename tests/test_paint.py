@@ -182,12 +182,11 @@ def test_every_tool(image):
                                                   (0, -k))}
         p.draw((10, 10), (30, 10), (30, 20))    # Pencil, to begin with
         done()
-        # It has no widths. They are grey, and it doesn't matter what is
-        # clicked there.
+        # It has no widths. They are grey, and a click there does nothing.
         p.pen(3)
-        assert not see(v, "✓")
+        assert not says(v, "✓")
         p.tool("line")
-        assert see(v, "✓")
+        assert place(v, "✓")[1] < p.top + 161 + 24
         for i, pen in enumerate((1, 2, 4, 8)):
             p.pen(i)
             p.draw((10 + 30 * i, 40), (30 + 30 * i, 40))
@@ -410,7 +409,7 @@ def test_several_pictures(image):
             if i == 4:                  # the upper edge of the first
                 first = pictures[0]
                 v.click(first.left + 60, first.top - 18)
-                Paint(v, "Untitled")
+                assert Paint(v, "Untitled").top == first.top
         assert len({(p.left, p.top) for p in pictures}) == 6
 
 
