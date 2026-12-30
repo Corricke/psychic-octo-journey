@@ -50,7 +50,7 @@ and there is no desktop to be seen. [Running](#running) tells the rest.
 Or on any computer that has [Docker](https://docs.docker.com/get-docker/):
 
 ```sh
-docker compose up --build
+docker compose up
 ```
 
 Then http://localhost:8080/ is its screen: see [In a browser](#in-a-browser).
@@ -802,40 +802,44 @@ There are two ways to exchange files with OctoOS:
 ### In a browser
 
 ```sh
-docker compose up --build
+docker compose up
 ```
 
 builds OctoOS in a container, starts it there in QEMU, and shows its screen at
 http://localhost:8080/. Only Docker is needed for that. The first time takes a
-minute or a few, for a download of about 100 MB. After that it is there in
-seconds, needs about 50 MB of memory and hardly any time of the processor while
+minute or a few, for a download of less than 200 MB. After that it is there in
+seconds, needs about 40 MB of memory and hardly any time of the processor while
 nothing happens in it.
 
 It starts with the windows; *System → Settings* can change that, and has the
 keyboards, too. *Shut Down* ends the container, and the same command starts it
 again. Ctrl-C in the terminal, or `docker compose stop`, is like pulling the
-plug: what isn't saved is lost.
+plug: what isn't saved is lost. Closing the page stops nothing, whatever the
+browser says about changes: open it again, and all is as it was.
 
 - Some keys belong to the browser, such as Ctrl-W and Ctrl-N, but the menus have
   all that these do. With *Full screen* below the picture, Chrome and Edge leave
   them to OctoOS, and Esc has to be held down to get out again.
-- There is no sound.
-- The clock shows UTC, unless you say where you are:
-  `TZ=Europe/Berlin docker compose up --build`. For another port there is
-  `WEB_PORT=9000`.
-- Nobody but this computer can reach the page. If you change that in
-  `compose.yaml`, put something with a password in front: whoever sees the page
-  can use OctoOS, and its network is yours.
+- There is no sound, and text can't be copied between OctoOS and your computer.
+- The clock shows UTC, unless a file `.env` in this directory says where you
+  are: `TZ=Europe/Berlin`. The line `WEB_PORT=9000` there takes another port.
+- Only this computer can reach the page, as there is no password: whoever sees
+  it can use OctoOS, and its network is yours.
 
-The files you save are on a disk of their own, in the volume `octoos_disk`. A
-newer version brings only the kernel, `/bin` and `/examples` up to date there,
-like `make run`. `docker compose down --volumes` deletes them. To get a file from
-there, or put one there while OctoOS is off:
+The files you save are on a disk of their own, in the volume `octoos_disk`.
+`docker compose down --volumes` deletes them. After fetching a newer version,
+shut OctoOS down and start it with `docker compose up --build`: as with
+`make run`, only the kernel and `/bin` change on that disk.
+
+To get a file from there, or to put one there, shut OctoOS down first. It
+wouldn't notice a new file, and ruin the disk:
 
 ```sh
-docker compose exec -T octoos mcopy -i disk.img@@1M ::tree.bmp - > tree.bmp
-docker compose run --rm -T octoos mcopy -i disk.img@@1M - ::a.txt < a.txt
+docker compose run --rm -T octoos mcopy -i disk.img@@1M ::tree.bmp - > tree.bmp
+docker compose run --rm -T octoos mcopy -o -i disk.img@@1M - ::a.txt < a.txt
 ```
+
+On Windows, type these two in the Command Prompt: PowerShell can't do that.
 
 ### On a real PC
 

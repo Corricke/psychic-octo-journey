@@ -2,3 +2,4 @@ build/
 os.img
 __pycache__/
 disk.img
+.env

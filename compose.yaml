@@ -1,11 +1,10 @@
-# "docker compose up --build", and OctoOS is at http://localhost:8080/.
+# "docker compose up", and OctoOS is at http://localhost:8080/.
 # See "In a browser" in README.md.
 name: octoos
 
 services:
   octoos:
     build: .
-    image: octoos
     environment:
       TZ: ${TZ:-UTC}
     # Only for this computer, as there is no password.
