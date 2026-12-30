@@ -65,12 +65,21 @@ void fill(int x, int y, int w, int h, int color);
 void frame(int x, int y, int w, int h);                 /* one dot wide */
 void fill_round(int x, int y, int w, int h, int radius, int color);
 void fill_oval(int x, int y, int w, int h, int color);
+/* The outline of that, so many dots wide. */
+void draw_oval(int x, int y, int w, int h, int pen);
 /* With a pen of so many dots in the square. */
 void draw_line(int x0, int y0, int x1, int y1, int pen);
+/* With any pen. */
+struct pen {
+    int size, round, color;
+};
+void draw_stroke(int x0, int y0, int x1, int y1, const struct pen *pen);
 
 /* Up to 32 dots of a row, the leftmost in the highest bit: only those that
  * are 1 are drawn, in BLACK or WHITE, or with GREY every other one of them. */
 void draw_row(int x, int y, unsigned bits, int color);
+/* All of another picture, also what is white in it. */
+void draw_bitmap(const struct bitmap *b, int x, int y);
 
 /*
  * An icon or a pointer, at most 32 x 32. It is drawn in art.c, with a string
