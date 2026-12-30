@@ -47,6 +47,14 @@ Type `desktop` in its window, or `help` for a list of the commands; `shutdown`
 ends it. `make run` opens no window: then the command line is in your terminal,
 and there is no desktop to be seen. [Running](#running) tells the rest.
 
+Or on any computer that has [Docker](https://docs.docker.com/get-docker/):
+
+```sh
+docker compose up --build
+```
+
+Then http://localhost:8080/ is its screen: see [In a browser](#in-a-browser).
+
 ## Design
 
 **Boot** (`boot/boot.asm`, 512 bytes): the BIOS loads the boot sector at
@@ -791,6 +799,44 @@ There are two ways to exchange files with OctoOS:
 - While it is off, with mtools: `mcopy -i disk.img@@1M a.txt ::` copies a file
   to its disk, and `mcopy -i disk.img@@1M ::a.txt .` gets one from there.
 
+### In a browser
+
+```sh
+docker compose up --build
+```
+
+builds OctoOS in a container, starts it there in QEMU, and shows its screen at
+http://localhost:8080/. Only Docker is needed for that. The first time takes a
+minute or a few, for a download of about 100 MB. After that it is there in
+seconds, needs about 50 MB of memory and hardly any time of the processor while
+nothing happens in it.
+
+It starts with the windows; *System → Settings* can change that, and has the
+keyboards, too. *Shut Down* ends the container, and the same command starts it
+again. Ctrl-C in the terminal, or `docker compose stop`, is like pulling the
+plug: what isn't saved is lost.
+
+- Some keys belong to the browser, such as Ctrl-W and Ctrl-N, but the menus have
+  all that these do. With *Full screen* below the picture, Chrome and Edge leave
+  them to OctoOS, and Esc has to be held down to get out again.
+- There is no sound.
+- The clock shows UTC, unless you say where you are:
+  `TZ=Europe/Berlin docker compose up --build`. For another port there is
+  `WEB_PORT=9000`.
+- Nobody but this computer can reach the page. If you change that in
+  `compose.yaml`, put something with a password in front: whoever sees the page
+  can use OctoOS, and its network is yours.
+
+The files you save are on a disk of their own, in the volume `octoos_disk`. A
+newer version brings only the kernel, `/bin` and `/examples` up to date there,
+like `make run`. `docker compose down --volumes` deletes them. To get a file from
+there, or put one there while OctoOS is off:
+
+```sh
+docker compose exec -T octoos mcopy -i disk.img@@1M ::tree.bmp - > tree.bmp
+docker compose run --rm -T octoos mcopy -i disk.img@@1M - ::a.txt < a.txt
+```
+
 ### On a real PC
 
 Write `os.img` to a USB stick, which erases it. Make sure that it is the
@@ -856,7 +902,8 @@ and makes up packets, or at 127.0.0.1.
 
 GitHub runs them for every push (`.github/workflows/test.yml`), once with
 QEMU emulating the processor and once with KVM, on a real one. For the
-latter: `make test QEMU_ARGS="-accel kvm -cpu host"`.
+latter: `make test QEMU_ARGS="-accel kvm -cpu host"`. It also starts the
+container and looks at its page: `python3 tests/container.py`.
 
 ## User programs
 
@@ -981,6 +1028,9 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 ```
 Makefile           builds the disk image, runs it and the tests
 examples/          programs in BASIC, for the folder /examples
+Dockerfile         a container with QEMU and OctoOS in it,
+compose.yaml       and how to run it
+container/         what it does when it starts, and the page with the screen
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   entry stub: stack, .bss zeroing, call kmain
 kernel/kmain.c     init order and banner
@@ -1073,6 +1123,7 @@ tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/desktop.py   finds texts on the desktop's screen, and clicks there
 tests/netpeer.py   the other end of the network cable, for the tests
 tests/run.py       test runner
+tests/container.py starts the container, and looks at its page
 tests/test_*.py    the tests
 tests/user/*.c     programs for the tests, most misbehave on purpose
 tests/boot/*.asm   a BIOS that misbehaves

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>OctoOS</title>
+<link rel="icon" href="octopus.svg">
+<style>
+html { height: 100%; background: #000; color: #fff; }
+body { height: 100%; margin: 0; display: flex; flex-direction: column;
+       align-items: center; justify-content: center;
+       font: 14px sans-serif; }
+#screen canvas { image-rendering: pixelated; }
+button { margin: 12px 0 0; padding: 4px 14px; font: inherit; color: #aaa;
+         background: #000; border: 1px solid #555; border-radius: 6px; }
+:fullscreen button, #off:not([hidden]) + button { display: none; }
+</style>
+<div id="screen"></div>
+<p id="off" hidden>OctoOS is switched off. When it is started again, its
+screen comes back here.</p>
+<button title="Then OctoOS gets all keys, also those that belong to the
+ browser otherwise, such as Ctrl-W">Full screen</button>
+
+<script type="module">
+import RFB from "./core/rfb.js";
+
+const screen = document.getElementById("screen");
+const off = document.getElementById("off");
+const button = document.querySelector("button");
+let rfb;
+
+/* Each dot of OctoOS becomes a square of whole dots here, as large as there
+ * is room for. In between, its fine patterns would look like cloth. */
+function fit() {
+    const canvas = screen.querySelector("canvas");
+    if (!canvas || !canvas.width)
+        return;
+    const below = button.offsetHeight ? button.offsetHeight + 24 : 0;
+    const room = Math.min(innerWidth / canvas.width,
+                          (innerHeight - below) / canvas.height);
+    const times = Math.floor(room * devicePixelRatio) / devicePixelRatio;
+    screen.style.width = canvas.width * (times || room) + "px";
+    screen.style.height = canvas.height * (times || room) + "px";
+    rfb.scaleViewport = true;           /* it looks at the size again */
+}
+
+function connect() {
+    rfb = new RFB(screen, new URL("screen", location.href)
+                              .href.replace(/^http/, "ws"));
+    rfb.background = "#000";
+    rfb.addEventListener("connect", () => {
+        off.hidden = true;
+        fit();
+        rfb.focus();
+    });
+    rfb.addEventListener("disconnect", () => {
+        off.hidden = false;
+        screen.style.width = screen.style.height = "";
+        setTimeout(connect, 2000);
+    });
+}
+
+/* Text and pictures have different sizes. */
+new MutationObserver(fit).observe(screen, {
+    subtree: true, attributeFilter: ["width", "height"]
+});
+addEventListener("resize", fit);
+
+button.addEventListener("click", async () => {
+    await document.documentElement.requestFullscreen();
+    await navigator.keyboard?.lock?.();         /* not in every browser */
+    rfb.focus();
+});
+
+/* Ctrl-W closes a window in OctoOS, but here all of the page: better ask. */
+addEventListener("beforeunload", event => {
+    if (off.hidden)
+        event.preventDefault();
+});
+
+connect();
+</script>
