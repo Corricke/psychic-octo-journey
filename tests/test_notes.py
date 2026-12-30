@@ -782,14 +782,15 @@ def test_a_change_in_the_same_moment(image):
 def test_little_memory(image):
     """With 4 MB, small texts are no problem and big ones say so."""
     def setup(v):
+        v.put("/some.txt", b"The first\n" + b"a line of text\n" * 2000)
         v.put("/long.txt", b"a long line of text\n" * 45000)
 
     with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
         begin(v)
-        note = open_text(v, "/README.md")
-        note.rows(0, "# OctoOS", "")
+        note = open_text(v, "/some.txt")
+        note.rows(0, "The first", "a line of text")
         type_text(v, "Hello ")
-        note.rows(0, "Hello # OctoOS", "")
+        note.rows(0, "Hello The first", "a line of text")
         tell_form(v, "/long.txt", "Text")
         assert says(v, "“long.txt” can't be opened.") or \
             says(v, "“long.txt” needs more memory")
@@ -812,7 +813,7 @@ def test_little_memory(image):
         v.press("ret", "x")
         assert says(v, "There isn't enough memory to undo")
         v.press("esc")
-        assert place(v, "• README.md")
+        assert place(v, "• some.txt")
         type_text(v, "S")
         v.press("ret")
         type_text(v, "hort")
@@ -820,7 +821,7 @@ def test_little_memory(image):
         v.press("ctrl-s")
         assert not is_changed(v)
         check(v)
-        assert v.disk_file("/README.md") == b"Short"
+        assert v.disk_file("/some.txt") == b"Short"
 
 
 # ---- anything at all --------------------------------------------------------

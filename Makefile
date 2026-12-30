@@ -191,8 +191,8 @@ disk: os.img
 	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::bin/ || \
 	      echo "Not all programs in /bin of disk.img could be updated," \
 	           "and one may be missing now. If the disk is full, remove" \
-	           "something in OctoOS, shut down and use 'make run'" \
-	           "again." ; } ; \
+	           "something in OctoOS, shut down and start it again." ; \
+	    } ; \
 	    if ! mdir -i disk.img@@1M ::examples > /dev/null 2>&1; then \
 	        { mmd -i disk.img@@1M ::examples && \
 	          mcopy -i disk.img@@1M $(EXAMPLES) ::examples/ ; } || \

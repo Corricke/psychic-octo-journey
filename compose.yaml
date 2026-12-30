@@ -1,0 +1,25 @@
+# "docker compose up", and OctoOS is at http://localhost:8080/.
+# See "In a browser" in README.md.
+name: octoos
+
+services:
+  octoos:
+    build: .
+    environment:
+      TZ: ${TZ:-UTC}
+    # Only for this computer, as there is no password.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    volumes:
+      - disk:/data
+    mem_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  disk:

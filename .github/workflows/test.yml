@@ -42,3 +42,12 @@ jobs:
         with:
           name: os.img
           path: os.img
+
+  container:
+    name: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test
+        run: python3 tests/container.py

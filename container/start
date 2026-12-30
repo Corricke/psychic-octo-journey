@@ -1,0 +1,24 @@
+#!/bin/sh
+# What the container does, see Dockerfile: keep a disk in /data, and run
+# OctoOS from it, with its screen on port 8080.
+set -e
+
+# disk.img leads to /data. A new disk starts with the windows, as nobody
+# types "desktop" into a web page.
+if [ ! -e disk.img ]; then
+    cp os.img /data/new.img
+    echo "windows on" | mcopy -i /data/new.img@@1M - ::settings
+    mv /data/new.img /data/disk.img
+fi
+
+# The disk may be older than this container. This is what "make run" does.
+make -s -o os.img disk
+
+nginx -c /octoos/container/nginx.conf
+
+# tb-size: what QEMU has translated shouldn't fill up the memory over time.
+# When OctoOS switches the computer off, QEMU ends, and so does the container.
+exec qemu-system-i386 -m 32 -accel tcg,tb-size=32 \
+    -drive format=raw,file=disk.img -rtc base=localtime \
+    -display none -vnc 127.0.0.1:0,websocket=127.0.0.1:5700 \
+    -serial null -parallel none -monitor none
