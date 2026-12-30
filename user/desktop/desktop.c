@@ -57,7 +57,7 @@ static void draw(struct window *w)
     /* While another window is active, no command is for what is selected
      * here, and it would look like the target of what is dragged there. */
     int shown = w == active ? selected : -1;
-    fill(0, 0, w->w, w->h, GREY);
+    fill(0, 0, w->w, w->h, PATTERN + background);
     for (int i = 0; i < PLACES; i++)
         draw_icon(places[i].icon, places[i].x, places[i].y, places[i].name,
                   i == shown || places[i].path == lit);
@@ -138,6 +138,7 @@ static int can(struct window *w, int command)
     case DO_NOTHING:
         return 0;
     case DO_ABOUT:
+    case DO_SETTINGS:
     case DO_TEXT_SCREEN:
     case DO_RESTART:
     case DO_SHUT_DOWN:
@@ -171,6 +172,9 @@ static void command(struct window *w, int command)
     switch (command) {
     case DO_ABOUT:
         open_about();
+        break;
+    case DO_SETTINGS:
+        open_settings();
         break;
     case DO_OPEN:
         open_directory(places[selected].path);
@@ -279,6 +283,7 @@ int main(const char *args)
     load_fonts();
     load_art();
     machine_info(&machine);
+    load_settings();
     ground = open_window(&ground_kind, "", SCREEN_W, SCREEN_H - MENU_HEIGHT,
                          0);
     if (!ground)

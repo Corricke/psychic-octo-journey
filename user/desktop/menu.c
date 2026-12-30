@@ -34,6 +34,7 @@ static const struct item view_menu[] = {
     { "as Icons", 0, DO_ICONS }, { "as List", 0, DO_LIST },
 };
 static const struct item system_menu[] = {
+    { "Settings…", 0, DO_SETTINGS }, LINE,
     { "Empty Trash…", 0, DO_EMPTY_TRASH }, LINE,
     { "Text Screen", 0, DO_TEXT_SCREEN }, { "Restart", 0, DO_RESTART },
     { "Shut Down", 0, DO_SHUT_DOWN },
