@@ -668,7 +668,10 @@ static void use_close_box(struct window *w)
 /* The pointer for the place where the mouse is. */
 static void show_pointer(int which)
 {
-    static const int hot[][2] = { { 1, 1 }, { 3, 7 }, { 7, 7 } };
+    static const int hot[][2] = {
+        { 1, 1 }, { 3, 7 }, { 7, 7 }, { 6, 6 }, { 8, 8 },
+        { 2, 2 }, { 3, 3 }, { 4, 4 }, { 6, 6 },
+    };
     static int shown = -1;
     struct pointer p;
     if (which == shown)
