@@ -466,11 +466,10 @@ type, Text takes a text from there.
 when others change or delete the file. A name without an ending gets `.bmp`, by
 which other computers know what it is. A file from elsewhere can have 1, 4, 8,
 24 or 32 bits for each dot, and up to 1024x1024 of them, but it can't be
-compressed.
-If there are colours or greys in it, they become black dots, more of them where
-it is darker. That is a new picture without a name, so the file stays as it is.
-Paint can't change the size of a picture, and other kinds of files, such as
-`.png` and `.jpg`, can't be read.
+compressed. If there are colours or greys in it, they become black dots, more of
+them where it is darker. That is a new picture without a name, so the file stays
+as it is. Paint can't change the size of a picture, and other kinds of files,
+such as `.png` and `.jpg`, can't be read.
 
 ### The terminal window
 
