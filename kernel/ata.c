@@ -177,7 +177,7 @@ int ata_write(uint32_t lba, uint32_t count, const void *buf)
         lba += n;
         count -= n;
         while (n--) {
-            outsw(ATA_DATA, in, 256);
+            outsl(ATA_DATA, in, 128);
             in += 256;
             inb(ATA_CTRL);
             if (ata_wait(n ? ST_DRQ : 0) < 0)

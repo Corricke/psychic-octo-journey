@@ -42,6 +42,11 @@ int file_close(struct file *f);         /* -1 if the data was not saved */
  * pipe, its reader gets an error in the place of the end. */
 void file_discard(struct file *f, const char *why);
 #define INCOMPLETE "it would not be complete"   /* the reason, mostly */
+/* The program that wrote this has failed by itself. If that was before its
+ * first byte, as after a mistake in its arguments, a file stays as it was, and
+ * the reader of a pipe gets an error. So does he after any crash: he can't know
+ * what is missing. A file at least has what was written. */
+void file_failed(struct file *f, int crashed);
 
 /* These may sleep, or let others run. They return the byte count, 0 at the
  * end of the data, or -1 on error or when the calling task has been killed.

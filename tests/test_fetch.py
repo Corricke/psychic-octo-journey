@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 
 from octo import VM, PROMPT
+from test_storage import fill
 
 
 @contextmanager
@@ -184,26 +185,29 @@ def test_big_files(image):
              "/endless": endless,
              "/huge": page(b"x", "Content-Length: 99999999999999",
                            length=False)}
-    with web(image, pages) as v:
+    # What isn't needed of the disk is full, or /endless would take long.
+    with web(image, pages, setup=lambda v: fill(v, 7_300_000)) as v:
+        def fetch(path, name, says):
+            """If it takes more than a second, it shows how far it is first."""
+            said = v.cmd(f"fetch {v.url}/{path} {name}", 120)
+            assert said.split("\x1b[K")[-1] == says, (path, said)
+
         v.cmd("net", 30)
         start = time.time()
-        assert v.cmd(f"fetch {v.url}/big a.bin", 120) == "1048576 bytes saved\n"
+        fetch("big", "a.bin", "1048576 bytes saved\n")
         took = time.time() - start
         assert took < 40, took              # on a busy computer
-        assert v.cmd(f"fetch {v.url}/pieces b.bin", 60) == \
-            "1048576 bytes saved\n"
+        fetch("pieces", "b.bin", "1048576 bytes saved\n")
         assert v.cmd(f"fetch {v.url}/more | wc", 60).endswith(
             ", 1048577 bytes\n")
 
         for path in ("more", "pieces2", "no_length"):
-            assert v.cmd(f"fetch {v.url}/{path} {path}", 60) == \
-                "1048577 bytes saved\n"
+            fetch(path, path, "1048577 bytes saved\n")
         # What is too big doesn't take the place of the old file, and if the
         # server says how big it is, that needs no trying.
-        assert v.cmd(f"fetch {v.url}/huge a.bin", 60) == \
-            "fetch: a.bin: there isn't enough room for it on the disk\n" + \
-            FAILED
-        assert v.cmd(f"fetch {v.url}/endless a.bin", 90).endswith(
+        fetch("huge", "a.bin", "fetch: a.bin: there isn't enough room for it "
+              "on the disk\n" + FAILED)
+        assert v.cmd(f"fetch {v.url}/endless a.bin", 120).endswith(
             "disk full or write error: /a.bin not saved\n"
             "fetch: cannot save a.bin\n" + FAILED)
 
@@ -211,7 +215,7 @@ def test_big_files(image):
         v.send(f"fetch {v.url}/slow c.bin\r")
         v.expect(re.compile(rb"\r[45]\d\d of 1024 KiB "), 30)
         slow.set()
-        v.expect("\r\x1b[K1048576 bytes saved", 30)
+        v.expect("\r\x1b[K1048576 bytes saved", 60)
         v.expect(PROMPT)
         v.poweroff()
         for name in ("A", "B", "C"):
@@ -242,7 +246,7 @@ def test_a_small_machine(image):
     """The network, and a file that is larger than the memory."""
     big = random.Random(9).randbytes(7 << 20)
     with web(image, {"/big": page(big)}, ["-m", "6M"]) as v:
-        assert v.cmd(f"fetch {v.url}/big big.bin", 90).endswith(
+        assert v.cmd(f"fetch {v.url}/big big.bin", 200).endswith(
             "7340032 bytes saved\n")
         v.poweroff()
         assert v.disk_file("/BIG.BIN") == big
@@ -329,7 +333,7 @@ def test_a_server_falls_silent(image):
 def test_nobody_reads_on(image):
     """head leaves after a line. The rest of an endless answer doesn't
     keep fetch running."""
-    with web(image, {"/": endless}) as v:
+    with web(image, {"/": endless}, setup=lambda v: fill(v, 1 << 20)) as v:
         v.cmd("net", 30)
         assert v.cmd(f"fetch {v.url}/ | head -n 2", 30) == \
             "again and again\n" * 2

@@ -255,7 +255,8 @@ static void lay_out_again(struct file *f, int tail)
         else
             collect(f, part + skip, FAT_PIECE - skip);
         skip = 0;
-        task_yield();
+        if (f->hold.alone == 1)
+            task_yield();
     }
     collect(f, buf + skip, size - skip);
     fat_drop(&old);
@@ -266,7 +267,9 @@ static void lay_out_again(struct file *f, int tail)
 /*
  * If somebody saves the file more often than it takes to lay out what is
  * added, that would never come to an end. So whoever was too late once has
- * the directory for himself after that, and the others wait here.
+ * the directory for himself after that, and the others wait here. Only moving
+ * and removing files goes on: who is too late once more because of that gives
+ * nobody a turn before he is done.
  */
 static int save(struct file *f)
 {
@@ -282,7 +285,7 @@ static int save(struct file *f)
         if (tail < 0) {
             f->no_save = "";            /* it has said why */
         } else {
-            f->hold.alone = 1;
+            f->hold.alone++;
             lay_out_again(f, tail);
         }
     }
@@ -332,6 +335,13 @@ void file_discard(struct file *f, const char *why)
 {
     if (!f->no_save)
         f->no_save = why;
+}
+
+void file_failed(struct file *f, int crashed)
+{
+    if ((f->type == F_WRITE && f->out.size + f->size == (uint32_t)f->tail) ||
+        (f->type == F_PIPE_WR && (crashed || !f->pipe->head)))
+        file_discard(f, "");
 }
 
 static int pipe_read(struct pipe *p, uint8_t *dst, uint32_t n)

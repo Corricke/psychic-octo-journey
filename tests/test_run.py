@@ -15,9 +15,13 @@ def test_ctrl_c(image):
     """After it no test starts another machine, even if the signal came
     when it had none that could die from it. (Only run.py gets it here.)"""
     with tempfile.TemporaryDirectory(prefix="octo-") as d:
-        log, qemu = Path(d, "log"), Path(d, "qemu")
+        log, qemu, sent = Path(d, "log"), Path(d, "qemu"), Path(d, "sent")
         log.touch()
-        qemu.write_text(f'#!/bin/sh\necho >> "{log}"\nexec {QEMU} "$@"\n')
+        # The first machine waits for the signal, so that a slow computer
+        # doesn't come to the second one before.
+        qemu.write_text(f'#!/bin/sh\necho >> "{log}"\n'
+                        f'until [ -e "{sent}" ]; do sleep 0.01; done\n'
+                        f'exec {QEMU} "$@"\n')
         qemu.chmod(0o755)
         p = subprocess.Popen(
             [sys.executable, Path(__file__).with_name("run.py"), image,
@@ -29,6 +33,7 @@ def test_ctrl_c(image):
             assert p.poll() is None, p.stdout.read()
             time.sleep(0.01)
         p.send_signal(signal.SIGINT)
+        sent.touch()
         said = p.communicate(timeout=60)[0]
         assert p.returncode == 130 and "stopping" in said, said
         assert log.read_text() == "\n"

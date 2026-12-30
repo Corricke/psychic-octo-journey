@@ -1,4 +1,5 @@
 #include "lib.h"
+#include "screen.h"
 
 /*
  * Files in pieces, with a pause in the middle: until there is a file WHEN.
@@ -7,6 +8,10 @@
  * pieces write FILE BYTES WHEN: writes so much, and saves it after the pause.
  * pieces drop FILE BYTES WHEN: the same with discard.
  * pieces log FILE WHEN: adds a line, again and again, until there is WHEN.
+ * pieces turns FILE DIR: 300 files, each a byte longer than the one before,
+ *     take turns in its place, until something has been added to one of them.
+ * pieces gulp FILE BYTES: reads so much with one call.
+ * pieces pour FILE BYTES: writes so much with one call.
  */
 
 static char part[10000];
@@ -43,6 +48,52 @@ static int keep_a_log(const char *name, const char *when)
     return 0;
 }
 
+static void make(const char *name, int size)
+{
+    int fd = open(name, O_WRONLY);
+    write(fd, part, size);
+    close(fd);
+}
+
+/* They are made in DIR, as who saves something beside FILE may have to wait
+ * for others who do so. */
+static int take_turns(const char *name, const char *dir)
+{
+    char next[ARGS_MAX + 8], last[ARGS_MAX + 8];
+    int turn, n;
+    snprintf(next, sizeof(next), "%s/next", dir);
+    snprintf(last, sizeof(last), "%s/last", dir);
+    make(name, 1);
+    printf("%s changes\n", name);
+    for (turn = 1; turn < 300; turn++) {
+        make(next, turn + 1);
+        sleep(20);
+        rename(name, last);
+        if (rename(next, name) < 0)     /* somebody has made one there */
+            break;
+        int fd = open(last, O_RDONLY);
+        n = read(fd, part, PART);
+        close(fd);
+        if (n != turn)
+            break;
+        remove(last);
+    }
+    printf("%s had %d turns\n", name, turn);
+    return 0;
+}
+
+static int at_once(int writes, const char *name, int size)
+{
+    int fd = open(name, writes ? O_WRONLY : O_RDONLY);
+    char *all = malloc((size_t)size);
+    if (fd < 0 || !all)
+        return 1;
+    printf("%s is open\n", name);
+    int n = writes ? write(fd, all, size) : read(fd, all, size);
+    printf("%d bytes at once\n", n);
+    return 0;
+}
+
 int main(const char *args)
 {
     char what[ARGS_MAX], name[ARGS_MAX], bytes[ARGS_MAX] = "", when[ARGS_MAX];
@@ -50,11 +101,15 @@ int main(const char *args)
     int n;
     args = next_word(args, what, sizeof(what));
     args = next_word(args, name, sizeof(name));
-    if (*what == 'w' || *what == 'd')
+    if (strchr("wdgp", *what))
         args = next_word(args, bytes, sizeof(bytes));
     next_word(args, when, sizeof(when));
     if (*what == 'l')
         return keep_a_log(name, when);
+    if (*what == 't')
+        return take_turns(name, when);
+    if (*what == 'g' || *what == 'p')
+        return at_once(*what == 'p', name, parse_count(bytes));
 
     int fd = open(name, *what == 'r' ? O_RDONLY : O_WRONLY);
     if (fd < 0)

@@ -82,7 +82,7 @@ def test_errors(image):
             want = f"{text}\n{' ' * column}^ {why}\nexit code 1\n"
             assert v.cmd("calc " + text) == want, text
             assert v.cmd(f"calc {text} > out.txt") == want, text
-            assert v.cmd("cat out.txt") == "", text
+            assert "out.txt" not in v.cmd("ls"), text   # nothing to save
         # The part of a long line where it is.
         assert v.cmd("calc " + long) == \
             f"{long[70:]}\n{' ' * 50}^ something is missing here\n" \

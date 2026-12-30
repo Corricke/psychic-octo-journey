@@ -22,6 +22,10 @@ int main(const char *args)
             sleep(FOREVER);
         *(volatile int *)0 = 1;
         break;
+    case 'w':                                           /* after some words */
+        puts("some words\n");
+        *(volatile int *)0 = 1;
+        break;
     case 's':                                           /* stack overflow */
         for (volatile char *p = (char *)&args; ; p -= 512)
             *p = 1;
