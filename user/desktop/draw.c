@@ -137,12 +137,18 @@ void fill(int x, int y, int w, int h, int color)
     }
 }
 
+void draw_box(int x, int y, int w, int h, int pen, int color)
+{
+    int across = min(pen, w), down = min(pen, h);
+    fill(x, y, w, down, color);
+    fill(x, y + h - down, w, down, color);
+    fill(x, y, across, h, color);
+    fill(x + w - across, y, across, h, color);
+}
+
 void frame(int x, int y, int w, int h)
 {
-    fill(x, y, w, 1, BLACK);
-    fill(x, y + h - 1, w, 1, BLACK);
-    fill(x, y, 1, h, BLACK);
-    fill(x + w - 1, y, 1, h, BLACK);
+    draw_box(x, y, w, h, 1, BLACK);
 }
 
 /* ---- what is round ------------------------------------------------------ */

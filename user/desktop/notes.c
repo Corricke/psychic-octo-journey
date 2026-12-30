@@ -151,7 +151,8 @@ static void select(struct window *w, int from, int to, int at_end)
     d->at_end = at_end;
     d->run = ONCE;
     n->goal = -1;
-    caret_now();
+    if (w == active)
+        caret_now();
     redraw_caret(w);
 }
 
@@ -422,6 +423,7 @@ static void renamed(struct window *w)
     int font = d->font;
     n->paper.what = is_program(n) ? "program" : "text";
     d->font = font_for(n);
+    program_has_note(w);
     if (d->font == font)
         return;
     if (!doc_wrap(d, d->width)) {       /* not enough memory: as before */
@@ -655,8 +657,9 @@ const char *note_text(struct window *w, int *size)
     return doc_bytes(d, 0, d->size);
 }
 
-void note_select_line(struct window *w, int line)
+struct rect note_select_line(struct window *w, int line)
 {
+    struct document *d = &((struct note *)w->data)->text;
     int size, from = 0;
     const char *s = note_text(w, &size);
     for (; line > 1 && from < size; from++)
@@ -666,4 +669,7 @@ void note_select_line(struct window *w, int line)
         to++;
     select(w, from, to, 0);
     show_caret(w);
+    int first = doc_row_of(d, from), last = doc_row_of(d, to);
+    return (struct rect){ w->x, w->y + row_y(first) - w->scroll, w->w,
+                          (last - first + 1) * LINE };
 }

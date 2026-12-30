@@ -179,6 +179,9 @@ int ask(int icon, const char *text, const char *buttons);
  * are there to begin with. */
 int ask_text(int icon, const char *text, char *answer, int size,
              const char *buttons);
+/* If its height isn't 0, dialogs leave this part of the screen free as far as
+ * there is room: what they are about. */
+extern struct rect keep_in_sight;
 /* Something didn't work: with what the kernel has said about it, if anything,
  * in plain words. */
 void complain(const char *what);
@@ -263,6 +266,8 @@ void size_text(char text[24], unsigned kib);
 /* The next key or button, within so many ticks: 0 if there was none. Draws
  * what has changed before it waits, and keeps the clocks going. */
 int wait_event(struct event *e, unsigned n);
+/* Wait so long, with all events for later. Programs go on. */
+void hold_on(unsigned n);
 /* One turn of the loop: it lets the next event do its work. */
 void next_turn(void);
 void use_event(const struct event *e);  /* the second half of that */

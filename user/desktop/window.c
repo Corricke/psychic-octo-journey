@@ -345,6 +345,7 @@ void show_outlines(const struct rect *r, int n)
 /* For a dialog, which may have to say that there is no more memory. Only if
  * that happens in another dialog, both need one. */
 static struct window for_dialog;
+struct rect keep_in_sight;
 
 /* A title bar must not get out of reach. */
 static void place_window(struct window *w, int x, int y)
@@ -409,8 +410,13 @@ struct window *open_window(const struct window_kind *kind, const char *title,
     if (kind->flags & GROUND) {
         new->y = SCREEN_H - h;
     } else if (kind->flags & DIALOG) {
+        const struct rect *r = &keep_in_sight;
         new->x = (SCREEN_W - w) / 2;
         new->y = MENU_HEIGHT + (SCREEN_H - MENU_HEIGHT - h) / 3;
+        if (r->h)
+            new->y = limit(r->y < SCREEN_H / 2 ? r->y + r->h + 16
+                                               : r->y - 16 - h,
+                           MENU_HEIGHT + 8, SCREEN_H - 8 - h);
     } else {
         find_place(new);
     }
@@ -721,8 +727,7 @@ int press(struct window *w, const struct rect *r, int radius)
 void flash(struct window *w, const struct rect *r, int radius)
 {
     show_pressed(w, r, radius);
-    refresh();
-    sleep(6);
+    hold_on(6);
     show_pressed(0, 0, 0);
 }
 
@@ -883,6 +888,19 @@ static unsigned run_windows(void)
     }
     ticking = 0;
     return soonest;
+}
+
+void hold_on(unsigned n)
+{
+    unsigned until = ticks() + n, pause;
+    int left;
+    do {
+        pause = run_windows();
+        refresh();
+        left = (int)(until - ticks());
+        if (left > 0 && pause)
+            sleep(pause < (unsigned)left ? pause : (unsigned)left);
+    } while (left > 0);
 }
 
 int wait_event(struct event *e, unsigned n)

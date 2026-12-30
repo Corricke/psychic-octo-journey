@@ -63,6 +63,7 @@ extern const unsigned char patterns[PATTERNS][8];
 
 void fill(int x, int y, int w, int h, int color);
 void frame(int x, int y, int w, int h);                 /* one dot wide */
+void draw_box(int x, int y, int w, int h, int pen, int color);
 void fill_round(int x, int y, int w, int h, int radius, int color);
 void fill_oval(int x, int y, int w, int h, int color);
 /* The outline of that, so many dots wide. */

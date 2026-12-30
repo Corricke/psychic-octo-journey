@@ -31,7 +31,7 @@ struct __attribute__((packed)) old_info {
                                  * green and blue are */
 
 const char bmp_too_large[] =
-    "is too large. A picture can have 1024 × 1024 dots at most.";
+    "is too large. A picture can have 1024 by 1024 dots at most.";
 static const char unknown[] = "isn't a picture that Paint can read.";
 static const char damaged[] = "is damaged.";
 

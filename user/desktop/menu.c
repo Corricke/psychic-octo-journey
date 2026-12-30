@@ -369,8 +369,7 @@ void use_menus(const struct event *first)
     int command = row < 0 ? DO_NOTHING : item_at(lit, row).command;
     for (int i = 0; i < 4 && command; i++) {
         choose(i % 2 ? row : -1);
-        refresh();
-        sleep(4);
+        hold_on(4);
     }
     open_menu(0);
     if (command)
@@ -387,8 +386,7 @@ void menu_key(int letter)
             /* The title shows which menu it was. */
             lit = &menus[i];
             redraw_menu();
-            refresh();
-            sleep(5);
+            hold_on(5);
             redraw_menu();
             lit = 0;
             do_command(item.command);

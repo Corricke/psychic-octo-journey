@@ -532,9 +532,11 @@ lines of 63 letters, black on white; below the last line, all of the picture
 moves up. What has been drawn is seen at the next `PAUSE` or `INPUT`, or after a
 tenth of a second. So a game can draw everything again and again without
 flicker, with a `PAUSE 0.02` after each picture. Keys go to the program while
-its window is the active one, Esc as well, but not those of the menus. An
-`INPUT` takes up to 250 letters. The speaker belongs to all: the last tone is
-heard. *Copy* puts the picture on the clipboard, for Paint. Letters that the
+its window is the active one, Esc as well, but not those of the menus. A key
+that is held down comes again only after a moment, as in a text, so a game is
+smoother with the mouse. An `INPUT` takes up to 250 letters, or as many as fit
+into a small window. The speaker belongs to all: the last tone is heard. *Copy*
+puts the picture on the clipboard, for Paint. Letters that the
 [Terminal](#the-terminal-window) doesn't have, such as `€` and `ő`, are little
 squares in programs and for `PRINT`, but `TEXT` knows them.
 
@@ -588,7 +590,7 @@ up to 15.
 | `RANDOMIZE 5` | `RND` gives the same numbers in every run. Without a number, or without `RANDOMIZE`, they are always others |
 | `PAUSE 0.5` | wait so many seconds |
 | `CLS`, `LOCATE row, column` | clear the screen; go to a place, from 1, 1 on |
-| `SOUND 440, 0.5`, `BEEP` | a tone of 440 Hz for half a second. Without the time it goes on until `SOUND 0` |
+| `SOUND 440, 0.5`, `BEEP` | a tone of 440 Hz, for half a second in which the program waits. Without the time it goes on, and the tone as well until `SOUND 0` |
 | `PLAY "T120 O4 L4 C D# E- A2 P4 > C. < B"` | a tune: notes with `#` or `-`, and a length: 2 is a half note, and a dot makes it longer. `L` is the length for notes without one, `T` the tempo, `O` the octave from 1 to 8, `<` and `>` go down and up, `P` or `R` is a rest |
 | `END`, `STOP` | end the program |
 
@@ -634,7 +636,7 @@ the picture isn't seen:
 | `TEXT x, y, a$`, `TEXT x, y, a$, 1` | letters at any place, in a small or a large font |
 | `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, from the folder of the program (`/` if it isn't saved yet) or with a whole path. It is read once, and is quick after that |
 | `POINT(x, y)` | 1 if that dot is black, 0 if not |
-| `MOUSEX`, `MOUSEY`, `MOUSEB` | where the mouse is in the picture, or at its edge if it is outside, and 1 if its button is down in there or was pressed since the last time |
+| `MOUSEX`, `MOUSEY`, `MOUSEB` | where the mouse is in the picture, or at its edge if it is outside, and 1 if its button is down in there or was pressed since the last time. So an earlier click counts as well: `DO: PAUSE 0.02: LOOP WHILE MOUSEB` lets go of it before the program waits for a new one |
 
 A mistake is told with its line, counted from the top of the text as an editor
 does it: `Line 12: there is no FOR for this NEXT.` In an old program the

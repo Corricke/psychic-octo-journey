@@ -13,7 +13,7 @@
 #define MARGIN    3             /* dots around the text in the picture */
 #define KEEP      (128 * 1024)  /* bytes of pictures from files */
 #define KEYS      32
-#define LINE_MOST 250           /* bytes for an INPUT */
+#define LINE_MOST 250           /* letters for an INPUT */
 
 /* A picture from a file, for as long as the program runs: a game draws it
  * again and again. */
@@ -33,11 +33,13 @@ struct program {
     int size;
     struct basic *basic;        /* null when it is over */
     int runs;                   /* so say the title and the menu */
+    int wrong;                  /* the line of a mistake that Notes doesn't
+                                 * show yet */
 
     /* The program draws into canvas.dots, and the window shows canvas.before.
      * So nobody sees a picture that is half done. */
     struct canvas canvas;
-    unsigned shown;             /* when that was made the same */
+    unsigned began;             /* what isn't shown yet: at this time */
     int rows, cols, row, col;   /* of text, and where PRINT goes on. That can
                                  * be one behind the last: the next letter
                                  * finds its place then */
@@ -46,7 +48,7 @@ struct program {
     int kept;                   /* bytes in them */
 
     int asks;                   /* an INPUT waits for this line */
-    char line[LINE_MOST];
+    char line[4 * LINE_MOST];
     int length;
     int keys[KEYS], key_count;  /* pressed, but not asked for yet */
     int one_by_one;             /* it does ask for them */
@@ -58,11 +60,16 @@ static struct program *sounding;        /* whose tone is to be heard */
 
 /* ---- the picture -------------------------------------------------------- */
 
-/* The window gets what has been drawn since the last time. */
+/* The window gets what has been drawn since the last time, and the size of the
+ * picture. Not earlier, or it would become large and small again, and move,
+ * whenever a program with a small one begins. */
 static void show(struct program *p)
 {
+    const struct bitmap *b = &p->canvas.dots;
     struct rect r = p->canvas.changed;
-    p->shown = ticks();
+    p->began = ticks();
+    if (p->w->w != b->w || p->w->h != b->h)
+        set_size(p->w, b->w, b->h);
     if (r.w > 0) {
         redraw_part(p->w, r.x, r.y, r.w, r.h);
         canvas_keep(&p->canvas);        /* `before` becomes the same */
@@ -100,7 +107,7 @@ static const char *new_picture(void *data, int w, int h)
         p->cols = (w - 2 * MARGIN) / TERMINAL_WIDTH;
         p->rows = (h - 2 * MARGIN) / TERMINAL_HEIGHT;
         if (p->w)
-            set_size(p->w, w, h);
+            redraw(p->w);
     }
     clear(p);
     return 0;
@@ -179,15 +186,6 @@ static const char *draw_file(struct program *p, const struct basic_shape *s)
     return 0;
 }
 
-static void draw_box(const struct basic_shape *s, int color)
-{
-    int pen = min(s->pen, min(s->w, s->h));
-    fill(s->x, s->y, s->w, pen, color);
-    fill(s->x, s->y + s->h - pen, s->w, pen, color);
-    fill(s->x, s->y, pen, s->h, color);
-    fill(s->x + s->w - pen, s->y, pen, s->h, color);
-}
-
 static void draw_words(struct program *p, const struct basic_shape *s)
 {
     int font = s->large ? SYSTEM : SMALL, color = s->color ? BLACK : WHITE;
@@ -210,7 +208,7 @@ static const char *draw_shape(void *data, const struct basic_shape *s)
               max(s->y, s->y2) - min(s->y, s->y2) + s->pen);
         break;
     case BASIC_BOX:
-        draw_box(s, pen.color);
+        draw_box(s->x, s->y, s->w, s->h, s->pen, pen.color);
         break;
     case BASIC_FILLBOX:
         fill(s->x, s->y, s->w, s->h, pen.color);
@@ -283,17 +281,33 @@ static int is_control(char c)
     return (unsigned char)c < ' ' || c == 0x7F;
 }
 
+/* How many new rows this text needs, or `most` of them, and where the last one
+ * begins in it. */
+static int rows_for(const struct program *p, const char *s, int n, int most,
+                    int *last)
+{
+    int rows = 0, col = p->col;
+    for (int i = 0; i < n && rows < most; i++) {
+        int letter = !is_control(s[i]) && (s[i] & 0xC0) != 0x80;
+        if (s[i] == '\n' || (letter && col == p->cols)) {
+            rows++;
+            col = 0;
+            *last = i + !letter;
+        }
+        col += letter;
+    }
+    return rows;
+}
+
 /* The letters are black on white, whatever was drawn there. */
 static void print(void *data, const char *s, int n)
 {
     struct program *p = data;
-    int lines = 0, last = 0, most = 2 * p->rows + 2;
-    /* A text can have thousands of lines. If there are so many that nothing of
-     * the picture stays, only the last ones have to be drawn. */
-    for (int i = n; i > 0 && lines < most; )
-        if (s[--i] == '\n' && ++lines == p->rows + 1)
-            last = i + 1;
-    if (lines == most) {
+    /* If a text is so long that nothing of the picture stays, only the last
+     * rows have to be drawn. */
+    int last = 0, rows = rows_for(p, s, n, n, &last);
+    if (rows > 2 * p->rows) {
+        rows_for(p, s, n, rows - p->rows, &last);
         clear(p);
         p->row = p->rows;
         s += last;
@@ -374,9 +388,8 @@ static void type_letter(struct program *p, int c)
     char text[4];
     int n = utf8_put((uint32_t)c, text);
     /* It always fits into the picture without its first line. */
-    int most = p->cols * (p->rows - 1);
-    if (p->length + n > LINE_MOST ||
-        bytes_width(TERMINAL, p->line, p->length) / TERMINAL_WIDTH >= most)
+    int most = min(p->cols * (p->rows - 1), LINE_MOST);
+    if (bytes_width(TERMINAL, p->line, p->length) / TERMINAL_WIDTH >= most)
         return;
     memcpy(p->line + p->length, text, (size_t)n);
     p->length += n;
@@ -414,6 +427,7 @@ static void edit_line(struct program *p, int key)
     redraw_caret(p);
     if (key == '\n') {
         p->asks = 0;
+        p->began = ticks();
         print(p, "\n", 1);
         basic_answer(p->basic, p->line, p->length);
     } else {
@@ -500,12 +514,27 @@ static void sound(void *data, unsigned hz)
 static void tell(struct program *p)
 {
     char title[sizeof(p->w->title)];
-    int runs = p->basic != 0;
-    if (runs == p->runs || (menu_is_open && !runs))
+    if (p->basic || !menu_is_open)
+        p->runs = p->basic != 0;
+    snprintf(title, sizeof(title), "%s%s", p->name,
+             p->runs ? "" : " – ended");
+    if (strcmp(title, p->w->title) != 0)
+        set_title(p->w, title);
+}
+
+/* Select the line with the mistake, if the text is still the same. But not
+ * while somebody is working there, or in a dialog that may belong to it: what
+ * is typed next would replace the line. */
+static void show_line(struct program *p)
+{
+    int size;
+    if (!p->wrong || !p->note || p->note == active ||
+        active->kind->flags & DIALOG)
         return;
-    p->runs = runs;
-    snprintf(title, sizeof(title), "%s%s", p->name, runs ? "" : " – ended");
-    set_title(p->w, title);
+    const char *now = note_text(p->note, &size);
+    if (size == p->size && memcmp(now, p->text, (size_t)size) == 0)
+        note_select_line(p->note, p->wrong);
+    p->wrong = 0;
 }
 
 static void end(struct program *p)
@@ -519,16 +548,11 @@ static void end(struct program *p)
     tell(p);
 }
 
-/* Something went wrong. If the text is still the same, its line is shown. */
 static void end_with_mistake(struct program *p)
 {
-    int size, line = basic_line(p->basic);
+    p->wrong = basic_line(p->basic);
     print_mistake(p, basic_mistake(p->basic));
-    if (p->note && line) {
-        const char *now = note_text(p->note, &size);
-        if (size == p->size && memcmp(now, p->text, (size_t)size) == 0)
-            note_select_line(p->note, line);
-    }
+    show_line(p);
     end(p);
 }
 
@@ -538,18 +562,23 @@ static unsigned run(struct window *w)
     int x, y, state, left;
     if (!mouse_in(w, &x, &y))
         p->held = 0;
-    if (!p->basic)
+    show_line(p);
+    if (!p->basic && p->runs)           /* a menu was open when it ended */
         tell(p);
     if (!p->basic || p->asks)
         return FOREVER;
+    if (basic_pauses(p->basic))         /* the next picture begins now */
+        p->began = ticks();
     state = basic_run(p->basic, STEPS);
-    if (state != BASIC_RUNS || ticks() - p->shown >= SHOW)
+    if (basic_pauses(p->basic) || ticks() - p->began >= SHOW)
         show(p);
     switch (state) {
     case BASIC_RUNS:
         return 0;
     case BASIC_WAITS:
         left = (int)(basic_wake(p->basic) - ticks());
+        if (!basic_pauses(p->basic))    /* there may be something to show */
+            left = min(left, SHOW);
         return left > 0 ? (unsigned)left : 0;
     case BASIC_ASKS:
         begin_line(p);
@@ -574,6 +603,14 @@ static struct basic *compile(struct program *p)
     return basic_new(&host, p->text, p->size);
 }
 
+/* That of its text, without the ending. */
+static void take_name(struct program *p)
+{
+    const struct paper *paper = p->note->data;
+    snprintf(p->name, sizeof(p->name), "%s", paper->name);
+    p->name[strlen(p->name) - strlen(ending_of(p->name))] = '\0';
+}
+
 /* Take the text as it is in Notes now, if that is still open. 0 if there isn't
  * enough memory. */
 static int get_text(struct program *p)
@@ -581,7 +618,6 @@ static int get_text(struct program *p)
     int size;
     if (!p->note)
         return 1;
-    const struct paper *paper = p->note->data;
     const char *text = note_text(p->note, &size);
     char *copy = malloc((size_t)size + 1);
     if (!copy)
@@ -591,9 +627,7 @@ static int get_text(struct program *p)
     free(p->text);
     p->text = copy;
     p->size = size;
-    snprintf(p->name, sizeof(p->name), "%s", paper->name);
-    char *ending = p->name + strlen(p->name) - strlen(ending_of(p->name));
-    *ending = '\0';
+    take_name(p);
     return 1;
 }
 
@@ -612,10 +646,11 @@ static int start(struct program *p)
         basic_free(p->basic);
         p->basic = 0;
         if (p->note && line) {
-            note_select_line(p->note, line);
             activate(p->note);
+            keep_in_sight = note_select_line(p->note, line);
         }
         ask(CAUTION, text, "OK");
+        keep_in_sight.h = 0;
         return 0;
     }
     if (new_picture(p, BASIC_W, BASIC_H)) {
@@ -624,8 +659,8 @@ static int start(struct program *p)
         ask(CAUTION, no_memory, "OK");
         return 0;
     }
-    p->key_count = p->one_by_one = p->clicked = p->held = 0;
-    p->shown = ticks();
+    p->key_count = p->one_by_one = p->clicked = p->held = p->wrong = 0;
+    p->began = ticks();
     return 1;
 }
 
@@ -720,17 +755,11 @@ static const struct window_kind kind = {
 
 /* ---- for Notes ---------------------------------------------------------- */
 
-/* The one that belongs to this window of Notes, or to its file if that was
- * closed and opened again meanwhile. */
-static struct program *program_of(struct window *note)
+static struct program *program_of(const struct window *note)
 {
-    const struct paper *paper = note->data;
     struct program *p = programs;
     while (p && p->note != note)
         p = p->next;
-    for (struct program *q = programs; q && !p; q = q->next)
-        if (!q->note && *q->path && same_path(q->path, paper->path))
-            p = q;
     return p;
 }
 
@@ -739,7 +768,6 @@ void run_program(struct window *note)
     struct program *p = program_of(note);
     if (p) {
         end(p);
-        p->note = note;
         if (start(p)) {
             tell(p);
             activate(p->w);
@@ -763,13 +791,28 @@ void run_program(struct window *note)
     programs = p;
 }
 
+void program_has_note(struct window *note)
+{
+    const struct paper *paper = note->data;
+    struct program *p = program_of(note);
+    if (!p) {
+        p = programs;
+        while (p && (p->note || !*p->path || !same_path(p->path, paper->path)))
+            p = p->next;
+    }
+    if (p) {
+        p->note = note;
+        take_name(p);
+        tell(p);
+    }
+}
+
 void program_loses_note(struct window *note)
 {
-    for (struct program *p = programs; p; p = p->next) {
-        if (p->note == note) {
-            snprintf(p->path, sizeof(p->path), "%s",
-                     ((struct paper *)note->data)->path);
-            p->note = 0;
-        }
+    struct program *p = program_of(note);
+    if (p) {
+        snprintf(p->path, sizeof(p->path), "%s",
+                 ((struct paper *)note->data)->path);
+        p->note = 0;
     }
 }

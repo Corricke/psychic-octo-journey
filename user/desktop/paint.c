@@ -677,11 +677,7 @@ static void draw_shape(const struct paint *p, struct dot from, struct dot to)
         draw_oval(r.x, r.y, r.w, r.h, pen, BLACK);
         return;
     }
-    int across = min(pen, r.w), down = min(pen, r.h);
-    fill(r.x, r.y, r.w, down, BLACK);
-    fill(r.x, r.y + r.h - down, r.w, down, BLACK);
-    fill(r.x, r.y, across, r.h, BLACK);
-    fill(r.x + r.w - across, r.y, across, r.h, BLACK);
+    draw_box(r.x, r.y, r.w, r.h, pen, BLACK);
 }
 
 /* It follows the mouse until the button is let go. */

@@ -621,6 +621,11 @@ unsigned basic_wake(const struct basic *b)
     return b->wake;
 }
 
+int basic_pauses(const struct basic *b)
+{
+    return b->state == BASIC_WAITS && !b->tune && !b->quiet_then;
+}
+
 void basic_free(struct basic *b)
 {
     if (!b)

@@ -11,12 +11,16 @@
 /* Run what is in this window of Notes, in a new window or again in the one
  * that belongs to it. If something is wrong with it, that is said. */
 void run_program(struct window *note);
+/* This window of Notes has its name now, or another one. If a program has run
+ * from its file before, it belongs to this window from now on. */
+void program_has_note(struct window *note);
 /* This window of Notes is going away. The program goes on. */
 void program_loses_note(struct window *note);
 
 /* The bytes of a text, until somebody changes it. */
 const char *note_text(struct window *note, int *size);
-/* Select that line, counted from 1. The window stays where it is. */
-void note_select_line(struct window *note, int line);
+/* Select that line, counted from 1. The window stays where it is. Returns the
+ * place of the line on the screen. */
+struct rect note_select_line(struct window *note, int line);
 
 #endif

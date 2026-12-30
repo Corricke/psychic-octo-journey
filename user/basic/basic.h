@@ -16,9 +16,9 @@
  *         switch (basic_run(b, 2000)) {
  *         case BASIC_RUNS:       it can go on at once. Now and then look for
  *                                events, and show what has been drawn
- *         case BASIC_WAITS:      show the picture, and call again when ticks()
- *                                is basic_wake(b), or earlier: that does no
- *                                harm
+ *         case BASIC_WAITS:      call again when ticks() is basic_wake(b), or
+ *                                earlier: that does no harm. Show the picture
+ *                                if basic_pauses(b)
  *         case BASIC_ASKS:       show the picture, let somebody type a line,
  *                                and give it to basic_answer
  *         case BASIC_ENDED:      it is over
@@ -188,6 +188,10 @@ int basic_run(struct basic *b, int steps);
  * (int)(ticks() - basic_wake(b)) >= 0, as the ticks begin again at 0 after 497
  * days. */
 unsigned basic_wake(const struct basic *b);
+
+/* Does it wait because of a PAUSE? With that, a program says that its picture
+ * is complete, but not with a tone: it goes on drawing after that. */
+int basic_pauses(const struct basic *b);
 
 /* The line for an INPUT, without its newline. The host has shown it, and what
  * is printed next begins a new line. If it isn't what the program needs, that
