@@ -331,7 +331,7 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
-- **Notes** and **Terminal** have their own sections below.
+- **Notes**, **Paint** and **Terminal** have their own sections below.
 
 ### Files and the trash
 
@@ -345,7 +345,7 @@ shell, and closes if the folder is gone.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes. OctoOS can't show other files. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
 | move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
@@ -379,11 +379,11 @@ If the power fails while something is moved, it may be in both places
 afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
-What a file is goes by the end of its name, such as `.txt` or `.elf`, and for
-all others by its first bytes; the icons of unknown files above 64 KiB don't
-tell. While the shell or a program works in a folder, that can't be moved.
-Names have the characters that the shell knows, and Greek or Cyrillic ones
-are shown as boxes, as the fonts of the windows don't have them.
+What a file is goes by the end of its name, such as `.txt`, `.bmp` or `.elf`,
+and for all others by its first bytes; the icons of unknown files above 64 KiB
+don't tell. While the shell or a program works in a folder, that can't be
+moved. Names have the characters that the shell knows, and Greek or Cyrillic
+ones are shown as boxes, as the fonts of the windows don't have them.
 
 ### Notes
 
@@ -418,6 +418,53 @@ clipboard share less than 4 MB, however much memory the computer has. Tabs,
 line endings, a missing newline at the end and bytes that aren't UTF-8 are kept
 as they are. Characters without a drawing, such as Greek letters, are shown as
 boxes and kept as well. A file with NUL bytes isn't a text.
+
+### Paint
+
+Paint is for drawing, in black and white. The menu at the left end opens an
+empty picture of 384x256 dots, and so does *File → New Picture* while one is
+in front. A double click on a `.bmp` file, or *Open*, shows that one. Choose a
+tool at the left, a width below the tools (they are grey if the tool has none),
+and a pattern in the row at the bottom, which shows the current one at its left
+end. Then draw with the button held down.
+
+| tool | |
+|---|---|
+| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved. The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
+| Hand | moves the picture in its window, if there is more of it than can be seen |
+| Pencil | thin and black, but white if it begins on something black |
+| Brush | round, in the pattern |
+| Spray | dots in the pattern, more and more of them while the button is down |
+| Eraser | a white square; the widths are those of the eraser then |
+| Line | black |
+| Fill | click into an area: all of it that has the same colour gets the pattern |
+| Text | click, and type, always in black. Words that don't fit go to the next line, Enter begins a new one, and Backspace takes letters back. There is room for about 4000 letters at one place, but none below the picture. In the place of the widths there are two fonts, and the text changes with them until it is finished by a click elsewhere, another tool or a command |
+| Zoom | click on a place to see it 8 times as large. All tools work there as well, on what is shown, and below the widths is the same place in its real size. Click on the tool to go back |
+| Rectangle, Oval | an outline, or beside it one that is filled with the pattern |
+
+With Shift, lines go straight or at 45 degrees, rectangles become squares and
+ovals circles, and Pencil, Brush and Eraser stay in one row or column.
+
+*Undo* takes back one stroke after another, also past a *Save*. All that is
+typed at one place is one step, and so is all that is done with something
+selected until it is put down. What it changes is always shown: if need be, the
+picture moves in its window. The steps of a picture have 256 KB together: that
+is room for hundreds of strokes, but only for some twenty that change all of
+it. A very large picture keeps the last four of those at least.
+
+*Cut* and *Copy* take what is selected. *Paste* puts it into the middle of the
+window, selected, also in another picture. The clipboard has what was copied
+last, a text or a picture, and *Paste* is grey where that can't go. While you
+type, Text takes a text from there.
+
+*Save*, the questions and the dot in the title are the same as in Notes, also
+when others change or delete the file. Its name should end in `.bmp`, so that
+other computers know what it is. A file from elsewhere can have 1, 4, 8, 24 or
+32 bits for each dot, and up to 1024x1024 of them, but it can't be compressed.
+If there are colours or greys in it, they become black dots, more of them where
+it is darker. That is a new picture without a name, so the file stays as it is.
+Paint can't change the size of a picture, and other kinds of files, such as
+`.png` and `.jpg`, can't be read.
 
 ### The terminal window
 
@@ -794,6 +841,8 @@ user/desktop/      the desktop and its applications:
   field.c          a line to type in, and the clipboard
   files.c          the windows for files; disk.c: copying, moving, deleting
   notes.c          Notes; document.c: a text with its lines and Undo
+  paint.c          Paint; canvas.c: a picture with Undo; bmp.c: its files
+  paper.c          what both know about their file: saving, and the questions
   terminal.c       the text screen in a window
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones

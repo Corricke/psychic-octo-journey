@@ -279,7 +279,7 @@ def test_opening(image):
         for name in "photo.jpg", "unknown":
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.",
-                 "OctoOS only knows texts and programs.")
+                 "OctoOS only knows texts, pictures (.bmp)")
         # Each of these two has a window of its own.
         for name in "big", "small":
             v.press("t", "right", *["right"] * (name == "small"), "ret")
@@ -842,7 +842,7 @@ def test_many_files_in_little_memory(image):
     with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
         open_disk(v)
         for name, line in (
-                ("photo.jpg", "OctoOS only knows texts and programs."),
+                ("photo.jpg", "OctoOS only knows texts, pictures (.bmp)"),
                 ("film.xyz", "It is too large.")):
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.", line)

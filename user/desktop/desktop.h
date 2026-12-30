@@ -63,7 +63,7 @@ struct window_kind {
     /* Is this command possible now? With CHECKED the menu shows a tick. */
     int (*can)(struct window *w, int command);
     void (*command)(struct window *w, int command);
-    int (*pointer)(struct window *w, int x, int y);     /* ARROW or BEAM */
+    int (*pointer)(struct window *w, int x, int y);     /* ARROW, BEAM... */
 };
 
 #define SCROLLS  1              /* has a scroll bar */
@@ -227,9 +227,13 @@ void caret_now(void);
 
 /* Cut and Copy put text here, for Paste. set_clipboard returns 0 if there
  * wasn't enough memory: then nothing should be cut. */
-extern char *clipboard;                 /* null before the first time */
+extern char *clipboard;                 /* null if there is none */
 extern int clipboard_size;
 int set_clipboard(const char *text, int n);
+/* Or a picture, whose memory it takes over: there is only what was copied
+ * last. */
+extern struct bitmap clipped;           /* words is null if there is none */
+void clip_picture(const struct bitmap *b);
 
 /* The time, the disk and so on, not older than half a second. */
 extern struct machine machine;
@@ -270,6 +274,9 @@ void empty_trash(void) PERHAPS;
 void open_notes(void);
 /* Show a text in a window. If one has it already, that comes to the front. */
 void open_document(const char *path);
+/* The same for Paint. */
+void open_paint(void);
+void open_picture(const char *path);
 /* A file or a directory with all that is in it has moved or has another name
  * now, or it is gone: then to is null. The open documents have to know. */
 void path_changed(const char *from, const char *to);

@@ -1,9 +1,8 @@
-#include "desktop.h"
-#include "disk.h"
 #include "document.h"
+#include "paper.h"
 
 /* Notes: texts in windows. How a long one is kept in memory and broken into
- * rows is in document.c. */
+ * rows is in document.c, and all about its file in paper.c. */
 
 #define LINE      12            /* one dot more than SMALL_HEIGHT, so that
                                  * nothing touches the edge of the window */
@@ -16,11 +15,8 @@
 #define FAR       (1 << 20)     /* dots: no row is that wide */
 
 struct note {
+    struct paper paper;
     struct document text;
-    char path[PATH_SIZE];       /* empty if the text isn't on the disk */
-    char name[256];             /* what the title says */
-    struct dir_entry entry;     /* the file, when it was read or written */
-    unsigned seen;              /* machine.disk_changes at the last look */
     int goal;                   /* the caret comes from so many dots from the
                                  * left, if it moves up or down; or -1 */
 };
@@ -190,16 +186,6 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
 
 /* ---- editing ------------------------------------------------------------ */
 
-static void show_title(struct window *w)
-{
-    struct note *n = w->data;
-    char title[sizeof(w->title)];
-    snprintf(title, sizeof(title), "%s%s", doc_changed(&n->text) ? "• " : "",
-             n->name);
-    if (strcmp(title, w->title) != 0)
-        set_title(w, title);
-}
-
 /* Something was done to the text that had so many rows before. */
 static void show_edit(struct window *w, int count)
 {
@@ -215,7 +201,7 @@ static void show_edit(struct window *w, int count)
     caret_now();
     show_caret(w);
     redraw_caret(w);
-    show_title(w);
+    paper_title(&n->paper);
 }
 
 /* Put this in the place of what is between two places. */
@@ -360,193 +346,36 @@ static void paste(struct window *w)
 
 /* ---- files -------------------------------------------------------------- */
 
-/* Has the text a file to be saved in? One that was thrown away doesn't
- * count: with the trash the new text would be gone as well. */
-static int has_file(const struct note *n)
+static int is_changed(struct window *w)
 {
-    return *n->path && !rest_of_path(n->path, TRASH);
+    return doc_changed(&((struct note *)w->data)->text);
 }
 
-/* Where a name leads that was typed, from a folder on. What is there is
- * written as in its directory. 0 if that gets too long. */
-static int make_path(char path[PATH_SIZE], const char *folder,
-                     const char *typed)
+static int is_empty(struct window *w)
 {
-    struct dir_entry e;
-    int n = 0;
-    if (*typed != '/' && folder[1])
-        for (; folder[n]; n++)
-            path[n] = folder[n];
-    while (*typed) {
-        int length = 0;
-        while (typed[length] && typed[length] != '/')
-            length++;
-        if (length == 2 && typed[0] == '.' && typed[1] == '.') {
-            while (n > 0 && path[--n] != '/')
-                ;
-        } else if (length > 0 && !(length == 1 && typed[0] == '.')) {
-            if (n + 1 + length >= PATH_SIZE)
-                return 0;
-            path[n] = '/';
-            memcpy(path + n + 1, typed, (size_t)length);
-            path[n + 1 + length] = '\0';
-            if (look_up(path, &e) && n + 1 + strlen(e.name) < PATH_SIZE)
-                memcpy(path + n + 1, e.name, strlen(e.name) + 1);
-            n += (int)strlen(path + n);
-        }
-        typed += length;
-        while (*typed == '/')
-            typed++;
-    }
-    if (n == 0)
-        path[n++] = '/';
-    path[n] = '\0';
-    return 1;
+    return ((struct note *)w->data)->text.size == 0;
 }
 
-/* A question or a message with a name in it. */
-static int ask_about(const char *before, const char *name, const char *after,
-                     const char *buttons)
+static void set_saved(struct window *w, int saved)
 {
-    char text[400];
-    snprintf(text, sizeof(text), "%s“%s”%s", before, name, after);
-    return ask(CAUTION, text, buttons);
+    struct document *d = &((struct note *)w->data)->text;
+    if (saved)
+        doc_saved(d);
+    else
+        d->saved = -1;
 }
 
-static void complain_about(const char *name, const char *what)
+static int write_text(struct window *w, int fd)
 {
-    char text[500];
-    snprintf(text, sizeof(text), "“%s” %s", name, what);
-    complain(text);
-}
-
-/* Returns 1 if the text is safely on the disk. If not, a file that was there
- * is as it was. */
-static int write_file(struct window *w, const char *path)
-{
-    struct note *n = w->data;
-    struct document *d = &n->text;
-    busy();
-    forget();
+    struct document *d = &((struct note *)w->data)->text;
     /* In one piece it needs the least memory there. */
-    const char *bytes = doc_bytes(d, 0, d->size);
-    int fd = open(path, O_WRONLY), written = 0;
-    if (fd >= 0) {
-        written = write(fd, bytes, d->size);
-        if (close(fd) < 0)
-            fd = -1;
-    }
-    if (fd < 0 || written != d->size) {
-        complain_about(name_of(path), "couldn't be saved.");
-        return 0;
-    }
-    /* Another window may have the file that was there before. */
-    for (struct window *other = windows; other; other = other->below) {
-        struct note *o = other->data;
-        if (other->kind == w->kind && same_path(o->path, path))
-            o->entry.size = 0xFFFFFFFF;
-    }
-    if (path != n->path)
-        snprintf(n->path, sizeof(n->path), "%s", path);
-    look_up(path, &n->entry);
-    snprintf(n->name, sizeof(n->name), "%s", name_of(path));
-    doc_saved(d);
-    show_title(w);
-    return 1;
+    return write(fd, doc_bytes(d, 0, d->size), d->size) == d->size;
 }
 
-/* May a file be written there, under a new name? If not, it has been said
- * why. */
-static int is_free(const char *path)
-{
-    const char *name = name_of(path);
-    char folder[PATH_SIZE];
-    struct dir_entry e;
-    int fd;
-    if (!is_name(name)) {
-        ask(CAUTION, why(), "OK");
-        return 0;
-    }
-    if (!path[1] || (look_up(path, &e) && e.is_dir)) {
-        ask_about("There is a folder ", name, " already.", "OK");
-        return 0;
-    }
-    folder_around(folder, path);
-    if (folder_exists(folder) == 0) {
-        ask_about("There is no folder ", name_of(folder), ".", "OK");
-        return 0;
-    }
-    forget();
-    fd = open(path, O_TRY);
-    if (fd == E_MISSING)
-        return 1;
-    if (fd < 0) {
-        complain_about(name, "can't be saved there.");
-        return 0;
-    }
-    close(fd);
-    return ask_about("There is a file ", name, " already. Replace it?",
-                     "Cancel|Replace") == 1;
-}
-
-/* Ask for a name until it works, or not any more. */
-static int save_as(struct window *w)
-{
-    struct note *n = w->data;
-    char folder[PATH_SIZE], path[PATH_SIZE], name[256], text[700];
-    if (has_file(n))
-        folder_around(folder, n->path);
-    else
-        snprintf(folder, sizeof(folder), "%s",
-                 directory_in_front ? directory_in_front() : "/");
-    /* The window of a program that was started is no place for a letter. */
-    if (!has_file(n) && rest_of_path(folder, "/bin"))
-        folder[1] = '\0';
-    snprintf(name, sizeof(name), "%s%s", n->name,
-             *n->path || strchr(n->name, '.') ? "" : ".txt");
-    const char *where = name_of(folder);
-    if (*n->path && !has_file(n))
-        snprintf(text, sizeof(text), "“%s” is in the trash. Save this text "
-                 "in “%s” as:", n->name, where);
-    else
-        snprintf(text, sizeof(text), "Save this text in “%s” as:", where);
-    for (;;) {
-        if (ask_text(NOTE, text, name, sizeof(name), "Save|Cancel") != 0)
-            return 0;
-        for (int i = (int)strlen(name); i > 0 && name[i - 1] == ' '; )
-            name[--i] = '\0';
-        if (!make_path(path, folder, name))
-            ask(CAUTION, "This name is too long.", "OK");
-        else if (*name && is_free(path) && write_file(w, path))
-            return 1;
-    }
-}
-
-/* Has another program changed the file? Or is it only one with a similar name
- * that look_up has found, since it is gone? */
-static int is_other_file(const struct note *n, const struct dir_entry *now)
-{
-    const struct dir_entry *was = &n->entry;
-    return !same_path(now->name, n->name) ||
-           now->size != was->size || now->second != was->second ||
-           now->minute != was->minute || now->hour != was->hour ||
-           now->day != was->day || now->month != was->month ||
-           now->year != was->year;
-}
-
-/* Returns 1 if the text is safely on the disk. */
-static int save(struct window *w)
-{
-    struct note *n = w->data;
-    struct dir_entry now;
-    if (!has_file(n))
-        return save_as(w);
-    if (look_up(n->path, &now) && is_other_file(n, &now) &&
-        ask_about("", n->name, " has changed on the disk since you opened "
-                  "it. Replace it?", "Cancel|Replace") != 1)
-        return 0;
-    return write_file(w, n->path);
-}
+static const struct paper_kind paper_kind = {
+    .what = "text", .ending = ".txt", .is_changed = is_changed,
+    .is_empty = is_empty, .set_saved = set_saved, .write = write_text,
+};
 
 static const char needs_memory[] = "needs more memory than there is.";
 
@@ -595,7 +424,7 @@ static int can(struct window *w, int command)
     const struct document *d = &n->text;
     switch (command) {
     case DO_NEW:        return 1;
-    case DO_SAVE:       return !*n->path || doc_changed(d);
+    case DO_SAVE:       return paper_can_save(&n->paper);
     case DO_SAVE_AS:    return 1;
     case DO_UNDO:       return d->undo != 0;
     case DO_REDO:       return d->redo != 0;
@@ -609,16 +438,17 @@ static int can(struct window *w, int command)
 
 static void command(struct window *w, int command)
 {
-    struct document *d = &((struct note *)w->data)->text;
+    struct note *n = w->data;
+    struct document *d = &n->text;
     switch (command) {
     case DO_NEW:
         open_notes();
         break;
     case DO_SAVE:
-        save(w);
+        paper_save(&n->paper);
         break;
     case DO_SAVE_AS:
-        save_as(w);
+        paper_save_as(&n->paper);
         break;
     case DO_UNDO:
     case DO_REDO:
@@ -667,38 +497,18 @@ static int pointer(struct window *w, int x, int y)
     return BEAM;
 }
 
-/* If somebody else has deleted the file, the text is only here. */
-static void look_for_file(struct window *w)
-{
-    struct note *n = w->data;
-    struct dir_entry e;
-    if (*n->path &&
-        (!look_up(n->path, &e) || !same_path(e.name, n->name))) {
-        n->text.saved = -1;
-        show_title(w);
-    }
-}
-
 static void tick(struct window *w)
 {
-    struct note *n = w->data;
     if (w == active)
         redraw_caret(w);
-    if (n->seen != machine.disk_changes)
-        look_for_file(w);
-    n->seen = machine.disk_changes;
+    paper_tick(w->data);
 }
 
 static int close_note(struct window *w)
 {
     struct note *n = w->data;
-    look_for_file(w);
-    if (doc_changed(&n->text) && (*n->path || n->text.size > 0)) {
-        int answer = ask_about("Save changes to ", n->name, "?",
-                               "Save|Don't Save|Cancel");
-        if (answer == 2 || (answer == 0 && !save(w)))
-            return 0;
-    }
+    if (!paper_close(&n->paper))
+        return 0;
     doc_free(&n->text);
     free(n);
     return 1;
@@ -716,7 +526,7 @@ static const struct window_kind kind = {
 /* ---- what others call --------------------------------------------------- */
 
 /* A window for a file, or for a new text if path is empty. */
-static void open_note(const char *path, const char *name)
+static void open_note(const char *path)
 {
     struct note *n = malloc(sizeof(*n));
     if (!n) {
@@ -724,87 +534,35 @@ static void open_note(const char *path, const char *name)
         return;
     }
     memset(n, 0, sizeof(*n));
-    snprintf(n->path, sizeof(n->path), "%s", path);
-    snprintf(n->name, sizeof(n->name), "%s", name);
+    if (*path)
+        busy();
+    paper_init(&n->paper, &paper_kind, path);
     n->goal = -1;
     struct window *w = 0;
-    int ready = 1;
-    if (*path) {
-        busy();
-        look_up(path, &n->entry);
-        ready = load(&n->text, path, n->entry.size);
-    }
+    int ready = !*path || load(&n->text, path, n->paper.entry.size);
     if (ready && !doc_wrap(&n->text, WIDTH - 2 * MARGIN)) {
-        complain_about(name, needs_memory);
+        complain_about(n->paper.name, needs_memory);
         ready = 0;
     }
     if (ready)
-        w = open_window(&kind, name, WIDTH, HEIGHT, n);
+        w = open_window(&kind, n->paper.name, WIDTH, HEIGHT, n);
     if (!w) {
         doc_free(&n->text);
         free(n);
         return;
     }
+    paper_opened(&n->paper, w);
     set_total(w, row_y(n->text.count));
     caret_now();
 }
 
-/* The window whose title has that name, or whose file has that path. */
-static struct window *window_of(const char *name, const char *path)
-{
-    for (struct window *w = windows; w; w = w->below) {
-        const struct note *n = w->data;
-        if (w->kind == &kind && (name ? compare(n->name, name) == 0
-                                      : same_path(n->path, path)))
-            return w;
-    }
-    return 0;
-}
-
 void open_notes(void)
 {
-    char name[32] = "Untitled";
-    for (int i = 2; window_of(name, 0); i++)
-        snprintf(name, sizeof(name), "Untitled %d", i);
-    open_note("", name);
+    open_note("");
 }
 
 void open_document(const char *path)
 {
-    struct window *w = window_of(0, path);
-    struct dir_entry now;
-    if (w) {
-        const struct note *n = w->data;
-        /* Somebody else has written to it, and nobody here: read it again. */
-        if (!doc_changed(&n->text) && look_up(path, &now) &&
-            is_other_file(n, &now) && close_window(w))
-            w = 0;
-    }
-    if (w)
-        activate(w);
-    else if (strlen(path) >= PATH_SIZE)
-        ask(CAUTION, "The path of this file is too long.", "OK");
-    else
-        open_note(path, name_of(path));
-}
-
-void path_changed(const char *from, const char *to)
-{
-    char path[PATH_SIZE];
-    for (struct window *w = windows; w; w = w->below) {
-        struct note *n = w->data;
-        /* Is it the file itself, or a folder that it is in? */
-        const char *rest = w->kind == &kind ? rest_of_path(n->path, from) : 0;
-        if (!rest)
-            continue;
-        if (to && strlen(to) + strlen(rest) < PATH_SIZE) {
-            snprintf(path, sizeof(path), "%s%s", to, rest);
-            snprintf(n->path, sizeof(n->path), "%s", path);
-            snprintf(n->name, sizeof(n->name), "%s", name_of(path));
-        } else {                /* now it is only here */
-            *n->path = '\0';
-            n->text.saved = -1;
-        }
-        show_title(w);
-    }
+    if (!paper_is_open(&paper_kind, path))
+        open_note(path);
 }

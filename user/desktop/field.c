@@ -5,6 +5,22 @@
 int caret;
 char *clipboard;
 int clipboard_size;
+struct bitmap clipped;
+
+static void empty_clipboard(void)
+{
+    free(clipboard);
+    free(clipped.words);
+    clipboard = 0;
+    clipboard_size = 0;
+    clipped.words = 0;
+}
+
+void clip_picture(const struct bitmap *b)
+{
+    empty_clipboard();
+    clipped = *b;
+}
 
 int set_clipboard(const char *text, int n)
 {
@@ -15,7 +31,7 @@ int set_clipboard(const char *text, int n)
     }
     memcpy(copy, text, (size_t)n);
     copy[n] = '\0';
-    free(clipboard);
+    empty_clipboard();
     clipboard = copy;
     clipboard_size = n;
     return 1;

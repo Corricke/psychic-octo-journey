@@ -282,30 +282,34 @@ void draw_text_in(int font, int x, int y, int width, const char *s, int color,
     draw_text(font, x, y, s, color);
 }
 
+int bytes_in_line(int font, const char *s, int n, int width)
+{
+    const char *second = s;
+    int line = 0;
+    while (line < n && s[line] != '\n')
+        line++;
+    int fits = bytes_that_fit(font, s, line, width + 1), end = fits;
+    if (fits == line)
+        return line;
+    while (end > 0 && s[end] != ' ')    /* back to the end of a word */
+        end--;
+    if (end > 0)
+        return end;
+    next(&second, &line);               /* one character at least */
+    return max(fits, (int)(second - s));
+}
+
 int draw_paragraph(int font, int x, int y, int width, const char *s,
                    int height_only)
 {
     int start = y;
     while (*s) {
-        const char *newline = strchr(s, '\n');
-        int n = newline ? (int)(newline - s) : (int)strlen(s);
-        int fits = bytes_that_fit(font, s, n, width + 1), skip = fits == n;
-        if (fits < n) {                 /* back to the end of a word */
-            int end = fits;
-            while (end > 0 && s[end] != ' ')
-                end--;
-            if (end > 0) {
-                fits = end;
-                skip = 1;
-            } else if (fits == 0) {
-                fits = 1;
-            }
-        }
+        int n = bytes_in_line(font, s, (int)strlen(s), width);
         if (!height_only)
-            draw_bytes(font, x, y, s, fits, BLACK);
+            draw_bytes(font, x, y, s, n, BLACK);
         y += line_height(font);
-        s += fits;
-        if (skip && *s)                 /* the space or the newline */
+        s += n;
+        if (*s == ' ' || *s == '\n')
             s++;
     }
     return y - start;

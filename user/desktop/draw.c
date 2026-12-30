@@ -161,7 +161,7 @@ static int oval_inset(int w, int h, int i)
 {
     int up = h - 2 * i - 1;
     int half = square_root((h * h - up * up) * w / h * w / h);
-    return (w - half) / 2;
+    return (w - max(half, 1)) / 2;      /* there is something in each row */
 }
 
 void fill_oval(int x, int y, int w, int h, int color)
@@ -169,6 +169,22 @@ void fill_oval(int x, int y, int w, int h, int color)
     for (int i = 0; i < h; i++) {
         int in = oval_inset(w, h, i);
         fill(x + in, y + i, w - 2 * in, 1, color);
+    }
+}
+
+void draw_oval(int x, int y, int w, int h, int pen)
+{
+    for (int i = 0; i < h; i++) {
+        int in = oval_inset(w, h, i), k = i - pen, thick = w - 2 * in;
+        if (w > 2 * pen && k >= 0 && k < h - 2 * pen) {
+            int inner = pen + oval_inset(w - 2 * pen, h - 2 * pen, k);
+            /* In a flat one that isn't enough: it has to join up with the row
+             * further out, or a pattern would run out of it. */
+            int out = oval_inset(w, h, i < h / 2 ? i - 1 : i + 1);
+            thick = max(max(inner, out), in + 1) - in;
+        }
+        fill(x + in, y + i, thick, 1, BLACK);
+        fill(x + w - in - thick, y + i, thick, 1, BLACK);
     }
 }
 
@@ -182,13 +198,17 @@ void fill_round(int x, int y, int w, int h, int radius, int color)
     fill(x, y + radius, w, h - 2 * radius, color);
 }
 
-void draw_line(int x0, int y0, int x1, int y1, int pen)
+void draw_stroke(int x0, int y0, int x1, int y1, const struct pen *pen)
 {
+    int n = pen->size;
     int dx = max(x0, x1) - min(x0, x1), step_x = x1 > x0 ? 1 : -1;
     int dy = max(y0, y1) - min(y0, y1), step_y = y1 > y0 ? 1 : -1;
     int steps = max(dx, dy), ex = steps / 2, ey = steps / 2;
     for (int i = 0; i <= steps; i++) {
-        fill(x0 - pen / 2, y0 - pen / 2, pen, pen, BLACK);
+        if (pen->round)
+            fill_oval(x0 - n / 2, y0 - n / 2, n, n, pen->color);
+        else
+            fill(x0 - n / 2, y0 - n / 2, n, n, pen->color);
         if ((ex += dx) >= steps) {
             ex -= steps;
             x0 += step_x;
@@ -198,6 +218,12 @@ void draw_line(int x0, int y0, int x1, int y1, int pen)
             y0 += step_y;
         }
     }
+}
+
+void draw_line(int x0, int y0, int x1, int y1, int pen)
+{
+    struct pen square = { pen, 0, BLACK };
+    draw_stroke(x0, y0, x1, y1, &square);
 }
 
 /* ---- rows of dots ------------------------------------------------------- */
@@ -227,6 +253,22 @@ void draw_row(int x, int y, unsigned bits, int color)
         p[0] = color == WHITE ? p[0] & ~first : p[0] | first;
     if (second)
         p[1] = color == WHITE ? p[1] & ~second : p[1] | second;
+}
+
+void draw_bitmap(const struct bitmap *b, int x, int y)
+{
+    const unsigned *row = b->words;
+    for (int i = 0; i < b->h; i++, row += WORDS(b->w)) {
+        if (!is_seen(x, y + i, b->w, 1))
+            continue;
+        for (int left = 0; left < b->w; left += 32) {
+            unsigned all = b->w - left < 32 ? ~(0xFFFFFFFF >> (b->w - left))
+                                            : 0xFFFFFFFF;
+            draw_row(x + left, y + i, all, WHITE);
+            draw_row(x + left, y + i, __builtin_bswap32(row[left / 32]),
+                     BLACK);
+        }
+    }
 }
 
 void draw_picture(const struct picture *p, int x, int y, int inverted)
