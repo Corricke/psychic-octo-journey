@@ -517,7 +517,8 @@ on it, and is kept for the next start.
   Screen* leads to the text as ever, and so does any key in the second before
   the windows come.
 
-All this is in the text file `/settings`, which you can also write yourself:
+All this is in the text file `/settings`. The first click makes it, and you can
+also write it yourself (Notes would call a new one `settings.txt`):
 
 ```
 keyboard de
