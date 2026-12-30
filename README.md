@@ -453,7 +453,7 @@ on it, and is kept for the next start.
 - **Background**: what is to be seen behind the windows.
 - **Keyboard**: the layout, for the windows and for the text screen. `keys` in
   the shell changes it only until the computer is switched off, unless you
-  click on it here as well.
+  click here on the one that is marked then.
 - **Sound**: without it, no program can be heard. The games still show what
   their own key M has set.
 - **Start with the windows**: the computer goes straight to the desktop. *Text
@@ -471,16 +471,22 @@ background 14
 
 The keyboards have the names that `keys` lists. The backgrounds are 0 (white),
 5, 4, 3, 2 (greys, from the lightest to the darkest), 1 (black), 8 (lines), 13
-(bricks), 14 (waves) and 15 (scales); without that line it is 3. Lines that
-make no sense are left out, with a word about it on the text screen, and all
-others are ignored. The window changes only the lines of what you click on. The
-file is read at the start, before `/startup`: if that has a line with `keys`,
-this one counts.
+(bricks), 14 (waves) and 15 (scales); without that line it is 3. The numbers
+between them are patterns that the window leaves out, as they are restless
+behind names and windows. If one of these four words, in small letters, is
+followed by something that makes no sense, that line isn't used, and the text
+screen says so. Lines about anything else are ignored without a word.
+
+The file is read when the computer starts, before `/startup`: if that has a line
+with `keys`, this one counts. The window changes only the lines of what you
+click on. When the file is changed in another way, it goes on showing what is so
+now, and only *Start with the windows* goes by the file.
 
 If the file can't be written, because the disk is full for example, a dialog
-says so, and what you choose lasts until the computer is switched off. That
-also goes for a file or folder of this name that is something else, such as one
-of more than 4 KB. It stays as it is.
+says so. What you choose then lasts only until the computer is switched off,
+even if there is room again later, and *Start with the windows* can't be changed
+at all. A folder of this name, or a file of more than 4 KB, is never used or
+changed.
 
 ## Building
 
@@ -755,7 +761,8 @@ kernel/net.c       network task, Ethernet, ARP, IPv4, ICMP, UDP
 kernel/dhcp.c      gets an address from the network
 kernel/tcp.c       TCP connections
 kernel/random.c    numbers that can't be guessed
-kernel/machine.c   date, sizes and version for programs; switching off
+kernel/machine.c   date, sizes, version, settings for programs; switching off
+kernel/settings.c  takes the lines of /settings apart, for the desktop as well
 kernel/shell.c     command shell
 kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
@@ -782,7 +789,7 @@ user/desktop/      the desktop and its applications:
   files.c          the windows for files; disk.c: copying, moving, deleting
   notes.c          Notes; document.c: a text with its lines and Undo
   terminal.c       the text screen in a window
-  settings.c       the window for settings, and the file that keeps them
+  settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones
   draw.c           areas, lines and pictures; text.c: text in three fonts
   font_*.c, art.c  the fonts, icons and pointers as drawings

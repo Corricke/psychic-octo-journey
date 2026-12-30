@@ -19,6 +19,7 @@
 #include "machine.h"
 #include "screen.h"
 #include "serial.h"
+#include "settings.h"
 
 #define LINE_MAX   256          /* in bytes, with the NUL */
 #define HIST_MAX   8
@@ -455,8 +456,7 @@ static void cmd_do(char *args)
     if (!s->text)
         return;
     memcpy(s->name, args, strlen(args) + 1);
-    /* Some editors put a mark at the start of UTF-8 text. */
-    s->pos = s->size >= 3 && memcmp(s->text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+    s->pos = (uint32_t)utf8_mark(s->text, s->size);
     s->line = 0;
     nscripts++;
     wrong = 0;
@@ -528,64 +528,46 @@ static int script_line(char *buf)
 
 /* ---- the start ----------------------------------------------------------- */
 
-/*
- * /settings is a text that people can change, too. The window that writes it
- * is user/desktop/settings.c. It has lines such as
- *     keyboard de
- *     sound off
- *     windows yes
- * and others, which are not for the kernel.
- */
-#define SETTINGS_MAX 4096       /* a longer one is something else */
-
 /* The desktop starts when /startup is done, unless that did it. */
 static int windows_wanted;
 
 /* 0 if that makes no sense. */
-static int use_setting(const char *name, const char *value)
+static int use_setting(int which, const char *word)
 {
-    int yes = strcmp(value, "yes") == 0 || strcmp(value, "on") == 0;
-    if (strcmp(name, "keyboard") == 0)
-        return keyboard_set(value) == 0;
-    if (strcmp(name, "sound") && strcmp(name, "windows"))
-        return 1;
-    if (!yes && strcmp(value, "no") && strcmp(value, "off"))
-        return 0;
-    if (*name == 's')
-        console_sound(yes);
+    int value = setting_value(which, word);
+    if (which == SET_KEYBOARD)
+        return keyboard_set(word) == 0;
+    if (value < 0)
+        return which == SETTINGS;
+    if (which == SET_WINDOWS)
+        windows_wanted = value;
     else
-        windows_wanted = yes;
+        machine_setting(which, value);
     return 1;
 }
 
+/* See settings.h. */
 static void load_settings(void)
 {
-    char path[] = "/settings";
-    char words[2][12];          /* what is cut off is no setting either */
-    uint32_t size = 0;
-    int found = fat_is_file(path), line = 0;
+    char path[] = SETTINGS_PATH, word[SETTING_SIZE];
+    uint32_t size;
+    int found = fat_find_file(path, &size), line = 0;
     if (found < 0)
         kprintf("read error: %s\n", path);
-    char *text = found > 0 ? fat_read_file(path, &size) : 0;
+    if (found <= 0)
+        return;
     if (size > SETTINGS_MAX) {
         kprintf("%s: too long, not used\n", path);
-        size = 0;
+        return;
     }
-    for (uint32_t i = 0; i < size; i++) {
-        uint32_t word = 0, n = 0;
-        memset(words, 0, sizeof(words));
-        for (; i < size && text[i] != '\n'; i++) {
-            if (text[i] == ' ' || text[i] == '\t' || text[i] == '\r') {
-                word += n > 0;
-                n = 0;
-            } else if (word > 1) {
-                words[1][0] = '\0';     /* that's one too many */
-            } else if (n < sizeof(words[0]) - 1) {
-                words[word][n++] = text[i];
-            }
-        }
+    char *text = fat_read_file(path, &size);
+    if (!text) {                /* it has said why */
+        kprintf("%s: not used\n", path);
+        return;
+    }
+    for (int pos = utf8_mark(text, size); pos < (int)size; ) {
         line++;
-        if (!use_setting(words[0], words[1]))
+        if (!use_setting(settings_line(text, (int)size, &pos, word), word))
             kprintf("%s: line %d makes no sense\n", path, line);
     }
     kfree(text);

@@ -5,8 +5,10 @@
 #include "frame.h"
 #include "heap.h"
 #include "io.h"
+#include "keyboard.h"
 #include "rtc.h"
 #include "screen.h"
+#include "settings.h"
 #include "shell.h"
 #include "string.h"
 #include "task.h"
@@ -39,6 +41,20 @@ void machine_info(struct machine *m)
     m->memory_free = heap.free / 1024 + frame_free_count() * 4;
 
     memcpy(m->version, VERSION, sizeof(VERSION));
+}
+
+int machine_setting(int which, int value)
+{
+    static int background = GREY_BACKGROUND;
+    if (which == SET_KEYBOARD)
+        return keyboard_use(value);
+    if (which == SET_SOUND)
+        return console_sound(value);
+    if (which != SET_BACKGROUND || value >= BACKGROUNDS)
+        return -1;
+    if (value >= 0)
+        background = value;
+    return background;
 }
 
 /* -1 if the current task has to end as well. It isn't the shell if a program

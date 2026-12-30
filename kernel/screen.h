@@ -43,9 +43,6 @@ struct console_view {
     char running[64];
 };
 
-/* What a program can set for the whole computer, until it's switched off. */
-enum { SET_KEYBOARD, SET_SOUND, SET_NOTE };
-
 struct keyboard_layout {
     char name[8], country[40];
 };

@@ -33,6 +33,7 @@ static struct place {
 };
 #define PLACES (int)(sizeof(places) / sizeof(places[0]))
 
+int background;
 static struct window *ground;
 static int selected = -1;
 static const char *lit;         /* the path of the one that something is held
@@ -283,7 +284,7 @@ int main(const char *args)
     load_fonts();
     load_art();
     machine_info(&machine);
-    load_settings();
+    background = setting(SET_BACKGROUND, -1);
     ground = open_window(&ground_kind, "", SCREEN_W, SCREEN_H - MENU_HEIGHT,
                          0);
     if (!ground)

@@ -12,7 +12,7 @@ from test_files import says
 from test_make import ROOT
 from test_screen import ELSEWHERE
 from test_scripts import CTRL_C, boot
-from test_storage import check, fill
+from test_storage import FAULTY, check, fill
 from test_time import speaker
 from test_usb import XHCI
 
@@ -28,6 +28,9 @@ BOXES = "Sound", "Start with the windows"
 GROUNDS = [0, 5, 4, 3, 2, 1, 8, 13, 14, 15]
 GREY = 3
 LONGEST = 4096
+MARK = b"\xef\xbb\xbf"            # what some editors begin a text with
+LASTS = "What you choose lasts only until the", \
+    "computer is switched off, because the", "file “settings” can't be written."
 
 
 def patterns():
@@ -235,43 +238,52 @@ def test_everything_after_a_restart(image):
 
 
 def test_what_others_do_to_the_file(image):
-    before = "# mine\nsound on\n\twindows  no \r\nbeep off\nsound on"
+    begin, end = b"\r\n# mine\r\n", b"\twindows  no \r\nbeep off\r\n"
+    before = MARK + b"sound on" + begin + b"sound yes\n" + end + b"the end"
 
     with VM(image, args=RTC,
-            setup=lambda v: v.put("/settings", before.encode())) as v:
+            setup=lambda v: v.put("/settings", before)) as v:
         start(v)
         open_settings(v)
         assert chosen(v) == ["USA", "Sound", GREY]
         # Only the line of what is changed is another one, and all others are
         # as they were.
         click(v, "Sound")
-        after = before.replace("\r", "").replace("on", "off", 1)[:-8]
-        assert v.cmd("cat settings").replace("\r", "") == after
+        v.cmd("cp settings first")
+        click(v, 14)
+        v.cmd("cp settings second")
 
         # The window shows how the computer is going to start, whoever says so.
         v.cmd("write settings windows yes")
         v.wait_for(lambda: BOXES[1] in chosen(v))
+        # And all else as it is now. A click on that keeps it.
+        assert chosen(v) == ["USA", BOXES[1], 14]
         click(v, 14)
         assert v.cmd("cat settings") == "windows yes\nbackground 14\n"
         assert v.cmd("rm settings") == ""
         v.wait_for(lambda: BOXES[1] not in chosen(v))
-        assert chosen(v) == ["USA", 14]
+        click(v, "USA")                 # it is that without a file, too
+        assert "no such file" in v.cmd("cat settings")
+        click(v, 14)
+        assert v.cmd("cat settings") == "background 14\n"
+        v.cmd("write settings background 5")
         click(v, "Spain")
-        assert v.cmd("cat settings") == "keyboard es\n"
-
-        # A file from another time or place
-        v.cmd("write settings background 7")
+        assert v.cmd("cat settings") == "background 5\nkeyboard es\n"
         text_screen(v)
         start(v)
-        assert ground(v) == GREY
-        v.wait_for(lambda: re.search(
-            rb"\r\n/settings: line 1 makes no sense\r\nocto:", v.out))
+        assert ground(v) == 14
+        open_settings(v)
+        click(v, 14)
+        assert v.cmd("cat settings") == "background 14\nkeyboard es\n"
         check(v)
+        first = MARK + b"sound off\n" + begin[2:] + end + b"the end"
+        assert v.disk_file("/first") == first
+        assert v.disk_file("/second") == first + b"\nbackground 14\n"
 
 
 def test_a_disk_that_cannot_be_written(image):
-    lasts = "choose lasts only until the computer is"
     full = "The disk is full, or something is wrong"
+    stays = "This can't be changed, because the file"
 
     def setup(v):
         v.put("/settings", b"keyboard uk\nwindows no\n")
@@ -282,19 +294,23 @@ def test_a_disk_that_cannot_be_written(image):
         start(v)
         open_settings(v)
         click(v, 14)
-        says(v, "The settings can't be saved. What you", lasts, full)
-        for what in 13, "Sound", "Start with the windows", "France":
+        says(v, *LASTS, full)
+        for what in 13, "Sound", "France":
             click(v, what)              # it is said once
         assert ground(v) == 13
-        assert chosen(v) == ["France", BOXES[1], 13]
+        assert chosen(v) == ["France", 13]
+        # But this has no effect, so it is always said, and shown.
+        for _ in range(2):
+            click(v, BOXES[1])
+            says(v, stays, "“settings” can't be written.", full)
+            assert chosen(v) == ["France", 13]
         assert v.cmd("cat settings") == "keyboard uk\nwindows no\n"
-        v.run_for(1)
-        assert chosen(v) == ["France", BOXES[1], 13]
-        # With room for it, nothing of that is forgotten.
+        # Nothing of that is written later, over what somebody has written.
         assert v.cmd("rm spare") == ""
-        click(v, "Italy")
-        assert v.cmd("cat settings") == \
-            "keyboard it\nwindows yes\nsound off\nbackground 13\n"
+        v.cmd("write settings background 5")
+        click(v, "Sound")
+        assert v.cmd("cat settings") == "background 5\nsound on\n"
+        assert chosen(v) == ["France", "Sound", 13]
         check(v)
 
     drive = XHCI.replace("file={}", "readonly=on,file={}")
@@ -302,8 +318,7 @@ def test_a_disk_that_cannot_be_written(image):
         start(v)
         open_settings(v)
         click(v, "France")
-        says(v, "The settings can't be saved. What you", lasts,
-             "The disk can only be read. Perhaps it is")
+        says(v, *LASTS, "The disk can only be read. Perhaps it is")
         click(v, 1)
         text_screen(v)
         assert "* fr " in v.cmd("keys")
@@ -324,6 +339,8 @@ def test_the_file(image):
 
         assert with_settings(b"") == ""
         assert layout() == "us"
+        assert with_settings(MARK + b"keyboard es\n") == ""
+        assert layout() == "es"
         assert with_settings(b"\r\n# keyboard es\r\n  keyboard\tde  \r\n"
                              b"color 1 2\nwindows no") == ""
         assert layout() == "de"
@@ -332,8 +349,9 @@ def test_the_file(image):
         assert with_settings(
             b"keyboard fr\nkeyboard it\nkeyboard\nkeyboard xx\nsound\n"
             b"sound loud\nwindows yes no\nkeyboard uk us\n"
-            b"keyboard ituuuuuuuuuuuuuuuuuuuuuuu\nbackground no\n") == \
-            "".join(nonsense % n for n in range(3, 10))
+            b"keyboard ituuuuuuuuuuuuuuuuuuuuuuu\nbackground no\n"
+            b"background 16\nbackground 000000000003\nbackground 15\n") == \
+            "".join(nonsense % n for n in range(3, 13))
         assert layout() == "it"
 
         # Damaged, with something left in it
@@ -348,12 +366,24 @@ def test_the_file(image):
         too_long = "/settings: too long, not used\n"
         assert with_settings(b"\n" + most) == too_long
         assert layout() == "us"
-        assert with_settings(line * 200_000) == too_long
+        assert with_settings(line * 10_000) == too_long
         assert layout() == "us"
         v.cmd("rm settings")
         v.cmd("mkdir settings")
         v.poweroff()
         assert boot(v) == ""
+
+    def one_bad_sector(v):
+        v.put("/settings", b"keyboard de\n# can't be read\n")
+        with open(v.img, "rb") as f:
+            sector = f.read().index(b"keyboard de\n# can't") // 512
+        with open(v.dir + "/rules", "w") as f:
+            f.write(f'[inject-error]\nevent = "read_aio"\n'
+                    f'sector = "{sector}"\nerrno = "5"\n')
+
+    with VM(image, setup=one_bad_sector, drive=FAULTY) as v:
+        assert b"read error\r\n/settings: not used\r\nocto:" in v.out
+        assert "* us " in v.cmd("keys")
 
 
 def test_something_else_with_that_name(image):
@@ -370,15 +400,16 @@ def test_something_else_with_that_name(image):
             start(v)
             open_settings(v)
             click(v, 14)
-            says(v, "The settings can't be saved. What you",
-                 "Something else on the disk is called",
-                 "“settings”.")
+            says(v, *LASTS, "It is too long." if data else
+                 "There is a folder of that name.")
             click(v, "Sound")
             assert ground(v) == 14
             assert chosen(v) == ["USA", 14]
             v.poweroff()
             if data:
                 assert v.disk_file("/settings") == data
+            else:
+                v.mtools("mdir", "::/settings/.")
             v.start()
 
 

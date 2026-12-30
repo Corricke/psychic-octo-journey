@@ -278,8 +278,6 @@ void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);
 void open_about(void);
 void open_settings(void);
-/* What the desktop itself has to know of them before its first picture. */
-void load_settings(void);
 extern int background;                  /* of the ground: one of patterns */
 
 struct application {

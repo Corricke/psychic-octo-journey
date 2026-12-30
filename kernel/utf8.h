@@ -22,6 +22,10 @@ int utf8_put(uint32_t c, char *out);
 /* How many characters there are in a string. */
 int utf8_count(const char *s);
 
+/* Some editors put a mark at the start of a text in UTF-8. How many bytes does
+ * it take? 0 if there is none. */
+int utf8_mark(const char *s, uint32_t size);
+
 /*
  * Can this character be typed, be part of a file's name, and be edited?
  * That is so for the Latin, Greek, Cyrillic, Armenian and Georgian scripts

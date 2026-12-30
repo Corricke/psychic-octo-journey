@@ -2,6 +2,7 @@
 #define USER_SCREEN_H
 
 #include "syscall.h"
+#include "../kernel/settings.h" /* SET_KEYBOARD and so on */
 
 /* The screen as a picture, the mouse, and what else a program needs that
  * takes the place of the text screen. The kernel's side is kernel/screen.h. */
@@ -151,11 +152,10 @@ static inline int machine_info(struct machine *m)
 static inline int power(int how) { return _sys(41, how, 0, 0); }
 
 /* What holds for the whole computer until it is switched off, for the program
- * that has the screen: the number of the layout that the keyboard uses,
- * whether any program can be heard, and a number that means nothing to the
- * kernel, at first 0. Returns what it is now. A value less than 0 only asks,
- * and one that isn't possible gives -1. */
-enum { SET_KEYBOARD, SET_SOUND, SET_NOTE };
+ * that has the screen: with SET_KEYBOARD the number of the layout, see below;
+ * with SET_SOUND whether any program can be heard; and with SET_BACKGROUND a
+ * number that the kernel only keeps. Returns what it is now. A value less than
+ * 0 only asks, and one that isn't possible gives -1. */
 static inline int setting(int which, int value)
 {
     return _sys(42, which, value, 0);

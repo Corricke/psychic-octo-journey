@@ -227,7 +227,6 @@ static int sys_layout(int i, uint32_t to)
 /* What only the program can do that has the screen. */
 static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
 {
-    static int note;
     if (!screen_has(task_current()))
         return -1;
     switch (call) {
@@ -264,9 +263,7 @@ static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
             machine_power((int)a);
         return -1;
     case SYS_SETTING:
-        return a == SET_KEYBOARD ? keyboard_use((int)b) :
-               a == SET_SOUND ? console_sound((int)b) :
-               a == SET_NOTE ? (note = (int)b < 0 ? note : (int)b) : -1;
+        return machine_setting((int)a, (int)b);
     case SYS_LAYOUT:
         return sys_layout((int)a, b);
     }

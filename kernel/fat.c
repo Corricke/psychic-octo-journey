@@ -662,14 +662,21 @@ int fat_list(const char *path, uint32_t *pos, struct fat_entry *e)
     return r;
 }
 
-int fat_is_file(const char *path)
+int fat_find_file(const char *path, uint32_t *size)
 {
     struct found f;
     if (!fs.mounted)
         return 0;
     if (resolve(path, WHOLE, &f, 0) < 0)
         return resolve_error == read_error ? -1 : 0;
+    *size = f.d.size;
     return !(f.d.attr & ATTR_DIR);
+}
+
+int fat_is_file(const char *path)
+{
+    uint32_t size;
+    return fat_find_file(path, &size);
 }
 
 /*

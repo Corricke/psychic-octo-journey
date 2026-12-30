@@ -17,6 +17,12 @@ struct machine {                /* also in user/screen.h */
 
 void machine_info(struct machine *m);
 
+/* How it is to be until it is switched off: the number of the keyboard's
+ * layout, whether there is any sound, or the background of the desktop, which
+ * is only kept here. `which` is one of settings.h. Less than 0 changes
+ * nothing. Returns what it is now, or -1 if that isn't possible. */
+int machine_setting(int which, int value);
+
 /* End all programs, so that their redirected output gets saved, and switch
  * off or start again. This only returns if the current task is told to end
  * itself meanwhile. */

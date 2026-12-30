@@ -170,7 +170,9 @@ static int bad_calls(void)
            (make_dir(end - 1 < end ? (const char *)0xFFFFFFFF : "") != -1) +
            (machine_info((struct machine *)0x10000) != -1) +
            (power(0) != -1) + (power(3) != -1) +
-           (setting(SET_KEYBOARD, 8) != -1) + (setting(3, 0) != -1) +
+           (setting(SET_KEYBOARD, 8) != -1) +
+           (setting(SET_BACKGROUND, BACKGROUNDS) != -1) +
+           (setting(SET_WINDOWS, 0) != -1) + (setting(SETTINGS, 0) != -1) +
            (setting(-1, -1) != -1) +
            (keyboard_layout(8, &l) != -1) + (keyboard_layout(-1, &l) != -1) +
            (keyboard_layout(0, (struct keyboard_layout *)0x10000) != -1) +
