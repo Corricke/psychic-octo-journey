@@ -367,10 +367,10 @@ afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
 What a file is goes by the end of its name, such as `.txt`, `.bmp` or `.elf`,
-and for all others by its first bytes; the icons of unknown files above 64 KiB don't
-tell. While the shell or a program works in a folder, that can't be moved.
-Names have the characters that the shell knows, and Greek or Cyrillic ones
-are shown as boxes, as the fonts of the windows don't have them.
+and for all others by its first bytes; the icons of unknown files above 64 KiB
+don't tell. While the shell or a program works in a folder, that can't be
+moved. Names have the characters that the shell knows, and Greek or Cyrillic
+ones are shown as boxes, as the fonts of the windows don't have them.
 
 ### Notes
 
@@ -411,13 +411,13 @@ boxes and kept as well. A file with NUL bytes isn't a text.
 Paint is for drawing, in black and white. The menu at the left end opens an
 empty picture of 384x256 dots, and so does *File → New Picture* while one is
 in front. A double click on a `.bmp` file, or *Open*, shows that one. Choose a
-tool at the left, a width below the tools, and a pattern in the row at the
-bottom, which shows the current one at its left end. Then draw with the button
-held down.
+tool at the left, a width below the tools (they are grey if the tool has none),
+and a pattern in the row at the bottom, which shows the current one at its left
+end. Then draw with the button held down.
 
 | tool | |
 |---|---|
-| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved. The arrows move it by one dot, Backspace deletes it, and Esc or a click elsewhere puts it down |
+| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved. The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
 | Hand | moves the picture in its window, if there is more of it than can be seen |
 | Pencil | thin and black, but white if it begins on something black |
 | Brush | round, in the pattern |
@@ -425,8 +425,8 @@ held down.
 | Eraser | a white square; the widths are those of the eraser then |
 | Line | black |
 | Fill | click into an area: all of it that has the same colour gets the pattern |
-| Text | click, and type. Enter begins a new line, and Backspace takes letters back. In the place of the widths there are two fonts, and the text changes with them until it is finished by a click elsewhere, another tool or a command |
-| Zoom | click on a place to see it 8 times as large. All tools work there as well, and below the widths is the same place in its real size. Click on the tool to go back |
+| Text | click, and type, always in black. Words that don't fit go to the next line, Enter begins a new one, and Backspace takes letters back. There is room for about 4000 letters at one place, but none below the picture. In the place of the widths there are two fonts, and the text changes with them until it is finished by a click elsewhere, another tool or a command |
+| Zoom | click on a place to see it 8 times as large. All tools work there as well, on what is shown, and below the widths is the same place in its real size. Click on the tool to go back |
 | Rectangle, Oval | an outline, or beside it one that is filled with the pattern |
 
 With Shift, lines go straight or at 45 degrees, rectangles become squares and
@@ -434,7 +434,8 @@ ovals circles, and Pencil, Brush and Eraser stay in one row or column.
 
 *Undo* takes back one stroke after another, also past a *Save*. All that is
 typed at one place is one step, and so is all that is done with something
-selected until it is put down. The steps of a picture have 256 KB together:
+selected until it is put down. If the place isn't in the window, that moves
+there. The steps of a picture have 256 KB together:
 that is room for hundreds of strokes, but only for some twenty that change all
 of it. A very large picture keeps the last four of those at least.
 
