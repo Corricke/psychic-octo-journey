@@ -1139,6 +1139,8 @@ def test_a_power_cut_takes_no_room(image):
     with VM(image, setup=lambda v: v.put("/big", big)) as v:
         before = clusters(v)
         for line in "cp big copy", "cat big >> hello.txt":
+            # Slow enough to be still at it when it is noticed.
+            v.monitor("block_set_io_throttle ide0-hd0 1000000 0 0 0 0 0")
             v.send(line + "\r")
             v.wait_for(lambda: before.count(0) - clusters(v).count(0) > 400)
             v.proc.kill()
