@@ -1050,14 +1050,18 @@ def test_undo_has_an_end(image):
         e = Editor(v, "dots.txt")
         e.type("x")
         e.save()
-        e.type(UNDO, ("x" + RIGHT) * 2100, UNDO * 2100)
+        # Ctrl-A does nothing, but what comes after it is a step of its own.
+        # An arrow key would be three bytes, which are no key any more if
+        # the computer that sends them stands still in between.
+        typed = "".join(chr(ord("a") + i % 26) for i in range(2100))
+        e.type(UNDO, "".join(c + "\x01" for c in typed), UNDO * 2100)
         s = e.says("Can't undo any further")
         assert "[modified]" in s[STATUS]        # what we saved is forgotten
-        n = int(s[STATUS].split()[-1]) // 2     # steps that were
-        assert 0 < n <= 500 and s[STATUS].endswith(f"  Col {2 * n + 1}"), s
+        n = int(s[STATUS].split()[-1]) - 1      # steps that were
+        assert 0 < n <= 500, s
         e.save()
         e.quit()
-        left = b"x." * n + b"." * (2100 - n)
+        left = (typed[:n] + "." * 2100).encode()
         e = Editor(v, "dots.txt")
         e.type(END, "!", REDO)
         e.says("Nothing to redo")
