@@ -488,9 +488,9 @@ static void show_text(struct window *w)
         draw_into(0);
     }
 
-    struct rect c = caret_place(p);
-    int right = p->x + (VIEW_W >> p->zoom), bottom = p->y +
-                                                     (VIEW_H >> p->zoom);
+    struct rect c = caret_place(p);             /* it has to be seen */
+    int right = p->x + (VIEW_W >> p->zoom);
+    int bottom = p->y + (VIEW_H >> p->zoom);
     look_at(w, p->x + max(c.x + 1 - right, 0) + min(c.x - p->x, 0),
             p->y + max(c.y + c.h - bottom, 0));
     caret_now();
@@ -576,11 +576,10 @@ static void use_pen(struct window *w, int x, int y, int mods)
     int row = 0, column = 0;            /* stay in it: with Shift */
     for (;;) {
         struct rect r = between(from, to);
-        r = (struct rect){ r.x - reach, r.y - reach, r.w + 2 * reach,
-                           r.h + 2 * reach };
-        touch(w, r);
+        int steps = p->tool == SPRAY ? max(r.w, r.h) / 4 + 1 : 0;
+        touch(w, (struct rect){ r.x - reach, r.y - reach, r.w + 2 * reach,
+                                r.h + 2 * reach });
         draw_into(&p->canvas.dots);
-        int steps = p->tool == SPRAY ? max(r.w, r.h) / 4 - 4 : 0;
         for (int i = 1; i <= steps; i++)
             spray(from.x + (to.x - from.x) * i / steps,
                   from.y + (to.y - from.y) * i / steps, pen.color);
