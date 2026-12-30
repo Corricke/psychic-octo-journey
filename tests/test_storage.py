@@ -1082,7 +1082,10 @@ def fail_to_read(v, name83, at):
 def test_an_error_while_a_file_is_read(image):
     """In the first piece or in the second. Nobody takes that for the end,
     and what isn't complete is never saved."""
-    data = b"%s\n" * 9000 % tuple(b"line %d" % i for i in range(9000))
+    lines = [b"line %d" % i for i in range(9000)]
+    # Not too many that calc complains about: printing that takes long.
+    lines[100:6600] = [b" " * len(line) for line in lines[100:6600]]
+    data = b"%s\n" * 9000 % tuple(lines)
     assert len(data) > PIECE + 9000
 
     failed, code = "read error\n", "exit code 1\n"
