@@ -1171,6 +1171,8 @@ def test_one_large_file(image):
                      "There is something of that name already.")
                 assert v.cmd("cat 'film copy.avi'") == "mine\n"
                 v.cmd("rm 'film copy.avi'")
+                # The icons behind it move when the window follows.
+                v.wait_for(lambda: not find(v, "film copy.avi"))
             else:
                 # The copy is one of what was there at the start.
                 v.cmd("cp other film.avi", 60)

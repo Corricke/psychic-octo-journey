@@ -1196,10 +1196,12 @@ def test_little_memory(image):
 
         disk = place(v, "OctoOS", SMALL)
         v.click(*disk, 2)
+        # A file of 3 MB: only its dots have to be in memory.
         open_file(v, "color.bmp")
-        assert says(v, "“color.bmp” can't be opened.",
-                    "There isn't enough memory.")
-        v.press("ret", "ctrl-w")
+        v.settle()
+        black = "".join(Paint(v).dots()).count("#")
+        assert 0.4 < black / (W * H) < 0.6, black
+        v.press("ctrl-w", "ctrl-w")
         for count in range(200):
             v.press("ctrl-n")
             if no_room(v):
