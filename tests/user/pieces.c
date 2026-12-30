@@ -6,6 +6,7 @@
  * pieces read FILE WHEN: opens it, and reads it after the pause.
  * pieces write FILE BYTES WHEN: writes so much, and saves it after the pause.
  * pieces drop FILE BYTES WHEN: the same with discard.
+ * pieces log FILE WHEN: adds a line, again and again, until there is WHEN.
  */
 
 static char part[10000];
@@ -13,12 +14,33 @@ static char part[10000];
 /* Not a multiple of anything on the disk. */
 #define PART 9999
 
+static int exists(const char *name)
+{
+    int fd = open(name, O_TRY);
+    if (fd >= 0)
+        close(fd);
+    return fd >= 0;
+}
+
 static void pause(const char *when)
 {
-    int fd;
-    while ((fd = open(when, O_TRY)) < 0)
+    while (!exists(when))
         sleep(1);
-    close(fd);
+}
+
+static int keep_a_log(const char *name, const char *when)
+{
+    int lines = 0;
+    for (; !exists(when); lines++) {
+        int fd = open(name, O_APPEND);
+        if (fd < 0 || write(fd, "one more line\n", 14) != 14 ||
+            close(fd) < 0)
+            return 1;
+        if (!lines)
+            printf("%s has a line\n", name);
+    }
+    printf("%s has %d lines\n", name, lines);
+    return 0;
 }
 
 int main(const char *args)
@@ -28,9 +50,11 @@ int main(const char *args)
     int n;
     args = next_word(args, what, sizeof(what));
     args = next_word(args, name, sizeof(name));
-    if (*what != 'r')
+    if (*what == 'w' || *what == 'd')
         args = next_word(args, bytes, sizeof(bytes));
     next_word(args, when, sizeof(when));
+    if (*what == 'l')
+        return keep_a_log(name, when);
 
     int fd = open(name, *what == 'r' ? O_RDONLY : O_WRONLY);
     if (fd < 0)

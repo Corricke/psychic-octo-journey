@@ -260,16 +260,28 @@ static void lay_out_again(struct file *f, int tail)
     kfree(buf);
 }
 
+/*
+ * If somebody saves the file more often than it takes to lay out what is
+ * added, that would never come to an end. So whoever was too late once has
+ * the directory for himself after that, and the others wait here.
+ */
 static int save(struct file *f)
 {
-    while (f->append && !f->no_save) {
-        int tail = fat_tail(f->path);
+    while (!f->no_save) {
+        if (fat_has_to_wait(&f->hold)) {
+            task_resched = 1;
+            task_yield();
+            continue;
+        }
+        int tail = f->append ? fat_tail(f->path) : 0;
         if (tail == f->tail)
             break;
-        if (tail < 0)
+        if (tail < 0) {
             f->no_save = "";            /* it has said why */
-        else
+        } else {
+            f->hold.alone = 1;
             lay_out_again(f, tail);
+        }
     }
     if (!f->no_save)
         return f->append ? fat_append(f->path, &f->out, f->buf, f->size)

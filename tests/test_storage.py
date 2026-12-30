@@ -960,6 +960,33 @@ def test_adding_to_a_file(image):
             clusters
 
 
+def test_adding_while_somebody_keeps_a_log(image):
+    """Who adds much needs longer than who adds a line, again and again. He
+    gets his turn nevertheless, and kill gets rid of him."""
+    big = b"".join(b"%d\n" % i for i in range(60_000))
+    line = b"one more line\n"
+    with VM(image, setup=lambda v: v.put("/big", big)) as v:
+        v.send("test/pieces.elf log log /go &\r")
+        v.expect("log has a line\r\n")
+        v.cmd("")
+        assert v.cmd("cat big >> log", 60) == ""
+        for _ in range(3):
+            said = v.cmd("head -n 99999 big >> log &")
+        v.cmd("kill " + re.search(r"\[(\d+)\]", said)[1], 60)
+        v.prompt_until(lambda: "head" not in v.cmd("ps"))
+        start = len(v.out)
+        v.cmd("echo > go")
+        v.wait_for(lambda: b" lines\r\n" in v.out[start:])
+        lines = int(re.search(rb"log has (\d+) lines", v.out[start:])[1])
+        v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+        check(v)
+        log = v.disk_file("/log")
+        assert log.count(big) in (3, 4)
+        assert log.count(line) == lines
+        # What the last one had written when it was stopped.
+        assert big.startswith(log.replace(big, b"").replace(line, b""))
+
+
 def test_broken_off_in_pieces(image):
     """The first piece is on the disk before anything else is known."""
     old, new = random_bytes(5000), random_bytes(PIECE + 5000, 2)

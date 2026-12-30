@@ -1310,15 +1310,17 @@ int fat_tail(const char *path)
 }
 
 /* Copy the first n bytes of a cluster to one that is in use already behind
- * them. */
-static int copy_front(uint16_t from, uint16_t to, uint32_t n, uint8_t *buf)
+ * them. Returns what went wrong, or 0. */
+static const char *copy_front(uint16_t from, uint16_t to, uint32_t n,
+                              uint8_t *buf)
 {
     uint32_t sectors = (n + SECTOR_SIZE - 1) / SECTOR_SIZE;
     if (disk_read(cluster_lba(to), sectors, buf) < 0 ||
-        !chain_read(from, buf, n) ||
-        data_write(cluster_lba(to), sectors, buf) < 0)
-        return -1;
-    return disk_sync();
+        !chain_read(from, buf, n))
+        return "read error";
+    if (data_write(cluster_lba(to), sectors, buf) < 0 || disk_sync() < 0)
+        return "write error";
+    return 0;
 }
 
 /*
@@ -1351,19 +1353,19 @@ int fat_append(const char *path, struct fat_writer *w, void *data,
         before = old;
         old = next_cluster((uint16_t)before);
     }
-    if (old < 0 || full || f.d.size > 0xFFFFFFFF - added) {
-        kprintf("read error: %s not saved\n", path);
-        fat_drop(w);
-        return -1;
-    }
 
     /* What hasn't been written yet can get its front here. */
     int early = w->first != 0;
-    if ((!early && tail && !chain_read((uint16_t)old, data, tail)) ||
-        chain_write(w, data, size) < 0 ||
-        (early && tail &&
-         copy_front((uint16_t)old, w->first, tail, data) < 0)) {
-        kprintf("disk full or write error: %s not saved\n", path);
+    const char *problem = "read error";
+    if (old >= 0 && !full && f.d.size <= 0xFFFFFFFF - added &&
+        (early || !tail || chain_read((uint16_t)old, data, tail))) {
+        problem = "disk full or write error";
+        if (chain_write(w, data, size) == 0)
+            problem = early && tail
+                ? copy_front((uint16_t)old, w->first, tail, data) : 0;
+    }
+    if (problem) {
+        kprintf("%s: %s not saved\n", problem, path);
         fat_drop(w);
         return -1;
     }
@@ -1767,7 +1769,7 @@ const char *fat_cwd(void)
 
 static void hold(struct fat_hold *h, uint16_t dir, const char *why)
 {
-    *h = (struct fat_hold){ dir, why, holds };
+    *h = (struct fat_hold){ .dir = dir, .why = why, .next = holds };
     holds = h;
 }
 
@@ -1782,6 +1784,14 @@ int fat_hold_parent(struct fat_hold *h, const char *path, const char *why)
     if (!fs.mounted || resolve(path, PARENT, &dir, 0) < 0)
         return -1;
     hold(h, dir.d.cluster_lo, why);
+    return 0;
+}
+
+int fat_has_to_wait(const struct fat_hold *h)
+{
+    for (const struct fat_hold *o = holds; o; o = o->next)
+        if (o != h && o->alone && o->dir == h->dir)
+            return 1;
     return 0;
 }
 

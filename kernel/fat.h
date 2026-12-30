@@ -116,11 +116,14 @@ const char *fat_cwd(void);      /* e.g. "/", "/docs"; in NAME_SIZE */
 struct fat_hold {
     uint16_t dir;
     const char *why;
+    int alone;                  /* others can't save files in it now */
     struct fat_hold *next;
 };
 void fat_hold_cwd(struct fat_hold *h, const char *why);
 /* The directory that a file is in, or will be. -1 if there is none. */
 int fat_hold_parent(struct fat_hold *h, const char *path, const char *why);
+/* Has somebody else the directory for himself, so that h has to wait? */
+int fat_has_to_wait(const struct fat_hold *h);
 void fat_release(struct fat_hold *h);   /* fine if it doesn't hold any */
 
 #endif
