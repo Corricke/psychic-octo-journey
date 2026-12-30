@@ -76,7 +76,7 @@ const char *console_front(void);
 /*
  * Input belongs to the foreground job (0 is the shell). Any other task
  * that asks for input sleeps until it is in the foreground. Ctrl-C kills
- * the foreground job, unless one of its programs has asked for raw input;
+ * the foreground job, unless one of its programs has asked for that key, too;
  * Ctrl-\ always does.
  */
 void console_set_fg(int job);
@@ -104,8 +104,10 @@ int console_read(char *dst, uint32_t n);
 int console_ready(uint32_t ticks);
 
 /* Raw mode for the calling task, which must be in the foreground: for
- * full-screen programs. Returns 0 on success. */
-int console_set_raw(int on);
+ * full-screen programs. 0 ends it. Returns 0 on success. */
+#define RAW_ALL  1              /* every key, */
+#define RAW_KEYS 2              /* or all but Ctrl-C, which ends the program */
+int console_set_raw(int raw);
 /* A tone for the calling task, which must be in the foreground or have the
  * screen, until somebody asks for another one. Silence (0 Hz) only ends its
  * own. Returns 0 on success. */

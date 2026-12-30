@@ -527,7 +527,9 @@ def test_keys(image):
     forever = "PRINT \"ready\": k$ = INKEY$\nx: i = i + 1: GOTO x"
     pause = "PRINT \"ready\": k$ = INKEY$: PAUSE 1000000"
     full = "k$ = INKEY$: SOUND 440: PRINT STRING$(32000, \"x\")"
-    with with_programs(image, [KEYS, forever, pause, full]) as v:
+    before = ("PRINT \"ready\": WHILE INKEY$ <> \"a\": WEND\n"
+              "PRINT \"a pause\": PAUSE 2: INPUT n$: PRINT \"<\"; n$; \">\"")
+    with with_programs(image, [KEYS, forever, pause, full, before]) as v:
         v.send("basic 0.bas\r")
         v.expect("ready\r\n")
         for data, name in (("a", "a"), ("A", "A"), ("\x1b[A", "UP"),
@@ -546,12 +548,25 @@ def test_keys(image):
         assert v.expect("Hello, Ada\r\n") == "Ada\nHello, Ada\n"
         v.send("x")
         assert v.expect(PROMPT).startswith("bye\n0\n")
-        # Ctrl-C is an ordinary key for the kernel then.
+        # What was typed before INPUT asks is no part of the answer, whether
+        # the program could have seen it already or not.
+        v.send("basic 4.bas\r")
+        v.expect("ready\r\n")
+        v.send("abc")
+        v.expect("a pause\r\n")
+        v.send("def")
+        v.expect("? ")
+        v.send("Ada\r")
+        v.expect("Ada\r\n<Ada>\r\n")
+        v.expect(PROMPT)
+        # Ctrl-C ends a program and the script that it is in, also while it
+        # gets the keys one by one.
         for i in 1, 2:
-            v.send(f"basic {i}.bas\r")
+            v.cmd(f"write script basic {i}.bas")
+            v.send("do script\r")
             v.expect("ready\r\n")
             v.send(CTRL_C)
-            v.expect("^C\r\n")
+            v.expect("^C\r\nscript: stopped at line 1\r\n")
             v.expect(PROMPT)
         # Not if it writes into a pipe, which perhaps nobody reads.
         v.send("basic 3.bas | test/timing.elf s 1000000\r")

@@ -7,7 +7,6 @@
 
 #define ROWS 25
 #define COLS 80
-#define CTRL_C 3
 #define TICK_MOST 10            /* what is printed is seen after so many */
 
 static int console_in, console_out;     /* or a file or a pipe */
@@ -140,27 +139,11 @@ static int read_key(void)
     return utf8_get(text, (uint32_t)n, &code) ? (int)code : 0;
 }
 
-/* The kernel stops a program with Ctrl-C, but not while it reads single keys.
- * Then somebody has to look for it now and then. */
-static void collect_keys(void)
-{
-    int key;
-    while (raw && (key = read_key())) {
-        if (key == CTRL_C) {
-            flush();
-            conmode(0);
-            fdprintf(2, "^C\n");
-            exit(0);
-        }
-        if (key_count < (int)(sizeof(keys) / sizeof(keys[0])))
-            keys[key_count++] = key;
-    }
-}
-
 /* If the output goes into a pipe, the keys are for the program behind that, or
- * nobody reads it. Then only the kernel can still see the Ctrl-C. */
+ * nobody reads it. */
 static int key(void *data)
 {
+    int next;
     (void)data;
     if (!console_in)
         return read_key();
@@ -168,9 +151,13 @@ static int key(void *data)
         return 0;
     if (!raw) {
         flush();
-        raw = conmode(1) == 0;  /* not in the background: there are none */
+        raw = conmode(2) == 0;  /* not in the background: there are none */
     }
-    collect_keys();
+    /* A key that is held down can come faster than the program asks for it:
+     * then it shouldn't have to go on with it for long. */
+    while (raw && (next = read_key()))
+        if (key_count < (int)(sizeof(keys) / sizeof(keys[0])))
+            keys[key_count++] = next;
     if (!key_count)
         return 0;
     int first = keys[0];
@@ -205,16 +192,9 @@ static void sound(void *data, unsigned hz)
 static void wait_until(unsigned time)
 {
     flush();
-    for (;;) {
-        int left = (int)(time - ticks());
-        if (left <= 0)
-            break;
-        if (!raw)
-            sleep((unsigned)left);
-        else if (waitkey((unsigned)left) > 0)
-            collect_keys();
-    }
-    collect_keys();
+    int left = (int)(time - ticks());
+    if (left > 0)
+        sleep((unsigned)left);
 }
 
 /* ---- the program -------------------------------------------------------- */
@@ -250,9 +230,10 @@ static void answer(struct basic *b)
 {
     flush();
     if (raw) {                  /* the line has nothing to do with the game */
+        while (next_byte(0) >= 0)
+            ;
         conmode(0);
         raw = key_count = 0;
-        in.pos = in.len = 0;
     }
     char *line = input_ended ? 0 : read_line(&in);
     if (in.failed) {            /* a part of a line is no answer */
@@ -306,7 +287,6 @@ int main(const char *args)
             answer(b);
         else if (ticks() - out_time >= TICK_MOST)
             flush();
-        collect_keys();
     }
     flush();
     if (state == BASIC_MISTAKE) {
@@ -314,7 +294,8 @@ int main(const char *args)
             conmode(0);
         fdprintf(2, "%s%s\n", console_out && in_line ? "\n" : "",
                  basic_mistake(b));
-        end_output(!in.failed);
+        if (in.failed)
+            discard(1);
         return 1;
     }
     basic_free(b);
