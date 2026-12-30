@@ -599,7 +599,9 @@ From the strongest to the weakest, the operators are `^`, the sign `-`, `*` and
 `/`, `\` (a division without the part behind the point), `MOD` (what is left by
 it), `+` and `-`, then `=` `<>` `<` `>` `<=` `>=`, which give `TRUE`, that is -1,
 or `FALSE`, that is 0, then `NOT`, `AND`, `OR` and `XOR`, which work on the bits
-of whole numbers. `+` also joins texts.
+of whole numbers. `+` also joins texts. Behind `IF` and the like, everything but
+0 is true: `IF MOUSEB THEN` asks for the button, and not `IF MOUSEB = TRUE`, as
+that is 1.
 
 | function | |
 |---|---|
