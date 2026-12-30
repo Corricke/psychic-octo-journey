@@ -253,16 +253,18 @@ static void draw_window(struct window *w, const struct rect *r)
     }
 }
 
-/* Dragging leaves the picture under the outline as it is: every other dot of
- * the outline is turned round. */
+/* Dragging leaves the picture under the outline as it is: its dots are turned
+ * round. On the grey ground that would only be grey again, so there it is every
+ * other one, which makes the outline black. */
 static void draw_outlines(void)
 {
+    int color = background == GREY_BACKGROUND ? GREY_INVERTED : INVERTED;
     for (int i = 0; i < outline_count; i++) {
         const struct rect *r = &outlines[i];
-        fill(r->x, r->y, r->w, 1, GREY_INVERTED);
-        fill(r->x, r->y + r->h - 1, r->w, 1, GREY_INVERTED);
-        fill(r->x, r->y + 1, 1, r->h - 2, GREY_INVERTED);
-        fill(r->x + r->w - 1, r->y + 1, 1, r->h - 2, GREY_INVERTED);
+        fill(r->x, r->y, r->w, 1, color);
+        fill(r->x, r->y + r->h - 1, r->w, 1, color);
+        fill(r->x, r->y + 1, 1, r->h - 2, color);
+        fill(r->x + r->w - 1, r->y + 1, 1, r->h - 2, color);
     }
 }
 

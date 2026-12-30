@@ -84,6 +84,24 @@ def click(v, what):
     v.settle()
 
 
+def outline_is_seen(v, n):
+    """Drag the window so that the right side of its outline is on the ground.
+    There it turns round every dot, or on the grey one is black."""
+    x, y = place(v, "Settings")
+    before = v.picture()
+    v.move_to(x, y)
+    v.button(1)
+    v.move_to(x + 60, y)
+    v.settle()
+    now = v.picture()
+    v.move_to(x, y)
+    v.button(0)
+    v.move_to(*AWAY)
+    rows = range(100, 260)
+    return any(all(now[y][x] == "#" if n == GREY else now[y][x] != before[y][x]
+                   for y in rows) for x in range(370, 450))
+
+
 def text_screen(v):
     """From the desktop to the text, with an empty line."""
     open_menu(v, "System")
@@ -176,10 +194,12 @@ def test_everything_at_once(image):
         end(v)
         click(v, "Sound")
 
-        # The names of the icons can be read on all of them.
+        # The names of the icons can be read on all of them, and what is
+        # dragged can be seen.
         for n in GROUNDS:
             click(v, n)
             assert ground(v) == n
+            assert outline_is_seen(v, n), n
             assert see(v, "OctoOS", SMALL) and see(v, "Trash", SMALL)
             assert chosen(v) == ["Germany, Austria", n]
             assert v.cmd("cat settings") == \
