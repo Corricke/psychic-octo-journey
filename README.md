@@ -17,7 +17,7 @@ saved to disk for real
 octo:/> wc docs/note.txt
 1 lines, 5 words, 23 bytes
 octo:/> ls | wc
-5 lines, 13 words, 89 bytes
+6 lines, 15 words, 105 bytes
 octo:/> ls > files.txt
 octo:/> ticker &
 [4] ticker
@@ -133,10 +133,11 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   contents are written before the old ones are given up, so a save that
   fails, or is cut off by a power loss, leaves the old file. A file that was
   being moved or renamed when the power failed may have both its names, and
-  the same `mv` again puts that right, or only its short one. What was being
-  written then can leave some room on the disk marked as used that belongs
-  to no file, or behind the end of the file that it was to be added to:
-  `fsck.fat` on another system gives it back.
+  the same `mv` again puts that right, or only its short one. The room of what
+  was being written then belongs to no file. The next start finds it and gives
+  it back, unless a directory can't be read or a file is damaged. Only a file
+  that something was being added to can keep some behind its end, until it is
+  removed or more is added.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
   write and read them. Their case is kept but makes no difference, for `Ä`, `Σ`
   or `Ж` as little as for ASCII. (Linux may see two files there. Then each is
@@ -224,8 +225,9 @@ ASCII take two or three.
 | `# text` | a comment, if the line begins with it |
 
 A file gets what is written to it when the command ends. If that couldn't read
-all of its input, nothing is saved, and the file stays as it was. In a pipe the
-next command learns of such an error, too.
+all of its input, or failed before it had written anything, nothing is saved,
+and the file stays as it was. In a pipe the next command learns of such an
+error, too, and of a crash.
 
 | key | |
 |---|---|
@@ -766,8 +768,9 @@ make run-web    # like run, and a browser can look at the files
 ```
 
 Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`, or
-press Ctrl-] and then x. The editor, `more` and the games need a terminal of
-at least 80x24 characters.
+press Ctrl-] and then x. That, or closing its window, is like pulling the plug:
+what is saved stays, and what was just being written is lost. The editor, `more`
+and the games need a terminal of at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it,
@@ -870,9 +873,9 @@ quoted words. `user/inet.h` has the network, `user/screen.h` the screen as a
 picture with keyboard and mouse, and `user/game.h` the text screen, keys,
 sound and high scores for games; `hello.c`, `fetch.c` and `snake.c` are
 examples. From `conmode(1)` until `conmode(0)` or its end a program in the
-foreground reads single keys and has the screen to itself. It should put the
-screen in order before `conmode(0)`, since what others have printed follows
-then.
+foreground reads single keys and has the screen to itself; with `conmode(2)`,
+Ctrl-C still ends it. It should put the screen in order before `conmode(0)`,
+since what others have printed follows then.
 
 Programs can use `float`, `double` and `long double`. They are compiled for
 the x87 FPU, not for SSE, so they run on old machines too. `printf` knows

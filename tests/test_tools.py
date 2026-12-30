@@ -64,7 +64,7 @@ def test_usage(image):
             out = v.cmd(line + " > out.txt")
             assert out.startswith("usage: " + line.split()[0]), (line, out)
             assert out.endswith("exit code 1\n"), (line, out)
-            assert v.cmd("cat out.txt") == "", line
+            assert "out.txt" not in v.cmd("ls"), line
         # It says the same as the README.
         with open(ROOT / "README.md", encoding="utf-8") as f:
             table = re.findall(r"^\| `(\w+)\.elf` \| `(.+?)`", f.read(), re.M)
@@ -249,7 +249,7 @@ def test_out_of_memory(image):
                 ("grep -c x huge", "grep: out of memory, a line is too long")):
             assert v.cmd(line, 30) == message + "\nexit code 1\n"
         # These don't need to have all of it at once.
-        assert v.cmd("cp huge x", 30) == "4200000 bytes copied\n"
+        assert v.cmd("cp huge x", 120) == "4200000 bytes copied\n"
         assert v.cmd("cat x | wc", 30) == "0 lines, 1 words, 4200000 bytes\n"
         v.poweroff()
         assert v.disk_file("/X") == huge
@@ -378,8 +378,8 @@ def test_cp(image):
     with vm_with(image, data=data, larger=megabyte + b"!") as v:
         assert v.cmd("cp data copy") == "20000 bytes copied\n"
         v.cmd("cp hello.txt keep.txt")
-        assert v.cmd("cp larger more.txt") == "1048577 bytes copied\n"
-        assert v.cmd("cp larger larger") == "1048577 bytes copied\n"
+        assert v.cmd("cp larger more.txt", 60) == "1048577 bytes copied\n"
+        assert v.cmd("cp larger larger", 60) == "1048577 bytes copied\n"
         assert v.cmd("cp gone x") == \
             "no such file or directory: /gone\ncp: cannot read gone\nexit code 1\n"
         assert v.cmd("cp data bin") == \

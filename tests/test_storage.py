@@ -303,12 +303,13 @@ def test_a_read_error_is_called_one(image):
         def setup(v):
             v.mtools("mmd", "::DOCS")
             v.put("/DOCS/NOTE.TXT", b"old\n")
-            # At boot the shell looks for /settings and /startup, so there
-            # are two errors before that one.
+            # At the start the kernel looks for room that is lost, and the
+            # shell for /settings and /startup. So there are errors before
+            # that one.
             with open(v.dir + "/rules", "w") as f:
                 f.write(f'[inject-error]\nevent = "read_aio"\nonce = "on"\n'
                         f'sector = "{2048 + find(v) // 512}"\nerrno = "5"\n'
-                        * (3 if find == root else 1))
+                        * (4 if find == root else 2))
         return VM(image, setup=setup, drive=FAULTY)
 
     def inside(name83):
@@ -993,6 +994,23 @@ def test_adding_while_somebody_keeps_a_log(image):
         assert big.startswith(log.replace(big, b"").replace(line, b""))
 
 
+def test_adding_while_somebody_moves_files(image):
+    """Moving doesn't wait for who adds, so the end of the file is another one
+    whenever he looks. He comes to an end nevertheless."""
+    big = random_bytes(700_000)
+    with VM(image, setup=lambda v: v.put("/big", big)) as v:
+        v.send("test/pieces.elf turns log /go &\r")
+        v.expect("log changes\r\n")
+        v.cmd("")
+        assert v.cmd("cat big >> log", 60) == ""
+        v.cmd("echo > go")
+        v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+        check(v)
+        files = [v.disk_file("/log")] + \
+            [v.disk_file(f"/log{i}") for i in range(20)]
+        assert sum(data.endswith(big) for data in files if data) == 1
+
+
 def test_broken_off_in_pieces(image):
     """The first piece is on the disk before anything else is known."""
     old, new = random_bytes(5000), random_bytes(PIECE + 5000, 2)
@@ -1079,6 +1097,95 @@ def fail_to_read(v, name83, at):
                 f'"{2048 + (data + (cluster - 2) * size) // 512}"\n')
 
 
+def clusters(v):
+    """The first FAT as it is on the disk, also while the machine runs."""
+    fat, root, _, _ = layout(v)
+    with open(v.img, "rb") as f:
+        f.seek(FAT_OFFSET + fat)
+        return list(struct.unpack(f"<{(root - fat) // 4}H",
+                                  f.read((root - fat) // 2)))
+
+
+def lose(v, count):
+    """Mark so many clusters as used that no file has."""
+    fat, root, _, _ = layout(v)
+    table = clusters(v)
+    free = [c for c in range(2, len(table)) if table[c] == 0][:count]
+    for a, b in zip(free, free[1:] + [0xFFFF]):
+        table[a] = b
+    v.poke(fat, struct.pack(f"<{len(table)}H", *table) * 2)
+
+
+FOUND = re.compile(rb"(\d+) KiB of the disk belonged to no file and are free "
+                   rb"again\r\n")
+
+
+def test_a_power_cut_takes_no_room(image):
+    """Not even in the middle of a large copy: the next start gives it back.
+    What was there before is all right."""
+    big = random_bytes(3 << 20)
+    with VM(image, setup=lambda v: v.put("/big", big)) as v:
+        before = clusters(v)
+        for line in "cp big copy", "cat big >> hello.txt":
+            v.send(line + "\r")
+            v.wait_for(lambda: before.count(0) - clusters(v).count(0) > 400)
+            v.proc.kill()
+            v.proc.wait()
+            lost = before.count(0) - clusters(v).count(0)
+            v.start()
+            assert int(FOUND.search(v.out)[1]) == lost * 2, line
+            assert clusters(v) == before, line
+        check(v)
+        assert v.disk_file("/big") == big
+        assert v.disk_file("/hello.txt").startswith(b"Hello from")
+        assert v.disk_file("/copy") is None
+        v.start()                       # now there is nothing to be found
+        assert not FOUND.search(v.out)
+
+
+def test_room_is_only_given_back_if_all_is_clear(image):
+    """If a directory can't be read or a file is damaged, what seems to be
+    lost may be what somebody wants to rescue."""
+    def deep(v):
+        """Directories in each other, one of them longer than a cluster, and
+        two that have two names, as after a move that was cut short."""
+        lose(v, 50)
+        v.mtools("mmd", "::/a", "::/a/b", "::/a/b/c", "::/two", "::/other")
+        for i in range(90):
+            v.put(f"/a/b/file number {i}", b"%d" % i * 900)
+        v.put("/a/b/c/last", random_bytes(9000))
+        lose(v, 70)
+        with open(v.img, "rb") as f:
+            f.seek(FAT_OFFSET + dirent_offset(v, b"A          ") + 26)
+            start = f.read(2)
+        v.poke(dirent_offset(v, b"TWO        ") + 26, start)
+
+    def unreadable(v):
+        deep(v)
+        fail_to_read(v, b"A          ", 0)
+
+    def damaged(v):
+        """In the middle of a file its chain leads to nowhere."""
+        deep(v)
+        v.put("/WRONG", bytes(9000))
+        with open(v.img, "rb") as f:
+            f.seek(FAT_OFFSET + dirent_offset(v, b"WRONG      ") + 26)
+            start, = struct.unpack("<H", f.read(2))
+        v.poke(layout(v)[0] + 2 * (start + 1), b"\0\0")
+
+    for setup, found in (deep, True), (unreadable, False), (damaged, False):
+        with VM(image, setup=setup, drive=FAULTY if setup == unreadable else
+                "-drive format=raw,file={}") as v:
+            assert bool(FOUND.search(v.out)) == found, setup.__name__
+            if found:                   # with the one that was "two" before
+                assert int(FOUND.search(v.out)[1]) == 2 * (120 + 1)
+            v.poweroff()
+            assert ("Reclaimed" in v.fsck()[1]) != found, setup.__name__
+            for i in range(90):
+                assert v.disk_file(f"/a/b/file number {i}") == b"%d" % i * 900
+            assert v.disk_file("/a/b/c/last") == random_bytes(9000)
+
+
 def test_an_error_while_a_file_is_read(image):
     """In the first piece or in the second. Nobody takes that for the end,
     and what isn't complete is never saved."""
@@ -1136,9 +1243,25 @@ def test_an_error_while_a_file_is_read(image):
             check(v)
 
 
-def test_what_is_not_there_changes_nothing(image):
-    """A mistake in a name costs nobody the file that he wanted to fill."""
-    with VM(image) as v:
+def test_a_mistake_changes_nothing(image):
+    """It costs nobody the file that he wanted to fill, be it in a name or in
+    what a program is told to do."""
+    with VM(image, setup=lambda v: v.put("/data", b"a b\n")) as v:
+        for line in ("cat", "wc a b", "sort -x data", "grep", "head -n x",
+                     "cp data", "calc 1 +", "basic", "basic data", "fetch",
+                     "sort -x data | wc", "test/crash.elf null"):
+            v.cmd("echo precious > keep")
+            said = v.cmd(line + " > keep")
+            assert said and v.cmd("cat keep") == "precious\n", (line, said)
+        # What was printed before a crash is worth having, but nobody who
+        # reads from a pipe takes that for all of it.
+        assert "killed" in v.cmd("test/crash.elf words > keep")
+        assert v.cmd("cat keep") == "some words\n"
+        v.cmd("echo precious > keep")
+        assert "/keep not saved: " in v.cmd("test/crash.elf words | sort "
+                                            "> keep")
+        assert v.cmd("cat keep") == "precious\n"
+
         for line in ("cat nothing", "ls nothing", "sort nothing",
                      "grep x nothing", "cat nothing | sort"):
             v.cmd("echo precious > keep")
@@ -1308,6 +1431,27 @@ def test_writing_that_is_given_up(image):
         check(v)
 
 
+def test_much_at_once(image):
+    """One call that reads or writes 3 MB doesn't keep the others from their
+    turns, and kill needn't wait for its end."""
+    size = 3_000_000
+    with VM(image, setup=lambda v: v.put("/big", bytes(size))) as v:
+        for what in "gulp big", "pour new":
+            v.monitor("block_set_io_throttle ide0-hd0 0 0 0 0 0 0")
+            assert v.cmd(f"test/pieces.elf {what} {size}", 60).endswith(
+                f"\n{size} bytes at once\n")
+            v.monitor("block_set_io_throttle ide0-hd0 150000 0 0 0 0 0")
+            start = len(v.out)
+            v.send(f"test/pieces.elf {what} {size} &\r")
+            v.wait_for(lambda: b" is open\r\n" in v.out[start:], 60)
+            number = re.search(rb"\n\[(\d+)\]", v.out[start:])[1].decode()
+            v.cmd("kill " + number, 60)
+            v.wait_for(lambda: b" killed\r\n" in v.out[start:])
+            assert b"at once" not in v.out[start:], what
+        v.monitor("block_set_io_throttle ide0-hd0 0 0 0 0 0 0")
+        check(v)
+
+
 def test_shutdown_in_the_middle(image):
     """Programs are stopped then, and give back what no file has."""
     data = random_bytes(200_000)
@@ -1427,9 +1571,10 @@ def test_everything_at_once_in_any_order(image):
 
 
 def test_everything_at_once_and_a_power_cut(image):
-    """Again and again on the same disk. What fsck would repair stays, so the
-    kernel has to live with it as well. But if a file has two names, removing
-    one of them would ruin the other (see fat.c): then it's a new disk."""
+    """Again and again on the same disk. Of what fsck would repair, the kernel
+    gives back lost room, and has to live with the rest. But if a file has two
+    names, removing one of them would ruin the other (see fat.c): then it's a
+    new disk."""
     rng = random.Random(3)
     with VM(image, setup=lambda v: v.mtools("mmd", "::/mess")) as v:
         for seed in range(2, 10):
@@ -1443,4 +1588,10 @@ def test_everything_at_once_and_a_power_cut(image):
             if "share clusters" in v.fsck()[1]:
                 shutil.copyfile(image, v.img)
                 v.mtools("mmd", "::/mess")
+            v.start()
+            # It has given back what had no owner. (fsck doesn't know who has
+            # what is behind the end of a file.)
+            v.poweroff()
+            report = v.fsck()[1]
+            assert "chain length" in report or "Reclaimed" not in report
             v.start()

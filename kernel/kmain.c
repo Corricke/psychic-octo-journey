@@ -33,6 +33,7 @@ void kmain(void)
 
     if (disk_init() == 0 && fat_mount() < 0)
         console_puts("fat: no FAT16 partition found\n");
+    fat_free_lost();
 
     shell_run();
 }

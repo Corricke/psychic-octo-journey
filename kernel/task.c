@@ -325,6 +325,8 @@ void task_exit(int code)
 
     __asm__ volatile ("sti");
     console_release(t);         /* first, or a message may go with its screen */
+    if (code && t->out && t->killed != KILL_USER)
+        file_failed(t->out, t->killed == KILL_FAULT);
     /* Here, not in task_reap: whoever is at the other end of a pipe has to
      * notice right away. */
     task_close_files();
