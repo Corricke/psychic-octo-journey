@@ -124,6 +124,9 @@ enum { LEFT, CENTER, RIGHT };
 void draw_text_in(int font, int x, int y, int width, const char *s, int color,
                   int place);
 
+/* How many of the n bytes go into one line: up to a newline or, if there is
+ * more than fits, up to a space, which then belongs to neither line. */
+int bytes_in_line(int font, const char *s, int n, int width);
 /* In several lines, broken between words and at each newline. Returns their
  * height. With height_only nothing is drawn. */
 int draw_paragraph(int font, int x, int y, int width, const char *s,
