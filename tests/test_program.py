@@ -1,6 +1,8 @@
 """Programs in BASIC on the desktop: writing them in Notes, and the windows in
 which they run."""
 
+import re
+
 from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
                      inverted, open_menu, place, reads, see, start, trim,
                      type_text)
@@ -9,6 +11,7 @@ from test_desktop import RTC
 from test_files import click as click_icon
 from test_float import NO_FPU
 from test_games import heard
+from test_make import ROOT
 from test_notes import LINE, MARGIN, TOP
 from test_paint import in_pattern, make_bmp, read_bmp
 from test_storage import check
@@ -348,7 +351,8 @@ def test_typing(image):
          'FOR i = 1 TO 20: PRINT "line"; i: NEXT\nINPUT "", l$\n'
          'PRINT LEN(l$); RIGHT$(l$, 2)\n'),
         ("keys", 'DO\n  k$ = INKEY$\n  IF k$ <> "" THEN PRINT k$; " ";\n'
-         '  PAUSE 0.02\nLOOP UNTIL k$ = "q"\nINPUT "Now: ", a$\n'
+         '  PAUSE 0.02\nLOOP UNTIL k$ = "q"\n'
+         'DO: PAUSE 0.02: LOOP UNTIL MOUSEX > 300\nINPUT "Now: ", a$\n'
          'PRINT "["; a$; "]"\n'),
         ("small", 'WINDOW 64, 64\nDO\n  INPUT a$\n  PRINT LEN(a$)\n'
          'LOOP UNTIL a$ = ""'),
@@ -396,13 +400,12 @@ def test_typing(image):
         program.says("a UP LEFT ENTER ESC BACKSPACE B HOME PAGEDOWN DELETE "
                      "TAB")
         # What was typed for that isn't in the line for the question.
-        v.press("x", "q")
-        v.press("y", "z", "ret")
-        v.wait_for(lambda: TERMINAL.find(v.picture(), "Now:") or
-                   SYSTEM.find(v.picture(), "keys" + ENDED))
-        if not SYSTEM.find(v.picture(), "keys" + ENDED):
-            v.press("ret")
+        v.press("q", "y", "ret", "z")
+        v.move_to(*program.at(350, 200))
+        v.wait_for(lambda: TERMINAL.find(v.picture(), "Now:"))
+        type_text(v, "w\n")
         ended(v, "keys")
+        assert TERMINAL.find(v.picture(), "[w]")
         close(v, 2)
 
         # Only so much that all of it can be seen: 9 letters in 4 rows.
@@ -816,6 +819,19 @@ def test_without_an_fpu(image):
 
 
 # ---- the examples -----------------------------------------------------------
+
+def test_the_first_one_in_the_readme(image):
+    text = (ROOT / "README.md").read_text()
+    text = re.search(r"```\n(' Balls\n.*?)```", text, re.S)[1]
+    with VM(image, args=RTC, setup=lambda v: put(v, ("balls", text))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "balls").shows(*text.splitlines())
+        program = run(v, "balls")
+        ended(v, "balls")
+        assert TERMINAL.find(v.picture(), "That was all.")
+        assert sum(row.count("#") for row in program.dots()) > 5000
+
 
 def test_the_examples(image):
     """Each of them begins as it should. More of it only people can judge."""

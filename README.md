@@ -538,7 +538,19 @@ heard. *Copy* puts the picture on the clipboard, for Paint. Letters that the
 [Terminal](#the-terminal-window) doesn't have, such as `€` and `ő`, are little
 squares in programs and for `PRINT`, but `TEXT` knows them.
 
-On the command line, `basic file.bas` runs a program with text only.
+**On the command line**, `basic file.bas` runs a program with text only:
+
+```
+' Guess a number
+secret = RND(100)
+DO
+  INPUT "Your guess? "; g
+  n = n + 1
+  IF g < secret THEN PRINT "More!"
+  IF g > secret THEN PRINT "Less!"
+LOOP UNTIL g = secret
+PRINT "That took you "; n; " guesses."
+```
 
 Capital and small letters are the same, except in texts. Spaces separate words:
 `FOR i`, not `FORi`. `:` stands between statements in one line. A comment
