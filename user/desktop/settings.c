@@ -42,7 +42,7 @@ static int read_file(void)
     while ((n = read(fd, text + length, (int)sizeof(text) - length)) > 0)
         length += n;
     close(fd);
-    return length <= SETTINGS_MAX;
+    return n == 0 && length <= SETTINGS_MAX;
 }
 
 /* -1 if the word makes no sense. */

@@ -685,12 +685,12 @@ def test_copies(image):
         v.press("ctrl-d")
         v.wait_for(lambda: SMALL.find(inverted(v.picture()), "big copy.bin"))
 
-        # Too big, and no room for all that is in a folder: then nothing of
-        # it is left, not even in the trash.
+        # That is said at once. If there is no room for all that is in a
+        # folder, nothing of it is left, not even in the trash.
         click(v, "bigger")
         v.press("ctrl-d")
         says(v, "“bigger” can't be copied.",
-             "OctoOS can't write files of more than 1")
+             "There isn't enough room on the disk.")
         v.press("d", "ctrl-d")
         says(v, "“docs” can't be copied.",
              "The disk is full, or something is wrong")
@@ -871,16 +871,20 @@ def test_many_files_in_little_memory(image):
                 f.write("x" * n)
         v.mtools("mcopy", *[f"{out}/{name}" for name in os.listdir(out)],
                  "::/many/")
-        for name in "photo.jpg", "film.xyz":    # more than there is memory
-            v.put("/" + name, bytes(3 << 20))
+        # More than there is memory. Only the name of the first one tells
+        # what it is.
+        for name, first in ("photo.jpg", b""), ("film.xyz", b"\0"), \
+                ("story", b"a"):
+            v.put("/" + name, first + b"b" * (3 << 20))
 
     with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
         open_disk(v)
-        for name, line in (
-                ("photo.jpg", "OctoOS only knows texts, pictures (.bmp)"),
-                ("film.xyz", "It is too large.")):
+        for name in "photo.jpg", "film.xyz":
             click(v, name, 2)
-            says(v, f"“{name}” can't be shown.", line)
+            says(v, f"“{name}” can't be shown.",
+                 "OctoOS only knows texts, pictures (.bmp)")
+        click(v, "story", 2)
+        says(v, "“story” is too long. A text can have")
         click(v, "many", 2)
         assert shows(v, "300 items", SMALL)
         assert names(v, "number 000", "number 007.txt") == \

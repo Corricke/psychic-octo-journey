@@ -11,7 +11,7 @@
  * UTF-8 counts as one of its own, and stays what it is.
  */
 
-#define DOC_MOST (1024 * 1024)  /* bytes: the kernel writes no more */
+#define DOC_MOST (1024 * 1024)  /* bytes: all of it is in memory */
 
 struct document {
     char *bytes;                /* with a gap at the place of the last edit */

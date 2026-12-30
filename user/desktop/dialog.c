@@ -202,7 +202,8 @@ static struct {
      * calculate without floating point, which not every computer has. */
     int all, done;              /* without what is going on now: */
     int part;
-    unsigned count;             /* of files and folders so far */
+    unsigned count;             /* of files and folders so far, for work
+                                 * without a bar */
     unsigned start, began;      /* the work, or 0, and this part of it */
     unsigned shown, last;       /* the dialog, and the last pause */
 } work;

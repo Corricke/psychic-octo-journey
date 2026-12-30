@@ -216,8 +216,7 @@ static int is_open(const char *path)
     return 0;
 }
 
-/* The item's icon. Only looking inside tells what some files are, and that
- * takes long if they are large. */
+/* The item's icon. Only looking inside tells what some files are. */
 static int icon_of(struct folder *f, int i)
 {
     static char path[PATH_SIZE];
@@ -226,7 +225,7 @@ static int icon_of(struct folder *f, int i)
     if (item->is_folder)
         return joined && is_open(path) ? OPEN_FOLDER : FOLDER;
     if (!item->kind) {
-        int look = joined && item->size <= 65536 ? kind_by_look(path) : -1;
+        int look = joined ? kind_by_look(path) : -1;
         item->kind = (unsigned char)(look < 0 ? OTHER_FILE : look);
     }
     return item->kind;
@@ -724,6 +723,7 @@ static void duplicate(struct window *w)
     struct contents c;
     const struct item *item = f->list.items;
     int n = count_selected(f), parts = 0, ok = 1, first = 0;
+    unsigned needs = 0;         /* so many KB of the disk, at least */
     while (!item[first].selected)
         first++;
     const char *name = name_in(&f->list, first);
@@ -734,11 +734,21 @@ static void duplicate(struct window *w)
         if (!item[i].selected)
             continue;
         parts += part_of(item[i].size);
+        needs += in_kib(item[i].size);
         if (item[i].is_folder && ok > 0 &&
             join(path, f->path, name_in(&f->list, i))) {
             ok = measure(path, &c, work_goes_on);
             parts += c.parts;
+            needs += in_kib(c.bytes);
         }
+    }
+    look_at_disk();
+    if (ok > 0 && disk.disk_free <= disk.disk_total &&
+        needs > disk.disk_free) {       /* better now than after minutes */
+        r.failed = n;
+        snprintf(r.name, sizeof(r.name), "%s", name);
+        snprintf(r.why, sizeof(r.why), "There isn't enough room on the disk.");
+        ok = -1;
     }
     const char *text = saying("Copying", n, name);
     if (ok > 0)
