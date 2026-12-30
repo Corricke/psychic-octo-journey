@@ -3,7 +3,7 @@
 from desktop import (AWAY, BAR, SMALL, SYSTEM, choose, inverted, is_grey,
                      open_menu, place, reads, see, start, type_text)
 from octo import VM
-from test_files import click as click_icon
+from test_files import click as click_icon, no_examples
 
 ROW, MOST = 16, 19              # the height of a row, and how many can be seen
 UP = ["#" * n for n in (1, 3, 5, 7, 9)]
@@ -133,6 +133,7 @@ def test_changes_while_it_is_open(image):
     cut = "a name that is…or the menu.txt"
 
     def setup(v):
+        no_examples(v)
         v.mtools("mmd", "::/Letters")
         v.put("/" + wide, b"w\n")
         v.put("/" + name, b"a\n")

@@ -117,7 +117,7 @@ def test_ground_and_menus(image):
 
         # The arrows and Enter work as well in an open menu.
         open_menu(v, "OctoOS")
-        v.press("down", "down", "down", "up", "ret")
+        v.press("down", "down", "down", "down", "up", "ret")
         v.settle()
         assert see(v, "Calculator")
 

@@ -100,8 +100,14 @@ def files(v, path=""):
 
 # ---- looking at them --------------------------------------------------------
 
+def no_examples(v):
+    """These tests know the place of everything else at the top."""
+    v.mtools("mdeltree", "::/examples")
+
+
 def test_windows(image):
     def setup(v):
+        no_examples(v)
         v.mtools("mmd", "::/docs", "::/docs/inside", "::/Zoo", "::/Trash")
         for name, size in (("some", 10), ("more.md", 5000), ("b.dat", 70)):
             v.put("/docs/" + name, b"text\n" * size)
@@ -249,6 +255,7 @@ def test_they_follow_the_shell(image):
 
 def test_opening(image):
     def setup(v):
+        no_examples(v)
         v.put("/letter.txt", b"Dear reader\n")
         v.put("/notes", "Gr\u00fc\u00dfe\n".encode())
         v.put("/photo.jpg", bytes(range(256)))
@@ -1031,6 +1038,7 @@ def watch_a_copy(v):
 
 def test_stopping_a_copy(image):
     def setup(v):
+        no_examples(v)
         v.mtools("mmd", "::/few", "::/letters", "::/letters/old",
                  "::/letters/old/older")
         v.put("/few/words", b"few")
