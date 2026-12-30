@@ -1,12 +1,11 @@
 #include "lib.h"
 #include "inet.h"
+#include "screen.h"
 
 /* fetch <url> [file]: get something from a web server and print it, or save
  * it in a file. */
 
 #define PATIENCE  (30 * SECOND) /* without a single byte */
-#define LIMIT     (1024 * 1024) /* the kernel saves no larger file */
-#define CHUNK     65536         /* how much memory to ask for at a time */
 #define REDIRECTS 5
 #define HEAD_MAX  65536         /* of what comes before the data */
 #define PATH_LEN  2048
@@ -23,8 +22,8 @@ static int in_pos, in_len;
 static unsigned head;           /* bytes of lines before the data */
 
 static const char *file;        /* or 0 to print it */
-static char *data;              /* what goes into the file */
-static unsigned size, room;
+static int out = 1;             /* where it goes */
+static unsigned size;           /* what has gone there */
 static unsigned total;          /* how much there will be, 0 if unknown */
 static unsigned began;          /* when the data did, 0 if not yet */
 static int shown;
@@ -36,9 +35,12 @@ static void end_progress(void)
     shown = 0;
 }
 
+/* What there is so far isn't saved then, and an old file stays. */
 static void fail(const char *what, const char *why)
 {
     end_progress();
+    if (out != 1)
+        discard(out);
     fdprintf(2, "fetch: %s%s%s\n", what, *what && *why ? ": " : "", why);
     exit(1);
 }
@@ -203,9 +205,16 @@ static int head_line(char *line, int max)
     return n;
 }
 
-static void too_big(void)
+/* If nobody wants any more of what is printed, that is no error of ours. But
+ * a file that can't be saved is one: then the kernel says why. */
+static void finish(int complete)
 {
-    fail("", "too big: a file can have 1 MiB at most");
+    end_progress();
+    if (close(out) == 0 && complete)
+        return;
+    if (file)
+        fdprintf(2, "fetch: cannot save %s\n", file);
+    exit(1);
 }
 
 /* Take the next n bytes from the server, or if n is -1 all there are. */
@@ -220,23 +229,11 @@ static void copy(unsigned n)
         unsigned part = (unsigned)(in_len - in_pos);
         if (part > n)
             part = n;
-        if (!file) {
-            /* If nobody wants it any more, that is no error of ours. */
-            if (write(1, in + in_pos, (int)part) != (int)part)
-                exit(1);
-        } else {
-            while (size + part > room) {
-                if (size + part > LIMIT)
-                    too_big();
-                if (sbrk(CHUNK) == (void *)-1)
-                    fail("out of memory", "");
-                room += CHUNK;
-            }
-            memcpy(data + size, in + in_pos, part);
-            size += part;
-            show_progress();
-        }
+        if (write(out, in + in_pos, (int)part) != (int)part)
+            finish(0);
+        size += part;
         in_pos += (int)part;
+        show_progress();
         if (n != 0u - 1)
             n -= part;
     }
@@ -391,7 +388,6 @@ int main(const char *args)
         return 1;
     }
     file = *name ? name : 0;
-    data = sbrk(0);
     set_url(address, 0);
 
     int rc = net_start();
@@ -404,30 +400,25 @@ int main(const char *args)
             fail(url.host, "it only sends us from one place to the next");
     }
 
+    if (length < 0u - 2)
+        total = length;
+    if (file) {
+        struct machine m;
+        machine_info(&m);
+        if (total / 1024 > m.disk_free)
+            fail(file, "there isn't enough room for it on the disk");
+        out = open(file, O_WRONLY);
+        if (out < 0)
+            return 1;           /* the kernel has said why */
+    }
     began = ticks();
-    if (length == 0u - 2) {
+    if (length == 0u - 2)
         copy_chunks();
-    } else {
-        if (length != 0u - 1)
-            total = length;
-        if (file && total > LIMIT)
-            too_big();
+    else
         copy(length);
-    }
     close(sock);
-    end_progress();
-    if (!file)
-        return close(1) < 0;    /* the kernel has said why */
-
-    /* Only now, so that a download that fails leaves the old file. */
-    int out = open(file, O_WRONLY);
-    if (out < 0)
-        return 1;
-    int written = write(out, data, (int)size);
-    if (close(out) < 0 || written != (int)size) {
-        fdprintf(2, "fetch: cannot save %s\n", file);
-        return 1;
-    }
-    printf("%u bytes saved\n", size);
+    finish(1);
+    if (file)
+        printf("%u bytes saved\n", size);
     return 0;
 }
