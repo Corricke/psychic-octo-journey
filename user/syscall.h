@@ -46,11 +46,18 @@ static inline int open(const char *path, int mode)
 {
     return _sys(7, (int)path, mode, 0);
 }
-/* What was written to a file goes to the disk only here (or when the program
- * ends, but then it can't know whether that worked). -1 if something has gone
- * wrong, now or in a write() before: the kernel has said what, and the file
- * is as it was. */
+/* The file gets what was written to it only here, all at once (or when the
+ * program ends, but then it can't know whether that worked). -1 if something
+ * has gone wrong, now or in a write() before: the kernel has said what, and
+ * the file is as it was. */
 static inline int close(int fd) { return _sys(8, fd, 0, 0); }
+/* The same without saving it: the file stays as it was, and nobody says
+ * anything. */
+static inline int discard(int fd) { return _sys(44, fd, 0, 0); }
+/* The next n bytes of the file as it was when it was opened, whatever others do
+ * to it. Less than n means that it ends there, and 0 that there is no more. But
+ * -1 is an error, and that can come in the middle of a file: the kernel has
+ * said so. */
 static inline int read(int fd, void *buf, int n)
 {
     return _sys(9, fd, (int)buf, n);

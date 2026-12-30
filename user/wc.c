@@ -35,6 +35,8 @@ int main(const char *args)
         }
     }
 
+    if (n < 0)
+        return 1;               /* the kernel has said why */
     printf("%u lines, %u words, %u bytes\n", lines, words, bytes);
     return close(1) < 0;        /* the kernel has said why */
 }

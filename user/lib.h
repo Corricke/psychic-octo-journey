@@ -64,12 +64,13 @@ int parse_count(const char *word);
 /* Buffered reading from a descriptor. */
 struct reader {
     int fd;
+    int failed;                 /* it didn't end, but can't be read further */
     int pos, len;
     char buf[512];
 };
 
 void reader_init(struct reader *r, int fd);
-int read_byte(struct reader *r);        /* -1 at the end */
+int read_byte(struct reader *r);        /* -1 at the end, or if it fails */
 /* The next line without its newline, to be freed by the caller. Null at
  * the end of the input or when memory runs out. */
 char *read_line(struct reader *r);

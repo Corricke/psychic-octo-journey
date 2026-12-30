@@ -67,16 +67,19 @@ static int sys_open(uint32_t path, int mode)
     return -1;
 }
 
-static int sys_close(uint32_t fd)
+static int sys_close(uint32_t fd, int discard)
 {
     struct file *f = fd_get(fd);
     if (!f)
         return -1;
     struct task *t = task_current();
+    if (discard)
+        file_discard(f, "");
     t->fds[fd] = 0;
     if (f == t->out)
         t->out = 0;             /* another file may get its address */
-    return file_close(f);
+    int rc = file_close(f);
+    return discard ? 0 : rc;
 }
 
 /* One key from the console, or one byte of whatever stdin is. */
@@ -301,7 +304,8 @@ int syscall_dispatch(struct regs *r)
     case SYS_OPEN:
         return sys_open(r->ebx, (int)r->ecx);
     case SYS_CLOSE:
-        return sys_close(r->ebx);
+    case SYS_DISCARD:
+        return sys_close(r->ebx, r->eax == SYS_DISCARD);
     case SYS_READ: {
         struct file *f = fd_get(r->ebx);
         if (!f || !user_range(r->ecx, r->edx))

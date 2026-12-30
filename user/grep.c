@@ -17,7 +17,7 @@ static int ignore_case, invert, numbers, count_only;
 static int fd;
 static char in[4096], out[4096];
 static int in_pos, in_len, out_len;
-static int at_end;
+static int at_end, failed;
 
 static void fail(const char *why)
 {
@@ -73,6 +73,7 @@ static int next_byte(void)
         in_pos = 0;
         in_len = read(fd, in, sizeof(in));
         if (in_len <= 0) {
+            failed = in_len < 0;
             in_len = 0;
             return -1;
         }
@@ -231,10 +232,10 @@ int main(const char *args)
         put(line, len);
         put("\n", 1);
     }
-    if (count_only) {
+    if (count_only && !failed) {
         put_number(found);
         put("\n", 1);
     }
     flush();
-    return close(1) < 0;        /* the kernel has said why */
+    return close(1) < 0 || failed;      /* the kernel has said why */
 }

@@ -10,9 +10,12 @@
  * between the shell and several processes; each process holds its own table
  * of them (task.h).
  *
- * A FAT file is read into memory when opened. Writes collect in memory
- * and reach the disk when the last reference is closed; appended data is
- * added to whatever the file holds at that point.
+ * A FAT file is read piece by piece, the first one when it is opened: then
+ * a small file is in memory as a whole. Whatever others do to it, the reader
+ * gets what it held at that moment. Writes collect in memory, and go to the
+ * disk whenever there is a full piece, but only when the last reference is
+ * closed does the file get them; appended data is added to whatever it holds
+ * at that point.
  */
 
 #define O_RDONLY 0
@@ -38,8 +41,9 @@ int file_close(struct file *f);         /* -1 if the data was not saved */
 /* Closing f won't save it, and will say why, unless why is "". */
 void file_discard(struct file *f, const char *why);
 
-/* These may sleep. They return the byte count, 0 at the end of the data,
- * or -1 on error or when the calling task has been killed. */
+/* These may sleep, or let others run. They return the byte count, 0 at the
+ * end of the data, or -1 on error or when the calling task has been killed.
+ * An error can come after a part of a file has been read. */
 int file_read(struct file *f, void *dst, uint32_t n);
 int file_write(struct file *f, const void *src, uint32_t n);
 

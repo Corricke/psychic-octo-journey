@@ -35,7 +35,7 @@ int main(const char *args)
 
     /* Ask for more only while lines are missing: whoever writes to the
      * pipe may never stop on its own. */
-    int n;
+    int n = 0;
     while (lines && (n = read(fd, buf, sizeof(buf))) > 0) {
         int len = 0;
         while (len < n && lines)
@@ -46,5 +46,5 @@ int main(const char *args)
             return 1;
         }
     }
-    return close(1) < 0;        /* the kernel has said why */
+    return close(1) < 0 || n < 0;       /* the kernel has said why */
 }

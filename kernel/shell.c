@@ -820,6 +820,8 @@ static void cmd_cat(char *args)
     while ((n = file_read(f, buf, sizeof(buf))) > 0 && !stopped())
         if (file_write(out, buf, (uint32_t)n) < 0)
             break;
+    if (n < 0)                  /* it has said so, but half a copy is none */
+        file_discard(out, "not all of it could be read");
     file_close(f);
 }
 

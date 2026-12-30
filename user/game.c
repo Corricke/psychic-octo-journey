@@ -330,6 +330,7 @@ static void load_scores(void)
     if (fd < 0)
         return;
     n = read(fd, text, sizeof(text));
+    unreadable = n < 0;
     close(fd);
     for (int i = 0; i < n; i++) {
         unsigned v = 0;

@@ -29,6 +29,14 @@ def dirent_offset(v, name83):
         return root + f.read(data - root).index(name83)
 
 
+def is_in_root(v, name83):
+    """The same as a question, for while the machine runs."""
+    try:
+        return dirent_offset(v, name83) > 0
+    except ValueError:
+        return False
+
+
 def check(v):
     v.poweroff()
     clean, report = v.fsck()
@@ -216,7 +224,9 @@ def test_damaged_files_do_no_harm(image):
     with VM(image, setup=setup) as v:
         before = v.cmd("heap")
         assert "read error" in v.cmd("cat badstart.txt")
-        assert "out of memory" in v.cmd("cat badsize.txt")
+        # Of this one there is more to read than there is.
+        assert "read error" in v.cmd("cat badsize.txt")
+        assert "read error" in v.cmd("cat hello.txt >> badsize.txt")
         v.cmd("cat loop.txt", 20)
         for name in ("badstart.txt", "badsize.txt", "loop.txt"):
             assert v.cmd("rm " + name) == ""

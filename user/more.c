@@ -183,5 +183,5 @@ int main(const char *args)
         }
     }
     flush();
-    return close(1) < 0;        /* the kernel has said why */
+    return close(1) < 0 || in.failed;   /* the kernel has said why */
 }

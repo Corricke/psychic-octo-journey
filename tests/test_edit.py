@@ -13,6 +13,7 @@ from contextlib import contextmanager
 
 from octo import FAT_OFFSET, VM, utf8
 from test_shell import FONT
+from test_storage import is_in_root
 
 UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
 HOME, END, DELETE = "\x1b[H", "\x1b[F", "\x1b[3~"
@@ -602,7 +603,7 @@ def test_what_cannot_be_edited(image):
         for name, why in (("nodir/x.txt", "no such file"),
                           ("nodir/", "no such file"),
                           ("bin", "is a directory"),
-                          ("huge.bin", "out of memory")):
+                          ("huge.bin", "larger than 1 MiB")):
             out = v.cmd("edit " + name)
             assert why in out and "exit code 1" in out, out
 
@@ -627,7 +628,9 @@ def test_failed_saves_keep_the_text(image):
         e.type("n")
         assert "[modified]" in e.says("Not saved")[STATUS]
         e.type(SAVE_AS, "\x15", "huge.bin\r")
-        assert "[modified]" in e.says("NOT SAVED")[STATUS]
+        e.says("already exists")
+        e.type("n")
+        assert "[modified]" in e.says("Not saved")[STATUS]
         e.type(SAVE_AS, "\x15", "rescued.txt\r")
         s = e.says("Saved 9 bytes")
         assert "rescued.txt" in s[STATUS] and "[modified]" not in s[STATUS]
@@ -652,12 +655,17 @@ def test_failed_saves_keep_the_text(image):
 def test_out_of_memory_while_saving(image):
     """A save that failed must not be forgotten: even unchanged text is not
     left without a question."""
-    files = {"hold.bin": bytes(7 << 20), "t.txt": b"x\n" * (850 << 9)}
-    with disk_with(image, files) as img, VM(img) as v:
-        # A program that never reads its input keeps it in the kernel's 8
-        # MiB. What is left can load the text, but not collect a new file.
-        v.cmd("test/spin.elf < hold.bin &", 30)
+    files = {"t.txt": b"x\n" * (850 << 9)}
+    with disk_with(image, files) as img, \
+            VM(img, setup=lambda v: v.files_to_hold()) as v:
+        # When there is a file "go", somebody takes what the kernel would need
+        # to collect a new file.
+        v.cmd("test/hold.elf 13 /hold64 /go &")
+        v.hold_memory(230)
         e = Editor(v, "t.txt")
+        e.type(SAVE_AS, "\x15", "go\r")
+        e.says("Saved")
+        v.wait_for(lambda: is_in_root(v, b"HELD       "), 30)
         e.type(SAVE)
         s = e.says("NOT SAVED", 30)
         assert "[modified]" in s[STATUS]

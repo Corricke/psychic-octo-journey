@@ -241,15 +241,18 @@ def test_large_input(image):
 
 
 def test_out_of_memory(image):
-    with vm_with(image, many=b"\n" * 500_000,
-                 huge=b"x" * 4_200_000) as v:
+    huge = b"x" * 4_200_000
+    with vm_with(image, many=b"\n" * 500_000, huge=huge) as v:
         for line, message in (
                 ("sort many", "sort: out of memory, too many lines"),
                 ("sort huge", "sort: out of memory, the input is too large"),
-                ("grep -c x huge", "grep: out of memory, a line is too long"),
-                ("cp huge x", "cp: huge is too large to copy (over 1 MiB)")):
+                ("grep -c x huge", "grep: out of memory, a line is too long")):
             assert v.cmd(line, 30) == message + "\nexit code 1\n"
-        assert "no such file" in v.cmd("cat x")
+        # These don't need to have all of it at once.
+        assert v.cmd("cp huge x", 30) == "4200000 bytes copied\n"
+        assert v.cmd("cat x | wc", 30) == "0 lines, 1 words, 4200000 bytes\n"
+        v.poweroff()
+        assert v.disk_file("/X") == huge
 
 
 def test_more(image):
@@ -374,11 +377,9 @@ def test_cp(image):
     data = random.Random(1).randbytes(20_000)
     with vm_with(image, data=data, larger=megabyte + b"!") as v:
         assert v.cmd("cp data copy") == "20000 bytes copied\n"
-        # It finds out in time to leave the destination alone.
         v.cmd("cp hello.txt keep.txt")
-        for target in ("keep.txt", "new.txt"):
-            assert v.cmd("cp larger " + target) == \
-                "cp: larger is too large to copy (over 1 MiB)\nexit code 1\n"
+        assert v.cmd("cp larger more.txt") == "1048577 bytes copied\n"
+        assert v.cmd("cp larger larger") == "1048577 bytes copied\n"
         assert v.cmd("cp gone x") == \
             "no such file or directory: /gone\ncp: cannot read gone\nexit code 1\n"
         assert v.cmd("cp data bin") == \
@@ -394,17 +395,18 @@ def test_cp(image):
         v.poweroff()
         assert v.disk_file("/COPY") == v.disk_file("/DATA") == data
         assert v.disk_file("/KEEP.TXT") == v.disk_file("/HELLO.TXT")
-        assert v.disk_file("/NEW.TXT") is None
+        assert v.disk_file("/MORE.TXT") == v.disk_file("/LARGER") == \
+            megabyte + b"!"
         assert v.disk_file("/BACK.TXT") == v.disk_file("/HELLO.TXT")
         assert v.fsck()[0]
 
 
 def test_out_of_memory_in_the_kernel(image):
-    """A copy that doesn't fit there is not "too big", and what it would
-    have replaced stays."""
-    with vm_with(image, hold=bytes(7 << 20), data=b"x\n" * 350_000,
-                 half=b"x\n" * 200_000) as v:
-        v.cmd("test/spin.elf < hold &", 30)     # which it never reads
+    """It needs up to 64 KiB for each file. What a copy would have replaced
+    stays."""
+    with vm_with(image, hold64=bytes(70_000), hold8=bytes(8000),
+                 data=b"x\n" * 20_000, half=b"x\n" * 20_000) as v:
+        v.hold_memory(80)
         v.cmd("write keep.txt precious")
         why = "/{} not saved: out of memory\n"
         assert v.cmd("cp data keep.txt") == \
@@ -412,7 +414,7 @@ def test_out_of_memory_in_the_kernel(image):
         assert why.format("half") in v.cmd("cat half >> half")
         assert why.format("new") in v.cmd("cat data > new")
         assert v.cmd("cat keep.txt") == "precious\n"
-        assert v.cmd("wc half") == "200000 lines, 200000 words, 400000 bytes\n"
+        assert v.cmd("wc half") == "20000 lines, 20000 words, 40000 bytes\n"
         v.poweroff()
         assert v.disk_file("/NEW") is None
         assert v.fsck()[0]
@@ -422,18 +424,18 @@ def test_disk_full(image):
     megabyte = b"0123456789abcde\n" * 65536
     with vm_with(image, room=5000, mb=megabyte) as v:
         assert v.cmd("cp hello.txt copy") == "34 bytes copied\n"
-        # As much as a file can hold, but not this disk.
         full = "disk full or write error: /{} not saved\n"
         assert v.cmd("cp mb copy2") == (full.format("copy2") +
                                         "cp: cannot save copy2\n"
                                         "exit code 1\n")
         v.cmd("cp hello.txt copy3")     # takes the last cluster
-        for line in ("sort mb > x", "head -n 999 mb > x", "wc copy > x"):
+        # If it is more than 64 KiB, the program notices as well.
+        for line, said in (("sort mb > x", "sort: write error\n"),
+                           ("grep -n 0 mb > x", "grep: write error\n"),
+                           ("head -n 5000 mb > x", "head: write error\n"),
+                           ("head -n 999 mb > x", ""), ("wc copy > x", "")):
             assert v.cmd(line) == \
-                full.format("x") + "exit code 1\n", line
-        # Too much for a file: the program notices before the disk does.
-        assert v.cmd("grep -n 0 mb > x") == \
-            "grep: write error\n/x not saved: too big\nexit code 1\n"
+                said + full.format("x") + "exit code 1\n", line
         v.poweroff()
         assert v.disk_file("/COPY") == v.disk_file("/HELLO.TXT")
         assert v.disk_file("/COPY2") is None

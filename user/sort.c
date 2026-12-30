@@ -43,7 +43,7 @@ static void put(const char *s, unsigned len)
 
 /* Read everything. The text is all there is on the heap (malloc is not
  * used), so each sbrk continues it in place. The result ends with a
- * newline, unless it is empty. */
+ * newline, unless it is empty. If not all can be read, there is none. */
 static char *read_all(int fd, unsigned *len)
 {
     char *text = sbrk(0);
@@ -58,6 +58,8 @@ static char *read_all(int fd, unsigned *len)
             size += CHUNK;
         }
         n = read(fd, text + *len, (int)(size - *len));
+        if (n < 0)
+            exit(1);            /* the kernel has said why */
         if (n > 0)
             *len += (unsigned)n;
         else if (*len && text[*len - 1] != '\n')

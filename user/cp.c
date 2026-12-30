@@ -1,12 +1,10 @@
 #include "lib.h"
 
-/* cp <from> <to>: copy a file. */
-
-#define CHUNK 16384             /* how much memory to ask for at a time */
-#define LIMIT (1024 * 1024)     /* the kernel saves no larger file */
+/* cp <from> <to>: copy a file, however large it is. */
 
 int main(const char *args)
 {
+    static char part[16384];
     char src[ARGS_MAX], dst[ARGS_MAX];
     const char *rest = next_word(args, src, sizeof(src));
     if (rest)
@@ -21,41 +19,23 @@ int main(const char *args)
         fdprintf(2, "cp: cannot read %s\n", src);
         return 1;
     }
-
-    /*
-     * Read everything before opening the other, so that the kernel never
-     * holds two copies. The data is all there is on the heap (malloc is not
-     * used), so each sbrk continues it in place.
-     */
-    char *data = sbrk(0);
-    unsigned size = 0, total = 0;
-    int n;
-    do {
-        if (total == size) {
-            if (sbrk(CHUNK) == (void *)-1) {
-                fdprintf(2, "cp: out of memory\n");
-                return 1;
-            }
-            size += CHUNK;
-        }
-        n = read(in, data + total, (int)(size - total));
-        if (n > 0)
-            total += (unsigned)n;
-        if (total > LIMIT) {
-            fdprintf(2, "cp: %s is too large to copy (over 1 MiB)\n", src);
-            return 1;
-        }
-    } while (n > 0);
-    close(in);                  /* frees the kernel's copy */
-
     int out = open(dst, O_WRONLY);
     if (out < 0) {
         fdprintf(2, "cp: cannot write %s\n", dst);
         return 1;
     }
+
+    unsigned total = 0;
+    int n;
+    while ((n = read(in, part, sizeof(part))) > 0 && write(out, part, n) == n)
+        total += (unsigned)n;
+    if (n < 0) {                /* half a copy is worse than none */
+        discard(out);
+        fdprintf(2, "cp: cannot read all of %s\n", src);
+        return 1;
+    }
     /* If either fails, the kernel says why and leaves the old file. */
-    int written = write(out, data, (int)total);
-    if (close(out) < 0 || written != (int)total) {
+    if (close(out) < 0) {
         fdprintf(2, "cp: cannot save %s\n", dst);
         return 1;
     }

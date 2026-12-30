@@ -414,5 +414,5 @@ int main(const char *args)
             fdprintf(0, "> ");
     }
     /* At the console the user has seen the errors and gone on. */
-    return close(1) < 0 || !(ok || console);
+    return close(1) < 0 || in.failed || !(ok || console);
 }

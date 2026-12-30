@@ -32,7 +32,7 @@
 #define ROWS      24
 #define REDRAW    44            /* the column of a hint in the status line */
 
-#define SAVE_MAX  (1024 * 1024) /* the kernel's limit for a written file */
+#define TEXT_MAX  (1024 * 1024) /* all of it is in memory */
 #define PATH_SIZE 256           /* and for a path, with the NUL */
 #define TAB       8
 #define GROW      65536         /* get memory in portions of this size */
@@ -1103,7 +1103,7 @@ static int load(void)
     do {
         size += n;
         gap = size;
-        if (size > SAVE_MAX)    /* it could never be saved */
+        if (size > TEXT_MAX)
             why = "larger than 1 MiB";
         else if (reserve(4096) < 0)
             why = "not enough memory";
@@ -1127,8 +1127,7 @@ static int write_file(const char *path)
     int written = write(fd, buf, size), closed = close(fd);
     if (written == size && closed == 0)
         return 0;
-    say(written < size ? "NOT SAVED: out of memory"
-                       : "NOT SAVED: disk full or write error");
+    say("NOT SAVED: disk or memory full, or write error");
     saved = -1;                 /* so that quitting asks, whatever happened */
     return -1;
 }
@@ -1146,7 +1145,7 @@ static void get_ready_to_save(void)
 /* Returns 0 if the text is safely on the disk. */
 static int save(const char *path)
 {
-    if (size > SAVE_MAX) {
+    if (size > TEXT_MAX) {
         say("NOT SAVED: larger than 1 MiB");
         return -1;
     }
