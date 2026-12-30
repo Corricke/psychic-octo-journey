@@ -109,6 +109,8 @@ struct compiler {
     int size, at;               /* what comes next in it */
     int line;
     int gave_up;                /* after a mistake */
+    int only_names;             /* the first look: no number matters yet */
+    int effort;                 /* what reading the numbers has cost */
     struct token now;
 
     struct symbol *symbols;
@@ -161,6 +163,9 @@ struct compiler {
 int give_up(struct compiler *c);
 /* The current token can't be here. */
 int out_of_place(struct compiler *c);
+/* Is it a sign? Then nothing is missing in front of it, but it isn't right
+ * itself, as in IF a != 5 THEN. */
+int is_strange(const struct compiler *c);
 /* The name of something in the text, not too long, for a message. */
 #define NAME_SIZE 48
 const char *name_text(const struct compiler *c, int start, int length,
@@ -176,6 +181,9 @@ void skip_line(struct compiler *c);
 /* Behind DATA: the next item, or what is left of the line. Returns 0 if that
  * was the last. */
 int next_item(struct compiler *c, int *start, int *length);
+/* n bytes from between two quotation marks: two of these are one. Returns how
+ * many it are then. */
+int unquote(char *to, const char *from, int n);
 /* What does this instead, if BASIC here doesn't have it: null if there is
  * nothing to say, "" if nothing does. */
 const char *absent(const struct compiler *c, const struct token *t);
@@ -195,6 +203,7 @@ int type_of(const struct compiler *c, const struct token *t);
 /* The variable of this name, a new one if need be: its place in `numbers` or
  * `texts`. */
 int variable(struct compiler *c, const struct token *t);
+int is_variable(struct compiler *c, const struct token *t);
 /* The same for one that belongs to the routine only. */
 int own_variable(struct compiler *c, const struct token *t);
 /* A new place in `numbers` or `texts`. The second one belongs to the routine,
@@ -221,6 +230,7 @@ int between(struct compiler *c, int i);
  * something wrong. */
 int expression(struct compiler *c);
 int number_expression(struct compiler *c);
+int close_bracket(struct compiler *c);
 /* The values from this one on are what the word needs. */
 void finish_word(struct compiler *c, const struct word *w, int base);
 /* An element of an array, with the indexes from this one on. For DO_LOAD the

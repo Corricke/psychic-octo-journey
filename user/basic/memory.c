@@ -46,7 +46,6 @@ void give_memory(struct basic *b, void *p)
     free(old);
 }
 
-/* The oldest first: free() takes longest for what lies behind all others. */
 void give_all_memory(struct basic *b)
 {
     while (b->first)

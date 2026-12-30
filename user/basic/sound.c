@@ -27,10 +27,13 @@ void silence(struct basic *b)
 
 /* ---- PLAY --------------------------------------------------------------- */
 
+/* Not worked out yet: PLAY first looks at the whole tune, and that has to be
+ * quick. */
 struct note {
-    int hz;                     /* 0: a rest */
-    double ticks;
+    int tone;                   /* in half tones from the A of 440 Hz on, */
+    int length, dots;           /* or it is a REST */
 };
+#define REST 1000
 
 /* The number behind this letter, or `usual` if there is none. */
 static int number_there(struct basic *b, int usual)
@@ -63,7 +66,7 @@ static int next_note(struct basic *b, struct note *note)
     const char *s = b->tune->s;
     while (b->tune_at < b->tune->bytes) {
         char c = s[b->tune_at++];
-        int tone = 0, length;
+        int tone = 0;
         c = c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
         switch (c) {
         case ' ':
@@ -89,24 +92,17 @@ static int next_note(struct basic *b, struct note *note)
             for (; strchr("#+-", s[b->tune_at]) && s[b->tune_at] &&
                    c <= 'G'; b->tune_at++)
                 tone += s[b->tune_at] == '-' ? -1 : 1;
-            length = number_there(b, b->length);
-            if (length < 1 || length > 64) {
+            note->length = number_there(b, b->length);
+            if (note->length < 1 || note->length > 64) {
                 stop(b, "a note in PLAY has a length from 1 to 64.");
                 return 0;
             }
-            /* A whole note is four beats, and T is how many of these are in
-             * a minute. A dot adds half of what was added last. */
-            note->ticks = 24000.0 / b->tempo / length;
-            for (double more = note->ticks / 2; s[b->tune_at] == '.';
-                 b->tune_at++, more /= 2)
-                note->ticks += more;
-            note->hz = 0;
-            if (c > 'G')
-                return 1;
-            /* The A of octave 4 has 440 Hz. */
-            tone = min(max(tone, -2), 2) + tones[c - 'A'] - 9 +
-                   12 * (b->octave - 4);
-            note->hz = (int)(440 * pow(2, tone / 12.0) + 0.5);
+            for (note->dots = 0; s[b->tune_at] == '.'; b->tune_at++)
+                note->dots++;
+            note->tone = REST;
+            if (c <= 'G')       /* the A is in octave 4 */
+                note->tone = min(max(tone, -2), 2) + tones[c - 'A'] - 9 +
+                             12 * (b->octave - 4);
             return 1;
         default:
             if (c > ' ' && c < 127)
@@ -139,11 +135,16 @@ void play_on(struct basic *b)
         silence(b);
         wait_in_tune(b, b->tune_time);
     } else if (next_note(b, &note)) {
+        /* A whole note is four beats, and T is how many of these are in a
+         * minute. A dot adds half of what was added last. */
+        double all = 24000.0 / b->tempo / note.length, more = all / 2;
+        for (int i = min(note.dots, 20); i; i--, more /= 2)
+            all += more;
         b->resting = 0;
-        if (note.hz)
-            sound(b, (unsigned)note.hz);
-        wait_in_tune(b, b->tune_time + note.ticks * 7 / 8);
-        b->tune_time += note.ticks;
+        if (note.tone != REST)
+            sound(b, (unsigned)(440 * pow(2, note.tone / 12.0) + 0.5));
+        wait_in_tune(b, b->tune_time + all * 7 / 8);
+        b->tune_time += all;
     } else {
         release_text(b, b->tune);
         b->tune = 0;

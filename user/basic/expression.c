@@ -157,26 +157,17 @@ int constant(struct compiler *c, double v)
 int text_constant(struct compiler *c)
 {
     const char *from = c->text + c->now.start + 1;
-    int n = c->now.length - 2, quotes = 0;
-    for (int i = 0; i < n; i++)
-        quotes += from[i] == '"';
-    if (!n)
+    int n = c->now.length - 2;
+    if (n <= 0)                 /* or there was a mistake */
         return 0;
     if (n > TEXT_MOST)
-        return mistake(c, "a text can't have more than %d letters.",
-                       TEXT_MOST);
-    struct text *t = quotes ? new_text(c->b, n) : text_of(c->b, from, n);
+        return mistake(c, "a text can't have more than %d bytes.", TEXT_MOST);
+    struct text *t = new_text(c->b, n);
     if (!t)
         return give_up(c);
-    if (quotes) {
-        t->bytes = 0;
-        for (int i = 0; i < n; i++) {
-            t->s[t->bytes++] = from[i];
-            i += from[i] == '"';
-        }
-        t->s[t->bytes] = '\0';
-        set_chars(t);
-    }
+    t->bytes = unquote(t->s, from, n);
+    t->s[t->bytes] = '\0';
+    set_chars(t);
     int at = new_text_place(c);
     if (at)
         c->b->texts[at] = t;
@@ -275,19 +266,16 @@ static void forget_values(struct compiler *c, int base)
 /* What is used for a number that is missing. */
 static int usual(enum op op)
 {
-    return op == DO_MID ? TEXT_MOST : op == DO_RND || op == DO_INSTR ? 1 : 0;
+    return op == DO_MID ? TEXT_MOST : op == DO_INSTR;
 }
 
 void finish_word(struct compiler *c, const struct word *w, int base)
 {
     int given = c->value_count - base, numbers[4], count = 0;
+    const struct value *v = &c->values[base];
     const char *args = w->args;
     if (w->in_window && !c->b->host.draw) {
         mistake(c, "%s works only in a window.", w->name);
-        return;
-    }
-    if (w->op == DO_MORE) {
-        push_constant(c, M_PI);
         return;
     }
     if (w->op == DO_INSTR && given > 2)
@@ -306,18 +294,27 @@ void finish_word(struct compiler *c, const struct word *w, int base)
             args--;
         if (*args != 'x')
             need(c, *args == 't' ? TEXTS : NUMBERS, base + i);
-        if (c->values[base + i].type == NUMBERS && count < 4)
-            numbers[count++] = c->values[base + i].at;
+        if (v[i].type == NUMBERS && count < 4)
+            numbers[count++] = v[i].at;
         args++;
     }
     if (*args && *args != '|' && *args != '+') {
         mistake(c, "something is missing: %s", w->form);
         return;
     }
+    if (w->op == DO_MORE) {
+        push_constant(c, *w->name == 'P' ? M_PI : *w->name == 'T' ? -1 : 0);
+        return;
+    }
+    /* RND(1) is RND, as in old programs. But RND(n) is a whole number, also
+     * when n happens to be 1. */
+    if (w->op == DO_RND && given && v->origin == A_CONSTANT &&
+        whole_part(&c->b->numbers[v->at]) <= 1)
+        given = 0;
     if (w->op == DO_MIN || w->op == DO_MAX) {
-        int to = between(c, base), a = c->values[base].at;
+        int to = between(c, base), a = v[0].at;
         for (int i = 1; i < given; i++, a = to)
-            emit(c, w->op, 0, a, c->values[base + i].at, to);
+            emit(c, w->op, 0, a, v[i].at, to);
         forget_values(c, base);
         push(c, NUMBERS, BETWEEN, to);
         return;
@@ -514,6 +511,14 @@ static void wait_with(struct compiler *c, int kind, const struct word *word,
     };
 }
 
+int close_bracket(struct compiler *c)
+{
+    if (accept(c, ')'))
+        return 1;
+    return is_strange(c) ? out_of_place(c) :
+                           mistake(c, "a ) is missing here.");
+}
+
 /* The bracket that came last is closed. */
 static void finish(struct compiler *c)
 {
@@ -542,6 +547,12 @@ static int open_bracket(struct compiler *c, int kind, const struct word *word,
     return 1;
 }
 
+int is_variable(struct compiler *c, const struct token *t)
+{
+    return find_symbol(c, VARIABLE, 0, t) ||
+           (c->scope && find_symbol(c, VARIABLE, c->scope, t));
+}
+
 /* A variable, an array or a function. As operand(). */
 static int named(struct compiler *c)
 {
@@ -566,17 +577,14 @@ static int named(struct compiler *c)
     if (s)
         return open_bracket(c, OF_ARRAY, 0, s->index);
 
-    /* A word of BASIC may be the name of a variable here. */
-    int is_variable = !w || find_symbol(c, VARIABLE, 0, &t) ||
-                      (c->scope && find_symbol(c, VARIABLE, c->scope, &t));
-    if (is_variable && (!w || !bracket)) {
-        if (bracket) {
-            if (absent(c, &t))
-                return not_here(c, &t);
-            return mistake(c, "%s( isn't known: there is no DIM and no "
-                           "FUNCTION for it.",
-                           name_text(c, t.start, t.length, text));
-        }
+    /* A word of BASIC, or of others, may be the name of a variable here. */
+    int own = is_variable(c, &t);
+    if (!w && absent(c, &t) && (bracket || !own))
+        return not_here(c, &t);
+    if (!w && bracket)
+        return mistake(c, "%s( isn't known: there is no DIM and no FUNCTION "
+                       "for it.", name_text(c, t.start, t.length, text));
+    if (!w || (own && !bracket)) {
         int at = variable(c, &t);
         next_token(c);
         if (type_of(c, &t) == TEXTS) {
@@ -667,8 +675,8 @@ int expression(struct compiler *c)
             if (c->now.kind == ',' && c->action)
                 return mistake(c, "%s is written like this: %s",
                                c->action->name, c->action->form);
-            if (!accept(c, ')'))
-                return mistake(c, "a ) is missing here.");
+            if (!close_bracket(c))
+                return 0;
             finish(c);
         }
     }

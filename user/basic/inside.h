@@ -65,8 +65,16 @@ void number_text(char text[NUMBER_TEXT], const union number *n);
 /* The number at the beginning of a text, and where that ends: at s if there is
  * none. 0 if it is too big. */
 int read_number(const char *s, const char **end, union number *n);
-/* How many steps are worth as much as one of these two. */
+/* How many steps are worth as much as one of these two: the first one works on
+ * more digits the further the number is from 1, and the other one on those of
+ * the n bytes that it reads. */
 int text_cost(const union number *n);
+int reading_cost(const char *s, int n);
+/* How many bytes of a text are a number, if it begins with a digit or with a
+ * point before one. */
+int number_length(const char *s);
+
+static inline int is_digit(char c) { return c >= '0' && c <= '9'; }
 
 /* ---- memory and texts --------------------------------------------------- */
 
@@ -213,7 +221,8 @@ struct line {                   /* that begins with this step */
 struct basic {
     struct basic_host host;
     int state;
-    int line;                   /* of the mistake */
+    int line, line_number;      /* of the mistake, and the number that this
+                                 * line has itself, or -1 */
     char message[200];
     char sentence[240];
 

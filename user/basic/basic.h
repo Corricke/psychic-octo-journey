@@ -28,7 +28,8 @@
  *     basic_free(b);
  *
  * To run a program again, free it and make a new one from its text: for one of
- * a few hundred lines that takes some milliseconds.
+ * a few hundred lines that takes some milliseconds, and never more than about
+ * a second, however long it is.
  *
  * All of this needs up to 3 KB of the stack, and what the host's functions do
  * comes on top of that.
@@ -80,7 +81,9 @@ struct basic_shape {
     int x, y;
     int w, h;                   /* for BOX and OVAL, filled or not */
     int x2, y2;                 /* for LINE */
-    const char *text;           /* n bytes and a NUL */
+    const char *text;           /* n bytes, and a NUL behind the name of a
+                                 * file. For TEXT there can be more, which are
+                                 * too far at the right to be seen */
     int n;
     int large;                  /* the font of TEXT */
 };
@@ -169,11 +172,11 @@ struct basic *basic_new(const struct basic_host *host, const char *text,
 /*
  * Go on for about so many steps, and say how it stands then. With 0 steps
  * nothing happens but that. A step takes about as long as an addition, a tenth
- * of a microsecond in QEMU, and what is slower counts as several: 2000 take
- * less than 1 ms. It can become a few more once in a while, with an array or a
- * text that fills all the memory, and what the host does itself isn't in that,
- * although everything that is drawn or printed counts for what it usually
- * takes. So to give a program 10 ms, call this until so much time is over.
+ * of a microsecond in QEMU, and what is slower counts as several: 2000 usually
+ * take less than 1 ms. It can be up to 10 with arrays, texts and tunes that
+ * fill all the memory. What the host does itself isn't in that, although
+ * everything that is drawn or printed counts for what it usually takes. So to
+ * give a program 10 ms, call this until so much time is over.
  *
  * It returns earlier if the program has to wait, also for a PAUSE of 0, and
  * with BASIC_RUNS if that asks for a key and there is none: a good moment to

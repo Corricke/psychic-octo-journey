@@ -261,8 +261,11 @@ static int condition(struct compiler *c, const char *what)
     next_token(c);
     number_expression(c);
     int skip = jump_if(c, 0, 0);
-    if (!accept_word(c, THEN) && !is_word(c, GOTO) && !is_word(c, GO) &&
-        !c->gave_up)
+    if (accept_word(c, THEN) || is_word(c, GOTO) || is_word(c, GO))
+        return skip;
+    if (is_strange(c))
+        out_of_place(c);
+    else
         mistake(c, "there is no THEN for this %s.", what);
     return skip;
 }
@@ -359,8 +362,7 @@ static void indexes(struct compiler *c)
     do
         next_token(c);
     while (number_expression(c) && c->now.kind == ',');
-    if (!accept(c, ')') && !c->gave_up)
-        mistake(c, "a ) is missing here.");
+    close_bracket(c);
 }
 
 static struct target get_target(struct compiler *c)
@@ -457,8 +459,11 @@ static void swap(struct compiler *c)
         else
             emit(c, is_text ? DO_PUSH : DO_COPY, 0, t[i].at, 0, at[i]);
     }
-    for (int i = 0; i < 2; i++) {
-        int from = at[1 - i];
+    /* Texts are on the stack, and so have their order. Of numbers, elements
+     * of arrays go first: in SWAP i, a(i) the i is still needed for that. */
+    int first = !is_text && t[0].array < 0;
+    for (int k = 0; k < 2; k++) {
+        int i = k ^ first, from = at[1 - i];
         if (t[i].array >= 0)
             emit_index(c, is_text ? DO_STORE_TEXT : DO_STORE, t[i].array,
                        t[i].base, from);
@@ -657,6 +662,19 @@ static void exit_statement(struct compiler *c)
 
 /* ---- SUB and FUNCTION --------------------------------------------------- */
 
+/* Is there a SUB or FUNCTION with this name? Then nothing else in a routine can
+ * have it. */
+static int is_taken(struct compiler *c)
+{
+    const struct symbol *s = find_symbol(c, ROUTINE, 0, &c->now);
+    if (!s)
+        return 0;
+    const struct routine *r = &c->b->routines[s->index];
+    mistake(c, "there is a %s %s already, in line %d.",
+            r->gives ? "FUNCTION" : "SUB", c->b->names + r->name, r->line);
+    return 1;
+}
+
 static void begin_routine(struct compiler *c)
 {
     if (c->scope) {
@@ -688,7 +706,7 @@ static void begin_routine(struct compiler *c)
     next_token(c);
     if (accept(c, '(') && !accept(c, ')')) {
         for (;;) {
-            if (!is_name(c))
+            if (!is_name(c) || is_taken(c))
                 return;
             if (find_symbol(c, VARIABLE, c->scope, &c->now)) {
                 mistake(c, "two parameters can't have the same name.");
@@ -779,7 +797,7 @@ static void local(struct compiler *c)
     }
     do {
         next_token(c);
-        if (!is_name(c))
+        if (!is_name(c) || is_taken(c))
             return;
         const struct symbol *s = find_symbol(c, VARIABLE, 0, &c->now);
         name_text(c, c->now.start, c->now.length, text);
@@ -797,9 +815,10 @@ static void local(struct compiler *c)
     } while (c->now.kind == ',');
 }
 
-/* Is the bracket behind this name around all that is in the statement? If
- * not, it belongs to the first value: draw (a + b) / 2, c. */
-static int around_all(struct compiler *c)
+/* What comes behind the bracket that follows this name? 0 if that is the end
+ * of the statement. If not, the bracket belongs to the first value:
+ * draw (a + b) / 2, c. */
+static int behind_bracket(struct compiler *c)
 {
     struct token now = c->now;
     int at = c->at, depth = 0;
@@ -809,18 +828,25 @@ static int around_all(struct compiler *c)
     } while (depth > 0 && c->now.kind != LINE_END && c->now.kind != THE_END);
     if (!depth)
         next_token(c);
-    int all = !depth && at_end(c);
+    int kind = !depth && at_end(c) ? 0 : c->now.kind;
     if (!c->gave_up) {          /* back to where it was */
         c->now = now;
         c->at = at;
     }
-    return all;
+    return kind;
 }
 
 /* The name of a SUB, or of a FUNCTION whose value nobody wants. */
 static void call_statement(struct compiler *c, int routine)
 {
-    int bracket = peek(c) == '(' && around_all(c), base = c->value_count;
+    const struct routine *r = &c->b->routines[routine];
+    int behind = peek(c) == '(' ? behind_bracket(c) : -1;
+    int bracket = behind == 0, base = c->value_count;
+    if (behind == '=' && r->gives) {            /* f(x) = 2 * x */
+        mistake(c, "%s is a FUNCTION: RETURN gives its value.",
+                c->b->names + r->name);
+        return;
+    }
     next_token(c);
     if (bracket)
         next_token(c);
@@ -833,7 +859,7 @@ static void call_statement(struct compiler *c, int routine)
     if (c->gave_up)
         return;
     finish_call(c, routine, base);
-    if (c->b->routines[routine].gives == TEXTS)
+    if (r->gives == TEXTS)
         emit(c, DO_DROP, 0, 0, 0, 0);
 }
 
@@ -861,9 +887,6 @@ static void print(struct compiler *c)
         int is_text = c->now.kind == TEXT;
         if (c->now.kind == '#') {
             mistake(c, "this BASIC can't use files.");
-        } else if (c->now.kind == NAME && peek(c) == '"' &&
-                   absent(c, &c->now)) {
-            not_here(c, &c->now);               /* PRINT USING "##" */
         } else if (accept(c, ';')) {
             new_line = was_text = 0;
         } else if (accept(c, ',')) {
@@ -895,6 +918,10 @@ static void input(struct compiler *c)
 {
     int question = 0, mark = 1, count = 0, types = 0, last = 0;
     next_token(c);
+    if (c->now.kind == '#') {
+        mistake(c, "this BASIC can't use files.");
+        return;
+    }
     if (c->now.kind == TEXT) {
         question = text_constant(c);
         next_token(c);
@@ -947,9 +974,14 @@ static void read_statement(struct compiler *c)
 static void data(struct compiler *c)
 {
     struct basic *b = c->b;
-    int start, length, more;
+    int start, length, more, as_name = peek(c) == '=';
     do {
         more = next_item(c, &start, &length);
+        if (as_name && length > 1) {    /* data = 5, but not DATA =, <, > */
+            mistake(c, "DATA is a word of BASIC and can't be a name.");
+            return;
+        }
+        as_name = 0;
         if (!room_for(c, &b->items, &c->item_room, b->item_count,
                       sizeof(*b->items)))
             return;
@@ -959,7 +991,10 @@ static void data(struct compiler *c)
                 give_up(c);
                 return;
             }
-        memcpy(b->data + c->data_size, c->text + start, (size_t)length);
+        if (c->text[start - 1] == '"')
+            length = unquote(b->data + c->data_size, c->text + start, length);
+        else
+            memcpy(b->data + c->data_size, c->text + start, (size_t)length);
         c->data_size += length;
         b->data[c->data_size++] = '\0';
     } while (more);
@@ -993,6 +1028,8 @@ static void action(struct compiler *c)
     int base = c->value_count;
     c->action = w;
     next_token(c);
+    if (w->op == DO_LINE && is_word(c, INPUT))
+        mistake(c, "this BASIC has no LINE INPUT: INPUT does it.");
     if (!at_end(c))
         while (expression(c) && accept(c, ','))
             ;
@@ -1019,15 +1056,21 @@ static void named(struct compiler *c)
     } else if (w) {
         mistake(c, "%s gives a value: use it in PRINT or behind =.",
                 w->name);
-    } else if (find_symbol(c, VARIABLE, 0, &c->now)) {
-        next_token(c);          /* x += 1, or just x */
-        out_of_place(c);
+    } else if (!is_variable(c, &c->now) && absent(c, &c->now)) {
+        not_here(c, &c->now);
+    } else if (behind == '(') {
+        mistake(c, "%s( isn't known: there is no DIM and no SUB for it.",
+                text);
     } else {
-        if (absent(c, &c->now))
-            not_here(c, &c->now);
-        else if (behind == '(')
-            mistake(c, "%s( isn't known: there is no DIM and no SUB for it.",
-                    text);
+        /* A word that isn't known, or something from another language, such
+         * as a[1] = 5 or x++? What has a value can begin with a sign. */
+        int known = is_variable(c, &c->now);
+        next_token(c);
+        behind = peek(c);
+        int sign = c->now.kind == '-' || c->now.kind == '+' ?
+                   behind == '=' || behind == c->now.kind : is_strange(c);
+        if (known || sign)
+            out_of_place(c);
         else
             mistake(c, "%s isn't known.", text);
     }
@@ -1139,8 +1182,7 @@ static void begin_line(struct compiler *c)
         number = c->now.number < 1e9 ? (int)c->now.number : -1;
         new_label(c);
         next_token(c);
-    }
-    if (is_label(c)) {
+    } else if (is_label(c)) {
         new_label(c);
         next_token(c);
     }
@@ -1255,15 +1297,8 @@ static void find_routine(struct compiler *c, int gives)
     next_token(c);
     if (!is_name(c))
         return;
-    struct routine *r;
-    const struct symbol *old = find_symbol(c, ROUTINE, 0, &c->now);
-    if (old) {
-        r = &c->b->routines[old->index];
-        mistake(c, "there is a %s %s already, in line %d.",
-                r->gives ? "FUNCTION" : "SUB", c->b->names + r->name,
-                r->line);
+    if (is_taken(c))
         return;
-    }
     if (find_symbol(c, ARRAY, 0, &c->now)) {
         mistake(c, "an array has this name already.");
         return;
@@ -1275,7 +1310,7 @@ static void find_routine(struct compiler *c, int gives)
     if (!room_for(c, &c->b->routines, &c->routine_room, c->routine_count,
                   sizeof(*c->b->routines)))
         return;
-    r = &c->b->routines[c->routine_count];
+    struct routine *r = &c->b->routines[c->routine_count];
     memset(r, 0, sizeof(*r));
     r->line = c->line;
     r->gives = (unsigned char)(gives ? type_of(c, &c->now) : 0);
@@ -1315,6 +1350,7 @@ static void first_look(struct compiler *c)
 {
     int fresh = 1;              /* a statement can begin here, */
     int list = 0, name = 0;     /* or the name of a variable: READ a, b */
+    int depth = 0;              /* but not in brackets */
     int start, length;
     next_token(c);
     while (c->now.kind != THE_END) {
@@ -1331,22 +1367,23 @@ static void first_look(struct compiler *c)
         } else if (fresh && (kind == SUB || kind == FUNCTION)) {
             find_routine(c, kind == FUNCTION);
         } else {
-            if ((kind == A_FUNCTION || kind == AN_ACTION) &&
-                ((fresh && behind == '=') || (name && behind != '(')))
+            if (((fresh && behind == '=') || (name && behind != '(')) &&
+                (kind == A_FUNCTION || kind == AN_ACTION || absent(c, &t)))
                 variable(c, &t);
             next_token(c);
         }
         if (t.kind == LINE_END || t.kind == ':' || kind == THEN ||
             kind == ELSE || kind == LET || (fresh && t.kind == NUMBER)) {
             fresh = 1;
-            list = name = 0;
+            list = name = depth = 0;
         } else {
             fresh = 0;
+            depth += (t.kind == '(') - (t.kind == ')');
             if (kind == READ || kind == INPUT || kind == SWAP)
                 list = name = 1;
             else
-                name = kind == FOR ||
-                       (list && (t.kind == ',' || t.kind == ';'));
+                name = kind == FOR || (list && !depth &&
+                                       (t.kind == ',' || t.kind == ';'));
         }
     }
 }
@@ -1381,7 +1418,9 @@ void compile(struct basic *b, const char *text, int size)
 
     if (!c->gave_up) {
         begin(c);
+        c->only_names = 1;
         first_look(c);
+        c->only_names = 0;
     }
     if (!c->gave_up) {
         begin(c);

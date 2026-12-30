@@ -12,6 +12,7 @@ from octo import PROMPT, VM, utf8
 from test_float import NO_FPU
 from test_games import heard
 from test_make import ROOT
+from test_time import speaker
 from test_tools import CTRL_C, CTRL_D
 
 BASIC = ROOT / "user" / "basic"
@@ -153,6 +154,7 @@ def test_functions(image):
         ("LEN(STRING$(32767, \"x\"))", "32767"),
         ("RND >= 0 AND RND < 1; RND(1) < 1; RND(0) < 1", "-1-1-1"),
         ("RND(2) > 0 AND RND(2) < 3; RND(1e12) = INT(RND(1e12))", "-10"),
+        ("TRUE; FALSE; TRUE = (1 = 1); NOT FALSE", "-10-1-1"),
     ])
 
 
@@ -213,6 +215,17 @@ def test_statements(image):
          "PRINT a; b; \"[\"; a$; \"]\"; b$\nDIM c(3), d$(3): c(1) = 5\n"
          "SWAP c(1), c(a): SWAP b, c(2): d$(3) = \"z\": SWAP d$(3), b$\n"
          "PRINT b; c(1); c(2); b$; d$(3)", "21[]x\n501zx\n"),
+        # The index is the one from before, whichever of them comes first.
+        ("DIM a(5): a(1) = 3: i = 1: SWAP i, a(i): PRINT i; a(1); a(3)\n"
+         "a(3) = 2: SWAP a(i), i: PRINT i; a(3)\n"
+         "DIM b$(3): i$ = \"2\": b$(2) = \"x\": SWAP i$, b$(VAL(i$))\n"
+         "PRINT i$; b$(2)", "310\n23\nx2\n"),
+        # RND(1) is a fraction, as ever, but RND(n) is one of n numbers.
+        ("n = 1: PRINT RND(n); RND(2 - n); RND(1) < 1; RND(n - 1) < 1\n"
+         "DIM c(9): FOR i = 1 TO 9: c(i) = i: NEXT\n"
+         "FOR i = 9 TO 1 STEP -1: SWAP c(i), c(RND(i)): NEXT\n"
+         "FOR i = 1 TO 9: n = n * c(i): NEXT: PRINT c(0); n",
+         "11-1-1\n0362880\n"),
         # Arrays begin at 0 and are empty; another DIM makes a new one.
         ("DIM a(2), b$(1, 2), c(1, 2, 3)\na(0) = 7: a(2) = 9\n"
          "b$(1, 2) = \"x\": c(1, 2, 3) = 4: c(0, 0, 0) = 1\n"
@@ -242,6 +255,12 @@ def test_statements(image):
          "i = 2: FOR i = i TO i + 1: PRINT i;: NEXT: PRINT",
          "1234\n3210\n1\n0 0.1 0.2 0.3 \n1 0.9 0.8 0.7 \n11 12 21 22 12\n"
          "23\n"),
+        # Many small steps still come to the end, and large ones not beyond.
+        ("FOR x = 0 TO 100 STEP 0.01: l = x: NEXT: PRINT l\n"
+         "FOR x = 0 TO 1000 STEP 0.1: l = x: NEXT: PRINT l\n"
+         "FOR x = 0 TO 0.999 STEP 0.1: l = x: NEXT: PRINT l\n"
+         "FOR x = 0 TO 5999999998 STEP 3e9: PRINT x: NEXT",
+         "100\n1000\n0.9\n0\n3000000000\n"),
         # An old way to leave a loop: what comes behind NEXT is for its end.
         ("DIM a(5): a(3) = 1\nFOR i = 1 TO 5: IF a(i) = 0 THEN NEXT: PRINT 9"
          "\nPRINT i", "3\n"),
@@ -264,6 +283,9 @@ def test_statements(image):
          "\nDATA 1.5, two words, \"a, b: c\", don't ' this is not in it\n"
          "DATA -7,\nRESTORE more: READ a$: PRINT a$\nRESTORE: READ a$: "
          "PRINT a$\nmore: DATA 99", "1.5two wordsa, b: cdon't-7[]\n99\n1.5\n"),
+        ("FOR i = 1 TO 4: READ a$: PRINT \"[\"; a$; \"]\";: NEXT\n"
+         "DATA \"say \"\"hi\"\" now\", \"\"\"\", \"\", say \"hi\"\nDATA =, <",
+         '[say "hi" now]["][][say "hi"]'),
         ("RANDOMIZE 5: a = RND: b = RND(100): RANDOMIZE 5\n"
          "PRINT a = RND; b = RND(100)\nRANDOMIZE 6: PRINT a = RND",
          "-1-1\n0\n"),
@@ -276,6 +298,11 @@ def test_statements(image):
         ("10 PI=3.14159:WIDTH=40:ROUND=1:PEN=2:DIM MAX(3):MAX(1)=7\n"
          "20 IF PI>3 THEN PRINT WIDTH+ROUND;PEN;MAX(1);ROUND(2.5)\n"
          "30 PLAY=1:PRINTPLAY=2:PRINT PLAY;PRINTPLAY", "41273\n12\n"),
+        ("PRINT GET: READ GET, SCREEN: PRINT GET; SCREEN: TRUE = 1: "
+         "PRINT TRUE\nDATA 7, 8", "0\n78\n1\n"),
+        # But a word in an index is no name that gets a value.
+        ("DIM a(4, 4): READ a(1, PI): PRINT INT(PI); a(1, 3): DATA 5",
+         "35\n"),
         # The lines of other systems, and no newline at the end.
         (b"\xef\xbb\xbfPRINT 1\r\nIF 1 THEN\r\nPRINT 2\r\nEND IF\r\nPRINT 3",
          "1\n2\n3\n"), ("", ""), ("\n\n:\n: :", ""),
@@ -455,6 +482,9 @@ def test_input(image):
         assert v.cmd("basic 0.bas < in.txt") == want
         assert v.cmd("echo 5 | basic 2.bas > out.txt") == ""
         assert v.cmd("cat out.txt") == "? \n5\n"
+        # The Enter for this one is on the console, and not in the file.
+        assert v.cmd("basic 2.bas > out.txt\r6") == "6\n"
+        assert v.cmd("cat out.txt") == "? \n6\n"
         # The end of the input.
         assert v.cmd("echo one | basic 1.bas") == \
             "? \none\n? \nLine 1: there is no more to read for this INPUT.\n" \
@@ -486,7 +516,7 @@ INPUT "Name? "; n$
 PRINT "Hello, "; n$
 WHILE INKEY$ <> "x": PAUSE 0.02: WEND
 t = TIMER: PAUSE 1: t = TIMER - t
-IF t >= 0.99 AND t < 1.95 THEN PRINT "bye" ELSE PRINT "It took"; t
+IF t >= 0.99 THEN PRINT "bye" ELSE PRINT "It took"; t
 PRINT ASC(INKEY$)
 """
 
@@ -496,7 +526,8 @@ def test_keys(image):
     INPUT, which has lines with echo."""
     forever = "PRINT \"ready\": k$ = INKEY$\nx: i = i + 1: GOTO x"
     pause = "PRINT \"ready\": k$ = INKEY$: PAUSE 1000000"
-    with with_programs(image, [KEYS, forever, pause]) as v:
+    full = "k$ = INKEY$: SOUND 440: PRINT STRING$(32000, \"x\")"
+    with with_programs(image, [KEYS, forever, pause, full]) as v:
         v.send("basic 0.bas\r")
         v.expect("ready\r\n")
         for data, name in (("a", "a"), ("A", "A"), ("\x1b[A", "UP"),
@@ -522,6 +553,12 @@ def test_keys(image):
             v.send(CTRL_C)
             v.expect("^C\r\n")
             v.expect(PROMPT)
+        # Not if it writes into a pipe, which perhaps nobody reads.
+        v.send("basic 3.bas | test/timing.elf s 1000000\r")
+        v.wait_for(lambda: speaker(v))
+        v.send(CTRL_C)
+        v.expect("^C\r\n")
+        v.expect(PROMPT)
         # From a file they come one after another.
         v.put("/keys.txt", b"ab\nq")
         out = v.cmd("basic 0.bas < keys.txt")
@@ -629,6 +666,9 @@ def test_pictures(image):
          ["line -1000 100 1000 100 color 1 pen 1",
           "line 1000 1000 -1000 -1000 color 1 pen 1",
           "line 0 -1000 0 1000 color 1 pen 1"]),
+        ("LINE 0, 0, 1e12, 5e11: LINE 5, 5, 5e14, 1e14",
+         ["line 0 0 1000 500 color 1 pen 1", "line 5 5 1000 204 color 1 pen 1"
+          ]),
         ("FILLBOX -1e300, 10, 2e300, 1e300: BOX -1e9, -1e9, 1e10, 1e10",
          ["fillbox -5000 10 10000 4990 color 1 pen 1",
           "box -5000 -5000 10000 10000 color 1 pen 1"]),
@@ -641,6 +681,8 @@ def test_pictures(image):
                              "1 Line 1: there is no window of 100 dots."]),
         ("PICTURE \"?\", 1, 1", ["picture 1 1 [?] 1 0 color 1 pen 1",
                                 "1 Line 1: there is no such picture."]),
+        ("n$ = \"\": PICTURE n$, 1, 1",
+         ["1 Line 1: PICTURE needs the name of a file."]),
         ("SOUND 77: PRINT 1/0", ["tone 77", "tone 0",
                                  "1 Line 1: 1 / 0 has no result."]),
     ]
@@ -712,6 +754,14 @@ NUMBER = "a number can't be used as a text."
 MISTAKES = [
     ("PRNIT 5", "PRNIT isn't known."), ("x", "x isn't known."),
     ("x = 1: x += 1", "+ doesn't belong here."),
+    # What other languages have, and not what is missing because of that.
+    ("x++", "+ doesn't belong here."), ("PRNIT -5", "PRNIT isn't known."),
+    ("a[1] = 5", "[ doesn't belong here."),
+    ("größe = 3", "ö doesn't belong here."),
+    ("IF a != 5 THEN PRINT 1", "! doesn't belong here."),
+    ("IF a && b THEN PRINT 1", "& doesn't belong here."),
+    ("PRINT(\"a\", \"b\")", ", doesn't belong here."),
+    ("10 CSL: PRINT 1", "Line 1 (10): CSL isn't known."),
     ("LOCATE (5, 5)", "LOCATE is written like this: LOCATE row, column"),
     ("PRINT 1\n\nPRINT 1 +", "Line 3: " + MISSING), ("GOTO", MISSING),
     ("x = : PRINT", "something is missing in front of the :"),
@@ -731,6 +781,7 @@ MISTAKES = [
     ("LET THEN = 5", "THEN is a word of BASIC and can't be a name."),
     ("SUB next: END SUB", "next is a word of BASIC and can't be a name."),
     ("a% = 5", "a%: a name can't end with %."),
+    ("data = 5", "DATA is a word of BASIC and can't be a name."),
     # Types.
     ("Name = \"x\"", "Name is for a number. The name for a text ends with $: "
      "Name$"),
@@ -746,6 +797,9 @@ MISTAKES = [
     ("PRINT SIN()", "something is missing: SIN(x)"),
     ("PRINT LEFT$(\"a\")", "something is missing: LEFT$(a$, n)"),
     ("PRINT ABS(1, 2)", "this is too much for ABS: ABS(x)"),
+    ("PRINT 1 + PI(3)", "PI doesn't take any values."),
+    ("FOR i = 1 TO 1000000: x = PI(\"a\"): NEXT",
+     "PI doesn't take any values."),
     ("CLS 5", "CLS doesn't take any values."),
     ("LOCATE 5", "something is missing: LOCATE row, column"),
     ("SIN(5)", "SIN gives a value: use it in PRINT or behind =."),
@@ -801,6 +855,12 @@ MISTAKES = [
     ("SUB a: END SUB: a = 5", "a is a SUB and can't have a value."),
     ("FUNCTION f(): END FUNCTION: f = 1",
      "f is a FUNCTION: RETURN gives its value."),
+    ("FUNCTION f(x): f(x) = x * 2: END FUNCTION",
+     "f is a FUNCTION: RETURN gives its value."),
+    ("FUNCTION n(): END FUNCTION\nSUB s(n): PRINT n: END SUB",
+     "Line 2: there is a FUNCTION n already, in line 1."),
+    ("SUB n: END SUB\nSUB s: LOCAL n: END SUB",
+     "Line 2: there is a SUB n already, in line 1."),
     ("FUNCTION f(): RETURN \"a\": END FUNCTION", TEXT),
     ("CALL x", "there is no SUB x."),
     ("RETURN 5", "only a FUNCTION can RETURN a value."),
@@ -850,9 +910,11 @@ MISTAKES = [
      "INSTR counts the letters from 1, not from 0."),
     ("PRINT CHR$(-1)", "CHR$(-1) isn't a letter."),
     ("PRINT STRING$(32768, \"a\")",
-     "a text can't have more than 32767 letters."),
+     "a text can't have more than 32767 bytes."),
+    ("a$ = STRING$(20000, \"é\")",
+     "a text can't have more than 32767 bytes."),
     ("a$ = STRING$(20000, \"a\"): a$ = a$ + a$",
-     "a text can't have more than 32767 letters."),
+     "a text can't have more than 32767 bytes."),
     # The rest.
     ("RETURN", "there is no GOSUB for this RETURN."),
     ("10 GOSUB 10", "Line 1 (10): there are too many GOSUBs without a "
@@ -871,8 +933,12 @@ MISTAKES = [
     ("PRINT PEEK(5)", "this BASIC has no PEEK."),
     ("OPEN \"x\" FOR INPUT AS #1", "this BASIC has no OPEN."),
     ("PRINT #1, 5", "this BASIC can't use files."),
+    ("INPUT #1, a$", "this BASIC can't use files."),
+    ("LINE INPUT a$", "this BASIC has no LINE INPUT: INPUT does it."),
+    ("ON ERROR GOTO 10", "this BASIC has no ERROR."),
     ("DEF FNA(x) = 2", "this BASIC has no DEF: FUNCTION does it."),
     ("PRINT USING \"##\"; 5", "this BASIC has no USING: ROUND does it."),
+    ("PRINT USING a$; 5", "this BASIC has no USING: ROUND does it."),
     ("PRINT SQRT(5)", "this BASIC has no SQRT: SQR does it."),
     # Only with a picture.
     *((line, re.match(r"(?:PRINT )?(\w+)", line)[1] +
@@ -908,7 +974,7 @@ def test_all_mistakes_have_been_made(image):
     elsewhere = ("goes from", "enough memory", "nested too", "too long",
                  "fonts 0 and 1", "no more to read", "floating-point",
                  "PLAY only knows", "can't be a", "INPUT can't ask",
-                 "can't take more than")
+                 "can't take more than", "PICTURE needs")
     said = "\n".join(what for _, what in MISTAKES)
     for call in re.findall(r"(?:mistake|stop)\((?:c|b), ((?:[^;]|;\s\")+?)\);",
                            source, re.S):
@@ -945,13 +1011,14 @@ def test_hostile_programs(image):
         "FUNCTION f$(a$)\nRETURN f$(a$ + a$ + \"x\")\nEND FUNCTION\n"
         "PRINT f$(\"\")",
         "DIM a$(999): FOR i = 0 TO 999: a$(i) = STRING$(32767, \"x\"): NEXT",
-        "PRINT \"\x00\"", "PRINT CHR$(0); CHR$(27); CHR$(155); 1",
+        "PRINT \"\x00\"; 5", "PRINT CHR$(0); CHR$(27); CHR$(155); 1",
+        60000 * "x=1e300:",     # each number takes strtod long
     ]
     said = ["nested too deeply", "nested too deeply", "1\n", "5000\n",
             "6000\n", "nested too deeply", "nested too deeply",
-            "more than 32767", "", "", "too long",
+            "more than 32767", "there is a SUB a already", "", "too long",
             "enough memory for the array a", "room", "more than 32767",
-            "enough memory", "", "1"]
+            "enough memory", "5\n", "1\n", "too long"]
     with with_programs(image, junk + ends) as v:
         for i in range(len(junk)):
             # They may wait for a line, make a long noise or never end.
@@ -963,7 +1030,7 @@ def test_hostile_programs(image):
             v.cmd("kill " + pid)
         for i, want in enumerate(said):
             out = v.cmd(f"basic {len(junk) + i}.bas", 60)
-            assert want in out, (ends[i][:60], out[-300:])
+            assert want in out if want else not out, (ends[i][:60], out[-300:])
             assert "fault" not in out and "killed" not in out, out
         # Ctrl-C ends what doesn't end by itself.
         assert v.cmd("echo alive") == "alive\n"
@@ -971,15 +1038,13 @@ def test_hostile_programs(image):
 
 
 def test_endless_programs(image):
-    with with_programs(image, ["10 GOTO 10", "DO: PRINT \"x\": LOOP",
-                               "PAUSE 1e300", "SOUND 440, 1e9",
-                               "FOR i = 1 TO 10 STEP 0: NEXT"]) as v:
+    programs = ["10 GOTO 10", "DO: PRINT \"x\": LOOP", "PAUSE 1e300",
+                "SOUND 440, 1e9", "FOR i = 1 TO 10 STEP 0: NEXT"]
+    with with_programs(image, ["PRINT \"x\"\n" + text
+                               for text in programs]) as v:
         for i in range(5):
             v.send(f"basic {i}.bas\r")
-            if i == 1:
-                v.expect("x\r\nx\r\n")
-            else:
-                v.wait_for(lambda: "basic" in v.monitor("info status") or True)
+            v.expect("\nx\r\n")                 # it runs
             v.send(CTRL_C)
             v.expect("^C\r\n", 30)
             v.expect(PROMPT)

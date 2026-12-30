@@ -157,11 +157,15 @@ static void collect_keys(void)
     }
 }
 
+/* If the output goes into a pipe, the keys are for the program behind that, or
+ * nobody reads it. Then only the kernel can still see the Ctrl-C. */
 static int key(void *data)
 {
     (void)data;
     if (!console_in)
         return read_key();
+    if (!console_out)
+        return 0;
     if (!raw) {
         flush();
         raw = conmode(1) == 0;  /* not in the background: there are none */
@@ -254,8 +258,8 @@ static void answer(struct basic *b)
     int n = line ? (int)strlen(line) : 0;
     if (n && line[n - 1] == '\r')
         n--;
-    if (!line || !console_in)
-        put("\n", 1);           /* nobody has pressed Enter */
+    if (!line || !console_in || !console_out)
+        put("\n", 1);           /* nobody has pressed Enter there */
     in_line = 0;
     basic_answer(b, line, n);
     free(line);

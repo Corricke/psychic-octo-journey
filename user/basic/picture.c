@@ -14,6 +14,12 @@ static double nearest(const union number *n)
     return is_whole(n) ? n->w.i : floor(n->d + 0.5);
 }
 
+/* So that no difference of these can be too large. */
+static double cut_off(double v)
+{
+    return v < -1e15 ? -1e15 : v > 1e15 ? 1e15 : v;
+}
+
 static int in_picture(const struct basic *b, double x, double y)
 {
     return x >= 0 && x < b->width && y >= 0 && y < b->height;
@@ -57,8 +63,10 @@ static int cut(double p[2], double q[2], double most)
             continue;
         if ((p[0] < -most && p[1] < -most) || (p[0] > most && p[1] > most))
             return 0;
-        q[end] += (q[1 - end] - q[end]) * ((edge - p[end]) /
-                                           (p[1 - end] - p[end]));
+        /* From the other end on, which may be in the picture: that is exact,
+         * however far out this one is. */
+        q[end] = q[1 - end] + (q[end] - q[1 - end]) *
+                 ((edge - p[1 - end]) / (p[end] - p[1 - end]));
         p[end] = edge;
     }
     return 1;
@@ -74,9 +82,9 @@ static int line(struct basic *b, const struct step *s)
     int *const to[4] = { &shape.x, &shape.x2, &shape.y, &shape.y2 };
     const double most = 1000;
 
-    for (int i = 0; i < 2; i++) {       /* so that no difference is too big */
-        x[i] = fabs(x[i]) > 1e9 ? (x[i] < 0 ? -1e9 : 1e9) : x[i];
-        y[i] = fabs(y[i]) > 1e9 ? (y[i] < 0 ? -1e9 : 1e9) : y[i];
+    for (int i = 0; i < 2; i++) {
+        x[i] = cut_off(x[i]);
+        y[i] = cut_off(y[i]);
     }
     if (!cut(x, y, most) || !cut(y, x, most))
         return 10;
@@ -124,12 +132,6 @@ static void row_part(struct basic *b, int y, double from, double to)
 /* No host has to draw an oval that is larger than any picture: it gets that as
  * parts of rows. */
 #define LARGEST 512
-
-/* So that no difference of these can be too large. */
-static double cut_off(double v)
-{
-    return v < -1e15 ? -1e15 : v > 1e15 ? 1e15 : v;
-}
 
 /* It fits into the box from left to right and from top to bottom. */
 static int oval(struct basic *b, int filled, double left, double top,
@@ -206,6 +208,8 @@ static int with_text(struct basic *b, const struct step *s, double x,
         shape.n = min(shape.n, byte_of_char(text, 2500));
         cost = 20 + shape.n * 4;
     }
+    if (s->op == DO_PICTURE && !shape.n)
+        return stop(b, "PICTURE needs the name of a file.");
     if (shape.n && fabs(x) <= FAR && fabs(y) <= FAR) {
         shape.x = (int)x;
         shape.y = (int)y;

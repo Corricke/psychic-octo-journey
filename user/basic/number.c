@@ -97,12 +97,36 @@ void number_text(char text[NUMBER_TEXT], const union number *n)
     *to = '\0';
 }
 
+int number_length(const char *s)
+{
+    int n = 0, points = 0, digits;
+    for (; is_digit(s[n]) || (s[n] == '.' && !points); n++)
+        points += s[n] == '.';
+    if (s[n] == 'e' || s[n] == 'E') {   /* only with a number behind it */
+        digits = n + 1 + (s[n + 1] == '-' || s[n + 1] == '+');
+        for (int i = digits; is_digit(s[i]); )
+            n = ++i;
+    }
+    return n;
+}
+
+int reading_cost(const char *s, int n)
+{
+    int power = 0, i = 0;
+    while (i < n && s[i] != 'e' && s[i] != 'E')
+        i++;
+    for (; i < n; i++)
+        if (is_digit(s[i]))
+            power = min(power * 10 + s[i] - '0', 330);
+    return 10 + 6 * (n + power);
+}
+
 int read_number(const char *s, const char **end, union number *n)
 {
     /* Most are short and whole, and strtod takes its time. */
     int i = 0, digits = 0;
     const char *at = s + (*s == '-');
-    for (; digits < 9 && at[digits] >= '0' && at[digits] <= '9'; digits++)
+    for (; digits < 9 && is_digit(at[digits]); digits++)
         i = i * 10 + (at[digits] - '0');
     if (digits && digits < 9 &&
         (!at[digits] || !strchr(".eE", at[digits]))) {

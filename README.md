@@ -557,8 +557,8 @@ Capital and small letters are the same, except in texts. Spaces separate words:
 begins with `REM` or `'`. A line can begin with a number, or with a label such
 as `again:`, which `GOTO` and others can name.
 
-Names have letters, digits and `_`, up to 40. A name that ends in `$` is that
-of a text, all others are numbers. A variable is 0 or empty until it gets a
+Names have letters from a to z, digits and `_`, up to 40. A name that ends in
+`$` is that of a text, all others are numbers. A variable is 0 or empty until it gets a
 value, and belongs to the whole program. Words such as `PI` or `width` can be
 names, too: if a program gives a value to one, that is what it means there.
 Numbers are doubles. `PRINT` shows 9 digits of them, and all of a whole number
@@ -594,9 +594,9 @@ up to 15.
 
 From the strongest to the weakest, the operators are `^`, the sign `-`, `*` and
 `/`, `\` (a division without the part behind the point), `MOD` (what is left by
-it), `+` and `-`, then `=` `<>` `<` `>` `<=` `>=`, which give -1 for true and 0
-for false, `NOT`, `AND`, `OR` and `XOR`, which work on the bits of whole
-numbers. `+` also joins texts.
+it), `+` and `-`, then `=` `<>` `<` `>` `<=` `>=`, which give `TRUE`, that is -1,
+or `FALSE`, that is 0, then `NOT`, `AND`, `OR` and `XOR`, which work on the bits
+of whole numbers. `+` also joins texts.
 
 | function | |
 |---|---|
@@ -605,7 +605,7 @@ numbers. `+` also joins texts.
 | `MIN(a, b)`, `MAX(a, b)` | the smallest and the largest one, also of more than two |
 | `SQR(x)`, `EXP(x)`, `LOG(x)` | square root, e to the power of x, logarithm to the base e |
 | `SIN(x)`, `COS(x)`, `TAN(x)`, `ATN(x)`, `ATN2(y, x)`, `PI` | angles are in radians. `ATN2` gives that of the point (x, y) |
-| `RND`, `RND(6)` | a random number from 0 up to 1; a whole one from 1 to 6 |
+| `RND`, `RND(6)` | a random number from 0 up to 1; a whole one from 1 to 6. `RND(1)` is the same as `RND`, for old listings, but `RND(n)` is 1 if n is |
 | `TIMER`, `TIME$`, `DATE$` | seconds since the start of the computer; `14:05:09`; `2026-12-30` |
 | `LEN(a$)` | how many letters |
 | `LEFT$(a$, 2)`, `RIGHT$(a$, 2)`, `MID$(a$, 3, 2)` | the first two, the last two, and two from the third one on; without the last 2, all from there on |
@@ -641,14 +641,15 @@ does it: `Line 12: there is no FOR for this NEXT.` In an old program the
 line's own number follows in brackets. Many are found before the program
 begins.
 
-A text can have up to 32767 bytes, calls of `SUB` and `FUNCTION` can go 10000
+A text can have up to 32767 bytes (a letter such as `é` takes two), calls of `SUB` and `FUNCTION` can go 10000
 deep, and otherwise only the memory counts. In a window, a program can use 1 MB:
 an array of 100,000 numbers fits. Reading and writing files, `PEEK`
 and `POKE`, `DEF FN` and variables such as `n%` are not there, on purpose.
 Where a whole number is needed, as for an index, it is rounded down.
 
 On the command line, what is printed can go into a file or a pipe, and `INPUT`
-and `INKEY$` can read from one. Ctrl-C ends a program. BASIC needs a computer
+and `INKEY$` can read from one. `INKEY$` gets keys only if what is printed is
+seen on the screen. Ctrl-C ends a program. BASIC needs a computer
 with a floating-point unit.
 
 ### The terminal window

@@ -27,6 +27,7 @@ static const struct word words[] = {
     { "ENDIF", ENDIF, 0, 0, 0, 0 },
     { "EXIT", EXIT, 0, 0, 0, 0 },
     { "EXP", A_FUNCTION, DO_EXP, 0, "n", "EXP(x)" },
+    { "FALSE", A_FUNCTION, DO_MORE, 0, "", "FALSE" },   /* a constant */
     { "FILLBOX", AN_ACTION, DO_FILLBOX, 1, "nnnn", "FILLBOX x, y, w, h" },
     { "FILLCIRCLE", AN_ACTION, DO_FILLCIRCLE, 1, "nnn",
       "FILLCIRCLE x, y, r" },
@@ -67,7 +68,7 @@ static const struct word words[] = {
     { "PAINT", AN_ACTION, DO_PAINT, 1, "nn", "PAINT x, y" },
     { "PAUSE", AN_ACTION, DO_PAUSE, 0, "n", "PAUSE seconds" },
     { "PEN", AN_ACTION, DO_PEN, 1, "n", "PEN n" },
-    { "PI", A_FUNCTION, DO_MORE, 0, "", "PI" },         /* a constant */
+    { "PI", A_FUNCTION, DO_MORE, 0, "", "PI" },
     { "PICTURE", AN_ACTION, DO_PICTURE, 1, "tnn", "PICTURE name$, x, y" },
     { "PLAY", AN_ACTION, DO_PLAY, 0, "t", "PLAY a$" },
     { "PLOT", AN_ACTION, DO_PLOT, 1, "nn", "PLOT x, y" },
@@ -99,6 +100,7 @@ static const struct word words[] = {
     { "TIME$", A_FUNCTION, DO_TIME, 0, "", "TIME$" },
     { "TIMER", A_FUNCTION, DO_TIMER, 0, "", "TIMER" },
     { "TO", TO, 0, 0, 0, 0 },
+    { "TRUE", A_FUNCTION, DO_MORE, 0, "", "TRUE" },
     { "UNTIL", UNTIL, 0, 0, 0, 0 },
     { "UPPER$", A_FUNCTION, DO_UPPER, 0, "t", "UPPER$(a$)" },
     { "VAL", A_FUNCTION, DO_VAL, 0, "t", "VAL(a$)" },
@@ -116,7 +118,7 @@ static const struct {
 } others[] = {
     { "CASE", "IF and ELSEIF do it" }, { "CLOSE", "" },
     { "CONST", "LET does it" }, { "DEF", "FUNCTION does it" },
-    { "DRAW", "LINE does it" },
+    { "DRAW", "LINE does it" }, { "ERROR", "" },
     { "GET", "INKEY$ does it" }, { "INPUT$", "INKEY$ does it" },
     { "LCASE$", "LOWER$ does it" },
     { "LN", "LOG does it" }, { "LPRINT", "PRINT does it" }, { "OPEN", "" },
@@ -129,12 +131,50 @@ static const struct {
     { "USING", "ROUND does it" },
 };
 
+/* ---- letters ------------------------------------------------------------ */
+
+static int is_letter(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+static int is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r';
+}
+
+static char capital(char c)
+{
+    return c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+}
+
+/* The letter at this place, or a newline behind the last one. */
+static char letter(const struct compiler *c, int at)
+{
+    return at < c->size ? c->text[at] : '\n';
+}
+
 /* ---- mistakes ----------------------------------------------------------- */
+
+/* The number that the current line has in an old program, or -1. */
+static int number_of_line(const struct compiler *c)
+{
+    int at = utf8_mark(c->text, (uint32_t)c->size), n = 0, digits = 0;
+    for (int line = 1; line < c->line && at < c->size; at++)
+        line += c->text[at] == '\n';
+    while (is_space(letter(c, at)))
+        at++;
+    for (; is_digit(letter(c, at)) && digits < 9; at++, digits++)
+        n = n * 10 + (c->text[at] - '0');
+    return digits ? n : -1;
+}
 
 int give_up(struct compiler *c)
 {
-    if (!c->gave_up)
+    if (!c->gave_up) {
         c->b->line = c->line;
+        c->b->line_number = number_of_line(c);
+    }
     c->gave_up = 1;
     c->at = c->size;
     c->now.kind = THE_END;
@@ -164,33 +204,14 @@ int out_of_place(struct compiler *c)
                    name_text(c, c->now.start, c->now.length, text));
 }
 
-/* ---- letters ------------------------------------------------------------ */
-
-static int is_digit(char c)
+int is_strange(const struct compiler *c)
 {
-    return c >= '0' && c <= '9';
+    int kind = c->now.kind;
+    return kind != THE_END && kind != LINE_END && kind != ':' &&
+           (kind < NUMBER || kind >= NOT_EQUAL);
 }
 
-static int is_letter(char c)
-{
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-}
-
-static int is_space(char c)
-{
-    return c == ' ' || c == '\t' || c == '\r';
-}
-
-static char capital(char c)
-{
-    return c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
-}
-
-/* The letter at this place, or a newline behind the last one. */
-static char letter(const struct compiler *c, int at)
-{
-    return at < c->size ? c->text[at] : '\n';
-}
+/* ---- finding words ------------------------------------------------------ */
 
 /* -1, 0 or 1: how the name there compares to this one, in capitals. */
 static int compare(const struct compiler *c, const struct token *t,
@@ -264,12 +285,20 @@ static void name_token(struct compiler *c, struct token *t)
 
 static void number_token(struct compiler *c, struct token *t)
 {
-    const char *end;
-    t->number = strtod(c->text + t->start, &end);
-    c->at = (int)(end - c->text);
+    const char *s = c->text + t->start, *end;
+    union number n;
     t->kind = NUMBER;
-    if (isinf(t->number))
+    c->at += number_length(s);
+    if (c->only_names)
+        return;
+    /* A text full of the slowest ones would take a minute. */
+    c->effort += reading_cost(s, c->at - t->start);
+    if (c->effort > 10000000)
+        mistake(c, "this program is too long.");
+    else if (!read_number(s, &end, &n))
         mistake(c, "this number is too big.");
+    else
+        t->number = value_of(&n);
 }
 
 static void text_token(struct compiler *c, struct token *t)
@@ -374,6 +403,16 @@ void skip_line(struct compiler *c)
     next_token(c);
 }
 
+int unquote(char *to, const char *from, int n)
+{
+    int length = 0;
+    for (int i = 0; i < n; i++) {
+        to[length++] = from[i];
+        i += from[i] == '"';
+    }
+    return length;
+}
+
 int next_item(struct compiler *c, int *start, int *length)
 {
     int end;
@@ -381,10 +420,12 @@ int next_item(struct compiler *c, int *start, int *length)
         c->at++;
     *start = c->at;
     if (letter(c, c->at) == '"') {
-        for (c->at++; letter(c, c->at) != '"' && letter(c, c->at) != '\n'; )
-            c->at++;
-        end = c->at;
         ++*start;
+        c->at++;
+        while (letter(c, c->at) != '\n' &&
+               (letter(c, c->at) != '"' || letter(c, c->at + 1) == '"'))
+            c->at += letter(c, c->at) == '"' ? 2 : 1;
+        end = c->at;
         if (letter(c, c->at) == '"')
             c->at++;
         while (is_space(letter(c, c->at)))

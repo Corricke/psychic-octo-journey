@@ -21,6 +21,7 @@ int stopped(struct basic *b)
     const struct line *line = line_of(b, b->step);
     b->state = BASIC_MISTAKE;
     b->line = line ? line->line : 0;
+    b->line_number = line ? line->number : -1;
     return 0;
 }
 
@@ -38,18 +39,14 @@ int basic_line(const struct basic *b)
  * counts, so it is said as well. */
 const char *basic_mistake(struct basic *b)
 {
-    int number = -1;
-    for (int i = 0; i < b->line_count; i++)
-        if (b->lines[i].line == b->line)
-            number = b->lines[i].number;
     if (!b->line)
-        snprintf(b->sentence, sizeof(b->sentence), "%s", b->message);
-    else if (number < 0 || number == b->line)
+        return b->message;
+    if (b->line_number < 0 || b->line_number == b->line)
         snprintf(b->sentence, sizeof(b->sentence), "Line %d: %s", b->line,
                  b->message);
     else
         snprintf(b->sentence, sizeof(b->sentence), "Line %d (%d): %s",
-                 b->line, number, b->message);
+                 b->line, b->line_number, b->message);
     return b->sentence;
 }
 
@@ -433,10 +430,11 @@ static void take_steps(struct basic *b, int left)
                     no_result(b, s);
                     return;
                 }
-            } else if (!is_whole(step)) {
+            } else if (!is_whole(step) && floor(step->d) != step->d) {
                 /* FOR x = 0 TO 0.3 STEP 0.1 ends with 0.3, although the sum
-                 * is a little more. */
-                double end = value_of(limit) + step->d * 1e-9;
+                 * is a little more. After a million rounds it can be a
+                 * hundred-thousandth of the step. */
+                double end = value_of(limit) + step->d * 1e-4;
                 if (!isinf(end))
                     set_number(&numbers[s->b], end);
             }

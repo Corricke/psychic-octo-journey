@@ -61,18 +61,18 @@ static unsigned long long chance(struct basic *b)
     return x ^ x >> 31;
 }
 
-/* RND: from 0 up to 1; with a number from 2 on, one from 1 to that. */
+/* RND: from 0 up to 1; with a number, a whole one from 1 to that. */
 static int random(struct basic *b, const struct step *s)
 {
     int most = whole_part(&b->numbers[s->a]);
     unsigned long long x = chance(b);
     union number n;
-    if (most > 1 && most < 0x7FFFFFFF)
+    if (s->x && most > 0 && most < 0x7FFFFFFF)
         return give_whole(b, s, (int)((x >> 32) * (unsigned)most >> 32) + 1);
     /* The bits of a number from 1 up to 2. */
     n.w.tag = 0x3FF00000u | (unsigned)(x >> 44);
     n.w.i = (int)(x >> 12);
-    if (most <= 1)
+    if (!s->x || most <= 0)
         return give_number(b, s, n.d - 1);
     return give_number(b, s, floor((n.d - 1) * value_of(&b->numbers[s->a])) +
                              1);
@@ -117,6 +117,7 @@ static int calculate(struct basic *b, const struct step *s)
     const union number *n = &b->numbers[s->a], *o = &b->numbers[s->b];
     union number *to = &b->numbers[s->c];
     double x = value_of(n), y = value_of(o);
+    int digits;
     switch (s->op) {
     case DO_ABS:   give_number(b, s, fabs(x)); break;
     case DO_SGN:   give_whole(b, s, (x > 0) - (x < 0)); break;
@@ -133,7 +134,10 @@ static int calculate(struct basic *b, const struct step *s)
         break;
     case DO_MIN:   copy_number(to, x < y ? n : o); break;
     case DO_MAX:   copy_number(to, x > y ? n : o); break;
-    case DO_ROUND: give_number(b, s, round_to(x, whole_part(o))); break;
+    case DO_ROUND:
+        digits = whole_part(o);
+        give_number(b, s, round_to(x, digits));
+        return 5 - max(min(digits, 0), -300) / 3;
     case DO_SQR:
         if (x < 0)
             return no_value(b, "SQR", n);
@@ -158,7 +162,7 @@ static int calculate(struct basic *b, const struct step *s)
 
 static int too_long(struct basic *b)
 {
-    return stop(b, "a text can't have more than %d letters.", TEXT_MOST);
+    return stop(b, "a text can't have more than %d bytes.", TEXT_MOST);
 }
 
 /* So many characters of the last text, from this one on, counted from 0. */
@@ -214,12 +218,12 @@ static int text_of_number(struct basic *b, const struct step *s)
 
 static int value_of_text(struct basic *b, const struct step *s)
 {
-    const char *end;
-    int cost = bytes_of(top_text(b)) / 8;
-    if (!read_number(chars_in(top_text(b)), &end, &b->numbers[s->c]))
+    const char *text = chars_in(top_text(b)), *end;
+    if (!read_number(text, &end, &b->numbers[s->c]))
         stop(b, "the number in this text is too big.");
+    int cost = reading_cost(text, (int)(end - text));
     drop_text(b);
-    return cost + text_cost(&b->numbers[s->c]);
+    return cost;
 }
 
 /* UPPER$ and LOWER$. This can take long as well: utf8_capital looks for each
@@ -609,6 +613,8 @@ static int read_data(struct basic *b, const struct step *s)
     union number *to = &b->numbers[s->c];
     char text[40];
     int length = item ? (int)strlen(item) : 0, cost = 10 + length / 8;
+    if (s->op == DO_READ_NUMBER && item)
+        cost += reading_cost(item, length);
     if (s->op == DO_READ_TEXT) {
         if (item)
             push_text(b, length > TEXT_MOST ? 0 : text_of(b, item, length));
@@ -619,8 +625,6 @@ static int read_data(struct basic *b, const struct step *s)
     } else if (!is_number(item, length, to)) {
         snprintf(text, sizeof(text), "%s", item);
         stop(b, "this READ needs a number, but the DATA is %s.", text);
-    } else {
-        cost += text_cost(to);
     }
     return cost;
 }
