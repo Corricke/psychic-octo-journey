@@ -555,9 +555,10 @@ static void delete_one(const char *path, struct report *r)
 {
     forget();
     int ok = remove_any(path) == 0 || failed();
-    /* This one is there because of another, which the report has, or somebody
-     * else was faster. */
-    if (!ok && (reason == not_empty || reason == gone || reason == no_folder))
+    /* This folder is there because of something in it, which the report has,
+     * or somebody else was faster. */
+    if (!ok && ((reason == not_empty && r->failed) || reason == gone ||
+                reason == no_folder))
         return;
     add_to_report(r, path, ok);
     if (ok)
@@ -600,14 +601,16 @@ int delete_all(const char *path, int is_folder, struct report *r,
 
 int take_back(const char *folder, may_go_on *go_on)
 {
-    static char before[200];
+    static char text[300];
     struct report r = { 0 };
-    snprintf(before, sizeof(before), "%s", reason);
+    snprintf(text, sizeof(text), "%s", reason);
     empty(folder, &r, go_on, 1);
     go_on(folder, -ONE);
     delete_one(folder, &r);
-    reason = r.failed ? "Something is wrong with the disk. "
-                        "A part of the copy is still there." : before;
+    if (r.failed)
+        snprintf(text, sizeof(text), "%s\nA part of the copy is still there.",
+                 r.why);
+    reason = text;
     return !r.failed;
 }
 

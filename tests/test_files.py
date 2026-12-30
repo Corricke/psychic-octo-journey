@@ -1070,13 +1070,17 @@ def test_others_change_what_is_worked_on(image):
     """The shell does it while the button is held, so nothing depends on who
     is faster."""
     all_names = {f"n{n:02}" for n in range(20)}
+    old = {f"{letter}{n}": f"old {n}".encode() for letter in "abcd"
+           for n in range(10)}
 
     def setup(v):
-        v.mtools("mmd", "::/letters", "::/Trash", "::/Trash/a",
-                 "::/Trash/b", "::/Trash/c")
+        v.mtools("mmd", "::/letters", "::/Trash", "::/Trash/old",
+                 "::/Trash/more")
         for name in all_names:
-            for folder in "letters", "Trash/a", "Trash/b", "Trash/c":
-                v.put(f"/{folder}/{name}", f"{folder} {name}".encode())
+            v.put(f"/letters/{name}", name.encode())
+        for name in old:
+            v.put(f"/Trash/old/{name}", old[name])
+        v.put("/Trash/more/x", b"x")
 
     def begin_a_copy(v):
         slow(v, 100)
@@ -1128,26 +1132,46 @@ def test_others_change_what_is_worked_on(image):
 
         # What is taken out of the trash in time isn't deleted, and nothing
         # else is left there.
-        choose(v, "System", "Empty Trash…")
-        slow(v, 200)
-        v.press("ret")
-        wait_for_work(v, "Emptying the trash")
-        hold_stop(v)
-        folder = min(list_of(v, "Trash"))
-        saved = list_of(v, "Trash/" + folder)
-        v.cmd(f"mv Trash/{folder} saved", 60)
+        def is_full():
+            """The menu doesn't know at once what the shell has done."""
+            open_menu(v, "System")
+            v.settle()
+            full = see(v, "Empty Trash…")
+            v.press("esc")
+            return full
+
+        def begin_to_empty(v):
+            v.wait_for(is_full)
+            choose(v, "System", "Empty Trash…")
+            slow(v, 200)
+            v.press("ret")
+            wait_for_work(v, "Emptying the trash", 20)
+            hold_stop(v)
+
+        begin_to_empty(v)
+        v.cmd("mv Trash/old saved", 60)
         end(v, stop=False)
         assert not see(v, "Stop") and not list_of(v, "Trash")
+        saved = list_of(v, "saved")
+        assert 1 < len(saved) < len(old)
+
+        # What is put there in the place of something that is gone already is
+        # noticed at the end.
+        v.cmd("mv saved Trash")
+        begin_to_empty(v)
+        v.cmd("write Trash/saved/new x", 60)
+        end(v, stop=False)
+        says(v, "“saved” can't be deleted.", "There is still something in it.",
+             f"{len(saved)} others have been deleted.")
+        v.cmd("mv Trash/saved .")
         check(v)
         there = files(v)
-        assert {path[7:] for path in there if path[:7] == "/saved/"} == \
-            {"", *saved}
+        assert {path: there[path] for path in there if "saved" in path} == \
+            {"/saved/": None, "/saved/new": b"x\n"}
         for n in all_names:
-            assert there[f"/letters/{n}"] == f"letters {n}".encode()
+            assert there[f"/letters/{n}"] == n.encode()
             assert there[f"/letters/{n} copy"] == (
-                b"mine\n" if n == name else f"letters {n}".encode())
-        for n in saved:
-            assert there[f"/saved/{n}"] == f"Trash/{folder} {n}".encode()
+                b"mine\n" if n == name else n.encode())
 
 
 def test_quick_work_shows_no_dialog(image):
