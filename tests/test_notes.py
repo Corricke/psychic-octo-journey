@@ -6,6 +6,7 @@ from desktop import (AWAY, H, SMALL, SYSTEM, answer, choose, drag, inverted,
                      open_menu, place, reads, see, start, type_text)
 from octo import VM
 from test_desktop import FORM, RTC
+from test_make import ROOT
 from test_storage import check, fill
 
 LINE, MARGIN, TOP = 12, 8, 4    # as in user/desktop/notes.c
@@ -780,9 +781,14 @@ def test_a_change_in_the_same_moment(image):
 
 
 def test_little_memory(image):
-    """With 4 MB, small texts are no problem and big ones say so."""
+    """With 4 MB, small texts are no problem and big ones say so. What fits is
+    a matter of how long the text is that is pasted again and again, so it is
+    always the same."""
     def setup(v):
         v.put("/long.txt", b"a long line of text\n" * 45000)
+        text = (ROOT / "README.md").read_bytes()
+        assert len(text) > 50_000
+        v.put("/README.md", text[:50_000])
 
     with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
         begin(v)
