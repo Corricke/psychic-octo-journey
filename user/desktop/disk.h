@@ -78,9 +78,9 @@ int kind_by_look(const char *path);
 
 /*
  * The functions for that call one like this before each file and folder, and
- * before each piece of a large file, with its path and how much of the work that
- * is. If it returns 0, they stop and return -1. It lets others go on, who may
- * change the same folders and what why() says.
+ * before each piece of a large file, with its path and how much of the work
+ * that is. If it returns 0, they stop and return -1. It lets others go on, who
+ * may change the same folders and what why() says.
  */
 typedef int may_go_on(const char *path, int part);
 #define ONE 16                  /* each file or folder is so much, */

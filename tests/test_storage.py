@@ -66,17 +66,18 @@ def test_failed_overwrite_keeps_the_old_file(image):
 
 
 def test_too_big_a_write_keeps_the_old_file(image):
-    big = bytes(range(256)) * 4096          # exactly 1 MiB, the limit
+    """Too big is only what the disk has no room for."""
+    big = bytes(range(256)) * 4096 + b"!"
 
     def setup(v):
         v.put("/BIG.BIN", big)
-        v.put("/BIGGER.BIN", big + b"!")
+        v.put("/HUGE.BIN", bytes(8 << 20))
         v.put("/KEEP.TXT", b"precious\n")
 
     with VM(image, setup=setup) as v:
-        assert "1048576 bytes copied" in \
-            v.cmd("run bin/cp.elf big.bin b2.bin", 60)
-        v.cmd("run bin/cp.elf bigger.bin keep.txt", 60)
+        assert v.cmd("run bin/cp.elf big.bin b2.bin", 60) == \
+            "1048577 bytes copied\n"
+        assert "disk full" in v.cmd("run bin/cp.elf huge.bin keep.txt", 60)
         assert v.cmd("cat keep.txt") == "precious\n"
         check(v)
         assert v.disk_file("/B2.BIN") == big

@@ -178,7 +178,7 @@ static int bad_calls(void)
            (keyboard_layout(0, (struct keyboard_layout *)0x10000) != -1) +
            (keyboard_layout(0, (struct keyboard_layout *)(end - 40)) != -1) +
            (keyboard_layout(0, &l) != 1) + (strcmp(l.name, "us") != 0) +
-           (_sys(44, 0, 0, 0) != -1) +
+           (discard(99) != -1) + (_sys(45, 0, 0, 0) != -1) +
            (next_event(&e, 0) < 0) + (machine_info(&m) != 0);
 }
 
