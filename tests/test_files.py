@@ -975,10 +975,13 @@ def wait_for_work(v, text, black=0):
 
 def hold_stop(v):
     """Press the button Stop, but don't let it go yet. The work stands still
-    meanwhile."""
+    meanwhile. Until then the disk hardly does anything, or all could be done
+    before the button is down."""
+    slow(v, 10)
     x, y = see(v, "Stop")
     v.move_to(x + 10, y + 5)
     v.button(1)
+    slow(v, 60)
     v.settle()
 
 
@@ -1012,6 +1015,18 @@ def before_and_after(v):
     there = files(v)
     os.rename(v.dir + "/all", v.dir + "/before")
     return there
+
+
+def watch_a_copy(v):
+    """Duplicate what is selected. Returns how long it takes, by this
+    computer's clock, and the pictures of the screen meanwhile."""
+    start, pictures = time.time(), []
+    v.press("ctrl-d")
+    # The key has come, so from now on it only rests when all is done.
+    before = v.screen_state()["quiet"]
+    while v.screen_state()["quiet"] < before + 5:
+        pictures.append(v.picture())
+    return time.time() - start, pictures
 
 
 def test_stopping_a_copy(image):
@@ -1150,6 +1165,7 @@ def test_stopping_moves_and_deletions(image):
         v.press("ctrl-a")
         choose(v, "File", "Move to Trash")
         v.wait_for(lambda: not list_of(v, "many"))
+        click(v, "Trash")
         choose(v, "System", "Empty Trash…")
         slow(v, 20)
         v.press("ret")
@@ -1159,7 +1175,7 @@ def test_stopping_moves_and_deletions(image):
         v.press("esc")
         slow(v, 0)
         v.settle()
-        assert not see(v, "Stop")
+        assert not see(v, "Stop") and selected(v, "Trash") == ["Trash"]
         left = list_of(v, "Trash")
         click(v, "Trash", 2)
         assert shows(v, "Trash") and shows(v, f"{len(left)} items", SMALL)
@@ -1173,6 +1189,45 @@ def test_stopping_moves_and_deletions(image):
                 at = path.replace("Trash", "many")
                 assert there[path] == \
                     v.before.get(at, v.before[at.replace("box/", "")])
+
+
+def test_a_folder_that_cannot_be_read(image):
+    """A copy without what is in it would be no copy. All else is copied, and
+    can be stopped as before."""
+    songs = {f"song {n}" for n in range(40)}
+
+    def setup(v):
+        v.mtools("mmd", "::/letters", "::/music")
+        v.put("/letters/dear.txt", b"dear")
+        v.mtools("mmd", "::/letters/old")
+        v.put("/letters/old/FINDME", b"x")
+        for name in songs:
+            v.put("/music/" + name, name.encode())
+        with open(v.img, "rb") as f:
+            sector = f.read().index(b"FINDME") // 512
+        with open(v.dir + "/rules", "w") as f:
+            f.write(f'[inject-error]\nevent = "read_aio"\n'
+                    f'sector = "{sector}"\nerrno = "5"\n')
+
+    def copies_songs():
+        picture = v.picture()
+        return SMALL.find(picture, "song") and all(
+            SYSTEM.find(picture, text) for text in ("Copying 2 items", "Stop"))
+
+    with VM(image, args=RTC, setup=setup, drive=FAULTY) as v:
+        open_disk(v)
+        click(v, "letters")
+        v.key("shift", 1)
+        v.click(*on_icon(v, "music"))
+        v.key("shift", 0)
+        slow(v, 60)
+        v.press("ctrl-d")
+        v.wait_for(copies_songs, 60)
+        slow(v, 0)
+        says(v, "“letters” can't be copied.",
+             "Something is wrong with the disk.", "1 other has been copied.")
+        assert "letters copy" not in list_of(v, "/")
+        assert list_of(v, "music copy") == songs
 
 
 def test_others_change_what_is_worked_on(image):
@@ -1195,7 +1250,7 @@ def test_others_change_what_is_worked_on(image):
         v.mtools("mcopy", "-s", v.dir + "/old", "::/Trash")
 
     def begin_a_copy(v):
-        slow(v, 100)
+        slow(v, 60)
         v.press("l", "ctrl-d")
         wait_for_work(v, "Copying “letters”", 60)
         hold_stop(v)
@@ -1323,30 +1378,45 @@ def test_long_work_without_an_fpu(image):
 
 
 def test_quick_work_shows_no_dialog(image):
-    def setup(v):
-        v.mtools("mmd", "::/few")
-        for n in range(3):
-            v.put(f"/few/{n}", b"x")
-
-    with VM(image, args=RTC, setup=setup) as v:
+    with VM(image, args=RTC, setup=lambda v: v.put("/few", b"x")) as v:
         open_disk(v)
-        # Half a second: something that flashes up could be seen. If this
-        # computer is too busy for that, it doesn't count.
-        slow(v, 300)
+        # Long enough for some pictures: something that flashes up could be
+        # seen. If this computer is too busy for that, it doesn't count.
+        slow(v, 50)
         quick = 0
         for _ in range(12):
             v.press("f")
             v.settle()
-            start, before = time.time(), v.screen_state()["quiet"]
-            v.press("ctrl-d")
-            pictures = []
-            while v.screen_state()["quiet"] < before + 5:
-                pictures.append(v.picture())
-            if time.time() - start < 1:
-                assert len(pictures) > 3
+            took, pictures = watch_a_copy(v)
+            if took < 1 and len(pictures) > 3:
                 assert not any(SYSTEM.find(picture, "Stop")
                                for picture in pictures)
                 quick += 1
             if quick == 5:
                 break
         assert quick, "this computer is too slow for the test"
+
+
+def test_work_that_is_nearly_done_shows_no_dialog(image):
+    """The large file takes more than a second, but only to write. After that
+    there isn't much left. If this computer is slow, reading may take long as
+    well: then there is a dialog, but not each time."""
+    def setup(v):
+        v.mtools("mmd", "::/two")
+        v.put("/two/a", bytes(300_000))
+        v.put("/two/b", b"x")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click(v, "two", 2)
+        for _ in range(8):
+            v.press("ctrl-a")
+            slow(v, 300, only_writes=True)
+            took, pictures = watch_a_copy(v)
+            assert took > 1
+            if not any(SYSTEM.find(picture, "Stop") for picture in pictures):
+                break
+            slow(v, 0)
+            choose(v, "File", "Move to Trash")
+        else:
+            assert False, "there was always a dialog"

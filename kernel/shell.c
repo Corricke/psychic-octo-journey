@@ -1465,7 +1465,8 @@ static void cmd_desktop(char *args)
     }
     s.args = args;
     desktop_pid = spawn(&s, file_console(), file_console(), 0);
-    if (desktop_pid < 0) {
+    if (desktop_pid < 0) {      /* it has said why, but not for what */
+        kprintf("%s: not started\n", s.path);
         wrong = 1;
         return;
     }

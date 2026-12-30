@@ -357,10 +357,27 @@ def test_ovals_and_their_edges(image):
         assert set("".join(p.dots())) == {"#"}
 
 
+def test_filling_a_maze(image):
+    """The way through it leads up and down again and again."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        p = new_picture(v)
+        p.tool("line")
+        for i in range(12):
+            y = 10 * (i % 2)
+            p.draw((20 + 20 * i, y), (20 + 20 * i, y + 245))
+        p.tool("fill")
+        p.pattern(BLACK)
+        p.click(5, 128)
+        assert set("".join(p.dots())) == {"#"}
+
+
 def test_undo(image):
     """What has changed no dot is no step, and the oldest ones are
     forgotten."""
-    with VM(image, args=RTC) as v:
+    white = make_bmp(1024, 1024, 1, lambda x, y: 1, (0, 0xFFFFFF))
+
+    with VM(image, args=RTC, setup=lambda v: v.put("/huge.bmp", white)) as v:
         start(v)
         p = new_picture(v)
         p.draw((10, 10), (60, 10))
@@ -394,6 +411,24 @@ def test_undo(image):
         assert set("".join(p.dots())) == {"."}
         v.press("ctrl-z")
         assert set("".join(p.dots())) == {"#"}
+        open_menu(v, "Edit")
+        assert says(v, "Redo", "Select All") and not see(v, "Undo")
+        # That isn't how it was at first.
+        v.press("esc", "ctrl-w")
+        assert says(v, "Save changes to “Untitled”?")
+        answer(v, "Don't Save")
+
+        # A step of this one has 128 KB, so there would be room for two. But
+        # it keeps four.
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        open_file(v, "huge.bmp")
+        p = Paint(v, "huge.bmp")
+        p.tool("fill")
+        for i in range(5):
+            p.pattern(WHITE if i % 2 else BLACK)
+            p.click(300, 200)
+        v.press(*["ctrl-z"] * 4)
+        assert set("".join(p.dots())) == {"#"} and place(v, "• huge.bmp")
         open_menu(v, "Edit")
         assert says(v, "Redo", "Select All") and not see(v, "Undo")
 
@@ -479,6 +514,15 @@ def test_selecting(image):
         p.draw((2, 242), (102, 142))
         v.press("esc")
         assert has((0, 0), (70, 110))
+        v.press("ctrl-z")
+
+        # Four dots of it never leave the picture, so it can be brought back.
+        p.draw((118, 18), (161, 51))
+        p.draw((130, 30), (383, 255))
+        v.press(*["right", "down"] * 20)
+        p.draw((381, 253), (131, 28))
+        v.press("esc")
+        assert has((0, 0), (112, 9))
         v.press("ctrl-z")
 
         # Backspace, also for what is up in the air.
@@ -646,7 +690,7 @@ def test_writing(image):
 def test_long_texts(image):
     line = "abcdefghij klmnopqrs tuvwxyz 01234567"
     with VM(image, args=RTC, setup=lambda v: v.put(
-            "/letter.txt", f"{line}\n".encode() * 18)) as v:
+            "/letter.txt", f"{line}\n".encode() * 21)) as v:
         start(v)
         v.click(*place(v, "OctoOS", SMALL), 2)
         open_file(v, "letter.txt")
@@ -665,15 +709,19 @@ def test_long_texts(image):
             return shape(p.dots(), 0, 0, W, H)
 
         # All of it arrives, and there is room for more. The caret blinks.
-        p.click(10, 20)
+        p.click(10, 5)
         v.press("ctrl-v", "e", "n", "d")
-        letter = written(11, 15, *[line] * 18, "end")
+        letter = written(11, 0, *[line] * 21, "end")
         v.wait_for(lambda: dots() == letter)
-        # But not for so much.
+        # But not for so much, and then for seven letters, but not for eight.
         v.press(*["ctrl-v"] * 5)
         assert says(v, "This is too much text. There can be")
+        v.press("ret", *"1234567")
+        assert not says(v, "This is too much text. There can be")
+        v.press("8")
+        assert says(v, "This is too much text. There can be")
         v.press("ret", *["backspace"] * 4)
-        v.wait_for(lambda: dots() >= letter - written(11, 15 + 18 * 11, "end"))
+        v.wait_for(lambda: dots() >= letter - written(11, 21 * 11, "end"))
         v.press("ctrl-z", "esc")
         assert dots() == set()
 
@@ -1160,6 +1208,20 @@ def test_little_memory(image):
             assert False, "there was always room"
         assert count >= 5
         v.press("ret", "ctrl-w")
+
+        # What is left isn't enough for so many steps. The oldest ones make
+        # room for the others, without a question.
+        p = Paint(v)
+        p.tool("full_box")
+        seen = []
+        for i in range(8):
+            p.pattern(2 + i)
+            p.draw((0, 0), (W - 1, H - 1))
+            seen.append(p.dots())
+        v.press("ctrl-z")
+        assert p.dots() == seen[-2] != seen[-1]
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
 
         # Close one after another until a very large one can be opened. Then
         # there isn't enough left for what changes all of it.
