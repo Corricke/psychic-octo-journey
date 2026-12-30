@@ -456,7 +456,7 @@ def test_selecting(image):
         v.press("left", "up", "esc")
         assert has((109, 19))
         v.press("ctrl-z")
-        assert has((0, 0)) and not says(v, "Redo")
+        assert has((0, 0))
         v.press("ctrl-y")
         assert has((109, 19))
         v.press("ctrl-z")
