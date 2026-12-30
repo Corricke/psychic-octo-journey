@@ -76,3 +76,12 @@ def test_every_system_call_has_a_wrapper(image):
                       header("user/screen.h"))
     assert len(calls) == len(set(calls)) > 20
     assert set(calls) == set(used)
+
+
+def test_the_keys_and_patterns_of_basic(image):
+    """The interpreter doesn't know the desktop, but uses its numbers."""
+    names = "UP DOWN RIGHT LEFT HOME END DELETE PAGE_UP PAGE_DOWN".split()
+    assert numbers(["user/basic/basic.h"], ["BASIC_" + n for n in names]) == \
+        numbers(["user/desktop/desktop.h"], ["KEY_" + n for n in names])
+    # COLOR goes up to 15.
+    assert numbers(["user/desktop/desktop.h"], ["PATTERNS"]) == [16]

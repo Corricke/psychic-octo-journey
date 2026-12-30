@@ -9,7 +9,7 @@ struct block {
     size_t size, unused;        /* 16 bytes, so that a double fits behind */
 };
 
-void *take(struct basic *b, size_t size)
+void *take_memory(struct basic *b, size_t size)
 {
     struct block *new = 0;
     if (size <= b->host.memory &&
@@ -29,7 +29,7 @@ void *take(struct basic *b, size_t size)
     return new + 1;
 }
 
-void give(struct basic *b, void *p)
+void give_memory(struct basic *b, void *p)
 {
     if (!p)
         return;
@@ -47,29 +47,29 @@ void give(struct basic *b, void *p)
 }
 
 /* The oldest first: free() takes longest for what lies behind all others. */
-void give_all(struct basic *b)
+void give_all_memory(struct basic *b)
 {
     while (b->first)
-        give(b, b->first + 1);
+        give_memory(b, b->first + 1);
 }
 
-int grow(struct basic *b, void *list, int *room, int count, size_t each)
+int grow_list(struct basic *b, void *list, int *room, int count, size_t each)
 {
     void *old, *new;
     if (count < *room)
         return 1;
     int more = count < 8 ? 8 : count * 2;
     memcpy(&old, list, sizeof(old));
-    new = take(b, (size_t)more * each);
+    new = take_memory(b, (size_t)more * each);
     if (!new) {                 /* not so many, perhaps? */
         more = count + 8;
-        new = take(b, (size_t)more * each);
+        new = take_memory(b, (size_t)more * each);
     }
     if (!new)
-        return no_memory(b);
+        return memory_is_full(b);
     if (old)
         memcpy(new, old, (size_t)count * each);
-    give(b, old);
+    give_memory(b, old);
     memcpy(list, &new, sizeof(new));
     *room = more;
     return 1;
@@ -114,7 +114,7 @@ static void remove_page(struct basic *b, struct page *p)
 
 static struct page *new_page(struct basic *b, int size)
 {
-    struct page *p = take(b, PAGE);
+    struct page *p = take_memory(b, PAGE);
     if (!p)
         return 0;
     p->free = 0;
@@ -151,10 +151,10 @@ struct text *new_text(struct basic *b, int bytes)
                 remove_page(b, p);
         }
     } else {
-        t = take(b, size);
+        t = take_memory(b, size);
     }
     if (!t) {
-        no_memory(b);
+        memory_is_full(b);
         return 0;
     }
     t->page = p;
@@ -164,13 +164,13 @@ struct text *new_text(struct basic *b, int bytes)
     return t;
 }
 
-void release(struct basic *b, struct text *t)
+void release_text(struct basic *b, struct text *t)
 {
     if (!t || --t->refs)
         return;
     struct page *p = t->page;
     if (!p) {
-        give(b, t);
+        give_memory(b, t);
         return;
     }
     int was_full = !p->free;
@@ -180,7 +180,7 @@ void release(struct basic *b, struct text *t)
         add_page(b, p);
     if (--p->used == 0 && (p->next || p->before)) {
         remove_page(b, p);
-        give(b, p);
+        give_memory(b, p);
     }
 }
 

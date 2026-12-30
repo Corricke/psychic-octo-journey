@@ -24,7 +24,7 @@ int stopped(struct basic *b)
     return 0;
 }
 
-int no_memory(struct basic *b)
+int memory_is_full(struct basic *b)
 {
     return stop(b, "there isn't enough memory for this.");
 }
@@ -142,8 +142,8 @@ static int bits_of(const union number *n, int *bits)
 static int need_texts(struct basic *b, int count)
 {
     while (b->top + count > b->stack_room)
-        if (!grow(b, &b->stack, &b->stack_room, b->stack_room,
-                  sizeof(*b->stack)))
+        if (!grow_list(b, &b->stack, &b->stack_room, b->stack_room,
+                       sizeof(*b->stack)))
             return 0;
     return 1;
 }
@@ -155,7 +155,7 @@ static int go_down(struct basic *b, int routine, int back, int result)
             stop(b, "there are too many GOSUBs without a RETURN.") :
             stop(b, "%s calls itself again and again.",
                  b->names + b->routines[routine].name);
-    if (!grow(b, &b->calls, &b->call_room, b->depth, sizeof(*b->calls)))
+    if (!grow_list(b, &b->calls, &b->call_room, b->depth, sizeof(*b->calls)))
         return 0;
     b->calls[b->depth++] = (struct call){
         back, (short)routine, (unsigned short)result
@@ -178,8 +178,8 @@ static int begin_call(struct basic *b, const struct step *s)
     int skip = (r->number_args + 2) / 3;
 
     while (b->saved_top + r->number_count > b->saved_room)
-        if (!grow(b, &b->saved, &b->saved_room, b->saved_room,
-                  sizeof(*b->saved)))
+        if (!grow_list(b, &b->saved, &b->saved_room, b->saved_room,
+                       sizeof(*b->saved)))
             return 0;
     if (!need_texts(b, r->text_count + r->text_need) ||
         !go_down(b, s->a, (int)(s - b->code) + 1 + skip, s->c))
@@ -236,7 +236,7 @@ static int end_call(struct basic *b, const struct step *s)
                     &b->saved[--b->saved_top]);
     for (int i = r->text_count - 1; i >= 0; i--) {
         struct text **place = &b->texts[b->slots[r->texts + i]];
-        release(b, *place);
+        release_text(b, *place);
         *place = b->stack[--b->top];
     }
     if (r->gives == NUMBERS)
@@ -491,7 +491,7 @@ static void take_steps(struct basic *b, int left)
             next += s->x > 1;
             struct text **element =
                 (struct text **)b->arrays[s->a].data + place;
-            release(b, *element);
+            release_text(b, *element);
             *element = b->stack[--b->top];
             continue;
         }
@@ -499,11 +499,11 @@ static void take_steps(struct basic *b, int left)
             b->stack[b->top++] = hold(b->texts[s->a]);
             continue;
         case DO_SET:
-            release(b, b->texts[s->a]);
+            release_text(b, b->texts[s->a]);
             b->texts[s->a] = b->stack[--b->top];
             continue;
         case DO_DROP:
-            release(b, b->stack[--b->top]);
+            release_text(b, b->stack[--b->top]);
             continue;
 
         case DO_RETURN:
@@ -628,6 +628,6 @@ void basic_free(struct basic *b)
     if (!b)
         return;
     silence(b);
-    give_all(b);
+    give_all_memory(b);
     free(b);
 }

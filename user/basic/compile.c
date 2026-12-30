@@ -54,7 +54,7 @@ static void new_label(struct compiler *c)
     char text[NAME_SIZE];
     if (!check_number(c))
         return;
-    const struct symbol *old = find(c, LABEL, c->scope, &c->now);
+    const struct symbol *old = find_symbol(c, LABEL, c->scope, &c->now);
     if (old) {
         mistake(c, "there is a %s %s already, in line %d.",
                 old->length ? "label" : "line",
@@ -89,7 +89,7 @@ static void refer(struct compiler *c, int step)
     r->number = c->now.kind == NUMBER ? (int)c->now.number : 0;
     r->line = c->line;
     r->scope = (short)c->scope;
-    next(c);
+    next_token(c);
 }
 
 /* Is this a label in any routine but the one with this scope? */
@@ -99,7 +99,7 @@ static struct symbol *find_elsewhere(struct compiler *c, int scope,
     struct symbol *s = 0;
     for (int i = 0; i <= c->routine_count && !s; i++)
         if (i != scope)
-            s = find(c, LABEL, i, t);
+            s = find_symbol(c, LABEL, i, t);
     return s;
 }
 
@@ -111,10 +111,10 @@ static void find_labels(struct compiler *c)
         struct step *s = &c->b->code[r->step];
         struct token t = { r->length ? NAME : NUMBER, r->start, r->length, 0,
                            r->number };
-        const struct symbol *found = find(c, LABEL, r->scope, &t);
+        const struct symbol *found = find_symbol(c, LABEL, r->scope, &t);
         c->line = r->line;
         if (!found && s->op == DO_RESTORE)      /* DATA is for everybody */
-            found = find(c, LABEL, 0, &t);
+            found = find_symbol(c, LABEL, 0, &t);
         if (found && s->op == DO_RESTORE)
             s->a = (unsigned short)c->labels[found->index].item;
         else if (found)
@@ -258,7 +258,7 @@ static void end_line(struct compiler *c)
 /* The condition and THEN. Returns the jump to what comes if it isn't so. */
 static int condition(struct compiler *c, const char *what)
 {
-    next(c);
+    next_token(c);
     number_expression(c);
     int skip = jump_if(c, 0, 0);
     if (!accept_word(c, THEN) && !is_word(c, GOTO) && !is_word(c, GO) &&
@@ -326,7 +326,7 @@ static void else_statement(struct compiler *c)
         return;
     skip_the_rest(c, k);
     k->had_else = 1;
-    next(c);
+    next_token(c);
     c->else_if = k->kind == IF && is_word(c, IF);
     line_or_statement(c);
 }
@@ -355,9 +355,9 @@ static int is_name(struct compiler *c)
 /* The indexes behind the name of an array. */
 static void indexes(struct compiler *c)
 {
-    next(c);
+    next_token(c);
     do
-        next(c);
+        next_token(c);
     while (number_expression(c) && c->now.kind == ',');
     if (!accept(c, ')') && !c->gave_up)
         mistake(c, "a ) is missing here.");
@@ -370,11 +370,11 @@ static struct target get_target(struct compiler *c)
     if (!is_name(c))
         return t;
     struct token name = c->now;
-    const struct symbol *s = find(c, ROUTINE, 0, &name);
+    const struct symbol *s = find_symbol(c, ROUTINE, 0, &name);
     t.type = type_of(c, &name);
     name_text(c, name.start, name.length, text);
     if (peek(c) == '(') {
-        s = find(c, ARRAY, 0, &name);
+        s = find_symbol(c, ARRAY, 0, &name);
         if (!s) {
             mistake(c, "there is no DIM for %s.", text);
             return t;
@@ -387,7 +387,7 @@ static struct target get_target(struct compiler *c)
                 "%s is a SUB and can't have a value.", text);
     } else {
         t.at = variable(c, &name);
-        next(c);
+        next_token(c);
     }
     return t;
 }
@@ -428,7 +428,7 @@ static void assign(struct compiler *c)
 
 static void swap(struct compiler *c)
 {
-    next(c);
+    next_token(c);
     struct target t[2] = { get_target(c) };
     if (!c->gave_up && !accept(c, ','))
         out_of_place(c);
@@ -464,10 +464,10 @@ static void swap(struct compiler *c)
 static void dim(struct compiler *c)
 {
     do {
-        next(c);
+        next_token(c);
         if (!is_name(c))
             return;
-        const struct symbol *s = find(c, ARRAY, 0, &c->now);
+        const struct symbol *s = find_symbol(c, ARRAY, 0, &c->now);
         if (peek(c) != '(' || !s) {
             mistake(c, "DIM needs the largest index: DIM a(10)");
             return;
@@ -495,7 +495,7 @@ static int kept_value(struct compiler *c, int changes)
 
 static void for_statement(struct compiler *c)
 {
-    next(c);
+    next_token(c);
     struct target t = get_target(c);
     if (t.type == TEXTS || t.array >= 0)
         mistake(c, "FOR counts with a variable for a number.");
@@ -531,14 +531,14 @@ static void next_statement(struct compiler *c)
     char text[NAME_SIZE] = "";
     do {
         int with_name, at = 0, i;
-        next(c);
+        next_token(c);
         with_name = !at_end(c);
         if (with_name) {
             if (!is_name(c))
                 return;
             name_text(c, c->now.start, c->now.length, text);
             at = variable(c, &c->now);
-            next(c);
+            next_token(c);
         }
         /* FOR i = 1 TO 9: IF a(i) THEN NEXT i: a loop can have several. */
         for (;;) {
@@ -578,7 +578,7 @@ static void next_statement(struct compiler *c)
 static int loop_condition(struct compiler *c, int go_on, int others)
 {
     int is_while = is_word(c, WHILE);
-    next(c);
+    next_token(c);
     number_expression(c);
     return jump_if(c, is_while == go_on, others);
 }
@@ -591,7 +591,7 @@ static void loop_statement(struct compiler *c, int kind)
     if (!k)
         return;
     if (kind != WHILE) {
-        next(c);
+        next_token(c);
         has_condition = is_word(c, WHILE) || is_word(c, UNTIL);
     }
     if (kind != LOOP) {
@@ -611,7 +611,7 @@ static void wend(struct compiler *c)
     const struct block *k = ending(c, WHILE, "WEND");
     if (!k)
         return;
-    next(c);
+    next_token(c);
     jump(c, DO_JUMP, 0, k->again);
     end_block(c, c->code_count);
 }
@@ -619,7 +619,7 @@ static void wend(struct compiler *c)
 /* EXIT, or END, and the word behind it. */
 static void exit_statement(struct compiler *c)
 {
-    next(c);
+    next_token(c);
     int kind = c->now.kind == WORD ? (int)c->now.word->kind : 0;
     int i = c->block_count - 1;
     if (kind == SUB || kind == FUNCTION) {
@@ -643,7 +643,7 @@ static void exit_statement(struct compiler *c)
         out_of_place(c);
         return;
     }
-    next(c);
+    next_token(c);
 }
 
 /* ---- SUB and FUNCTION --------------------------------------------------- */
@@ -657,10 +657,10 @@ static void begin_routine(struct compiler *c)
                 in->gives ? "FUNCTION" : "SUB");
     }
     no_blocks(c);
-    next(c);
+    next_token(c);
     if (c->gave_up || !is_name(c))
         return;
-    const struct symbol *s = find(c, ROUTINE, 0, &c->now);
+    const struct symbol *s = find_symbol(c, ROUTINE, 0, &c->now);
     if (!s) {
         out_of_place(c);
         return;
@@ -676,17 +676,17 @@ static void begin_routine(struct compiler *c)
     c->text_need_outside = c->text_need;
     c->text_need = 0;
 
-    next(c);
+    next_token(c);
     if (accept(c, '(') && !accept(c, ')')) {
         for (;;) {
             if (!is_name(c))
                 return;
-            if (find(c, VARIABLE, c->scope, &c->now)) {
+            if (find_symbol(c, VARIABLE, c->scope, &c->now)) {
                 mistake(c, "two parameters can't have the same name.");
                 return;
             }
             own_variable(c, &c->now);
-            next(c);
+            next_token(c);
             if (!accept(c, ','))
                 break;
         }
@@ -728,17 +728,17 @@ static void end_routine(struct compiler *c, int kind)
     memcpy(c->between, c->outside, sizeof(c->between));
     c->text_need = c->text_need_outside;
     c->scope = 0;
-    next(c);
+    next_token(c);
 }
 
 static void end_statement(struct compiler *c)
 {
-    next(c);
+    next_token(c);
     int kind = c->now.kind == WORD ? (int)c->now.word->kind : 0;
     if (kind == IF) {
         if (ending(c, IF, "END IF")) {
             end_block(c, c->code_count);
-            next(c);
+            next_token(c);
         }
     } else if (kind == SUB || kind == FUNCTION) {
         end_routine(c, kind);
@@ -750,7 +750,7 @@ static void end_statement(struct compiler *c)
 static void return_statement(struct compiler *c)
 {
     int gives = c->scope ? c->b->routines[c->scope - 1].gives : 0;
-    next(c);
+    next_token(c);
     if (at_end(c)) {
         emit(c, DO_RETURN, 0, 0, 0, 0);
     } else if (!gives) {
@@ -769,21 +769,21 @@ static void local(struct compiler *c)
         return;
     }
     do {
-        next(c);
+        next_token(c);
         if (!is_name(c))
             return;
-        const struct symbol *s = find(c, VARIABLE, 0, &c->now);
+        const struct symbol *s = find_symbol(c, VARIABLE, 0, &c->now);
         name_text(c, c->now.start, c->now.length, text);
         if (peek(c) == '(') {
             mistake(c, "an array can't be LOCAL.");
-        } else if (find(c, VARIABLE, c->scope, &c->now)) {
+        } else if (find_symbol(c, VARIABLE, c->scope, &c->now)) {
             mistake(c, "%s belongs to this %s already.", text,
                     c->b->routines[c->scope - 1].gives ? "FUNCTION" : "SUB");
         } else if (s && s->used == c->scope) {
             mistake(c, "%s is used here before it is LOCAL.", text);
         } else {
             own_variable(c, &c->now);
-            next(c);
+            next_token(c);
         }
     } while (c->now.kind == ',');
 }
@@ -795,11 +795,11 @@ static int around_all(struct compiler *c)
     struct token now = c->now;
     int at = c->at, depth = 0;
     do {
-        next(c);
+        next_token(c);
         depth += (c->now.kind == '(') - (c->now.kind == ')');
     } while (depth > 0 && c->now.kind != LINE_END && c->now.kind != THE_END);
     if (!depth)
-        next(c);
+        next_token(c);
     int all = !depth && at_end(c);
     if (!c->gave_up) {          /* back to where it was */
         c->now = now;
@@ -812,9 +812,9 @@ static int around_all(struct compiler *c)
 static void call_statement(struct compiler *c, int routine)
 {
     int bracket = peek(c) == '(' && around_all(c), base = c->value_count;
-    next(c);
+    next_token(c);
     if (bracket)
-        next(c);
+        next_token(c);
     if (bracket ? c->now.kind != ')' : !at_end(c)) {
         while (expression(c) && accept(c, ','))
             ;
@@ -831,10 +831,10 @@ static void call_statement(struct compiler *c, int routine)
 static void call_word(struct compiler *c)
 {
     char text[NAME_SIZE];
-    next(c);
+    next_token(c);
     if (!is_name(c))
         return;
-    const struct symbol *s = find(c, ROUTINE, 0, &c->now);
+    const struct symbol *s = find_symbol(c, ROUTINE, 0, &c->now);
     if (s)
         call_statement(c, s->index);
     else
@@ -847,7 +847,7 @@ static void call_word(struct compiler *c)
 static void print(struct compiler *c)
 {
     int new_line = 1, was_text = 0;     /* the last thing was "..." */
-    next(c);
+    next_token(c);
     while (!at_end(c)) {
         int is_text = c->now.kind == TEXT;
         if (c->now.kind == '#') {
@@ -866,7 +866,7 @@ static void print(struct compiler *c)
                 break;
             int tab = is_word(c, TAB);
             if (tab)
-                next(c);
+                next_token(c);
             if (!expression(c))
                 return;
             int type = c->values[c->value_count - 1].type;
@@ -885,10 +885,10 @@ static void print(struct compiler *c)
 static void input(struct compiler *c)
 {
     int question = 0, mark = 1, count = 0, types = 0, last = 0;
-    next(c);
+    next_token(c);
     if (c->now.kind == TEXT) {
         question = text_constant(c);
-        next(c);
+        next_token(c);
         mark = c->now.kind == ';';
         if (!accept(c, ';') && !accept(c, ',')) {
             out_of_place(c);
@@ -921,7 +921,7 @@ static void input(struct compiler *c)
 static void read_statement(struct compiler *c)
 {
     do {
-        next(c);
+        next_token(c);
         struct target t = get_target(c);
         if (c->gave_up)
             return;
@@ -946,7 +946,7 @@ static void data(struct compiler *c)
             return;
         b->items[b->item_count++] = c->data_size;
         while (c->data_size + length >= c->data_room)
-            if (!grow(b, &b->data, &c->data_room, c->data_room, 1)) {
+            if (!grow_list(b, &b->data, &c->data_room, c->data_room, 1)) {
                 give_up(c);
                 return;
             }
@@ -960,7 +960,7 @@ static void data(struct compiler *c)
 
 static void on(struct compiler *c)
 {
-    next(c);
+    next_token(c);
     number_expression(c);
     struct value v = take_value(c, NUMBERS);
     int kind = is_jump(c), count = 0;
@@ -970,7 +970,7 @@ static void on(struct compiler *c)
     }
     int step = emit(c, DO_ON, kind == GOSUB, v.at, 0, 0);
     do {
-        next(c);
+        next_token(c);
         refer(c, emit(c, DO_MORE, 0, 0, 0, 0));
         count++;
     } while (c->now.kind == ',');
@@ -983,7 +983,7 @@ static void action(struct compiler *c)
     const struct word *w = c->now.word;
     int base = c->value_count;
     c->action = w;
-    next(c);
+    next_token(c);
     if (!at_end(c))
         while (expression(c) && accept(c, ','))
             ;
@@ -998,10 +998,10 @@ static void named(struct compiler *c)
 {
     char text[NAME_SIZE], behind = peek(c);
     const struct word *w = c->now.word;
-    const struct symbol *s = find(c, ROUTINE, 0, &c->now);
+    const struct symbol *s = find_symbol(c, ROUTINE, 0, &c->now);
     name_text(c, c->now.start, c->now.length, text);
     if (behind == '=' ||
-        (behind == '(' && find(c, ARRAY, 0, &c->now))) {
+        (behind == '(' && find_symbol(c, ARRAY, 0, &c->now))) {
         assign(c);
     } else if (s) {
         call_statement(c, s->index);
@@ -1010,8 +1010,8 @@ static void named(struct compiler *c)
     } else if (w) {
         mistake(c, "%s gives a value: use it in PRINT or behind =.",
                 w->name);
-    } else if (find(c, VARIABLE, 0, &c->now)) {
-        next(c);                /* x += 1, or just x */
+    } else if (find_symbol(c, VARIABLE, 0, &c->now)) {
+        next_token(c);          /* x += 1, or just x */
         out_of_place(c);
     } else {
         if (absent(c, &c->now))
@@ -1049,13 +1049,13 @@ static void statement(struct compiler *c)
     case GOSUB:
     case GOTO:
         kind = is_jump(c);
-        next(c);
+        next_token(c);
         refer(c, emit(c, kind == GOSUB ? DO_GOSUB : DO_JUMP, 0, 0, 0, 0));
         break;
     case IF:       if_statement(c); break;
     case INPUT:    input(c); break;
     case LET:
-        next(c);
+        next_token(c);
         assign(c);
         break;
     case LOCAL:    local(c); break;
@@ -1071,17 +1071,17 @@ static void statement(struct compiler *c)
     case DO:
     case LOOP:     loop_statement(c, kind); break;
     case STOP:
-        next(c);
+        next_token(c);
         emit(c, DO_END, 0, 0, 0, 0);
         break;
     case ENDIF:
         if (ending(c, IF, "ENDIF")) {
             end_block(c, c->code_count);
-            next(c);
+            next_token(c);
         }
         break;
     case RESTORE:
-        next(c);
+        next_token(c);
         kind = emit(c, DO_RESTORE, 0, 0, 0, 0);
         if (!at_end(c))
             refer(c, kind);
@@ -1103,14 +1103,14 @@ static int is_label(struct compiler *c)
     if (peek(c) != ':')
         return 0;
     if (c->now.kind == NAME)
-        return !find(c, ROUTINE, 0, &c->now);
+        return !find_symbol(c, ROUTINE, 0, &c->now);
     if (c->now.kind != WORD)
         return 0;
     const struct word *w = c->now.word;
     if (w->kind == LOOP) {
         struct token now = c->now;
         int at = c->at;
-        next(c);
+        next_token(c);
         char behind = peek(c);
         c->now = now;
         c->at = at;
@@ -1127,13 +1127,13 @@ static void begin_line(struct compiler *c)
     struct basic *b = c->b;
     int number = -1;
     if (c->now.kind == NUMBER) {
+        number = c->now.number < 1e9 ? (int)c->now.number : -1;
         new_label(c);
-        number = (int)c->now.number;
-        next(c);
+        next_token(c);
     }
     if (is_label(c)) {
         new_label(c);
-        next(c);
+        next_token(c);
     }
     /* Lines without a step of their own needn't be found again. */
     if (b->line_count && b->lines[b->line_count - 1].start == c->code_count)
@@ -1148,14 +1148,14 @@ static void begin_line(struct compiler *c)
 static void whole_text(struct compiler *c)
 {
     int fresh = 1;
-    next(c);
+    next_token(c);
     while (c->now.kind != THE_END) {
         if (fresh)
             begin_line(c);
         fresh = c->now.kind == LINE_END;
         if (fresh) {
             end_line(c);
-            next(c);
+            next_token(c);
         } else if (!accept(c, ':') && c->now.kind != THE_END) {
             statement(c);
             if (!c->goes_on && !at_end(c))
@@ -1184,7 +1184,7 @@ static int add_name(struct compiler *c)
 {
     int at = c->name_size, n = c->now.length;
     while (c->name_size + n >= c->name_room)
-        if (!grow(c->b, &c->b->names, &c->name_room, c->name_room, 1))
+        if (!grow_list(c->b, &c->b->names, &c->name_room, c->name_room, 1))
             return give_up(c);
     memcpy(c->b->names + at, c->text + c->now.start, (size_t)n);
     c->b->names[at + n] = '\0';
@@ -1196,21 +1196,21 @@ static void find_arrays(struct compiler *c)
 {
     char text[NAME_SIZE];
     do {
-        next(c);
+        next_token(c);
         if ((c->now.kind != NAME && (c->now.kind != WORD ||
                                      c->now.word->kind > AN_ACTION)) ||
             peek(c) != '(')
             return;             /* the second look says what is wrong */
-        const struct symbol *old = find(c, ARRAY, 0, &c->now);
+        const struct symbol *old = find_symbol(c, ARRAY, 0, &c->now);
         struct token name = c->now;
         int count = 1, depth = 0;
         name_text(c, name.start, name.length, text);
-        if (find(c, ROUTINE, 0, &name)) {
+        if (find_symbol(c, ROUTINE, 0, &name)) {
             mistake(c, "%s can't be an array and a SUB or FUNCTION.", text);
             return;
         }
         do {
-            next(c);
+            next_token(c);
             depth += (c->now.kind == '(') - (c->now.kind == ')');
             count += depth == 1 && c->now.kind == ',';
         } while (depth && c->now.kind != LINE_END && c->now.kind != THE_END);
@@ -1237,17 +1237,17 @@ static void find_arrays(struct compiler *c)
             c->now = here;
             add_symbol(c, ARRAY, 0, c->array_count++, &name);
         }
-        next(c);
+        next_token(c);
     } while (c->now.kind == ',');
 }
 
 static void find_routine(struct compiler *c, int gives)
 {
-    next(c);
+    next_token(c);
     if (!is_name(c))
         return;
     struct routine *r;
-    const struct symbol *old = find(c, ROUTINE, 0, &c->now);
+    const struct symbol *old = find_symbol(c, ROUTINE, 0, &c->now);
     if (old) {
         r = &c->b->routines[old->index];
         mistake(c, "there is a %s %s already, in line %d.",
@@ -1255,7 +1255,7 @@ static void find_routine(struct compiler *c, int gives)
                 r->line);
         return;
     }
-    if (find(c, ARRAY, 0, &c->now)) {
+    if (find_symbol(c, ARRAY, 0, &c->now)) {
         mistake(c, "an array has this name already.");
         return;
     }
@@ -1278,7 +1278,7 @@ static void find_routine(struct compiler *c, int gives)
     add_symbol(c, ROUTINE, 0, c->routine_count++, &c->now);
 
     int count = 0;
-    next(c);
+    next_token(c);
     if (!accept(c, '('))
         return;
     while (c->now.kind == NAME || c->now.kind == WORD) {
@@ -1292,7 +1292,7 @@ static void find_routine(struct compiler *c, int gives)
             return;
         }
         r->types |= (unsigned)(type_of(c, &c->now) == TEXTS) << count++;
-        next(c);
+        next_token(c);
         if (!accept(c, ','))
             break;
     }
@@ -1307,7 +1307,7 @@ static void first_look(struct compiler *c)
     int fresh = 1;              /* a statement can begin here, */
     int list = 0, name = 0;     /* or the name of a variable: READ a, b */
     int start, length;
-    next(c);
+    next_token(c);
     while (c->now.kind != THE_END) {
         const struct token t = c->now;
         int kind = t.kind == WORD ? (int)t.word->kind : -1;
@@ -1325,7 +1325,7 @@ static void first_look(struct compiler *c)
             if ((kind == A_FUNCTION || kind == AN_ACTION) &&
                 ((fresh && behind == '=') || (name && behind != '(')))
                 variable(c, &t);
-            next(c);
+            next_token(c);
         }
         if (t.kind == LINE_END || t.kind == ':' || kind == THEN ||
             kind == ELSE || kind == LET || (fresh && t.kind == NUMBER)) {
@@ -1352,9 +1352,9 @@ static void begin(struct compiler *c)
 
 void compile(struct basic *b, const char *text, int size)
 {
-    struct compiler *c = take(b, sizeof(*c));
+    struct compiler *c = take_memory(b, sizeof(*c));
     if (!c) {
-        no_memory(b);
+        memory_is_full(b);
         return;
     }
     memset(c, 0, sizeof(*c));
@@ -1380,10 +1380,10 @@ void compile(struct basic *b, const char *text, int size)
         find_labels(c);
     }
     b->text_need = c->text_need;
-    give(b, c->symbols);
-    give(b, c->labels);
-    give(b, c->references);
-    give(b, c->own_numbers);
-    give(b, c->own_texts);
-    give(b, c);
+    give_memory(b, c->symbols);
+    give_memory(b, c->labels);
+    give_memory(b, c->references);
+    give_memory(b, c->own_numbers);
+    give_memory(b, c->own_texts);
+    give_memory(b, c);
 }

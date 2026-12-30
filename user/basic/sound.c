@@ -145,7 +145,7 @@ void play_on(struct basic *b)
         wait_in_tune(b, b->tune_time + note.ticks * 7 / 8);
         b->tune_time += note.ticks;
     } else {
-        release(b, b->tune);
+        release_text(b, b->tune);
         b->tune = 0;
     }
 }

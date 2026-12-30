@@ -211,7 +211,7 @@ static int with_text(struct basic *b, const struct step *s, double x,
         shape.y = (int)y;
         draw(b, &shape, 0);
     }
-    release(b, b->stack[--b->top]);
+    release_text(b, b->stack[--b->top]);
     return cost;
 }
 

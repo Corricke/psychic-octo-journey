@@ -13,7 +13,7 @@ int room_for(struct compiler *c, void *list, int *room, int count,
 {
     if (count >= 0xFFFF)        /* a step has 16 bits for a place */
         return mistake(c, "this program is too long.");
-    return grow(c->b, list, room, count, each) || give_up(c);
+    return grow_list(c->b, list, room, count, each) || give_up(c);
 }
 
 static unsigned hash_of(const struct compiler *c, const struct token *t)
@@ -39,8 +39,8 @@ static int is_same(const struct compiler *c, const struct symbol *s,
     return 1;
 }
 
-struct symbol *find(struct compiler *c, int kind, int scope,
-                    const struct token *t)
+struct symbol *find_symbol(struct compiler *c, int kind, int scope,
+                           const struct token *t)
 {
     int i = c->hash[hash_of(c, t)];
     for (; i >= 0; i = c->symbols[i].next) {
@@ -122,10 +122,10 @@ int own_variable(struct compiler *c, const struct token *t)
 
 int variable(struct compiler *c, const struct token *t)
 {
-    struct symbol *s = c->scope ? find(c, VARIABLE, c->scope, t) : 0;
+    struct symbol *s = c->scope ? find_symbol(c, VARIABLE, c->scope, t) : 0;
     if (s)
         return s->index;
-    s = find(c, VARIABLE, 0, t);
+    s = find_symbol(c, VARIABLE, 0, t);
     if (s) {
         s->used = (short)c->scope;
         return s->index;
@@ -533,8 +533,8 @@ static void finish(struct compiler *c)
 static int open_bracket(struct compiler *c, int kind, const struct word *word,
                 int index)
 {
-    next(c);
-    next(c);
+    next_token(c);
+    next_token(c);
     wait_with(c, kind, word, index);
     if (!accept(c, ')'))
         return 0;
@@ -549,7 +549,7 @@ static int named(struct compiler *c)
     struct token t = c->now;
     const struct word *w = t.word;
     int bracket = peek(c) == '(';
-    const struct symbol *s = find(c, ROUTINE, 0, &t);
+    const struct symbol *s = find_symbol(c, ROUTINE, 0, &t);
 
     if (s) {
         const struct routine *r = &c->b->routines[s->index];
@@ -558,17 +558,18 @@ static int named(struct compiler *c)
                            c->b->names + r->name);
         if (bracket)
             return open_bracket(c, OF_ROUTINE, 0, s->index);
-        next(c);
+        next_token(c);
         finish_call(c, s->index, c->value_count);
         return 1;
     }
-    s = bracket ? find(c, ARRAY, 0, &t) : 0;
+    s = bracket ? find_symbol(c, ARRAY, 0, &t) : 0;
     if (s)
         return open_bracket(c, OF_ARRAY, 0, s->index);
 
     /* A word of BASIC may be the name of a variable here. */
-    if (!w || (!bracket && ((c->scope && find(c, VARIABLE, c->scope, &t)) ||
-                            find(c, VARIABLE, 0, &t)))) {
+    int is_variable = !w || find_symbol(c, VARIABLE, 0, &t) ||
+                      (c->scope && find_symbol(c, VARIABLE, c->scope, &t));
+    if (is_variable && (!w || !bracket)) {
         if (bracket) {
             if (absent(c, &t))
                 return not_here(c, &t);
@@ -577,7 +578,7 @@ static int named(struct compiler *c)
                            name_text(c, t.start, t.length, text));
         }
         int at = variable(c, &t);
-        next(c);
+        next_token(c);
         if (type_of(c, &t) == TEXTS) {
             emit(c, DO_PUSH, 0, at, 0, 0);
             push_text(c);
@@ -593,7 +594,7 @@ static int named(struct compiler *c)
         return open_bracket(c, OF_WORD, w, 0);
     if (*w->args && *w->args != '|')
         return mistake(c, "%s needs a bracket: %s", w->name, w->form);
-    next(c);
+    next_token(c);
     finish_word(c, w, c->value_count);
     return 1;
 }
@@ -606,24 +607,24 @@ static int operand(struct compiler *c)
     switch (c->now.kind) {
     case NUMBER:
         push_constant(c, c->now.number);
-        next(c);
+        next_token(c);
         return 1;
     case TEXT:
         at = text_constant(c);
-        next(c);
+        next_token(c);
         emit(c, DO_PUSH, 0, at, 0, 0);
         push_text(c);
         return 1;
     case '(':
         wait_with(c, BRACKET, 0, 0);
-        next(c);
+        next_token(c);
         return 0;
     case '-':
         wait_with(c, DO_NEGATE, 0, 0);
-        next(c);
+        next_token(c);
         return 0;
     case '+':
-        next(c);
+        next_token(c);
         return 0;
     case NAME:
         return named(c);
@@ -631,7 +632,7 @@ static int operand(struct compiler *c)
         if (!is_word(c, NOT))
             return named(c);
         wait_with(c, DO_NOT, 0, 0);
-        next(c);
+        next_token(c);
         return 0;
     }
     return out_of_place(c);
@@ -654,7 +655,7 @@ int expression(struct compiler *c)
                 return 0;
             if (op) {
                 wait_with(c, op, 0, 0);
-                next(c);
+                next_token(c);
                 break;
             }
             if (!c->waiting_count)

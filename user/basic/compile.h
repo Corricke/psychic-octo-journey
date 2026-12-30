@@ -165,7 +165,7 @@ int out_of_place(struct compiler *c);
 const char *name_text(const struct compiler *c, int start, int length,
                       char text[NAME_SIZE]);
 
-void next(struct compiler *c);          /* the next token to c->now */
+void next_token(struct compiler *c);    /* the next one to c->now */
 char peek(const struct compiler *c);    /* what comes behind that */
 int is_word(const struct compiler *c, enum word_kind kind);
 int accept(struct compiler *c, int kind);
@@ -186,8 +186,8 @@ int not_here(struct compiler *c, const struct token *t);    /* a mistake */
 int room_for(struct compiler *c, void *list, int *room, int count,
              size_t each);
 
-struct symbol *find(struct compiler *c, int kind, int scope,
-                    const struct token *t);
+struct symbol *find_symbol(struct compiler *c, int kind, int scope,
+                           const struct token *t);
 struct symbol *add_symbol(struct compiler *c, int kind, int scope, int index,
                           const struct token *t);
 int type_of(const struct compiler *c, const struct token *t);

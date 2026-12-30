@@ -30,7 +30,7 @@ static void push_text(struct basic *b, struct text *t)
 
 static void drop_text(struct basic *b)
 {
-    release(b, b->stack[--b->top]);
+    release_text(b, b->stack[--b->top]);
 }
 
 /* This text takes the place of the last one on the stack. */
@@ -38,7 +38,7 @@ static int change_top(struct basic *b, struct text *new)
 {
     struct text **top = &b->stack[b->top - 1];
     int cost = (bytes_of(*top) + bytes_of(new)) / 16;
-    release(b, *top);
+    release_text(b, *top);
     *top = new;
     return cost + 3;
 }
@@ -456,7 +456,7 @@ static int ask(struct basic *b)
     /* "Your name? " says all, but "YOUR NAME" doesn't. */
     if (s->x && last != ' ')
         say(b, last && strchr("?:!.>=", last) ? " " : "? ");
-    give(b, b->answer);
+    give_memory(b, b->answer);
     b->answer = 0;
     b->answer_at = 0;
     b->state = BASIC_ASKS;
@@ -513,8 +513,8 @@ void basic_answer(struct basic *b, const char *line, int n)
     n = min(n, TEXT_MOST);
     if (!line)
         stop(b, "there is no more to read for this INPUT.");
-    else if (!(b->answer = take(b, (size_t)n + 1)))
-        no_memory(b);
+    else if (!(b->answer = take_memory(b, (size_t)n + 1)))
+        memory_is_full(b);
     if (b->state == BASIC_MISTAKE)
         return;
     memcpy(b->answer, line, (size_t)n);
@@ -575,12 +575,12 @@ static int dim(struct basic *b, const struct step *s)
     /* A second DIM makes a new array. */
     if (a->data && a->is_text)
         for (int i = 0; i < a->count; i++)
-            release(b, ((struct text **)a->data)[i]);
-    give(b, a->data);
+            release_text(b, ((struct text **)a->data)[i]);
+    give_memory(b, a->data);
     a->data = 0;
     memset(a->size, 0, sizeof(a->size));
     if (count * (double)each <= 0x7FFFFFF)
-        a->data = take(b, (size_t)count * each);
+        a->data = take_memory(b, (size_t)count * each);
     if (!a->data)
         return stop(b, "there isn't enough memory for the array %s.",
                     b->names + a->name);

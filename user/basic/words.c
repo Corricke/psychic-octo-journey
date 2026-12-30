@@ -300,7 +300,7 @@ static int sign(char first, char second)
     return 0;
 }
 
-void next(struct compiler *c)
+void next_token(struct compiler *c)
 {
     struct token *t = &c->now;
     if (t->kind == LINE_END)
@@ -355,7 +355,7 @@ int accept(struct compiler *c, int kind)
 {
     if (c->now.kind != kind)
         return 0;
-    next(c);
+    next_token(c);
     return 1;
 }
 
@@ -363,7 +363,7 @@ int accept_word(struct compiler *c, enum word_kind kind)
 {
     if (!is_word(c, kind))
         return 0;
-    next(c);
+    next_token(c);
     return 1;
 }
 
@@ -371,7 +371,7 @@ void skip_line(struct compiler *c)
 {
     while (letter(c, c->at) != '\n')
         c->at++;
-    next(c);
+    next_token(c);
 }
 
 int next_item(struct compiler *c, int *start, int *length)
@@ -404,6 +404,6 @@ int next_item(struct compiler *c, int *start, int *length)
         c->at++;
         return 1;
     }
-    next(c);
+    next_token(c);
     return 0;
 }

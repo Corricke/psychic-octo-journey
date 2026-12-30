@@ -72,12 +72,12 @@ int text_cost(const union number *n);
 
 /* Memory of this program. A null pointer if there is none left, or if it has
  * had its share. */
-void *take(struct basic *b, size_t size);
-void give(struct basic *b, void *p);
-void give_all(struct basic *b);
+void *take_memory(struct basic *b, size_t size);
+void give_memory(struct basic *b, void *p);
+void give_all_memory(struct basic *b);
 /* Room for one more in a list that has `count` of so many bytes each. If
  * there is no memory for it the old list stays, and this returns 0. */
-int grow(struct basic *b, void *list, int *room, int count, size_t each);
+int grow_list(struct basic *b, void *list, int *room, int count, size_t each);
 
 #define TEXT_MOST 32767         /* bytes in a text */
 
@@ -95,7 +95,7 @@ struct text {
 struct text *new_text(struct basic *b, int bytes);
 struct text *set_chars(struct text *t);
 struct text *text_of(struct basic *b, const char *s, int bytes);
-void release(struct basic *b, struct text *t);
+void release_text(struct basic *b, struct text *t);
 
 static inline struct text *hold(struct text *t)
 {
@@ -273,7 +273,7 @@ struct basic {
     ((b)->state == BASIC_MISTAKE ? 0 :                                      \
      (snprintf((b)->message, sizeof((b)->message), __VA_ARGS__), stopped(b)))
 int stopped(struct basic *b);
-int no_memory(struct basic *b);
+int memory_is_full(struct basic *b);
 
 /* The program from the text; b->state tells whether that went well. */
 void compile(struct basic *b, const char *text, int size);
