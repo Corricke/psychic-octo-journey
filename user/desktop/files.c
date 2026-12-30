@@ -47,6 +47,7 @@ struct folder {
     char typed[64];             /* the beginning of a name, see typed_name */
     unsigned typed_at;
     unsigned seen;              /* machine.disk_changes when it was read */
+    int no_room;                /* for reading it again: each tick tries it */
 };
 
 static const struct window_kind kind;
@@ -170,6 +171,7 @@ static int read_folder(struct folder *f)
     struct list new = { 0 }, *old = &f->list;
     unsigned pos = 0;
     int got;
+    f->no_room = 0;
     while ((got = list_dir(f->path, &pos, &e)) == 1) {
         /* The trash is on the ground, not in the window of the disk. */
         if (is_dots(e.name) || (e.is_dir && !f->path[1] &&
@@ -178,6 +180,7 @@ static int read_folder(struct folder *f)
         struct item *item = add_to(&new, &e);
         if (!item) {
             free_list(&new);
+            f->no_room = 1;
             return no_memory();
         }
         int i = find_in(old, e.is_dir, e.name);
@@ -328,10 +331,15 @@ static void draw_header(struct window *w, int width)
 {
     const struct folder *f = w->data;
     char text[40], size[24];
-    snprintf(text, sizeof(text), "%d item%s", f->list.count,
-             f->list.count == 1 ? "" : "s");
-    draw_text(SMALL, 8, 2, text, BLACK);
-    if (disk.disk_free <= disk.disk_total) {
+    if (f->no_room) {
+        draw_text_in(SMALL, 8, 2, width - 16, "Not enough memory to show "
+                     "what has changed", BLACK, LEFT);
+    } else {
+        snprintf(text, sizeof(text), "%d item%s", f->list.count,
+                 f->list.count == 1 ? "" : "s");
+        draw_text(SMALL, 8, 2, text, BLACK);
+    }
+    if (disk.disk_free <= disk.disk_total && !f->no_room) {
         size_text(size, disk.disk_total - disk.disk_free);
         snprintf(text, sizeof(text), "%s used", size);
         draw_text_in(SMALL, 0, 2, width, text, BLACK, CENTER);
@@ -1456,7 +1464,8 @@ static void tick(struct window *w)
             return;
         }
     }
-    if (f->seen != machine.disk_changes && now - last >= rest) {
+    if ((f->no_room || f->seen != machine.disk_changes) &&
+        now - last >= rest) {
         if (read_again(w) < 0)
             close_window(w);
         /* If the disk is slow and somebody changes it all the time, others

@@ -340,7 +340,8 @@ folder what is in that. Each folder has a window of its own. The line at its
 top says how many things are in there, and how much of the disk is used and
 free. *View* shows them as icons, or as a list with sizes and dates; folders
 come first. A window follows whatever changes in its folder, also from the
-shell, and closes if the folder is gone.
+shell, and closes if the folder is gone. If there isn't enough memory to look
+again, the line at its top says so until there is.
 
 | to | |
 |---|---|

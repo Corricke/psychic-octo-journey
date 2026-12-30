@@ -910,6 +910,42 @@ def test_many_files_in_little_memory(image):
         check(v)
 
 
+def test_no_memory_to_look_again(image):
+    """A window that can't show what has changed says so, until it can."""
+    def setup(v):
+        out = v.dir + "/many"
+        os.mkdir(out)
+        for n in range(350):
+            with open(f"{out}/a file with a rather long name {n}", "w"):
+                pass
+        v.mtools("mcopy", "-s", out, "::/")
+
+    sentence = "Not enough memory to show what has changed"
+    with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
+        open_disk(v)
+        click(v, "many", 2)
+        assert shows(v, "350 items", SMALL)
+        choose(v, "OctoOS", "Paint")
+        for _ in range(200):
+            v.press("ctrl-n")
+            if shows(v, "There isn't enough memory for another"):
+                break
+        else:
+            assert False, "there was always room"
+        v.press("ret")
+        click(v, "OctoOS", 2)
+        click(v, "many", 2)
+        v.press("ctrl-n")
+        assert shows(v, sentence, SMALL) and not see(v, "350 items", SMALL)
+        assert "untitled folder" in list_of(v, "many")
+        for _ in range(8):
+            v.click(300, 335)           # a picture that is behind it
+            v.press("ctrl-w")
+        v.wait_for(lambda: see(v, "351 items", SMALL), 30)
+        assert not see(v, sentence, SMALL)
+        assert find(v, "untitled folder")
+
+
 # ---- work that takes long ---------------------------------------------------
 
 def slow(v, n, only_writes=False):
