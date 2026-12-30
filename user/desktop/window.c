@@ -363,11 +363,19 @@ static void find_place(struct window *new)
     }
     for (int i = 0; i < 30; i++) {
         const struct window *other = windows;
-        place_window(new, limit(24 + i % 6 * 18, 1, most),
-                     limit(50 + i % 5 * 20 + new->kind->header, 0,
-                           SCREEN_H - 8 - h));
+        int x = limit(24 + i % 6 * 18, 1, most), near = 9;
+        int y = limit(50 + i % 5 * 20, 0, SCREEN_H - 8 - h - new->kind->header);
+        /* For one as large as that of Paint there is little room. But the
+         * upper edge of the first four can be seen, to click there. */
+        if (most < 24) {
+            x = 3 + (i + i / 5 + 1) % 5 * 4;
+            y = 42 + (i + 1) % 5 * 4;
+            near = 0;
+        }
+        place_window(new, x, y + new->kind->header);
         struct rect r = outer(new);
-        r = (struct rect){ r.x - 9, r.y - 9, 19, 19 };
+        r = (struct rect){ r.x - near, r.y - near, 2 * near + 1,
+                           2 * near + 1 };
         while (other && !inside(&r, outer(other).x, outer(other).y))
             other = other->below;
         if (!other)
@@ -668,10 +676,6 @@ static void use_close_box(struct window *w)
 /* The pointer for the place where the mouse is. */
 static void show_pointer(int which)
 {
-    static const int hot[][2] = {
-        { 1, 1 }, { 3, 7 }, { 7, 7 }, { 6, 6 }, { 8, 8 },
-        { 2, 2 }, { 3, 3 }, { 4, 4 }, { 6, 6 },
-    };
     static int shown = -1;
     struct pointer p;
     if (which == shown)
@@ -682,8 +686,9 @@ static void show_pointer(int which)
         p.bits[i] = (unsigned short)(art[which].bits[i] >> 16);
         p.mask[i] = (unsigned short)(art[which].mask[i] >> 16);
     }
-    p.hot_x = hot[which - ARROW][0];
-    p.hot_y = hot[which - ARROW][1];
+    /* All others mean the dot in their middle. */
+    p.hot_x = which == ARROW ? 1 : art[which].w / 2;
+    p.hot_y = which == ARROW ? 1 : art[which].h / 2;
     set_pointer(&p);
 }
 

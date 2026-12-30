@@ -745,7 +745,7 @@ static const char *const oval_tool[] = {
 
 static const char *const full_oval_tool[] = {
     "......######......",
-    "...### # # ####...",
+    "...#### # # ###...",
     "..## # # # # # #..",
     ".## # # # # # # #.",
     "## # # # # # # # #",
@@ -973,7 +973,7 @@ static void make_squares(void)
         for (int y = 0; y < size; y++) {
             int edge = min(y, size - 1 - y);
             p->bits[y] = edge ? sides : row;
-            p->mask[y] = edge > 1 ? sides | sides >> 1 | (sides << 1 & row)
+            p->mask[y] = edge > 1 ? (sides | sides >> 1 | sides << 1) & row
                                   : row;
         }
     }
