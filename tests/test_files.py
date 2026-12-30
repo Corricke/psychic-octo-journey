@@ -918,16 +918,14 @@ def let_go(v, stop):
     v.button(0)
 
 
-def pointer_in_bar(v, but=()):
-    """What the pointer looks like in the menu bar, where nothing else is. With
-    `but`, until it isn't that."""
+def pointer_in_bar(v):
+    """What the pointer looks like in the menu bar, where nothing else is. A
+    picture can be taken while it is being drawn, so two have to be the same."""
     v.move_to(400, 10)
-    looks = []
-
-    def is_new():
-        looks[:] = [row[390:420] for row in v.picture()[1:19]]
-        return "#" in "".join(looks) and looks != but
-    v.wait_for(is_new)
+    looks = before = [""]
+    while looks != before or "#" not in "".join(looks):
+        before = looks
+        looks = [row[390:420] for row in v.picture()[1:19]]
     return looks
 
 
@@ -977,7 +975,7 @@ def test_stopping_a_copy(image):
         # Everything else goes on: the clock and the Terminal. But it can't be
         # used, as the pointer shows. Enter isn't meant for this dialog.
         wait_for_work(v, "Copying 2 items")
-        waits = pointer_in_bar(v, but=arrow)
+        assert pointer_in_bar(v) != arrow
         v.press("ret")
         v.send("ticker\r")
         v.wait_for(lambda: TERMINAL.find(v.picture(), "[tick]"), 30)
@@ -1011,7 +1009,7 @@ def test_stopping_a_copy(image):
         assert selected(v, "few copy", "few2", "letters", "bin") == \
             ["few copy"]
         assert shows(v, "9 items", SMALL)
-        assert pointer_in_bar(v, but=waits) == arrow
+        assert pointer_in_bar(v) == arrow
 
         # Looking into a folder can be stopped as well. Esc is the button.
         click(v, "letters")
