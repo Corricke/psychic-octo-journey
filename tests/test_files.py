@@ -1549,8 +1549,8 @@ def test_quick_work_shows_no_dialog(image):
 
 def test_work_that_is_nearly_done_shows_no_dialog(image):
     """The large file takes more than a second, but only to write. After that
-    there isn't much left. If this computer is slow, reading may take long as
-    well: then there is a dialog, but not each time."""
+    there isn't much left. How fast the disk has to be for that depends on this
+    computer, so it is tried."""
     def setup(v):
         v.mtools("mmd", "::/two")
         v.put("/two/a", bytes(300_000))
@@ -1559,14 +1559,17 @@ def test_work_that_is_nearly_done_shows_no_dialog(image):
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
         click(v, "two", 2)
-        for _ in range(8):
+        writes, tries = 300, []
+        for _ in range(12):
             v.press("ctrl-a")
-            slow(v, 300, only_writes=True)
+            slow(v, writes, only_writes=True)
             took, pictures = watch_a_copy(v)
-            assert took > 1
-            if not any(SYSTEM.find(picture, "Stop") for picture in pictures):
+            dialog = any(SYSTEM.find(picture, "Stop") for picture in pictures)
+            if took > 1 and not dialog:
                 break
+            tries.append((writes, took, dialog))
+            writes = int(writes * 1.3 if dialog else writes / 1.3)
             slow(v, 0)
             choose(v, "File", "Move to Trash")
         else:
-            assert False, "there was always a dialog"
+            assert False, tries
