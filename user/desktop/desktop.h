@@ -74,6 +74,8 @@ struct window_kind {
                                  * is a multiple of kind->line */
 #define DIALOG   8              /* for dialog.c: nothing else can be used */
 #define GROUND   16             /* for desktop.c: below all others */
+#define WAITS    64             /* a dialog that nobody has to answer: around
+                                 * it, the pointer is the clock */
 
 /* From the top one down to the ground, where the icons are. The active one
  * gets the keys and the commands of the menus. It is the top one, or the
@@ -162,6 +164,27 @@ int ask_text(int icon, const char *text, char *answer, int size,
  * in plain words. */
 void complain(const char *what);
 
+/* ---- work that takes long ------------------------------------------------ */
+
+/*
+ * Call work_goes_on again and again between the other two. If the work goes on
+ * for more than a second, a dialog says what it is and how far, and has a
+ * button to stop it. Everything else goes on then, but can't be used. So in
+ * work_goes_on things may change as they do in tick and console.
+ *
+ * The icon is one from art.h. `all` is how much there is to do, or 0 if nobody
+ * knows. If work_begins comes again before the end, that is the next part of
+ * the same work.
+ */
+void work_begins(int icon, const char *text, int all);
+void work_ends(void);
+/* This file or folder is next (its path, but only the name is shown), and it
+ * is so much of the work. Less than 0 takes something back. Returns 0 if the
+ * user has stopped the work: then it mustn't be done any more. */
+int work_goes_on(const char *path, int part);
+/* For a while it does something else, which perhaps can't be stopped. */
+void work_says(const char *text, int can_stop);
+
 /* A round button with its name. The first one has a ring outside of r. */
 #define BUTTON_HEIGHT 20
 #define BUTTON_RADIUS 6
@@ -217,6 +240,7 @@ void size_text(char text[24], unsigned kib);
 int wait_event(struct event *e, unsigned n);
 /* One turn of the loop: it lets the next event do its work. */
 void next_turn(void);
+void use_event(const struct event *e);  /* the second half of that */
 void refresh(void);                     /* draw at once what has changed */
 int key_of(const struct event *e);      /* see KEY_UP and so on */
 

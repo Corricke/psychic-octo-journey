@@ -545,6 +545,33 @@ static void show_report(const struct report *r, const char *done)
     ask(CAUTION, text, "OK");
 }
 
+/* ---- work that takes long ----------------------------------------------- */
+
+/* "Copying “letters”", or "Copying 3 items". */
+static const char *saying(const char *doing, int n, const char *path)
+{
+    static char text[NAME_SIZE + 40];
+    if (n == 1)
+        snprintf(text, sizeof(text), "%s “%s”", doing, name_of(path));
+    else
+        snprintf(text, sizeof(text), "%s %d items", doing, n);
+    return text;
+}
+
+/* Until end_work, no folder is read again: the work uses the lists, and it
+ * would take longer. */
+static void begin_work(int icon, const char *text, int all)
+{
+    hands_off++;
+    work_begins(icon, text, all);
+}
+
+static void end_work(void)
+{
+    work_ends();
+    hands_off--;
+}
+
 /* ---- moving, copying and deleting --------------------------------------- */
 
 /* Something has another path now: for the documents, and for the windows
@@ -585,15 +612,12 @@ static int is_sure(const char *path)
 
 /* The trash needs a little room on the disk, and to make some may be just
  * what the user wants. */
-static int trash_is_there(const char *all)
+static int trash_is_there(const char *all, int n)
 {
     char text[400], what[NAME_SIZE + 10];
-    int n = 0;
     if (folder_exists(TRASH) == 1 || make_folder(TRASH))
         return 1;
     look_at_disk();
-    EACH_PATH(p, all)
-        n++;
     if (n == 1)
         snprintf(what, sizeof(what), "“%s”", name_of(all + 1));
     else
@@ -608,9 +632,11 @@ static int trash_is_there(const char *all)
              "trash. Delete %s for good instead?", what);
     if (ask(CAUTION, text, "Cancel|Delete") == 1) {
         struct report r = { 0 };
-        busy();
+        begin_work(FULL_BIN, saying("Deleting", n, all + 1), 0);
         EACH_PATH(p, all)
-            delete_all(p + 1, *p == FOLDER, &r);
+            if (delete_all(p + 1, *p == FOLDER, &r, work_goes_on) < 0)
+                break;
+        end_work();
         update();
         show_report(&r, "deleted");
     }
@@ -623,23 +649,54 @@ static void move_to(const char *folder, struct window *w)
     struct report r = { 0 };
     char *all = selection(w);
     int trash = compare(folder, TRASH) == 0, go = all != 0;
+    int n = count_selected(w->data);
     if (go)
         EACH_PATH(p, all)
             go = go && is_sure(p + 1);
     if (go && trash)
-        go = trash_is_there(all);
+        go = trash_is_there(all, n);
     if (go) {
-        busy();
+        begin_work(trash ? FULL_BIN : FOLDER, saying("Moving", n, all + 1), n);
         EACH_PATH(p, all) {
+            if (!work_goes_on(p + 1, 1))
+                break;
             int ok = move_into(folder, p + 1, *p == FOLDER, to);
             if (ok)
                 moved(p + 1, to);
             add_to_report(&r, p + 1, ok);
         }
+        end_work();
         update();
         show_report(&r, trash ? "moved to the trash" : "moved");
     }
     free(all);
+}
+
+/* 1, 0 if that isn't possible, or -1 if it was stopped. Nothing is left of a
+ * copy that isn't complete. */
+static int copy_folder(const char *path, const char *to, const char *text)
+{
+    if (!work_goes_on(path, ONE))
+        return -1;
+    if (!make_folder(to))
+        return 0;
+    int ok = copy_inside(path, to, work_goes_on);
+    if (ok <= 0) {
+        work_says("Removing the unfinished copy", 0);
+        if (!take_back(to, work_goes_on))
+            ok = 0;
+        work_says(text, 1);
+    }
+    return ok;
+}
+
+/* The next selected item after i. */
+static int next_selected(const struct folder *f, int i)
+{
+    do
+        i++;
+    while (!f->list.items[i].selected);
+    return i;
 }
 
 static void duplicate(struct window *w)
@@ -647,21 +704,40 @@ static void duplicate(struct window *w)
     static char to[PATH_SIZE];
     struct folder *f = w->data;
     struct report r = { 0 };
+    struct contents c;
+    int n = count_selected(f), parts = 0, ok = 1, i = -1;
     char *all = selection(w);
     if (!all)
         return;
-    busy();
+    int icon = n == 1 ? *all : FOLDER;
+    begin_work(icon, saying("Looking into", n, all + 1), 0);
     EACH_PATH(p, all) {
-        int is_folder = *p == FOLDER;
-        add_to_report(&r, p + 1,
-                      new_path(to, f->path, name_of(p + 1), " copy",
-                               is_folder) &&
-                      copy_all(p + 1, to, is_folder));
+        i = next_selected(f, i);
+        parts += part_of(f->list.items[i].size);
+        if (*p == FOLDER && ok > 0) {
+            ok = measure(p + 1, &c, work_goes_on);
+            parts += c.parts;
+        }
     }
+    const char *text = saying("Copying", n, all + 1);
+    if (ok > 0)
+        work_begins(icon, text, parts);
+    i = -1;
+    EACH_PATH(p, all) {
+        i = next_selected(f, i);
+        if (ok >= 0)
+            ok = !new_path(to, f->path, name_of(p + 1), " copy",
+                           *p == FOLDER) ? 0 :
+                 *p == FOLDER ? copy_folder(p + 1, to, text) :
+                 copy_file(p + 1, to, f->list.items[i].size, work_goes_on);
+        if (ok >= 0)
+            add_to_report(&r, p + 1, ok);
+    }
+    end_work();
     free(all);
     if (r.done)                 /* what is new gets selected instead */
         select_all(w, 0);
-    read_again(w, 1);
+    read_again(w, r.done > 0);
     for (int i = f->list.count - 1; i >= 0; i--) {
         if (f->list.items[i].selected) {
             f->last = i;
@@ -676,6 +752,7 @@ void empty_trash(void)
 {
     static struct dir_entry e;
     struct report r = { 0 };
+    struct contents c;
     char text[100];
     unsigned pos = 0;
     int n = 0;
@@ -686,9 +763,13 @@ void empty_trash(void)
              : "The trash has %d items. Delete them for good?", n);
     if (!n || ask(CAUTION, text, "Delete|Cancel") != 0)
         return;
-    busy();
-    if (undo_half_moves(TRASH, &r))
-        delete_inside(TRASH, &r);
+    begin_work(FULL_BIN, "Looking through the disk", 0);
+    if (undo_half_moves(TRASH, &r, work_goes_on) &&
+        measure(TRASH, &c, work_goes_on) > 0) {
+        work_begins(FULL_BIN, "Emptying the trash", (int)c.count * ONE);
+        delete_inside(TRASH, &r, work_goes_on);
+    }
+    end_work();
     update();
     show_report(&r, "deleted");
 }
@@ -798,18 +879,21 @@ static void get_info(struct window *w)
     const struct item *item = &f->list.items[i];
     const char *name = name_in(&f->list, i);
     int icon = icon_of(w->data, i);
-    unsigned count = 0, bytes = item->size;
+    struct contents c = { 0, item->size, 0 };
     struct date d;
     char size[24], more[40];
     if (item->is_folder && join(path, f->path, name)) {
-        busy();
-        measure(path, &count, &bytes);
+        begin_work(FOLDER, saying("Looking into", 1, path), 0);
+        int seen = measure(path, &c, work_goes_on);
+        end_work();
+        if (seen < 0)
+            return;
     }
-    size_text(size, in_kib(bytes));
+    size_text(size, in_kib(c.bytes));
     snprintf(more, sizeof(more), item->is_folder ? "in %u item%s"
                                                  : "(%u byte%s)",
-             item->is_folder ? count : bytes,
-             (item->is_folder ? count : bytes) == 1 ? "" : "s");
+             item->is_folder ? c.count : c.bytes,
+             (item->is_folder ? c.count : c.bytes) == 1 ? "" : "s");
     split_date(&d, item->when);
     snprintf(text, sizeof(text), "%s\n\nKind: %s\nSize: %s %s\n"
              "Changed: %s %s %s%s %s\nWhere: %s%s", name,

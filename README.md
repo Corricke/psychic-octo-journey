@@ -351,9 +351,13 @@ it stays where it is, and a dialog says so. If something can't be copied
 completely, nothing of the copy is left; but if the power fails while a folder
 is copied, a part of it may be there. Files of more than 1 MiB can't be copied,
 as no program can write them. Before you move or rename `/bin`, where OctoOS
-looks for its programs, it asks. Hundreds of files take their time (in QEMU,
-moving 1000 of them took half a minute), and until it is done nothing else
-reacts.
+looks for its programs, it asks.
+
+Hundreds of files take their time: in QEMU, moving 1000 of them took half a
+minute. What isn't done after a second shows how far it is, and *Stop* or Esc
+ends it. The Terminal and the clock go on meanwhile, but the other windows wait.
+What has been moved, copied or deleted by then stays so. Only the copy of a
+folder that isn't complete yet goes away again, with everything that is in it.
 
 *Move to Trash* and the bin at the bottom right put things into the directory
 `/Trash`, where they get another name if there is one like it. Open the bin to
