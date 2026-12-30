@@ -7,19 +7,16 @@
 
 /* ---- numbers for the host ----------------------------------------------- */
 
-/* The nearest whole number, or the largest there is. */
-static int nearest(const union number *n)
+/* The nearest whole number. Places stay doubles until they are cut to what the
+ * host can get, so that the largest ones can still be added. */
+static double nearest(const union number *n)
 {
-    union number half;
-    if (is_whole(n))
-        return n->w.i;
-    set_number(&half, n->d + 0.5);
-    return whole_part(&half);
+    return is_whole(n) ? n->w.i : floor(n->d + 0.5);
 }
 
-static int near(int v)
+static int in_picture(const struct basic *b, double x, double y)
 {
-    return min(max(v, -FAR), FAR);
+    return x >= 0 && x < b->width && y >= 0 && y < b->height;
 }
 
 static int draw(struct basic *b, struct basic_shape *shape, int cost)
@@ -33,21 +30,19 @@ static int draw(struct basic *b, struct basic_shape *shape, int cost)
     return cost;
 }
 
-/* What a box has from this place on in one direction: with a size less than
- * 0, it goes the other way. 0 if there is nothing. */
-static int side(int *from, int size)
+/* What a box has from this place on in one direction, and where that begins:
+ * with a size less than 0, it goes the other way. 0 if there is nothing. */
+static int side(double from, double size, int *begin)
 {
-    long long low = *from, high = low + size;
-    if (size < 0) {
-        low = high;
-        high = *from;
-    }
+    double low = size < 0 ? from + size : from;
+    double high = size < 0 ? from : from + size;
     low = low < -FAR ? -FAR : low;
     high = high > FAR ? FAR : high;
+    *begin = 0;
     if (low >= high)
         return 0;
-    *from = (int)low;
-    return (int)(high - low);
+    *begin = (int)low;
+    return (int)high - *begin;
 }
 
 /* ---- lines -------------------------------------------------------------- */
@@ -88,7 +83,7 @@ static int line(struct basic *b, const struct step *s)
     for (int i = 0; i < 4; i++) {
         union number n;
         set_number(&n, i < 2 ? x[i] : y[i - 2]);
-        *to[i] = nearest(&n);
+        *to[i] = (int)nearest(&n);
     }
     int width = max(shape.x, shape.x2) - min(shape.x, shape.x2);
     int height = max(shape.y, shape.y2) - min(shape.y, shape.y2);
@@ -97,11 +92,12 @@ static int line(struct basic *b, const struct step *s)
 
 /* ---- boxes and what is round -------------------------------------------- */
 
-static int box(struct basic *b, int kind, int x, int y, int w, int h)
+static int box(struct basic *b, int kind, double x, double y, double w,
+               double h)
 {
-    struct basic_shape shape = { .kind = kind, .x = x, .y = y };
-    shape.w = side(&shape.x, w);
-    shape.h = side(&shape.y, h);
+    struct basic_shape shape = { .kind = kind };
+    shape.w = side(x, w, &shape.x);
+    shape.h = side(y, h, &shape.y);
     if (!shape.w || !shape.h)
         return 10;
     return draw(b, &shape, 20 + shape.h * (shape.w / 32 + 4) / 32);
@@ -129,11 +125,20 @@ static void row_part(struct basic *b, int y, double from, double to)
  * parts of rows. */
 #define LARGEST 512
 
-static int oval(struct basic *b, int filled, double x, double y, double w,
-                double h)
+/* So that no difference of these can be too large. */
+static double cut_off(double v)
+{
+    return v < -1e15 ? -1e15 : v > 1e15 ? 1e15 : v;
+}
+
+/* It fits into the box from left to right and from top to bottom. */
+static int oval(struct basic *b, int filled, double left, double top,
+                double right, double bottom)
 {
     struct basic_shape shape = { .kind = filled ? BASIC_FILLOVAL
                                                 : BASIC_OVAL };
+    double x = cut_off(left), w = cut_off(right) - x;
+    double y = cut_off(top), h = cut_off(bottom) - y;
     if (w < 1 || h < 1 || x >= b->width || y >= b->height || x + w <= 0 ||
         y + h <= 0)
         return 10;
@@ -184,12 +189,12 @@ static int window(struct basic *b, int w, int h)
 }
 
 /* TEXT and PICTURE: with the text on the stack. */
-static int with_text(struct basic *b, const struct step *s, int x, int y)
+static int with_text(struct basic *b, const struct step *s, double x,
+                     double y)
 {
     struct text *text = b->stack[b->top - 1];
     struct basic_shape shape = {
         .kind = s->op == DO_TEXT ? BASIC_TEXT : BASIC_PICTURE,
-        .x = near(x), .y = near(y),
         .text = chars_in(text), .n = bytes_of(text)
     };
     int font = whole_part(&b->numbers[s[1].a]), cost = 1000;
@@ -201,19 +206,22 @@ static int with_text(struct basic *b, const struct step *s, int x, int y)
         shape.n = min(shape.n, byte_of_char(text, 2500));
         cost = 20 + shape.n * 4;
     }
-    if (shape.n && shape.x == x && shape.y == y)
+    if (shape.n && fabs(x) <= FAR && fabs(y) <= FAR) {
+        shape.x = (int)x;
+        shape.y = (int)y;
         draw(b, &shape, 0);
+    }
     release(b, b->stack[--b->top]);
     return cost;
 }
 
-static int look(struct basic *b, const struct step *s, int x, int y)
+static int look(struct basic *b, const struct step *s, double x, double y)
 {
     int v = 0;
     switch (s->op) {
     case DO_POINT:
-        if (x >= 0 && x < b->width && y >= 0 && y < b->height)
-            v = b->host.point(b->host.data, x, y) != 0;
+        if (in_picture(b, x, y))
+            v = b->host.point(b->host.data, (int)x, (int)y) != 0;
         break;
     case DO_WIDTH:  v = b->width; break;
     case DO_HEIGHT: v = b->height; break;
@@ -228,30 +236,29 @@ static int look(struct basic *b, const struct step *s, int x, int y)
 int do_picture(struct basic *b, const struct step *s)
 {
     /* The first two numbers, and for some there are others. */
-    int x = nearest(&b->numbers[s->a]), y = nearest(&b->numbers[s->b]);
-    int w = 0, h = 0;
-    struct basic_shape shape = { .kind = BASIC_PAINT, .x = x, .y = y };
+    const union number *first = &b->numbers[s->a], *second = &b->numbers[s->b];
+    double x = nearest(first), y = nearest(second), w = 0, h = 0;
+    struct basic_shape shape = { .kind = BASIC_PAINT };
+    int n = whole_part(first);
     if (s[1].op == DO_MORE) {
         w = nearest(&b->numbers[s[1].a]);
         h = nearest(&b->numbers[s[1].b]);
     }
     switch (s->op) {
     case DO_WINDOW:
-        return window(b, x, y);
+        return window(b, n, whole_part(second));
     case DO_COLOR:
-        if (x < 0 || x > 15)
+        if (n < 0 || n > 15)
             return stop(b, "COLOR goes from 0 to 15.");
-        b->color = x;
+        b->color = n;
         return 1;
     case DO_PEN:
-        if (x < 1 || x > 16)
+        if (n < 1 || n > 16)
             return stop(b, "PEN goes from 1 to 16.");
-        b->pen = x;
+        b->pen = n;
         return 1;
     case DO_PLOT:
-        if (x < 0 || x >= b->width || y < 0 || y >= b->height)
-            return 5;
-        return box(b, BASIC_FILLBOX, x, y, 1, 1);
+        return in_picture(b, x, y) ? box(b, BASIC_FILLBOX, x, y, 1, 1) : 5;
     case DO_LINE:
         return line(b, s);
     case DO_BOX:
@@ -260,15 +267,17 @@ int do_picture(struct basic *b, const struct step *s)
         return box(b, BASIC_FILLBOX, x, y, w, h);
     case DO_CIRCLE:
     case DO_FILLCIRCLE:
-        return w < 0 ? 5 : oval(b, s->op == DO_FILLCIRCLE, (double)x - w,
-                                (double)y - w, 2.0 * w + 1, 2.0 * w + 1);
+        return w < 0 ? 5 : oval(b, s->op == DO_FILLCIRCLE, x - w, y - w,
+                                x + w + 1, y + w + 1);
     case DO_OVAL:
     case DO_FILLOVAL:
-        return oval(b, s->op == DO_FILLOVAL, w < 0 ? (double)x + w : x,
-                    h < 0 ? (double)y + h : y, fabs(w), fabs(h));
+        return oval(b, s->op == DO_FILLOVAL, w < 0 ? x + w : x,
+                    h < 0 ? y + h : y, w < 0 ? x : x + w, h < 0 ? y : y + h);
     case DO_PAINT:
-        if (x < 0 || x >= b->width || y < 0 || y >= b->height)
+        if (!in_picture(b, x, y))
             return 5;
+        shape.x = (int)x;
+        shape.y = (int)y;
         return draw(b, &shape, 5000);
     case DO_TEXT:
     case DO_PICTURE:

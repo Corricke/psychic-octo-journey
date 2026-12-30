@@ -122,7 +122,8 @@ static int calculate(struct basic *b, const struct step *s)
     case DO_SGN:   give_whole(b, s, (x > 0) - (x < 0)); break;
     case DO_INT:
     case DO_FIX:
-        /* Up here a whole number of this size is one already. */
+        /* What isn't kept as a whole number has a fraction, or is larger
+         * than an int. */
         if (is_whole(n))
             copy_number(to, n);
         else if (fabs(x) >= 2147483647)
@@ -303,8 +304,8 @@ static int join(struct basic *b)
 static int compare(struct basic *b, const struct step *s)
 {
     const struct text *second = top_text(b), *first = b->stack[b->top - 2];
-    int n = min(bytes_of(first), bytes_of(second));
-    int order = memcmp(chars_in(first), chars_in(second), (size_t)n), is;
+    int n = min(bytes_of(first), bytes_of(second)), is;
+    int order = memcmp(chars_in(first), chars_in(second), (size_t)n);
     if (!order)
         order = bytes_of(first) - bytes_of(second);
     switch (s->x) {

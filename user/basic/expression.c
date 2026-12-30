@@ -329,7 +329,8 @@ void finish_word(struct compiler *c, const struct word *w, int base)
     }
 
     forget_values(c, base);
-    int missing = constant(c, usual(w->op)), more = count > 2;
+    int missing = constant(c, usual(w->op));
+    int more = count > 2 || w->op == DO_TEXT;   /* the font is the third */
     while (count < 4)
         numbers[count++] = missing;
     if (w->kind == AN_ACTION) {

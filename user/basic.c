@@ -205,10 +205,10 @@ static void wait_until(unsigned time)
         int left = (int)(time - ticks());
         if (left <= 0)
             break;
-        if (raw && waitkey((unsigned)left) > 0)
+        if (!raw)
+            sleep((unsigned)left);
+        else if (waitkey((unsigned)left) > 0)
             collect_keys();
-        else
-            sleep(left);
     }
     collect_keys();
 }

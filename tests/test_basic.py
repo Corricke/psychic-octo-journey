@@ -485,7 +485,8 @@ LOOP UNTIL k$ = "q"
 INPUT "Name? "; n$
 PRINT "Hello, "; n$
 WHILE INKEY$ <> "x": PAUSE 0.02: WEND
-PRINT "bye"
+t = TIMER: PAUSE 1: t = TIMER - t
+IF t >= 0.99 AND t < 1.95 THEN PRINT "bye" ELSE PRINT "It took"; t
 PRINT ASC(INKEY$)
 """
 
@@ -576,6 +577,130 @@ def test_sound(image):
         notes = heard(v)
     for want in 500, 262, 440, 523, 800, 1500, 2500:
         assert any(abs(n - want) < want * 0.04 for n in notes), (want, notes)
+
+
+# ---- with a picture --------------------------------------------------------
+
+def test_pictures(image):
+    """What the desktop is told to draw: a program for the tests writes it
+    down. No number, however large, may reach it."""
+    cases = [
+        ("PLOT 1, 2: PLOT 2.5, 2.4: PLOT -1, 5: PLOT 384, 0: PLOT 383, 255",
+         ["fillbox 1 2 1 1 color 1 pen 1", "fillbox 3 2 1 1 color 1 pen 1",
+          "fillbox 383 255 1 1 color 1 pen 1"]),
+        ("COLOR 5: PEN 3: LINE 1, 2, 3, 4: COLOR 0\nBOX 1, 2, 30, 40: PEN 1: "
+         "FILLBOX 1, 2, 30, 40",
+         ["line 1 2 3 4 color 5 pen 3", "box 1 2 30 40 color 0 pen 3",
+          "fillbox 1 2 30 40 color 0 pen 1"]),
+        # To the left and up, and nothing at all.
+        ("FILLBOX 100, 100, -20, -10: BOX 5, 5, 0, 9: FILLBOX 1, 1, 0.2, 5",
+         ["fillbox 80 90 20 10 color 1 pen 1"]),
+        ("CIRCLE 100, 90, 20: FILLCIRCLE 100, 90, 0: CIRCLE 1, 1, -5\n"
+         "OVAL 10, 20, 30, 40: FILLOVAL 30, 30, -10, -20: OVAL 1, 1, 0, 5",
+         ["oval 80 70 41 41 color 1 pen 1",
+          "filloval 100 90 1 1 color 1 pen 1",
+          "oval 10 20 30 40 color 1 pen 1",
+          "filloval 20 10 10 20 color 1 pen 1"]),
+        ("PAINT 5, 6: PAINT -1, 5: PAINT 1e300, 5",
+         ["paint 5 6 color 1 pen 1"]),
+        ("TEXT 5, 6, \"é!\": TEXT 5, 6, \"é!\", 1: TEXT -7, 1000, \"x\", 0\n"
+         "TEXT 1, 1, \"\": PICTURE \"tree.bmp\", 7, 8",
+         ["text 5 6 [é!] 3 0 color 1 pen 1", "text 5 6 [é!] 3 1 color 1 pen 1",
+          "text -7 1000 [x] 1 0 color 1 pen 1",
+          "picture 7 8 [tree.bmp] 8 0 color 1 pen 1"]),
+        ("PRINT WIDTH; \"x\"; HEIGHT: WINDOW 480, 300: PRINT WIDTH; HEIGHT\n"
+         "PLOT 479, 299: PRINT POINT(1, 1); POINT(1, 2); POINT(-1, 0); "
+         "POINT(1e300, -1e300); POINT(480, 1)",
+         ["384x256", "window 480 300", "480300",
+          "fillbox 479 299 1 1 color 1 pen 1", "01000"]),
+        ("PRINT MOUSEX; MOUSEY; MOUSEB; MOUSEB", ["102010"]),
+        ("FOR i = 1 TO 6: PRINT \"<\"; INKEY$; \">\";: NEXT: PRINT",
+         ["<a><><UP><€><ENTER><>"]),
+        ("CLS: LOCATE 2, 3: PRINT 1,: PRINT 2: PRINT DATE$, TIME$",
+         ["cls", "locate 2 3", "1" + 13 * " " + "2",
+          "2026-01-02      03:04:05"]),
+        ("SOUND 440, 0.01: BEEP: PLAY \"T255 L64 A P O5 C-\": SOUND 99: "
+         "SOUND 0: SOUND 0\nSOUND 50",
+         ["tone 440", "tone 0", "tone 800", "tone 0", "tone 440", "tone 0",
+          "tone 494", "tone 0", "tone 99", "tone 0", "tone 50", "tone 0"]),
+        # Far out: what can be seen is right, and nothing is too large.
+        ("LINE -1e300, 100, 1e300, 100: LINE 1e6, 1e6, -1e6, -1e6\n"
+         "LINE 0, -5000, 0, 5000: LINE 2000, 0, 2000, 99",
+         ["line -1000 100 1000 100 color 1 pen 1",
+          "line 1000 1000 -1000 -1000 color 1 pen 1",
+          "line 0 -1000 0 1000 color 1 pen 1"]),
+        ("FILLBOX -1e300, 10, 2e300, 1e300: BOX -1e9, -1e9, 1e10, 1e10",
+         ["fillbox -5000 10 10000 4990 color 1 pen 1",
+          "box -5000 -5000 10000 10000 color 1 pen 1"]),
+        ("COLOR 16", ["1 Line 1: COLOR goes from 0 to 15."]),
+        ("PRINT\nPEN 0", ["", "2 Line 2: PEN goes from 1 to 16."]),
+        ("TEXT 1, 1, \"\", 2",
+         ["1 Line 1: TEXT has only the fonts 0 and 1."]),
+        ("WINDOW 63, 64", ["1 Line 1: WINDOW goes from 64, 64 to 480, 300."]),
+        ("WINDOW 100, 200", ["window 100 200",
+                             "1 Line 1: there is no window of 100 dots."]),
+        ("PICTURE \"?\", 1, 1", ["picture 1 1 [?] 1 0 color 1 pen 1",
+                                "1 Line 1: there is no such picture."]),
+        ("SOUND 77: PRINT 1/0", ["tone 77", "tone 0",
+                                 "1 Line 1: 1 / 0 has no result."]),
+    ]
+    with with_programs(image, [text for text, _ in cases]) as v:
+        for i, (text, want) in enumerate(cases):
+            for steps in "", " 1":
+                out = v.cmd(f"test/shapes.elf {i}.bas{steps}")
+                out = out.removesuffix("exit code 1\n")
+                assert out == utf8("\n".join(want) + "\n"), (text, out, want)
+
+
+def test_large_ovals(image):
+    """The desktop gets them as parts of rows, and these must be where the
+    dots of such an oval are."""
+    text = ("FILLCIRCLE 100, 1000, 900\nPRINT \"next\"\nPEN 3\n"
+            "CIRCLE 100, 1000, 900\nPRINT \"next\"\nOVAL -500, 40, 1000, 90\n"
+            "PRINT \"next\"\nFILLCIRCLE 1e9, 100, 1e9 - 200\n"
+            "CIRCLE 1e300, 1e300, 1e300: CIRCLE 0, 0, 1e300")
+    with with_programs(image, [text]) as v:
+        parts = v.cmd("test/shapes.elf 0.bas").split("next\n")
+
+    def dots(part):
+        found = set()
+        for line in part.splitlines():
+            x, y, w, h = map(int, re.match(
+                r"fillbox (\S+) (\S+) (\S+) (\S+) color 1", line).groups())
+            assert h == 1 and 0 <= y < 256 and 0 <= x < x + w <= 384, line
+            found |= {(i, y) for i in range(x, x + w)}
+        return found
+
+    def oval(x, y, w, h):
+        return {(i, k) for i in range(384) for k in range(256)
+                if ((i + 0.5 - x - w / 2) * 2 / w) ** 2 +
+                ((k + 0.5 - y - h / 2) * 2 / h) ** 2 < 1}
+
+    assert dots(parts[0]) == oval(-800, 100, 1801, 1801)
+    for part, (x, y, w, h) in zip(parts[1:3], ((-800, 100, 1801, 1801),
+                                               (-500, 40, 1000, 90))):
+        ring = oval(x, y, w, h) - oval(x + 3, y + 3, w - 6, h - 6)
+        drawn = dots(part)
+        # A few more, where it would have gaps, but none too few.
+        assert ring <= drawn <= oval(x, y, w, h), len(ring - drawn)
+        assert len(drawn - ring) < len(ring) / 4
+    assert dots(parts[3]) == {(x, y) for x in range(200, 384)
+                              for y in range(256)}
+
+
+def test_little_memory(image):
+    """A program that doesn't get enough says so, wherever that happens."""
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    text = re.search(r"```\n(' Guess a number\n.*?)```", text, re.S)[1]
+    text = text.replace('INPUT "Your guess? "; g', "g = g + 1: a$ = a$ + "
+                        "STRING$(100, STR$(g)): DIM b(g * 10), b$(g)")
+    with with_programs(image, [text]) as v:
+        said = set()
+        for kb in range(1, 60, 3):
+            out = v.cmd(f"test/shapes.elf 0.bas 100 {kb}")
+            said.add("there isn't enough memory for" in out)
+            assert "That took" in out or "enough memory" in out, out
+        assert said == {True, False}
 
 
 # ---- mistakes --------------------------------------------------------------

@@ -508,7 +508,7 @@ up to 15.
 | `DIM a(10)`, `DIM b$(3, 4)` | make an array of numbers or texts, for the indexes from 0 to that, one to three of them. A second `DIM` empties it |
 | `SWAP a, b` | exchange two values |
 | `PRINT a; b$, c` | show values, also as `?`. Between them, `;` leaves no space, and `,` goes to the next column of 16. At the end, both stay in the line. `TAB(n)` goes on in column n |
-| `INPUT a`, `INPUT "Your name? "; n$, x` | ask for one or more values, with commas between them. If the question doesn't end with a space, a `?` follows, but not with a `,` behind it |
+| `INPUT a`, `INPUT "Your name? "; n$, x` | ask for one or more values, with commas between them. If the question doesn't end with a space, a `?` follows, but not with a `,` behind it. Spaces in front of an answer don't count |
 | `IF a = 1 THEN PRINT "one" ELSE PRINT "more"` | in one line. `THEN 100` goes to that line |
 | `IF a = 1 THEN` … `ELSEIF a = 2 THEN` … `ELSE` … `END IF` | in several lines, with `ENDIF` as well |
 | `FOR i = 1 TO 10 STEP 2` … `NEXT i` | count. Without `STEP` by 1. The name behind `NEXT` may be missing |

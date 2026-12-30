@@ -104,7 +104,7 @@ static int next_note(struct basic *b, struct note *note)
             if (c > 'G')
                 return 1;
             /* The A of octave 4 has 440 Hz. */
-            tone = min(max(tone, -12), 12) + tones[c - 'A'] - 9 +
+            tone = min(max(tone, -2), 2) + tones[c - 'A'] - 9 +
                    12 * (b->octave - 4);
             note->hz = (int)(440 * pow(2, tone / 12.0) + 0.5);
             return 1;

@@ -136,6 +136,9 @@ $(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
 # This one is a window in the desktop, in the place of the files' windows.
 $(BUILD)/test/form.elf: $(filter-out %/files.o,$(DESKTOP))
 
+# And this one runs programs in BASIC.
+$(BUILD)/test/shapes.elf: $(BASIC)
+
 # A boot sector for test_usb.py.
 $(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
 	@mkdir -p $(BUILD)/test
