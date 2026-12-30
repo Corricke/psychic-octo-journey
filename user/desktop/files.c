@@ -737,13 +737,17 @@ static void duplicate(struct window *w)
     for (int i = first; i < f->list.count && ok >= 0; i++) {
         if (!item[i].selected)
             continue;
-        if (!ok)                /* the one before may have been removed */
-            work_says(text, 1);
         name = name_in(&f->list, i);
-        ok = join(path, f->path, name);
-        if (ok && !work_goes_on(path, 0))
-            break;
-        ok = ok && new_path(to, f->path, name, " copy", item[i].is_folder);
+        int fits = join(path, f->path, name);
+        if (!ok) {
+            /* The one before may have been removed. And if the disk doesn't
+             * work any more, each of the others takes long to fail. */
+            work_says(text, 1);
+            if (!work_goes_on(path, 0))
+                break;
+        }
+        ok = fits &&
+             new_path(to, f->path, name, " copy", item[i].is_folder);
         if (ok)
             ok = copy_item(path, to, &item[i]);
         if (ok > 0) {
