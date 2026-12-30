@@ -322,6 +322,13 @@ a bar that scrolls. In a dialog, Enter is the button with the thick ring, and
 Esc is *Cancel*. Without a mouse, Ctrl with an arrow moves the pointer, and
 Ctrl with the space bar clicks.
 
+*Windows* lists all windows in the order in which they were opened, with a tick
+at the active one. Choose one to bring it to the front, also from below others.
+*Next Window* (Ctrl-E) puts the one in front behind all others, so pressing it
+again and again shows one after the other. If the list is longer than the
+screen, it has an arrow at its end, and moves for as long as the pointer is
+there.
+
 The menu at the left end has the small applications:
 
 - **Calculator**: like one on a desk: every key works at once, so that
@@ -483,8 +490,9 @@ most of the screen is white on black, and bright letters are bold. Otherwise
 colours make no difference.
 
 Every key goes to the program in the window, with Ctrl as well: Ctrl-C stops
-it, and Ctrl-W doesn't close the window. So the menus show no keys while this
-is the active window, but they work with the mouse.
+it, and Ctrl-W doesn't close the window, nor does Ctrl-E go on to the next one.
+So the menus show no keys while this is the active window, but they work with
+the mouse.
 
 Drag over the text to select it, line by line, or click twice on a word or a
 path. *Copy* takes that without the spaces at the ends of the lines. A line

@@ -29,6 +29,8 @@ struct window {
      * row of that which is at the top now. Change them with set_total and
      * scroll_to. */
     int total, scroll;
+    int place;                  /* in the Windows menu, from 1; 0: it isn't
+                                 * there */
     struct window *below;
 };
 
@@ -142,7 +144,9 @@ enum {
     DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
     DO_ICONS, DO_LIST,
     DO_SETTINGS, DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
+    DO_NEXT_WINDOW,
     DO_APPLICATION,             /* + its place in the table */
+    DO_WINDOW = DO_APPLICATION + 100,   /* + its place: to the front */
 };
 #define CHECKED 2
 
@@ -305,8 +309,15 @@ void light_on_ground(const char *path);
 #define MENU_HEIGHT 20
 
 void redraw_screen(int x, int y, int w, int h);
+/* All but the ground and dialogs, in the order in which they were opened. If
+ * one is closed, those after it move up. */
+extern int window_count;
+struct window *window_in_menu(int place);
+void next_window(void);                 /* if there are at least two */
+void draw_arrow(int x, int y, int down);    /* in a square of 17 dots */
 extern int menu_is_open;
 void draw_menus(void);
+void redraw_menu(void);                 /* if one is open */
 void use_menus(const struct event *e);  /* the button is down in their bar */
 void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);
