@@ -1164,7 +1164,7 @@ def test_others_change_what_is_worked_on(image):
         v.cmd("mv 'letters copy' part", 60)
         end(v, stop=True)
         says(v, "“letters” can't be copied.",
-             "The copy has been moved or changed", "It isn't complete.")
+             "The copy has been moved or changed.", "It isn't complete.")
         assert len(list_of(v, "part")) > 2
         assert "letters copy" not in list_of(v, "/")
 

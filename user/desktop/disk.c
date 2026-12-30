@@ -626,8 +626,8 @@ int take_back(may_go_on *go_on)
             continue;
         ok = 0;
         if (reason == gone || reason == no_folder)
-            snprintf(text, sizeof(text), "The copy has been moved or changed "
-                     "meanwhile.\nIt isn't complete.");
+            snprintf(text, sizeof(text), "The copy has been moved or changed."
+                     "\nIt isn't complete.");
         else
             snprintf(text, sizeof(text), "A part of the copy is still there."
                      "\n%s", reason == not_empty
