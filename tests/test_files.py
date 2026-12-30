@@ -7,6 +7,7 @@ from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
                      inverted, open_menu, place, see, start, type_text)
 from octo import VM, utf8
 from test_desktop import RTC
+from test_float import NO_FPU
 from test_names import patch_name
 from test_storage import FAULTY, check, fill, rules_from
 from test_usb import XHCI
@@ -1296,6 +1297,27 @@ def test_others_change_what_is_worked_on(image):
             assert there[f"/letters/{n}"] == n.encode()
             assert there[f"/letters/{n} copy"] == (
                 b"mine\n" if n == name else n.encode())
+
+
+def test_long_work_without_an_fpu(image):
+    """How far it is can be calculated on every computer."""
+    def setup(v):
+        v.mtools("mmd", "::/letters")
+        for n in range(60):
+            v.put(f"/letters/{n}", b"x")
+
+    with VM(image, args=(*RTC, *NO_FPU), setup=setup) as v:
+        open_disk(v)
+        click(v, "letters")
+        slow(v, 60)
+        v.press("ctrl-d")
+        wait_for_work(v, "Copying “letters”", 30)
+        assert bar(v, "Copying") < 256
+        v.press("esc")
+        slow(v, 0)
+        v.settle()
+        assert shows(v, "OctoOS") and not see(v, "Stop")
+        assert "letters copy" not in list_of(v, "/")
 
 
 def test_quick_work_shows_no_dialog(image):
