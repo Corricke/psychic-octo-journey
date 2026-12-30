@@ -164,7 +164,7 @@ static struct item *add_to(struct list *l, const struct dir_entry *e)
 
 /* Read what is in the folder now. Returns 1; or 0 and leaves the list as it
  * was, if that isn't possible; or -1 if the folder is gone. */
-static int read_folder(struct folder *f, int select_new)
+static int read_folder(struct folder *f)
 {
     static struct dir_entry e;
     struct list new = { 0 }, *old = &f->list;
@@ -181,10 +181,11 @@ static int read_folder(struct folder *f, int select_new)
             return no_memory();
         }
         int i = find_in(old, e.is_dir, e.name);
-        item->selected = (unsigned char)(i < 0 ? select_new
-                                               : old->items[i].selected);
+        if (i < 0)
+            continue;
+        item->selected = old->items[i].selected;
         /* Somebody has looked into it, and it is still the same. */
-        if (i >= 0 && item->size == old->items[i].size &&
+        if (item->size == old->items[i].size &&
             item->when == old->items[i].when)
             item->kind = old->items[i].kind;
     }
@@ -441,11 +442,11 @@ static void look_at_disk(void)
         redraw(w);
 }
 
-static int read_again(struct window *w, int select_new)
+static int read_again(struct window *w)
 {
     struct folder *f = w->data;
     look_at_disk();
-    int got = read_folder(f, select_new);
+    int got = read_folder(f);
     if (got >= 0)               /* else the next tick tries it again */
         f->seen = disk.disk_changes;
     set_total(w, height(w));
@@ -457,7 +458,7 @@ static void update(void)
 {
     EACH_WINDOW(w)
         if (folder_of(w)->renaming < 0)
-            read_again(w, 0);
+            read_again(w);
     look_into_bin();
 }
 
@@ -548,11 +549,11 @@ static void show_report(const struct report *r, const char *done)
 /* ---- work that takes long ----------------------------------------------- */
 
 /* "Copying “letters”", or "Copying 3 items". */
-static const char *saying(const char *doing, int n, const char *path)
+static const char *saying(const char *doing, int n, const char *name)
 {
     static char text[NAME_SIZE + 40];
     if (n == 1)
-        snprintf(text, sizeof(text), "%s “%s”", doing, name_of(path));
+        snprintf(text, sizeof(text), "%s “%s”", doing, name);
     else
         snprintf(text, sizeof(text), "%s %d items", doing, n);
     return text;
@@ -566,10 +567,11 @@ static void begin_work(int icon, const char *text, int all)
     work_begins(icon, text, all);
 }
 
-static void end_work(void)
+static int end_work(void)
 {
-    work_ends();
+    int stopped = work_ends();
     hands_off--;
+    return stopped;
 }
 
 /* ---- moving, copying and deleting --------------------------------------- */
@@ -632,7 +634,7 @@ static int trash_is_there(const char *all, int n)
              "trash. Delete %s for good instead?", what);
     if (ask(CAUTION, text, "Cancel|Delete") == 1) {
         struct report r = { 0 };
-        begin_work(FULL_BIN, saying("Deleting", n, all + 1), 0);
+        begin_work(FULL_BIN, saying("Deleting", n, name_of(all + 1)), 0);
         EACH_PATH(p, all)
             if (delete_all(p + 1, *p == FOLDER, &r, work_goes_on) < 0)
                 break;
@@ -656,7 +658,8 @@ static void move_to(const char *folder, struct window *w)
     if (go && trash)
         go = trash_is_there(all, n);
     if (go) {
-        begin_work(trash ? FULL_BIN : FOLDER, saying("Moving", n, all + 1), n);
+        begin_work(trash ? FULL_BIN : FOLDER,
+                   saying("Moving", n, name_of(all + 1)), n);
         EACH_PATH(p, all) {
             if (!work_goes_on(p + 1, 1))
                 break;
@@ -674,77 +677,88 @@ static void move_to(const char *folder, struct window *w)
 
 /* 1, 0 if that isn't possible, or -1 if it was stopped. Nothing is left of a
  * copy that isn't complete. */
-static int copy_folder(const char *path, const char *to, const char *text)
+static int copy_item(const char *path, const char *to, const struct item *item)
 {
-    if (!work_goes_on(path, ONE))
-        return -1;
-    if (!make_folder(to))
-        return 0;
-    int ok = copy_inside(path, to, work_goes_on);
+    if (!item->is_folder)
+        return copy_file(path, to, item->size, 1, work_goes_on);
+    int ok = copy_folder(path, to, work_goes_on);
     if (ok <= 0) {
         work_says("Removing the unfinished copy", 0);
-        if (!take_back(to, work_goes_on))
+        if (!take_back(work_goes_on))
             ok = 0;
-        work_says(text, 1);
     }
     return ok;
 }
 
-/* The next selected item after i. */
-static int next_selected(const struct folder *f, int i)
+/* Instead of what was selected. */
+static void select_these(struct window *w, const struct list *these)
 {
-    do
-        i++;
-    while (!f->list.items[i].selected);
-    return i;
-}
-
-static void duplicate(struct window *w)
-{
-    static char to[PATH_SIZE];
     struct folder *f = w->data;
-    struct report r = { 0 };
-    struct contents c;
-    int n = count_selected(f), parts = 0, ok = 1, i = -1;
-    char *all = selection(w);
-    if (!all)
-        return;
-    int icon = n == 1 ? *all : FOLDER;
-    begin_work(icon, saying("Looking into", n, all + 1), 0);
-    EACH_PATH(p, all) {
-        i = next_selected(f, i);
-        parts += part_of(f->list.items[i].size);
-        if (*p == FOLDER && ok > 0) {
-            ok = measure(p + 1, &c, work_goes_on);
-            parts += c.parts;
-        }
-    }
-    const char *text = saying("Copying", n, all + 1);
-    if (ok > 0)
-        work_begins(icon, text, parts);
-    i = -1;
-    EACH_PATH(p, all) {
-        i = next_selected(f, i);
-        if (ok >= 0)
-            ok = !new_path(to, f->path, name_of(p + 1), " copy",
-                           *p == FOLDER) ? 0 :
-                 *p == FOLDER ? copy_folder(p + 1, to, text) :
-                 copy_file(p + 1, to, f->list.items[i].size, work_goes_on);
-        if (ok >= 0)
-            add_to_report(&r, p + 1, ok);
-    }
-    end_work();
-    free(all);
-    if (r.done)                 /* what is new gets selected instead */
-        select_all(w, 0);
-    read_again(w, r.done > 0);
+    select_all(w, 0);
     for (int i = f->list.count - 1; i >= 0; i--) {
-        if (f->list.items[i].selected) {
+        struct item *item = &f->list.items[i];
+        if (find_in(these, item->is_folder, name_in(&f->list, i)) >= 0) {
+            item->selected = 1;
             f->last = i;
             show_item(w, i);
         }
     }
+}
+
+static void duplicate(struct window *w)
+{
+    static char path[PATH_SIZE], to[PATH_SIZE];
+    static struct dir_entry copy;
+    struct folder *f = w->data;
+    struct list copies = { 0 };
+    struct report r = { 0 };
+    struct contents c;
+    const struct item *item = f->list.items;
+    int n = count_selected(f), parts = 0, ok = 1, first = 0;
+    while (!item[first].selected)
+        first++;
+    const char *name = name_in(&f->list, first);
+    int icon = n > 1 ? FOLDER : item[first].kind ? item[first].kind
+                                                 : OTHER_FILE;
+    begin_work(icon, saying("Looking into", n, name), 0);
+    for (int i = first; i < f->list.count; i++) {
+        if (!item[i].selected)
+            continue;
+        parts += part_of(item[i].size);
+        if (item[i].is_folder && ok > 0 &&
+            join(path, f->path, name_in(&f->list, i))) {
+            ok = measure(path, &c, work_goes_on);
+            parts += c.parts;
+        }
+    }
+    const char *text = saying("Copying", n, name);
+    if (ok > 0)
+        work_begins(icon, text, parts);
+    for (int i = first; i < f->list.count && ok >= 0; i++) {
+        if (!item[i].selected)
+            continue;
+        if (!ok)                /* the one before may have been removed */
+            work_says(text, 1);
+        name = name_in(&f->list, i);
+        ok = join(path, f->path, name);
+        if (ok && !work_goes_on(path, 0))
+            break;
+        ok = ok && new_path(to, f->path, name, " copy", item[i].is_folder);
+        if (ok)
+            ok = copy_item(path, to, &item[i]);
+        if (ok > 0) {
+            snprintf(copy.name, sizeof(copy.name), "%s", name_of(to));
+            copy.is_dir = item[i].is_folder;
+            add_to(&copies, &copy);
+        }
+        if (ok >= 0)
+            add_to_report(&r, path, ok);
+    }
+    end_work();
     update();
+    if (r.done)
+        select_these(w, &copies);
+    free_list(&copies);
     show_report(&r, "copied");
 }
 
@@ -752,7 +766,6 @@ void empty_trash(void)
 {
     static struct dir_entry e;
     struct report r = { 0 };
-    struct contents c;
     char text[100];
     unsigned pos = 0;
     int n = 0;
@@ -764,9 +777,9 @@ void empty_trash(void)
     if (!n || ask(CAUTION, text, "Delete|Cancel") != 0)
         return;
     begin_work(FULL_BIN, "Looking through the disk", 0);
-    if (undo_half_moves(TRASH, &r, work_goes_on) &&
-        measure(TRASH, &c, work_goes_on) > 0) {
-        work_begins(FULL_BIN, "Emptying the trash", (int)c.count * ONE);
+    n = undo_half_moves(TRASH, &r, work_goes_on);
+    if (n) {
+        work_begins(FULL_BIN, "Emptying the trash", n * ONE);
         delete_inside(TRASH, &r, work_goes_on);
     }
     end_work();
@@ -794,7 +807,7 @@ static void open_folder(const char *path, int in_rows)
         busy();
         look_at_disk();
         f->seen = disk.disk_changes;
-        got = read_folder(f, 0);
+        got = read_folder(f);
     }
     if (got != 1) {
         char text[500];
@@ -883,10 +896,9 @@ static void get_info(struct window *w)
     struct date d;
     char size[24], more[40];
     if (item->is_folder && join(path, f->path, name)) {
-        begin_work(FOLDER, saying("Looking into", 1, path), 0);
-        int seen = measure(path, &c, work_goes_on);
-        end_work();
-        if (seen < 0)
+        begin_work(FOLDER, saying("Looking into", 1, name), 0);
+        measure(path, &c, work_goes_on);
+        if (end_work())
             return;
     }
     size_text(size, in_kib(c.bytes));
@@ -1439,7 +1451,7 @@ static void tick(struct window *w)
         }
     }
     if (f->seen != machine.disk_changes && now - last >= rest) {
-        if (read_again(w, 0) < 0)
+        if (read_again(w) < 0)
             close_window(w);
         /* If the disk is slow and somebody changes it all the time, others
          * need the time as well. */

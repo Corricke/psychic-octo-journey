@@ -170,14 +170,16 @@ void complain(const char *what);
  * Call work_goes_on again and again between the other two. If the work goes on
  * for more than a second, a dialog says what it is and how far, and has a
  * button to stop it. Everything else goes on then, but can't be used. So in
- * work_goes_on things may change as they do in tick and console.
+ * work_goes_on things may change as they do in tick and console. Once it is
+ * there, work_ends keeps the dialog for at least half a second.
  *
  * The icon is one from art.h. `all` is how much there is to do, or 0 if nobody
  * knows. If work_begins comes again before the end, that is the next part of
- * the same work.
+ * the same work. work_ends returns 1 if it was stopped, perhaps when it was
+ * done already.
  */
 void work_begins(int icon, const char *text, int all);
-void work_ends(void);
+int work_ends(void);
 /* This file or folder is next (its path, but only the name is shown), and it
  * is so much of the work. Less than 0 takes something back. Returns 0 if the
  * user has stopped the work: then it mustn't be done any more. */

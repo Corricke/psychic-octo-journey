@@ -201,7 +201,8 @@ static struct {
     int all, done;              /* without what is going on now: */
     int part;
     unsigned count;             /* of files and folders so far */
-    unsigned start, last;       /* when it began, and the last pause */
+    unsigned start, began;      /* the work, and this part of it */
+    unsigned shown, last;       /* the dialog, and the last pause */
 } work;
 
 /* How much of the bar is black. */
@@ -278,6 +279,7 @@ void work_begins(int icon, const char *text, int all)
         busy();
         work.start = ticks() | 1;
     }
+    work.began = ticks();
     work.icon = icon;
     work.all = all;
     work.done = work.part = work.stopped = 0;
@@ -285,28 +287,49 @@ void work_begins(int icon, const char *text, int all)
     work_says(text, 1);
 }
 
-void work_ends(void)
+static int is_stopped(void)
+{
+    return work.stopped && work.can_stop;
+}
+
+/* Let all that has happened do its work. */
+static void take_turns(void)
+{
+    struct event e;
+    while (!is_stopped() && wait_event(&e, 0))
+        use_event(&e);
+}
+
+static void redraw_bar(void)
+{
+    redraw_part(work.w, TEXT_X, BAR_Y, TEXT_W, BAR_H);
+}
+
+/* A dialog that comes and goes at once can't be read. */
+int work_ends(void)
 {
     if (work.w) {
+        work.done += work.part;
+        redraw_bar();
+        while (!work.stopped && ticks() - work.shown < SECOND / 2) {
+            take_turns();
+            sleep(PAUSE);
+        }
         close_window(work.w);
         activate(work.before);
     }
     work.w = 0;
     work.start = 0;
+    return work.stopped;
 }
 
-/* Is it time for the dialog? Not if the work is done in a moment, by the time
+/* Is it time for the dialog? Not if this will be done in a moment, by the time
  * it took so far. */
-static int takes_long(int time)
+static int takes_long(unsigned now)
 {
-    int left = work.all - work.done;
-    return time >= SECOND &&
-           (left <= 0 || (double)left * time >= (double)work.done * SECOND);
-}
-
-static int is_stopped(void)
-{
-    return work.stopped && work.can_stop;
+    double left = work.all - work.done, time = now - work.began;
+    return (int)(now - work.start) >= SECOND &&
+           (!work.all || !work.can_stop || left * time > work.done * SECOND);
 }
 
 int work_goes_on(const char *path, int part)
@@ -316,21 +339,21 @@ int work_goes_on(const char *path, int part)
     work.done += work.part;
     work.part = part;
     work.count++;
-    if (!work.w && takes_long((int)(now - work.start))) {
+    if (!work.w && takes_long(now)) {
         /* What was typed and clicked before isn't meant for this dialog. */
         while (wait_event(&e, 0))
             ;
         work.before = active;
         work.w = open_window(&work_kind, "", WIDTH, WORK_H, 0);
+        work.shown = now;
         work.last = now - PAUSE;
     }
     if (work.w && now - work.last >= PAUSE) {
         snprintf(work.name, sizeof(work.name), "%s", name_of(path));
-        redraw_part(work.w, TEXT_X, BAR_Y, TEXT_W, BAR_H);
+        redraw_bar();
         redraw_part(work.w, name_place.x, name_place.y, name_place.w,
                     name_place.h);
-        while (!is_stopped() && wait_event(&e, 0))
-            use_event(&e);
+        take_turns();
         work.last = ticks();
     }
     if (is_stopped())

@@ -100,16 +100,17 @@ int give_name(const char *path, const char *new_path);
  * now. */
 int move_into(const char *folder, const char *path, int is_folder,
               char to[PATH_SIZE]);
-/* A file of so many bytes, to a place where there is nothing yet. All of it, or
- * nothing. */
-int copy_file(const char *path, const char *to, unsigned size,
+/* A file of so many bytes, to a place where there is nothing. All of it, or
+ * nothing. With `look`, it sees once more whether there is still nothing, right
+ * before it writes. */
+int copy_file(const char *path, const char *to, unsigned size, int look,
               may_go_on *go_on);
-/* All that is in a folder, into another one. After 0 or -1, a part of it is
- * there: take_back is for that. */
-int copy_inside(const char *folder, const char *to, may_go_on *go_on);
-/* Delete a copy that isn't complete. That can't be stopped, and the parts are
- * less than 0. why() stays as it is, unless this returns 0. */
-int take_back(const char *folder, may_go_on *go_on);
+/* A folder with all that is in it. If this returns 0 or -1, a part of the copy
+ * may be there, which take_back deletes, as far as that is possible. That can't
+ * be stopped, and the parts are less than 0. why() stays as it is, unless
+ * take_back returns 0. */
+int copy_folder(const char *path, const char *to, may_go_on *go_on);
+int take_back(may_go_on *go_on);
 
 /* What has been done, and what couldn't be: for one dialog at the end. */
 struct report {
@@ -126,8 +127,9 @@ int delete_all(const char *path, int is_folder, struct report *r,
 int delete_inside(const char *folder, struct report *r, may_go_on *go_on);
 /* First do this, or something else may lose its contents: what is in the
  * folder and also somewhere else, after a move that was cut short, stays only
- * there. 0 if that isn't possible, and then the report says why, or if it was
- * stopped: then nothing may be deleted. */
+ * there. Returns how much there is in the folder, or 0 if nothing may be
+ * deleted: it was stopped, or it isn't possible, and then the report says
+ * why. */
 int undo_half_moves(const char *folder, struct report *r, may_go_on *go_on);
 
 #endif
