@@ -400,12 +400,14 @@ or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
 *Save*.
 
 A dot in front of the name in the title says that something hasn't been saved.
-*Save* asks for a name if there is none yet, and *Save As* always does. The file
-goes into the folder that is named there, or somewhere else if you type a path
-such as `/letters/ada.txt`. For a new text it is the one whose window is
-nearest to the front, but never `bin`, where the programs are. Closing the
-window, *Text Screen*, *Restart* and *Shut Down* ask what to do with changes;
-`shutdown` in the shell doesn't.
+*Save* asks for a name if there is none yet, and *Save As* always does. A name
+without an ending gets `.txt`, or the one that the file had before; to have
+none, rename the file afterwards. The file goes into the folder that is named
+there, or somewhere else if you type a path such as `/letters/ada.txt`. For a
+new text it is the one whose window is nearest to the front, but never `bin`,
+where the programs are. Closing the window, *Text Screen*, *Restart* and *Shut
+Down* ask what to do with changes, and after *Cancel* all windows are still
+open; `shutdown` in the shell doesn't ask.
 
 When saving fails, because the disk is full for example, the old file is still
 there, and the text stays in its window. If the file isn't what it was when it
@@ -458,9 +460,10 @@ last, a text or a picture, and *Paste* is grey where that can't go. While you
 type, Text takes a text from there.
 
 *Save*, the questions and the dot in the title are the same as in Notes, also
-when others change or delete the file. Its name should end in `.bmp`, so that
-other computers know what it is. A file from elsewhere can have 1, 4, 8, 24 or
-32 bits for each dot, and up to 1024x1024 of them, but it can't be compressed.
+when others change or delete the file. A name without an ending gets `.bmp`, by
+which other computers know what it is. A file from elsewhere can have 1, 4, 8,
+24 or 32 bits for each dot, and up to 1024x1024 of them, but it can't be
+compressed.
 If there are colours or greys in it, they become black dots, more of them where
 it is darker. That is a new picture without a name, so the file stays as it is.
 Paint can't change the size of a picture, and other kinds of files, such as

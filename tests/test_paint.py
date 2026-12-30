@@ -820,11 +820,13 @@ def test_saving(image):
         assert says(v, "There is a file “b.bmp” already. Replace")
         v.press("ret", "ctrl-a")
         type_text(v, "docs/house\n")
-        Paint(v, "house")
+        Paint(v, "house.bmp")
         assert not says(v, "•")
         v.press("ctrl-w")
+        assert not says(v, "house.bmp")
 
         # Without .bmp in its name, Files knows it by its contents.
+        v.cmd("mv docs/house.bmp docs/house")
         v.click(*place(v, "OctoOS", SMALL), 2)
         v.press("d", "ret")
         assert place(v, "docs")
@@ -1011,10 +1013,10 @@ def test_reading(image):
         v.press("ctrl-s")
         assert says(v, "Save this picture in “OctoOS” as:")
         type_text(v, "dots\n")
-        Paint(v, "dots")
+        Paint(v, "dots.bmp")
         check(v)
         assert v.disk_file("/grey.bmp") == grey
-        assert read_bmp(v.disk_file("/dots")) == rows
+        assert read_bmp(v.disk_file("/dots.bmp")) == rows
 
 
 def test_files_that_lie(image):

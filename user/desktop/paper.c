@@ -146,7 +146,7 @@ static int is_free(const char *path)
     char folder[PATH_SIZE];
     struct dir_entry e;
     int fd;
-    if (!is_name(name)) {
+    if (!is_name(name) || is_for_trash(path)) {
         ask(CAUTION, why(), "OK");
         return 0;
     }
@@ -172,21 +172,43 @@ static int is_free(const char *path)
                      "Cancel|Replace") == 1;
 }
 
+/* What a name without an ending gets: the same as the file has now, or what
+ * something new should have. */
+static const char *missing_ending(const struct paper *p, const char *name)
+{
+    const char *now = ending_of(p->name);
+    return *ending_of(name) ? "" : *p->path || *now ? now : p->kind->ending;
+}
+
+/* The path for a name that was typed. 0 if it is too long. */
+static int new_place(const struct paper *p, char path[PATH_SIZE],
+                     const char *folder, const char *typed)
+{
+    struct dir_entry e;
+    if (!make_path(path, folder, typed))
+        return 0;
+    size_t n = strlen(path);
+    const char *ending = missing_ending(p, path);
+    if (!path[1] || look_up(path, &e))  /* what is there is meant as it is */
+        return 1;
+    snprintf(path + n, PATH_SIZE - n, "%s", ending);
+    return n + strlen(ending) < PATH_SIZE;
+}
+
 /* Ask for a name until it works, or not any more. */
 int paper_save_as(struct paper *p)
 {
     char folder[PATH_SIZE], path[PATH_SIZE], name[256], text[700];
     const char *what = p->kind->what;
-    if (has_file(p))
-        folder_around(folder, p->path);
-    else
+    folder_around(folder, p->path);
+    if (!has_file(p) || folder_exists(folder) == 0) {
         snprintf(folder, sizeof(folder), "%s",
                  directory_in_front ? directory_in_front() : "/");
-    /* The window of a program that was started is no place for a letter. */
-    if (!has_file(p) && rest_of_path(folder, "/bin"))
-        folder[1] = '\0';
-    snprintf(name, sizeof(name), "%s%s", p->name,
-             *p->path || strchr(p->name, '.') ? "" : p->kind->ending);
+        /* The window of a program that was started is no place for a letter. */
+        if (rest_of_path(folder, "/bin"))
+            folder[1] = '\0';
+    }
+    snprintf(name, sizeof(name), "%s%s", p->name, missing_ending(p, p->name));
     const char *where = name_of(folder);
     if (*p->path && !has_file(p))
         snprintf(text, sizeof(text), "“%s” is in the trash. Save this %s "
@@ -196,11 +218,10 @@ int paper_save_as(struct paper *p)
     for (;;) {
         if (ask_text(NOTE, text, name, sizeof(name), "Save|Cancel") != 0)
             return 0;
-        for (int i = (int)strlen(name); i > 0 && name[i - 1] == ' '; )
-            name[--i] = '\0';
-        if (!make_path(path, folder, name))
+        const char *typed = trim(name);
+        if (!new_place(p, path, folder, typed))
             ask(CAUTION, "This name is too long.", "OK");
-        else if (*name && is_free(path) && write_file(p, path))
+        else if (*typed && is_free(path) && write_file(p, path))
             return 1;
     }
 }

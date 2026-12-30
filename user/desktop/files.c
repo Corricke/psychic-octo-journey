@@ -961,7 +961,7 @@ static void place_field(struct window *w)
 static void start_rename(struct window *w, int i)
 {
     struct folder *f = w->data;
-    const char *name = name_in(&f->list, i), *dot = 0;
+    const char *name = name_in(&f->list, i);
     struct rect r = { 0, 0, room_for_field(w), SMALL_HEIGHT };
     select_only(w, i);
     show_item(w, i);
@@ -970,11 +970,8 @@ static void start_rename(struct window *w, int i)
     f->tried = 0;
     field_init(&f->field, SMALL, &r, name, NAME_SIZE);
     /* What kind of file it is should stay, unless somebody means it. */
-    for (const char *s = name + 1; *name && *s; s++)
-        if (*s == '.')
-            dot = s;
-    if (dot && !f->list.items[i].is_folder)
-        f->field.to = (int)(dot - name);
+    if (!f->list.items[i].is_folder)
+        f->field.to -= (int)strlen(ending_of(name));
     caret_now();
     place_field(w);
 }
@@ -991,15 +988,12 @@ static int use_new_name(struct window *w, int quiet)
     static char path[PATH_SIZE], to[PATH_SIZE], text[NAME_SIZE + 300];
     static char name[NAME_SIZE];
     struct folder *f = w->data;
-    const char *old = name_in(&f->list, f->renaming), *new = name;
-    int length = (int)strlen(f->field.text), given = 0;
-    /* Without spaces around it. But the field keeps them, as the user may go
-     * on there, and so does an old name that has some. */
+    const char *old = name_in(&f->list, f->renaming), *new;
+    int given = 0;
+    /* The field keeps the spaces around it, as the user may go on there, and
+     * so does an old name that has some. */
     snprintf(name, sizeof(name), "%s", f->field.text);
-    while (length && name[length - 1] == ' ')
-        name[--length] = '\0';
-    while (*new == ' ')
-        new++;
+    new = trim(name);
     if (!*new || strcmp(new, old) == 0 || strcmp(f->field.text, old) == 0) {
         stop_rename(w);
         return 1;
