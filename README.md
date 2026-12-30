@@ -434,7 +434,7 @@ end. Then draw with the button held down.
 
 | tool | |
 |---|---|
-| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved. The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
+| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved (without a mouse, only with Alt). The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
 | Hand | moves the picture in its window, if there is more of it than can be seen |
 | Pencil | thin and black, but white if it begins on something black |
 | Brush | round, in the pattern |

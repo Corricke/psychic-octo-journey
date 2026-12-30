@@ -41,7 +41,8 @@ struct event {
     int type;
     int x, y;                   /* where the pointer is */
     int buttons;                /* bit 0: the left one is down, 1: the right */
-    int mods;
+    int mods;                   /* If the button is Ctrl with the space bar,
+                                 * EV_DOWN has no MOD_CTRL for that. */
     unsigned when;              /* ticks() */
     char key[8];                /* EV_KEY: what a terminal would send, such as
                                  * "a", "\xc3\xa9", "\x03" or "\x1b[A" */

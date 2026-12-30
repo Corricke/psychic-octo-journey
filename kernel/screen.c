@@ -59,6 +59,9 @@ static void event(struct event *e, int type, const char *key)
      * character like any other. */
     if ((uint8_t)*key >= ' ')
         e->mods &= MOD_SHIFT;
+    /* With the space bar, Ctrl is only a part of the button. */
+    if (type == EV_DOWN && held[MOUSE_KEYS])
+        e->mods &= ~MOD_CTRL;
     e->when = timer_ticks();
     memcpy(e->key, key, strlen(key));
 }
