@@ -280,8 +280,11 @@ static void welcome(void)
 int main(const char *args)
 {
     (void)args;
-    if (screen_take(1) < 0)
+    if (screen_take(1) < 0) {
+        puts("the desktop can't start: another program has the screen, or "
+             "there is none\n");
         return 1;
+    }
     load_fonts();
     load_art();
     machine_info(&machine);

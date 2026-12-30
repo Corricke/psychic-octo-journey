@@ -322,6 +322,8 @@ def test_opening(image):
         v.wait_for(lambda: see(v, "Terminal"))
         v.expect("\"/it's here/my program.elf\"")
         v.expect("Hello from ring 3!")
+        # Not even the desktop itself ends without a word.
+        assert v.cmd("/bin/desktop.elf").startswith("the desktop can't start: ")
 
 
 def type_fast(v, letters):
