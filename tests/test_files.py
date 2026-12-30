@@ -977,7 +977,7 @@ def test_stopping_a_copy(image):
         # Everything else goes on: the clock and the Terminal. But it can't be
         # used, as the pointer shows. Enter isn't meant for this dialog.
         wait_for_work(v, "Copying 2 items")
-        clock = pointer_in_bar(v, but=arrow)
+        waits = pointer_in_bar(v, but=arrow)
         v.press("ret")
         v.send("ticker\r")
         v.wait_for(lambda: TERMINAL.find(v.picture(), "[tick]"), 30)
@@ -1011,7 +1011,7 @@ def test_stopping_a_copy(image):
         assert selected(v, "few copy", "few2", "letters", "bin") == \
             ["few copy"]
         assert shows(v, "9 items", SMALL)
-        assert pointer_in_bar(v, but=clock) == arrow
+        assert pointer_in_bar(v, but=waits) == arrow
 
         # Looking into a folder can be stopped as well. Esc is the button.
         click(v, "letters")

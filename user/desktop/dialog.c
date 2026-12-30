@@ -201,7 +201,7 @@ static struct {
     int all, done;              /* without what is going on now: */
     int part;
     unsigned count;             /* of files and folders so far */
-    unsigned start, began;      /* the work, and this part of it */
+    unsigned start, began;      /* the work, or 0, and this part of it */
     unsigned shown, last;       /* the dialog, and the last pause */
 } work;
 
