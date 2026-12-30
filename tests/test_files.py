@@ -478,7 +478,7 @@ def test_renaming(image):
 
         # Its folder gets a new name, and the window with it. Then only the
         # case of the letters is another one.
-        for name, keys in ("Do", ("shift-d", "o")), ("do", "do"):
+        for name, keys in ("Dot", ("shift-d", "o", "t")), ("dot", "dot"):
             v.press("d", "ctrl-r", *keys, "ret")
             assert selected(v, name) == [name]
             v.click(400, 228)
@@ -502,7 +502,7 @@ def test_renaming(image):
             v.settle()
             assert SMALL.find(v.picture(), keys + "x"), keys
             v.press("esc")
-        assert selected(v, "do") == ["do"]
+        assert selected(v, "dot") == ["dot"]
 
         # Another system may begin a name with a space. Without a new one that
         # stays.
@@ -535,7 +535,7 @@ def test_renaming(image):
         check(v)
         there = files(v)
         assert there["/text.txt"] == b"text"
-        assert there["/do/b.txt"] == b"other"
+        assert there["/dot/b.txt"] == b"other"
         assert there["/ space.txt"] == b"space"
         assert {"/one/", "/two/", "/untitled folder/",
                 "/untitled folder 2/"} <= set(there)
