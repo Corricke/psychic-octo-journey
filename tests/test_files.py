@@ -1383,18 +1383,21 @@ def test_quick_work_shows_no_dialog(image):
         # Long enough for some pictures: something that flashes up could be
         # seen. If this computer is too busy for that, it doesn't count.
         slow(v, 50)
-        quick = 0
-        for _ in range(12):
+        count = 0
+        for _ in range(40):
             v.press("f")
             v.settle()
             took, pictures = watch_a_copy(v)
-            if took < 1 and len(pictures) > 3:
+            if took < 1:
                 assert not any(SYSTEM.find(picture, "Stop")
                                for picture in pictures)
-                quick += 1
-            if quick == 5:
+                count += len(pictures)
+            if count >= 30:
                 break
-        assert quick, "this computer is too slow for the test"
+            # With each copy that is there, it takes longer to find a name.
+            v.cmd("rm 'few copy'")
+        else:
+            assert False, "this computer is too slow for the test"
 
 
 def test_work_that_is_nearly_done_shows_no_dialog(image):
