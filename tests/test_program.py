@@ -572,7 +572,8 @@ def test_the_mouse(image):
   PAUSE 0.02
 LOOP
 """
-    slow = """PRINT "wait": PAUSE 1
+    slow = """PRINT "wait"
+DO: PAUSE 0.02: LOOP WHILE INKEY$ = ""
 PRINT MOUSEB; MOUSEB
 """
     with VM(image, args=RTC, setup=lambda v: put(
@@ -615,6 +616,7 @@ PRINT MOUSEB; MOUSEB
         program = run(v, "slow")
         program.says("wait")
         v.click(*program.at(50, 50))
+        v.press("spc")
         ended(v, "slow")
         program.says("wait", "10")
 
@@ -662,8 +664,8 @@ def test_an_endless_loop_disturbs_nobody(image):
         before = number()
         v.wait_for(lambda: number() != before)
         v.button(0)
-        moved = Program(v, "count")
-        assert moved.at(30, 5) == (second.left, second.top)
+        v.wait_for(lambda: Program(v, "count").at(30, 5) ==
+                   (second.left, second.top))
 
         # Writing goes on as well.
         choose_now(v, "OctoOS", "Notes")
