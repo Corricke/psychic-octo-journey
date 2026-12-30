@@ -32,8 +32,9 @@ octo:/> kill 4
 ```
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
-mouse: files with a trash, Notes for writing, Paint for drawing, the command
-line in a window, a calculator, a clock and a puzzle.
+mouse: files with a trash, Notes for writing, Paint for drawing, BASIC for
+programs of one's own, the command line in a window, a calculator, a clock and a
+puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
@@ -146,8 +147,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 - **Clock**: files get the date and time of the mainboard's clock. With
   `make run` that is your local time; a QEMU started by hand needs
   `-rtc base=localtime` for it.
-- **Sound**: a program in the foreground can sound the PC speaker, one tone
-  at a time. It falls silent when the program ends.
+- **Sound**: a program in the foreground, or the desktop, can sound the PC
+  speaker, one tone at a time. It falls silent when the program ends.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets
   its own page directory with a 4 MiB user window at `0x40000000`: image
@@ -338,7 +339,8 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
-- **Notes**, **Paint** and **Terminal** have their own sections below.
+- **BASIC**, **Notes**, **Paint** and **Terminal** have their own sections
+  below.
 
 ### Files and the trash
 
@@ -353,7 +355,7 @@ again, the line at its top says so until there is.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
@@ -388,9 +390,9 @@ If the power fails while something is moved, it may be in both places
 afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
-What a file is goes by the end of its name, such as `.txt`, `.bmp` or `.elf`,
-and for all others by its first bytes; the icons of unknown files above 64 KiB
-don't tell. While the shell or a program works in a folder, that can't be
+What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp` or
+`.elf`, and for all others by its first bytes; the icons of unknown files above
+64 KiB don't tell. While the shell or a program works in a folder, that can't be
 moved. Names have the characters that the shell knows, and Greek or Cyrillic
 ones are shown as boxes, as the fonts of the windows don't have them.
 
@@ -424,11 +426,12 @@ was opened, Notes asks before it writes over it. If it was deleted meanwhile,
 its text counts as not saved, and if it is in the trash, *Save* asks for
 another place.
 
-A text can have up to 1 MB. All texts and pictures that are open, what *Undo*
-needs and the clipboard share less than 4 MB, however much memory the computer
-has. Tabs, line endings, a missing newline at the end and bytes that aren't
-UTF-8 are kept as they are. Characters without a drawing, such as Greek letters,
-are shown as boxes and kept as well. A file with NUL bytes isn't a text.
+A text can have up to 1 MB. All texts, pictures and programs that are open, what
+*Undo* needs and the clipboard share less than 4 MB, however much memory the
+computer has. Tabs, line endings, a missing newline at the end and bytes that
+aren't UTF-8 are kept as they are. Characters without a drawing, such as Greek
+letters, are shown as boxes and kept as well. A file with NUL bytes isn't a
+text.
 
 ### Paint
 
@@ -482,20 +485,60 @@ such as `.png` and `.jpg`, can't be read.
 
 BASIC is a language for programs of one's own, in the style of the 1980s: old
 listings with line numbers and `GOTO` mostly run, and tidy ones do without
-these. A program is a text file whose name ends in `.bas`. `basic file.bas`
-runs it on the command line, with text only:
+these. *BASIC* in the menu at the left end opens an empty window. Type this:
 
 ```
-' Guess a number
-secret = RND(100)
-DO
-  INPUT "Your guess? "; g
-  n = n + 1
-  IF g < secret THEN PRINT "More!"
-  IF g > secret THEN PRINT "Less!"
-LOOP UNTIL g = secret
-PRINT "That took you "; n; " guesses."
+' Balls
+FOR i = 1 TO 60
+  x = RND(384): y = RND(256): r = RND(30)
+  COLOR RND(15)
+  FILLCIRCLE x, y, r
+  COLOR 1
+  CIRCLE x, y, r
+  PAUSE 0.05
+NEXT i
+PRINT "That was all."
 ```
+
+and choose *File → Run*, or press Ctrl-G. The program gets a window of its own,
+and draws. The folder `/examples` has six more, to be read, changed and run:
+
+| | |
+|---|---|
+| `guess.bas` | find out a number: `PRINT` and `INPUT` |
+| `curves.bas` | what a pen in a rolling wheel draws |
+| `mirror.bas` | draw with the mouse, and see it eight times |
+| `tune.bas` | plays music and writes down the notes |
+| `bricks.bas` | a game with a ball, for the mouse |
+| `life.bas` | a world of cells that live, die and are born |
+
+**Writing.** A program is a text whose name ends in `.bas`, and all of
+[Notes](#notes) is there for it: *Save* adds that ending, and what is saved with
+another one is no program any more. All letters have the same width, 64 fit into
+a line, and a new line begins with as many spaces as the one before.
+
+**Running.** *Run* takes the text as it is in the window, saved or not. If
+something in it is wrong, a dialog says what, and the line is selected. What
+goes wrong only while it runs is written into its picture, white on black, and
+the line is selected in the text as well, unless that has been changed since.
+A program goes on while you do something else, and several can run at once, even
+if one never comes to an end. In its own window, the menu has *Stop* in the
+place of *Run*. When it is over, the title says "ended", and *Run* begins again
+with the newest text. Closing the window stops the program without a question,
+and so do *Text Screen*, *Restart* and *Shut Down*.
+
+**Its window** is a picture of 384x256 dots at first. `PRINT` writes into it, 25
+lines of 63 letters, black on white; below the last line, all of the picture
+moves up. What has been drawn is seen at the next `PAUSE` or `INPUT`, or after a
+tenth of a second. So a game can draw everything again and again without
+flicker, with a `PAUSE 0.02` after each picture. Keys go to the program while
+its window is the active one, Esc as well, but not those of the menus. An
+`INPUT` takes up to 250 letters. The speaker belongs to all: the last tone is
+heard. *Copy* puts the picture on the clipboard, for Paint. Letters that the
+[Terminal](#the-terminal-window) doesn't have, such as `€` and `ő`, are little
+squares in programs and for `PRINT`, but `TEXT` knows them.
+
+On the command line, `basic file.bas` runs a program with text only.
 
 Capital and small letters are the same, except in texts. Spaces separate words:
 `FOR i`, not `FORi`. `:` stands between statements in one line. A comment
@@ -569,7 +612,7 @@ the picture isn't seen:
 |---|---|
 | `WINDOW 480, 300` | an empty picture of another size, from 64 x 64 to that. It has 384 x 256 dots without it |
 | `WIDTH`, `HEIGHT` | its size |
-| `COLOR n` | how all is drawn from now on: 0 is white, 1 black, and 2 to 15 are the patterns of Paint |
+| `COLOR n` | how all is drawn from now on: 0 is white, 1 black, and 2 to 15 are the patterns of Paint. The letters of `TEXT` are white or black |
 | `PEN n` | how wide lines are, from 1 to 16 dots |
 | `PLOT x, y`, `LINE x1, y1, x2, y2` | a dot, a line |
 | `BOX x, y, w, h`, `FILLBOX x, y, w, h` | a rectangle; `w` dots wide and `h` high |
@@ -577,9 +620,9 @@ the picture isn't seen:
 | `OVAL x, y, w, h`, `FILLOVAL x, y, w, h` | what fits into that rectangle |
 | `PAINT x, y` | fill all around that dot that has its colour |
 | `TEXT x, y, a$`, `TEXT x, y, a$, 1` | letters at any place, in a small or a large font |
-| `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, from the folder of the program or with a whole path |
+| `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, from the folder of the program (`/` if it isn't saved yet) or with a whole path. It is read once, and is quick after that |
 | `POINT(x, y)` | 1 if that dot is black, 0 if not |
-| `MOUSEX`, `MOUSEY`, `MOUSEB` | where the mouse is in the picture, and 1 if its button is down or was pressed since the last time |
+| `MOUSEX`, `MOUSEY`, `MOUSEB` | where the mouse is in the picture, or at its edge if it is outside, and 1 if its button is down in there or was pressed since the last time |
 
 A mistake is told with its line, counted from the top of the text as an editor
 does it: `Line 12: there is no FOR for this NEXT.` In an old program the
@@ -587,7 +630,8 @@ line's own number follows in brackets. Many are found before the program
 begins.
 
 A text can have up to 32767 bytes, calls of `SUB` and `FUNCTION` can go 10000
-deep, and otherwise only the memory counts. Reading and writing files, `PEEK`
+deep, and otherwise only the memory counts. In a window, a program can use 1 MB:
+an array of 100,000 numbers fits. Reading and writing files, `PEEK`
 and `POKE`, `DEF FN` and variables such as `n%` are not there, on purpose.
 Where a whole number is needed, as for an index, it is rounded down.
 
@@ -695,7 +739,8 @@ press Ctrl-] and then x. The editor, `more` and the games need a terminal of
 at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
-OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it.
+OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it,
+and adds the folder `/examples` if there is none.
 Delete it to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
@@ -906,6 +951,7 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 
 ```
 Makefile           builds the disk image, runs it and the tests
+examples/          programs in BASIC, for the folder /examples
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   entry stub: stack, .bss zeroing, call kmain
 kernel/kmain.c     init order and banner
@@ -986,6 +1032,7 @@ user/desktop/      the desktop and its applications:
   notes.c          Notes; document.c: a text with its lines and Undo
   paint.c          Paint; canvas.c: a picture with Undo; bmp.c: its files
   paper.c          what both know about their file: saving, and the questions
+  program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones

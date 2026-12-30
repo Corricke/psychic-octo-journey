@@ -11,8 +11,17 @@
                                  * shown after so many */
 #define MEMORY    (1024 * 1024) /* for each program */
 #define MARGIN    3             /* dots around the text in the picture */
+#define KEEP      (128 * 1024)  /* bytes of pictures from files */
 #define KEYS      32
 #define LINE_MOST 250           /* bytes for an INPUT */
+
+/* A picture from a file, for as long as the program runs: a game draws it
+ * again and again. */
+struct drawing {
+    struct drawing *next;
+    struct bitmap dots;
+    char name[];
+};
 
 struct program {
     struct window *w;
@@ -32,6 +41,9 @@ struct program {
     int rows, cols, row, col;   /* of text, and where PRINT goes on. That can
                                  * be one behind the last: the next letter
                                  * finds its place then */
+
+    struct drawing *drawings;
+    int kept;                   /* bytes in them */
 
     int asks;                   /* an INPUT waits for this line */
     char line[LINE_MOST];
@@ -120,17 +132,50 @@ static const char *open_bitmap(const struct program *p, const char *name,
     return wrong;
 }
 
-static const char *draw_picture_of(struct program *p,
-                                   const struct basic_shape *s)
+/* Returns 0 if it can't be kept. */
+static int keep(struct program *p, const char *name, const struct bitmap *b)
 {
+    int size = b->h * WORDS(b->w) * (int)sizeof(unsigned);
+    struct drawing *d = 0;
+    if (p->kept + size <= KEEP)
+        d = malloc(sizeof(*d) + strlen(name) + 1);
+    if (!d)
+        return 0;
+    memcpy(d->name, name, strlen(name) + 1);
+    d->dots = *b;
+    d->next = p->drawings;
+    p->drawings = d;
+    p->kept += size;
+    return 1;
+}
+
+static void forget_drawings(struct program *p)
+{
+    while (p->drawings) {
+        struct drawing *d = p->drawings;
+        p->drawings = d->next;
+        free(d->dots.words);
+        free(d);
+    }
+    p->kept = 0;
+}
+
+static const char *draw_file(struct program *p, const struct basic_shape *s)
+{
+    const struct drawing *d = p->drawings;
     struct bitmap b;
-    const char *wrong = open_bitmap(p, s->text, &b);
+    while (d && strcmp(d->name, s->text) != 0)
+        d = d->next;
+    const char *wrong = d ? 0 : open_bitmap(p, s->text, &b);
     if (wrong)
         return wrong;
+    if (d)
+        b = d->dots;
     draw_into(&p->canvas.dots);
     draw_bitmap(&b, s->x, s->y);
     touch(p, s->x, s->y, b.w, b.h);
-    free(b.words);
+    if (!d && !keep(p, s->text, &b))
+        free(b.words);
     return 0;
 }
 
@@ -184,7 +229,7 @@ static const char *draw_shape(void *data, const struct basic_shape *s)
         draw_words(p, s);
         break;
     case BASIC_PICTURE:
-        wrong = draw_picture_of(p, s);
+        wrong = draw_file(p, s);
         break;
     }
     if (s->w)
@@ -453,6 +498,7 @@ static void end(struct program *p)
 {
     basic_free(p->basic);
     p->basic = 0;
+    forget_drawings(p);
     redraw_caret(p);
     p->asks = 0;
     show(p);
@@ -638,6 +684,7 @@ static void command(struct window *w, int command)
 static void free_program(struct program *p)
 {
     basic_free(p->basic);
+    forget_drawings(p);
     canvas_free(&p->canvas);
     free(p->text);
     free(p);

@@ -422,6 +422,7 @@ COLOR 9: PAINT 320, 30
 COLOR 1: FILLOVAL -10, 250, 20, 20: FILLBOX 380, 0, 9, 9
 TEXT 20, 200, "Small": TEXT 20, 215, "Large", 1
 PICTURE "tree.bmp", 100, 200: PICTURE "/there/on.bmp", 370, 250
+PICTURE "tree.bmp", 150, 201
 LOCATE 20, 10: PRINT "on it"
 PRINT POINT(201, 25); POINT(200, 25); WIDTH; HEIGHT
 """
@@ -482,6 +483,7 @@ INPUT "", a$: WINDOW 384, 256
         for y in range(30):
             for x in range(40):
                 want[200 + y][100 + x] = "#."[tree(x, y)]
+                want[201 + y][150 + x] = "#."[tree(x, y)]
         fill(370, 250, 14, 6, 1)
         fill(EDGE + 9 * 6, EDGE + 190, 30, 10, 0)
         write(EDGE + 9 * 6, EDGE + 190, "on it", TERMINAL)
