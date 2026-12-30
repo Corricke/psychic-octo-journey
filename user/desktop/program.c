@@ -635,6 +635,7 @@ static int get_text(struct program *p)
 static int start(struct program *p)
 {
     static const char no_memory[] = "There isn't enough memory for this.";
+    p->wrong = 0;
     if (!get_text(p) || !(p->basic = compile(p))) {
         ask(CAUTION, no_memory, "OK");
         return 0;
@@ -659,7 +660,7 @@ static int start(struct program *p)
         ask(CAUTION, no_memory, "OK");
         return 0;
     }
-    p->key_count = p->one_by_one = p->clicked = p->held = p->wrong = 0;
+    p->key_count = p->one_by_one = p->clicked = p->held = 0;
     p->began = ticks();
     return 1;
 }

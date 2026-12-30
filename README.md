@@ -520,12 +520,13 @@ a line, and a new line begins with as many spaces as the one before.
 **Running.** *Run* takes the text as it is in the window, saved or not. If
 something in it is wrong, a dialog says what, and the line is selected. What
 goes wrong only while it runs is written into its picture, white on black, and
-the line is selected in the text as well, unless that has been changed since.
-A program goes on while you do something else, and several can run at once, even
-if one never comes to an end. In its own window, the menu has *Stop* in the
-place of *Run*. When it is over, the title says "ended", and *Run* begins again
-with the newest text. Closing the window stops the program without a question,
-and so do *Text Screen*, *Restart* and *Shut Down*.
+the line is selected in the text as well, unless that has been changed since,
+and not while you are writing there. A program goes on while you do something
+else, and several can run at once, even if one never comes to an end. In its own
+window, the menu has *Stop* in the place of *Run*. When it is over, the title
+says "ended", and *Run* begins again with the newest text. Closing the window
+stops the program without a question, and so do *Text Screen*, *Restart* and
+*Shut Down*.
 
 **Its window** is a picture of 384x256 dots at first. `PRINT` writes into it, 25
 lines of 63 letters, black on white; below the last line, all of the picture
@@ -560,11 +561,11 @@ begins with `REM` or `'`. A line can begin with a number, or with a label such
 as `again:`, which `GOTO` and others can name.
 
 Names have letters from a to z, digits and `_`, up to 40. A name that ends in
-`$` is that of a text, all others are numbers. A variable is 0 or empty until it gets a
-value, and belongs to the whole program. Words such as `PI` or `width` can be
-names, too: if a program gives a value to one, that is what it means there.
-Numbers are doubles. `PRINT` shows 9 digits of them, and all of a whole number
-up to 15.
+`$` is that of a text, all others are numbers. A variable is 0 or empty until it
+gets a value, and belongs to the whole program. Words such as `PI` or `width`
+can be names, too: if a program gives a value to one, that is what it means
+there. Numbers are doubles. `PRINT` shows 9 digits of them, and all of a whole
+number up to 15.
 
 | statement | |
 |---|---|
@@ -590,7 +591,7 @@ up to 15.
 | `RANDOMIZE 5` | `RND` gives the same numbers in every run. Without a number, or without `RANDOMIZE`, they are always others |
 | `PAUSE 0.5` | wait so many seconds |
 | `CLS`, `LOCATE row, column` | clear the screen; go to a place, from 1, 1 on |
-| `SOUND 440, 0.5`, `BEEP` | a tone of 440 Hz, for half a second in which the program waits. Without the time it goes on, and the tone as well until `SOUND 0` |
+| `SOUND 440, 0.5`, `BEEP` | a tone of 440 Hz, and the program waits until it is over after half a second. Without the time, both go on, the tone until `SOUND 0` |
 | `PLAY "T120 O4 L4 C D# E- A2 P4 > C. < B"` | a tune: notes with `#` or `-`, and a length: 2 is a half note, and a dot makes it longer. `L` is the length for notes without one, `T` the tempo, `O` the octave from 1 to 8, `<` and `>` go down and up, `P` or `R` is a rest |
 | `END`, `STOP` | end the program |
 
@@ -643,16 +644,17 @@ does it: `Line 12: there is no FOR for this NEXT.` In an old program the
 line's own number follows in brackets. Many are found before the program
 begins.
 
-A text can have up to 32767 bytes (a letter such as `é` takes two), calls of `SUB` and `FUNCTION` can go 10000
-deep, and otherwise only the memory counts. In a window, a program can use 1 MB:
-an array of 100,000 numbers fits. Reading and writing files, `PEEK`
-and `POKE`, `DEF FN` and variables such as `n%` are not there, on purpose.
-Where a whole number is needed, as for an index, it is rounded down.
+A text can have up to 32767 bytes (a letter such as `é` takes two), calls of
+`SUB` and `FUNCTION` can go 10000 deep, and otherwise only the memory counts. In
+a window, a program can use 1 MB: an array of 100,000 numbers fits. Reading and
+writing files, `PEEK` and `POKE`, `DEF FN` and variables such as `n%` are not
+there, on purpose. Where a whole number is needed, as for an index, it is
+rounded down.
 
 On the command line, what is printed can go into a file or a pipe, and `INPUT`
 and `INKEY$` can read from one. `INKEY$` gets keys only if what is printed is
-seen on the screen. Ctrl-C ends a program. BASIC needs a computer
-with a floating-point unit.
+seen on the screen. Ctrl-C ends a program. BASIC needs a computer with a
+floating-point unit.
 
 ### The terminal window
 

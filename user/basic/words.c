@@ -116,7 +116,8 @@ static const struct word words[] = {
 static const struct {
     const char *name, *instead;
 } others[] = {
-    { "CASE", "IF and ELSEIF do it" }, { "CLOSE", "" },
+    { "BREAK", "EXIT does it" }, { "CASE", "IF and ELSEIF do it" },
+    { "CLOSE", "" },
     { "CONST", "LET does it" }, { "DEF", "FUNCTION does it" },
     { "DRAW", "LINE does it" }, { "ERROR", "" },
     { "GET", "INKEY$ does it" }, { "INPUT$", "INKEY$ does it" },
@@ -128,7 +129,7 @@ static const struct {
     { "SCREEN", "WINDOW does it" }, { "SELECT", "IF and ELSEIF do it" },
     { "SLEEP", "PAUSE does it" }, { "SPC", "SPACE$ does it" },
     { "SQRT", "SQR does it" }, { "UCASE$", "UPPER$ does it" },
-    { "USING", "ROUND does it" },
+    { "USING", "ROUND does it" }, { "WAIT", "PAUSE does it" },
 };
 
 /* ---- letters ------------------------------------------------------------ */

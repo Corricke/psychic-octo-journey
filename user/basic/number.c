@@ -99,12 +99,12 @@ void number_text(char text[NUMBER_TEXT], const union number *n)
 
 int number_length(const char *s)
 {
-    int n = 0, points = 0, digits;
+    int n = 0, points = 0;
     for (; is_digit(s[n]) || (s[n] == '.' && !points); n++)
         points += s[n] == '.';
     if (s[n] == 'e' || s[n] == 'E') {   /* only with a number behind it */
-        digits = n + 1 + (s[n + 1] == '-' || s[n + 1] == '+');
-        for (int i = digits; is_digit(s[i]); )
+        int i = n + 1 + (s[n + 1] == '-' || s[n + 1] == '+');
+        while (is_digit(s[i]))
             n = ++i;
     }
     return n;
