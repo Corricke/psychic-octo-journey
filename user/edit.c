@@ -1127,7 +1127,7 @@ static int write_file(const char *path)
     int written = write(fd, buf, size), closed = close(fd);
     if (written == size && closed == 0)
         return 0;
-    say("NOT SAVED: disk or memory full, or write error");
+    say("NOT SAVED: disk full or another error");
     saved = -1;                 /* so that quitting asks, whatever happened */
     return -1;
 }
