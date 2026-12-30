@@ -309,7 +309,7 @@ static void draw_shown(const struct paint *p)
     clip_to(&r);
 }
 
-static void take_back(struct window *w)
+static void drop_step(struct window *w)
 {
     struct paint *p = w->data;
     show(w, canvas_take_back(&p->canvas));
@@ -324,7 +324,7 @@ static void end_step(struct window *w)
                 "Go on?", "Go On|Cancel") == 0)
             canvas_keep(&p->canvas);
         else
-            take_back(w);
+            drop_step(w);
     }
     paper_title(&p->paper);
 }
@@ -424,7 +424,7 @@ static void hold_at(struct window *w, int x, int y)
     struct paint *p = w->data;
     struct rect *s = &p->selected, all = all_of(p);
     show(w, *s);
-    take_back(w);
+    drop_step(w);
     s->x = limit(x, min(4, s->w) - s->w, all.w - min(4, s->w));
     s->y = limit(y, min(4, s->h) - s->h, all.h - min(4, s->h));
     touch(w, p->hole);
@@ -441,7 +441,7 @@ static void delete_selected(struct window *w)
     struct paint *p = w->data;
     struct rect r = p->lifted.words ? p->hole : p->selected;
     if (p->lifted.words)
-        take_back(w);
+        drop_step(w);
     touch(w, r);
     draw_into(&p->canvas.dots);
     fill(r.x, r.y, r.w, r.h, WHITE);
@@ -511,7 +511,7 @@ static void show_text(struct window *w)
     struct paint *p = w->data;
     int font = fonts[p->font], height = line_height(font), y = p->text_y;
     int width = p->canvas.dots.w - 1 - p->text_x, at = 0;
-    take_back(w);
+    drop_step(w);
     for (;; y += height) {
         const char *line = p->text + at;
         int n = bytes_in_line(font, line, p->length - at, width);
@@ -693,7 +693,7 @@ static void use_shape(struct window *w, int x, int y, int mods)
         if (mods & MOD_SHIFT)
             to = p->tool == LINE ? straight(from, to) : square(from, to);
         struct rect r = between(from, to);
-        take_back(w);
+        drop_step(w);
         touch(w, (struct rect){ r.x - reach, r.y - reach, r.w + 2 * reach,
                                 r.h + 2 * reach });
         draw_shown(p);
