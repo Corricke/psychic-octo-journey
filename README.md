@@ -903,7 +903,7 @@ and makes up packets, or at 127.0.0.1.
 GitHub runs them for every push (`.github/workflows/test.yml`), once with
 QEMU emulating the processor and once with KVM, on a real one. For the
 latter: `make test QEMU_ARGS="-accel kvm -cpu host"`. It also starts the
-container and looks at its page: `python3 tests/container.py`.
+container and looks at its page in Chrome: `python3 tests/container.py`.
 
 ## User programs
 
