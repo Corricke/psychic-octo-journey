@@ -579,6 +579,13 @@ def test_zoom_and_hand(image):
         p.click(x, y)
         assert p.dots()[y][x:x + 7] == "......."
         assert is_grey(v.picture(), *p.at(4, 4), 160, 100)
+        p.tool("zoom")
+        p.click(20, 20)                 # only this one finds it from there
+        x, y = (48 - 40) // 2 * 8, (32 - 21) // 2 * 8
+        rows = p.dots()
+        assert set(rows[y - 1][x - 1:x + 321]) == {"#"} and \
+            set(rows[y + 21 * 8][x - 1:x + 321]) == {"#"}
+        assert is_grey(v.picture(), *p.at(4, 4), 24, 200)
         v.press("ctrl-s")
         check(v)
         assert read_bmp(v.disk_file("/big.bmp")) == part(0, 0, 1000, 400)
@@ -833,8 +840,9 @@ def test_files_that_lie(image):
         (with_number(22, 0), damaged), (with_number(22, 1 << 31), large),
         (with_number(28, 16, 2), not_ours), (with_number(28, 0, 2), not_ours),
         (with_number(30, 1), not_ours),             # it is compressed
+        (good + bytes(5 << 20), large),
     ]
-    assert len(files) < 20      # as many can be opened at once
+    assert len(files) <= 20     # as many can be opened at once
 
     def setup(v):
         v.mtools("mmd", "::/odd")

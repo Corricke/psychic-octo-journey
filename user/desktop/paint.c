@@ -725,6 +725,14 @@ static void choose_pen(struct window *w, int i)
     redraw_part(w, 0, PENS_Y, TOOLS_W, VIEW_H - PENS_Y);
 }
 
+/* Where the tool can be used: on the picture, as far as it is shown. But Zoom
+ * has to find also one that is a dot in the grey. */
+static struct rect reach_of(const struct paint *p)
+{
+    struct rect all = all_of(p), r = in_window(p, &all);
+    return p->tool == MAGNIFY ? view : common(&r, &view);
+}
+
 static void click(struct window *w, int x, int y, int clicks, int mods)
 {
     struct paint *p = w->data;
@@ -747,10 +755,9 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
     if (y >= PATTERN_Y)
         redraw_part(w, 0, PATTERN_Y, TOOLS_W, PATTERN_W);
 
-    struct rect all = all_of(p), paper = in_window(p, &all);
+    struct rect reach = reach_of(p);
     struct dot at = dot_at(p, x, y);
-    paper = common(&paper, &view);
-    if (!inside(&paper, x, y))
+    if (!inside(&reach, x, y))
         return;
     switch (p->tool) {
     case SELECT:
@@ -785,10 +792,9 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
 static int pointer(struct window *w, int x, int y)
 {
     const struct paint *p = w->data;
-    struct rect all = all_of(p), paper = in_window(p, &all);
+    struct rect reach = reach_of(p);
     struct dot at = dot_at(p, x, y);
-    paper = common(&paper, &view);
-    if (!inside(&paper, x, y))
+    if (!inside(&reach, x, y))
         return ARROW;
     switch (p->tool) {
     case SELECT:
