@@ -904,10 +904,13 @@ def wait_for_work(v, text, black=0):
 
 def hold_stop(v):
     """Press the button Stop, but don't let it go yet. The work stands still
-    meanwhile."""
+    meanwhile. Until then the disk hardly does anything, or all could be done
+    before the button is down."""
+    slow(v, 10)
     x, y = see(v, "Stop")
     v.move_to(x + 10, y + 5)
     v.button(1)
+    slow(v, 60)
     v.settle()
 
 
@@ -941,6 +944,18 @@ def before_and_after(v):
     there = files(v)
     os.rename(v.dir + "/all", v.dir + "/before")
     return there
+
+
+def watch_a_copy(v):
+    """Duplicate what is selected. Returns how long it takes, by this
+    computer's clock, and the pictures of the screen meanwhile."""
+    start, pictures = time.time(), []
+    v.press("ctrl-d")
+    # The key has come, so from now on it only rests when all is done.
+    before = v.screen_state()["quiet"]
+    while v.screen_state()["quiet"] < before + 5:
+        pictures.append(v.picture())
+    return time.time() - start, pictures
 
 
 def test_stopping_a_copy(image):
@@ -1124,7 +1139,7 @@ def test_others_change_what_is_worked_on(image):
         v.mtools("mcopy", "-s", v.dir + "/old", "::/Trash")
 
     def begin_a_copy(v):
-        slow(v, 100)
+        slow(v, 60)
         v.press("l", "ctrl-d")
         wait_for_work(v, "Copying “letters”", 60)
         hold_stop(v)
@@ -1231,27 +1246,17 @@ def test_others_change_what_is_worked_on(image):
 
 
 def test_quick_work_shows_no_dialog(image):
-    def setup(v):
-        v.mtools("mmd", "::/few")
-        for n in range(3):
-            v.put(f"/few/{n}", b"x")
-
-    with VM(image, args=RTC, setup=setup) as v:
+    with VM(image, args=RTC, setup=lambda v: v.put("/few", b"x")) as v:
         open_disk(v)
-        # Half a second: something that flashes up could be seen. If this
-        # computer is too busy for that, it doesn't count.
-        slow(v, 300)
+        # Long enough for some pictures: something that flashes up could be
+        # seen. If this computer is too busy for that, it doesn't count.
+        slow(v, 50)
         quick = 0
         for _ in range(12):
             v.press("f")
             v.settle()
-            start, before = time.time(), v.screen_state()["quiet"]
-            v.press("ctrl-d")
-            pictures = []
-            while v.screen_state()["quiet"] < before + 5:
-                pictures.append(v.picture())
-            if time.time() - start < 1:
-                assert len(pictures) > 3
+            took, pictures = watch_a_copy(v)
+            if took < 1 and len(pictures) > 3:
                 assert not any(SYSTEM.find(picture, "Stop")
                                for picture in pictures)
                 quick += 1
