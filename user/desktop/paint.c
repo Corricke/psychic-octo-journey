@@ -1037,7 +1037,6 @@ static void close_paint(struct window *w)
 }
 
 static const struct window_kind kind = {
-    .new_item = "New Picture",
     .draw = draw, .click = click, .key = key, .tick = tick,
     .may_close = may_close, .close = close_paint, .can = can,
     .command = command, .pointer = pointer,
@@ -1100,6 +1099,7 @@ static void open_window_for(const char *path)
         free(p);
         return;
     }
+    w->new_item = "New Picture";
     paper_opened(&p->paper, w);
 }
 

@@ -7,7 +7,7 @@
 ' down and up by eight notes.
 
 TEXT 12, 8, "Ode to Joy", 1
-top = -8
+top = -32
 
 DO
   READ note$
@@ -27,7 +27,7 @@ LOOP
 ' Five lines further down, for the next notes.
 SUB staff
   LOCAL i
-  top = top + 52
+  top = top + 60
   FOR i = 0 TO 4
     LINE 12, top + i * 8, WIDTH - 12, top + i * 8
   NEXT i

@@ -422,6 +422,7 @@ static void renamed(struct window *w)
     struct document *d = &n->text;
     int font = d->font;
     n->paper.what = is_program(n) ? "program" : "text";
+    w->new_item = is_program(n) ? "New Program" : "New Note";
     d->font = font_for(n);
     program_has_note(w);
     if (d->font == font)
@@ -508,7 +509,10 @@ static void command(struct window *w, int command)
     struct document *d = &n->text;
     switch (command) {
     case DO_NEW:
-        open_notes();
+        if (is_program(n))
+            open_basic();
+        else
+            open_notes();
         break;
     case DO_SAVE:
         paper_save(&n->paper);
@@ -590,7 +594,6 @@ static void close_note(struct window *w)
 static const struct window_kind kind = {
     .flags = SCROLLS | RESIZES | BY_LINES,
     .min_w = 120, .min_h = TOP + 7 * LINE, .line = LINE,
-    .new_item = "New Note",
     .draw = draw, .click = click, .key = key, .tick = tick,
     .resized = resized, .may_close = may_close, .close = close_note,
     .can = can, .command = command, .pointer = pointer,
@@ -648,6 +651,14 @@ void open_document(const char *path)
 {
     if (!paper_is_open(&paper_kind, path))
         open_note(path, paper_kind.ending);
+}
+
+void run_document(const char *path)
+{
+    open_document(path);
+    /* If it can't be opened, that has been said. */
+    if (active->kind == &kind && possible(DO_RUN))
+        run_program(active);
 }
 
 const char *note_text(struct window *w, int *size)

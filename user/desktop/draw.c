@@ -261,20 +261,22 @@ void draw_row(int x, int y, unsigned bits, int color)
         p[1] = color == WHITE ? p[1] & ~second : p[1] | second;
 }
 
-void draw_bitmap(const struct bitmap *b, int x, int y)
+void draw_dots(const struct bitmap *b, int x, int y, int color)
 {
     const unsigned *row = b->words;
     for (int i = 0; i < b->h; i++, row += WORDS(b->w)) {
         if (!is_seen(x, y + i, b->w, 1))
             continue;
-        for (int left = 0; left < b->w; left += 32) {
-            unsigned all = b->w - left < 32 ? ~(0xFFFFFFFF >> (b->w - left))
-                                            : 0xFFFFFFFF;
-            draw_row(x + left, y + i, all, WHITE);
+        for (int left = 0; left < b->w; left += 32)
             draw_row(x + left, y + i, __builtin_bswap32(row[left / 32]),
-                     BLACK);
-        }
+                     color);
     }
+}
+
+void draw_bitmap(const struct bitmap *b, int x, int y)
+{
+    fill(x, y, b->w, b->h, WHITE);
+    draw_dots(b, x, y, BLACK);
 }
 
 void draw_picture(const struct picture *p, int x, int y, int inverted)

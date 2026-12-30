@@ -375,6 +375,7 @@ again, the line at its top says so until there is.
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
 | open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
+| run | *Run*, or Ctrl-G: a program in BASIC opens and runs at once. Others run in the Terminal, as with *Open* |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
@@ -393,11 +394,12 @@ rename `/bin`, where OctoOS looks for its programs, it asks.
 
 Hundreds of files take their time, and so does a large one: in QEMU, moving
 1000 of them took half a minute, and copying one of 100 MB too. What isn't done
-after a second shows how far it is, and *Stop* or Esc ends it. The Terminal and
-the clock go on meanwhile, but the other windows wait. What has been moved,
-copied or deleted by then stays so. Only the copy of a file or a folder that
-isn't complete yet goes away again. Something else that the shell or a program
-has put into the folder meanwhile stays there, and a dialog says so.
+after a second shows how far it is, and *Stop* or Esc ends it. The Terminal, the
+clock and programs in BASIC go on meanwhile, these a little slower, but the
+other windows wait. What has been moved, copied or deleted by then stays so.
+Only the copy of a file or a folder that isn't complete yet goes away again.
+Something else that the shell or a program has put into the folder meanwhile
+stays there, and a dialog says so.
 
 *Move to Trash* and the trash at the bottom right put things into the directory
 `/Trash`, where they get another name if there is one like it. Open the trash to
@@ -521,7 +523,41 @@ PRINT "That was all."
 ```
 
 and choose *File → Run*, or press Ctrl-G. The program gets a window of its own,
-and draws. The folder `/examples` has six more, to be read, changed and run:
+and draws. This is how it works:
+
+- All that stands between `FOR` and `NEXT` is done 60 times. The first time `i`
+  is 1, then it is 2, and so on.
+- `i`, `x`, `y` and `r` are *variables*: names for numbers. `x = 5` lets `x`
+  be 5 from then on, until it gets another value.
+- `RND(384)` is a number from 1 to 384 that nobody knows before. The picture is
+  384 dots wide and 256 high, and `x` and `y` count them from its upper left
+  corner, to the right and down.
+- `FILLCIRCLE x, y, r` draws a filled circle around that dot, `r` dots to each
+  side, and `CIRCLE` only its edge. `COLOR` says how: 1 is black, and the
+  numbers up to 15 are patterns. `PAUSE` waits for so many seconds.
+- What is behind a `'` is a comment. It does nothing.
+
+Now change the 60 or the 30, and press Ctrl-G again. You can't break anything:
+if something is wrong, you are told what, and in which line. *File → New
+Program* opens a window for the next one:
+
+```
+' Guess a number
+secret = RND(100)
+DO
+  INPUT "Your guess? "; g
+  n = n + 1
+  IF g < secret THEN PRINT "More!"
+  IF g > secret THEN PRINT "Less!"
+LOOP UNTIL g = secret
+PRINT "That took you "; n; " guesses."
+```
+
+`INPUT` asks, and waits until you have typed a number in the program's window.
+It is `g` then. `IF` does what is behind `THEN` only if that is so, and all
+between `DO` and `LOOP` is done again and again until `g` is the secret number.
+
+The folder `/examples` has six more, to be read, changed and run:
 
 | | |
 |---|---|
@@ -531,6 +567,9 @@ and draws. The folder `/examples` has six more, to be read, changed and run:
 | `tune.bas` | plays music and writes down the notes |
 | `bricks.bas` | a game with a ball, for the mouse |
 | `life.bas` | a world of cells that live, die and are born |
+
+This text is on the disk, too: it is `README.md`, and Notes can show it beside
+your program.
 
 **Writing.** A program is a text whose name ends in `.bas`, and all of
 [Notes](#notes) is there for it: *Save* adds that ending, and what is saved with
@@ -546,7 +585,8 @@ else, and several can run at once, even if one never comes to an end. In its own
 window, the menu has *Stop* in the place of *Run*. When it is over, the title
 says "ended", and *Run* begins again with the newest text. Closing the window
 stops the program without a question, and so do *Text Screen*, *Restart* and
-*Shut Down*.
+*Shut Down*. In the window of a folder, *Run* opens the program that is selected
+and runs it at once.
 
 **Its window** is a picture of 384x256 dots at first. `PRINT` writes into it, 25
 lines of 63 letters, black on white; below the last line, all of the picture
@@ -561,41 +601,27 @@ puts the picture on the clipboard, for Paint. Letters that the
 [Terminal](#the-terminal-window) doesn't have, such as `€` and `ő`, are little
 squares in programs and for `PRINT`, but `TEXT` knows them.
 
-**On the command line**, `basic file.bas` runs a program with text only:
-
-```
-' Guess a number
-secret = RND(100)
-DO
-  INPUT "Your guess? "; g
-  n = n + 1
-  IF g < secret THEN PRINT "More!"
-  IF g > secret THEN PRINT "Less!"
-LOOP UNTIL g = secret
-PRINT "That took you "; n; " guesses."
-```
-
-Capital and small letters are the same, except in texts. Spaces separate words:
-`FOR i`, not `FORi`. `:` stands between statements in one line. A comment
-begins with `REM` or `'`. A line can begin with a number, or with a label such
-as `again:`, which `GOTO` and others can name.
+**The language.** Capital and small letters are the same, except in texts.
+Spaces separate words: `FOR i`, not `FORi`. `:` stands between statements in one
+line. A comment begins with `REM` or `'`. A line can begin with a number, or
+with a label such as `again:`, which `GOTO` and others can name.
 
 Names have letters from a to z, digits and `_`, up to 40. A name that ends in
-`$` is that of a text, all others are numbers. A variable is 0 or empty until it
-gets a value, and belongs to the whole program. Words such as `PI` or `width`
-can be names, too: if a program gives a value to one, that is what it means
-there. Numbers are doubles. `PRINT` shows 9 digits of them, and all of a whole
-number up to 15.
+`$` is that of a text, all others are numbers: `name$ = "Ada"`, `points = 7`. A
+variable is 0 or empty until it gets a value, and belongs to the whole program.
+Words such as `PI` or `width` can be names, too: if a program gives a value to
+one, that is what it means there. A number has about 15 digits, of which `PRINT`
+shows 9, or all of a whole number.
 
 | statement | |
 |---|---|
 | `a = 1`, `LET a$ = "x"` | give a value to a variable. A `"` in a text is written twice |
 | `DIM a(10)`, `DIM b$(3, 4)` | make an array of numbers or texts, for the indexes from 0 to that, one to three of them. A second `DIM` empties it |
 | `SWAP a, b` | exchange two values |
-| `PRINT a; b$, c` | show values, also as `?`. Between them, `;` leaves no space, and `,` goes to the next column of 16. At the end, both stay in the line. `TAB(n)` goes on in column n |
+| `PRINT a; b$, c` | show values, also as `?`. Between them, `;` leaves no space, and `,` goes to the next column of 16, or to the next line if there is none left in this one. At the end, both stay in the line. `TAB(n)` goes on in column n |
 | `INPUT a`, `INPUT "Your name? "; n$, x` | ask for one or more values, with commas between them. If the question doesn't end with a space, a `?` follows, but not with a `,` behind it. Spaces in front of an answer don't count |
-| `IF a = 1 THEN PRINT "one" ELSE PRINT "more"` | in one line. `THEN 100` goes to that line |
-| `IF a = 1 THEN` … `ELSEIF a = 2 THEN` … `ELSE` … `END IF` | in several lines, with `ENDIF` as well |
+| `IF a = 1 THEN PRINT "one" ELSE PRINT "more"` | in one line, and it is over with that. `THEN 100` goes to the line with that number |
+| `IF a = 1 THEN` … `ELSEIF a = 2 THEN` … `ELSE` … `END IF` | in several lines: nothing is behind `THEN`. `ENDIF` is the same as `END IF` |
 | `FOR i = 1 TO 10 STEP 2` … `NEXT i` | count. Without `STEP` by 1. The name behind `NEXT` may be missing |
 | `WHILE a < 5` … `WEND` | as long as that is so |
 | `DO` … `LOOP` | again and again. One of the two can have `WHILE` or `UNTIL` and a condition behind it |
@@ -617,11 +643,12 @@ number up to 15.
 
 From the strongest to the weakest, the operators are `^`, the sign `-`, `*` and
 `/`, `\` (a division without the part behind the point), `MOD` (what is left by
-it), `+` and `-`, then `=` `<>` `<` `>` `<=` `>=`, which give `TRUE`, that is -1,
-or `FALSE`, that is 0, then `NOT`, `AND`, `OR` and `XOR`, which work on the bits
-of whole numbers. `+` also joins texts. Behind `IF` and the like, everything but
-0 is true: `IF MOUSEB THEN` asks for the button, and not `IF MOUSEB = TRUE`, as
-that is 1.
+it), `+` and `-`, then `=` `<>` `<` `>` `<=` `>=`, which give `TRUE`, that is
+-1, or `FALSE`, that is 0, then `NOT`, `AND`, `OR` and `XOR`: `a > 1 AND a < 5`.
+Of other whole numbers, these four work on the bits. `+` also joins texts, but
+not a text and a number: that needs `STR$`, as in `"Points: " + STR$(points)`.
+Behind `IF` and the like, everything but 0 is true: `IF MOUSEB THEN` asks for
+the button, and not `IF MOUSEB = TRUE`, as that is 1.
 
 | function | |
 |---|---|
@@ -638,7 +665,7 @@ that is 1.
 | `UPPER$(a$)`, `LOWER$(a$)` | in capital or small letters |
 | `STRING$(5, "ab")`, `SPACE$(5)` | the same text or a space, five times |
 | `STR$(x)`, `VAL(a$)` | a number as a text, and the other way round |
-| `CHR$(65)`, `ASC(a$)` | the letter with this number in Unicode; the number of the first letter |
+| `CHR$(65)`, `ASC(a$)` | the letter with this number, here an A; the number of the first letter. They are those of Unicode |
 | `INKEY$` | the key that was pressed, or an empty text. It doesn't wait. Keys without a letter are `UP`, `DOWN`, `LEFT`, `RIGHT`, `ENTER`, `ESC`, `TAB`, `BACKSPACE`, `DELETE`, `HOME`, `END`, `PAGEUP` and `PAGEDOWN` |
 
 These need a picture, and so they work only in a window. The dot (0, 0) is at
@@ -649,7 +676,7 @@ the picture isn't seen:
 |---|---|
 | `WINDOW 480, 300` | an empty picture of another size, from 64 x 64 to that. It has 384 x 256 dots without it |
 | `WIDTH`, `HEIGHT` | its size |
-| `COLOR n` | how all is drawn from now on: 0 is white, 1 black, and 2 to 15 are the patterns of Paint. The letters of `TEXT` are white or black |
+| `COLOR n` | how all is drawn from now on: 0 is white, 1 black, and 2 to 15 are the patterns of Paint. The letters of `TEXT` and the dots of a `PICTURE` are white or black |
 | `PEN n` | how wide lines are, from 1 to 16 dots |
 | `PLOT x, y`, `LINE x1, y1, x2, y2` | a dot, a line |
 | `BOX x, y, w, h`, `FILLBOX x, y, w, h` | a rectangle; `w` dots wide and `h` high |
@@ -657,9 +684,25 @@ the picture isn't seen:
 | `OVAL x, y, w, h`, `FILLOVAL x, y, w, h` | what fits into that rectangle |
 | `PAINT x, y` | fill all around that dot that has its colour |
 | `TEXT x, y, a$`, `TEXT x, y, a$, 1` | letters at any place, in a small or a large font |
-| `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, from the folder of the program (`/` if it isn't saved yet) or with a whole path. It is read once, and is quick after that |
+| `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, with its upper left corner there. It comes from the folder of the program (`/` if it isn't saved yet), or has a whole path. It is read once, and is quick after that. Only what is black in it is drawn, and what is there already stays in its white parts: see below |
 | `POINT(x, y)` | 1 if that dot is black, 0 if not |
 | `MOUSEX`, `MOUSEY`, `MOUSEB` | where the mouse is in the picture, or at its edge if it is outside, and 1 if its button is down in there or was pressed since the last time. So an earlier click counts as well: `DO: PAUSE 0.02: LOOP WHILE MOUSEB` lets go of it before the program waits for a new one |
+
+For a game, draw each figure in a picture of its own, in its upper left corner.
+This one follows the mouse in front of a wall:
+
+```
+DO
+  CLS
+  PICTURE "wall.bmp", 0, 0
+  PICTURE "man.bmp", MOUSEX, MOUSEY
+  PAUSE 0.02
+LOOP
+```
+
+After `COLOR 0`, a picture that is drawn once more where it was goes away again.
+And if the wall shouldn't be seen through the man, draw his shape, all in black,
+as another picture, and show that one in white first.
 
 A mistake is told with its line, counted from the top of the text as an editor
 does it: `Line 12: there is no FOR for this NEXT.` In an old program the
@@ -673,7 +716,8 @@ writing files, `PEEK` and `POKE`, `DEF FN` and variables such as `n%` are not
 there, on purpose. Where a whole number is needed, as for an index, it is
 rounded down.
 
-On the command line, what is printed can go into a file or a pipe, and `INPUT`
+**On the command line**, `basic /examples/guess.bas` runs a program with text
+only. What is printed can go into a file or a pipe, and `INPUT`
 and `INKEY$` can read from one. `INKEY$` gets keys only if what is printed is
 seen on the screen. Ctrl-C ends a program. BASIC needs a computer with a
 floating-point unit.

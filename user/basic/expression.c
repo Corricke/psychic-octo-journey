@@ -71,6 +71,28 @@ struct symbol *add_symbol(struct compiler *c, int kind, int scope, int index,
     return s;
 }
 
+/* Is there one of this name with a $ behind it? That is easily forgotten. */
+static int has_dollar(const struct compiler *c, const struct token *t)
+{
+    for (int i = 0; i < c->symbol_count; i++) {
+        struct symbol s = c->symbols[i];
+        if (s.kind != LABEL && s.length > 1 &&
+            c->text[s.start + --s.length] == '$' && is_same(c, &s, t))
+            return 1;
+    }
+    return 0;
+}
+
+int not_known(struct compiler *c, const struct token *t, const char *what)
+{
+    char text[NAME_SIZE];
+    name_text(c, t->start, t->length, text);
+    if (has_dollar(c, t))
+        return mistake(c, "%s( isn't known, but %s$( is.", text, text);
+    return mistake(c, "%s( isn't known: there is no DIM and no %s for it.",
+                   text, what);
+}
+
 int type_of(const struct compiler *c, const struct token *t)
 {
     return c->text[t->start + t->length - 1] == '$' ? TEXTS : NUMBERS;
@@ -231,6 +253,38 @@ void push_text(struct compiler *c)
     push(c, TEXTS, BETWEEN, 0);
 }
 
+/* This number can't be here, but only a text. If it is a variable, there may be
+ * quotes missing, or a $. */
+static void no_text(struct compiler *c, const struct value *v,
+                    const char *otherwise)
+{
+    char text[NAME_SIZE];
+    for (int i = 0; i < c->symbol_count && v->origin == A_VARIABLE; i++) {
+        const struct symbol *s = &c->symbols[i];
+        struct token t = { NAME, s->start, s->length, 0, 0 };
+        if (s->kind != VARIABLE || s->index != v->at || type_of(c, &t) == TEXTS)
+            continue;
+        name_text(c, t.start, t.length, text);
+        if (has_dollar(c, &t))
+            mistake(c, "%s is for a number, and %s$ is for a text.", text,
+                    text);
+        else
+            mistake(c, "%s is for a number. For a text, write \"%s\" or "
+                       "STR$(%s).", text, text, text);
+    }
+    mistake(c, "%s", otherwise);
+}
+
+static void wrong_type(struct compiler *c, const struct value *v)
+{
+    if (v->type == TEXTS)
+        mistake(c, "a text can't be used as a number: VAL makes a number of "
+                   "it.");
+    else
+        no_text(c, v, "a number can't be used as a text: STR$ makes a text "
+                      "of it.");
+}
+
 struct value take_value(struct compiler *c, int type)
 {
     static const struct value none;
@@ -240,9 +294,7 @@ struct value take_value(struct compiler *c, int type)
     if (v.type == TEXTS)
         c->text_values--;
     if (v.type != type)
-        mistake(c, "%s", type == NUMBERS ?
-                "a text can't be used as a number." :
-                "a number can't be used as a text.");
+        wrong_type(c, &v);
     return v;
 }
 
@@ -251,9 +303,20 @@ struct value take_value(struct compiler *c, int type)
 static void need(struct compiler *c, int type, int i)
 {
     if (c->values[i].type != type)
-        mistake(c, "%s", type == NUMBERS ?
-                "a text can't be used as a number." :
-                "a number can't be used as a text.");
+        wrong_type(c, &c->values[i]);
+}
+
+int show_form(struct compiler *c, const struct word *w)
+{
+    return mistake(c, "%s is written like this: %s", w->name, w->form);
+}
+
+int show_input(struct compiler *c)
+{
+    static const struct word word = {
+        .name = "INPUT", .form = "INPUT \"Your name? \"; n$"
+    };
+    return show_form(c, &word);
 }
 
 static void forget_values(struct compiler *c, int base)
@@ -292,8 +355,12 @@ void finish_word(struct compiler *c, const struct word *w, int base)
         }
         if (*args == '+')
             args--;
-        if (*args != 'x')
-            need(c, *args == 't' ? TEXTS : NUMBERS, base + i);
+        /* The order may be wrong. But a name is a text without its quotes. */
+        int type = *args == 't' ? TEXTS : *args == 'n' ? NUMBERS : v[i].type;
+        if (v[i].type != type && v[i].origin != A_VARIABLE &&
+            (w->kind == AN_ACTION || w->args[1]))
+            show_form(c, w);
+        need(c, type, base + i);
         if (v[i].type == NUMBERS && count < 4)
             numbers[count++] = v[i].at;
         args++;
@@ -482,8 +549,11 @@ static void reduce(struct compiler *c)
     int compares = level_of(op) == 6;
     if ((op == DO_ADD || compares) && c->value_count > 1 &&
         c->values[c->value_count - 2].type != type) {
-        mistake(c, "a text and a number can't be %s.",
-                compares ? "compared" : "added");
+        no_text(c, &c->values[c->value_count - (type == TEXTS ? 2 : 1)],
+                compares ? "a text and a number can't be compared: VAL makes "
+                           "a number of a text."
+                         : "a text and a number can't be added: STR$ makes a "
+                           "text of a number.");
     } else if ((op == DO_ADD || compares) && type == TEXTS) {
         take_value(c, TEXTS);
         take_value(c, TEXTS);
@@ -556,7 +626,6 @@ int is_variable(struct compiler *c, const struct token *t)
 /* A variable, an array or a function. As operand(). */
 static int named(struct compiler *c)
 {
-    char text[NAME_SIZE];
     struct token t = c->now;
     const struct word *w = t.word;
     int bracket = peek(c) == '(';
@@ -579,11 +648,10 @@ static int named(struct compiler *c)
 
     /* A word of BASIC, or of others, may be the name of a variable here. */
     int own = is_variable(c, &t);
-    if (!w && absent(c, &t) && (bracket || !own))
+    if (!w && (bracket || !own) && absent(c, &t))
         return not_here(c, &t);
     if (!w && bracket)
-        return mistake(c, "%s( isn't known: there is no DIM and no FUNCTION "
-                       "for it.", name_text(c, t.start, t.length, text));
+        return not_known(c, &t, "FUNCTION");
     if (!w || (own && !bracket)) {
         int at = variable(c, &t);
         next_token(c);
@@ -596,6 +664,8 @@ static int named(struct compiler *c)
         return 1;
     }
 
+    if (w->kind == INPUT)       /* n$ = INPUT("Your name? ") */
+        return show_input(c);
     if (w->kind != A_FUNCTION)
         return out_of_place(c);
     if (bracket)
@@ -673,8 +743,7 @@ int expression(struct compiler *c)
                 break;
             /* LINE (0, 0)-(9, 9) is how others write it. */
             if (c->now.kind == ',' && c->action)
-                return mistake(c, "%s is written like this: %s",
-                               c->action->name, c->action->form);
+                return show_form(c, c->action);
             if (!close_bracket(c))
                 return 0;
             finish(c);
@@ -684,7 +753,7 @@ int expression(struct compiler *c)
 
 int number_expression(struct compiler *c)
 {
-    if (expression(c) && c->values[c->value_count - 1].type != NUMBERS)
-        mistake(c, "a text can't be used as a number.");
+    if (expression(c))
+        need(c, NUMBERS, c->value_count - 1);
     return !c->gave_up;
 }

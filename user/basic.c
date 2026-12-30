@@ -72,6 +72,12 @@ static void locate(void *data, int row, int column)
     place(row, column);
 }
 
+static int cols(void *data)
+{
+    (void)data;
+    return console_out ? COLS : 0;
+}
+
 static void cls(void *data)
 {
     (void)data;
@@ -273,8 +279,8 @@ int main(const char *args)
 {
     static const struct basic_host host = {
         .memory = 1u << 30,     /* whatever there is */
-        .print = print, .cls = cls, .locate = locate, .ticks = now_ticks,
-        .now = now, .key = key, .tone = sound,
+        .print = print, .cls = cls, .locate = locate, .cols = cols,
+        .ticks = now_ticks, .now = now, .key = key, .tone = sound,
     };
     char path[ARGS_MAX], none;
     const char *rest = next_word(args, path, sizeof(path));

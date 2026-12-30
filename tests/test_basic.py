@@ -570,8 +570,11 @@ def test_screen(image):
     text = ("CLS\nLOCATE 3, 10: PRINT \"here\";\nLOCATE 5, 1: PRINT 1, 2\n"
             "LOCATE 7, 5: PRINT TAB(9); \"x\"\nLOCATE 24, 78: PRINT \"abc\";\n"
             "LOCATE 0, 0: PRINT \"top\";\nLOCATE 10, 1\n")
+    columns = ("PRINT 1: PRINT 2, 3, 4, 5, STRING$(15, \"a\"), 6\n"
+               "PRINT STRING$(84, \"=\"); TAB(10); \"x\": PRINT \"end\"")
     with with_programs(image, [text, "LOCATE 1e9, 1e300: PRINT \"x\";: "
-                               "LOCATE -5, 1: CLS: PRINT 5"]) as v:
+                               "LOCATE -5, 1: CLS: PRINT 5",
+                               columns]) as v:
         for _ in range(3):
             v.cmd("echo something that has to go")
         v.cmd("basic 0.bas")
@@ -584,6 +587,17 @@ def test_screen(image):
         assert rows[23] == " " * 77 + "abc", rows
         v.cmd("basic 1.bas")
         v.wait_for(lambda: v.screen()[0] == "5")
+        # A row has five columns, also behind one that is full, and TAB begins
+        # to count in the row where the last letter is.
+        v.cmd("clear")
+        v.cmd("basic 2.bas")
+        v.wait_for(lambda: "end" in v.screen())
+        rows = v.screen()
+        at = rows.index("end")
+        assert rows[at - 5:at] == [
+            "1", "2" + 15 * " " + "3" + 15 * " " + "4" + 15 * " " + "5" +
+            15 * " " + "a" * 15, "6", "=" * 80,
+            "====" + 5 * " " + "x"], rows
         # There is no such place in a file.
         assert v.cmd("basic 0.bas > out.txt") == ""
         assert v.cmd("cat out.txt") == ("here1" + 15 * " " + "2\n" + 4 * " " +
@@ -660,6 +674,9 @@ def test_pictures(image):
          "SOUND 0: SOUND 0\nSOUND 50",
          ["tone 440", "tone 0", "tone 800", "tone 0", "tone 440", "tone 0",
           "tone 494", "tone 0", "tone 99", "tone 0", "tone 50", "tone 0"]),
+        # A rest is silent, also if a tone was still on.
+        ("SOUND 440: PLAY \"T255 L64 P C\"",
+         ["tone 440", "tone 0", "tone 262", "tone 0"]),
         # Far out: what can be seen is right, and nothing is too large.
         ("LINE -1e300, 100, 1e300, 100: LINE 1e6, 1e6, -1e6, -1e6\n"
          "LINE 0, -5000, 0, 5000: LINE 2000, 0, 2000, 99",
@@ -672,6 +689,15 @@ def test_pictures(image):
         ("FILLBOX -1e300, 10, 2e300, 1e300: BOX -1e9, -1e9, 1e10, 1e10",
          ["fillbox -5000 10 10000 4990 color 1 pen 1",
           "box -5000 -5000 10000 10000 color 1 pen 1"]),
+        # These words are names as well, if a program uses them so.
+        ("PEN = 2: COLOR = 3: DIM a(COLOR): COLOR PEN: PLOT 1, 1: s 5\n"
+         "SUB s(box): box = box + 1: PRINT box: END SUB",
+         ["fillbox 1 1 1 1 color 2 pen 1", "6"]),
+        ("TEXT \"hello\", 10, 10",
+         ["1 Line 1: TEXT is written like this: TEXT x, y, a$, font"]),
+        ("PICTURE tree.bmp, 1, 1",
+         ["1 Line 1: tree is for a number. For a text, write \"tree\" or "
+          "STR$(tree)."]),
         ("COLOR 16", ["1 Line 1: COLOR goes from 0 to 15."]),
         ("PRINT\nPEN 0", ["", "2 Line 2: PEN goes from 1 to 16."]),
         ("TEXT 1, 1, \"\", 2",
@@ -748,18 +774,60 @@ def test_little_memory(image):
 # ---- mistakes --------------------------------------------------------------
 
 MISSING = "something is missing at the end."
-TEXT = "a text can't be used as a number."
-NUMBER = "a number can't be used as a text."
+TEXT = "a text can't be used as a number: VAL makes a number of it."
+NUMBER = "a number can't be used as a text: STR$ makes a text of it."
+OVER = "that in line %d is over with its line. For several lines, write " \
+       "nothing behind THEN."
+SEMICOLON = "; doesn't belong here. Between two statements there is a :, " \
+            "and nothing at the end of a line."
+INPUT = 'INPUT is written like this: INPUT "Your name? "; n$'
 
 MISTAKES = [
     ("PRNIT 5", "PRNIT isn't known."), ("x", "x isn't known."),
-    ("x = 1: x += 1", "+ doesn't belong here."),
-    # What other languages have, and not what is missing because of that.
-    ("x++", "+ doesn't belong here."), ("PRNIT -5", "PRNIT isn't known."),
-    ("a[1] = 5", "[ doesn't belong here."),
+    ("PRNIT -5", "PRNIT isn't known."),
     ("größe = 3", "ö doesn't belong here."),
-    ("IF a != 5 THEN PRINT 1", "! doesn't belong here."),
-    ("IF a && b THEN PRINT 1", "& doesn't belong here."),
+    # What other languages have, and what is there instead.
+    *((line, f"this BASIC has no {sign}: {instead}.")
+      for line, sign, instead in [
+          ("x = 1: x += 1", "+=", "a = a + 1 does it"),
+          ("x++", "++", "a = a + 1 does it"),
+          ("x -= 1", "-=", "a = a - 1 does it"),
+          ("x--", "--", "a = a - 1 does it"),
+          ("x *= 2", "*=", "a = a * 2 does it"),
+          ("x /= 2", "/=", "a = a / 2 does it"),
+          ("x == 5", "==", "= does it"),
+          ("IF a == 5 THEN PRINT 1", "==", "= does it"),
+          ("IF a != 5 THEN PRINT 1", "!=", "<> does it"),
+          ("IF a!=5 THEN PRINT 1", "!=", "<> does it"),
+          ("IF a && b THEN PRINT 1", "&&", "AND does it"),
+          ("IF a&&b THEN PRINT 1", "&&", "AND does it"),
+          ("IF a || b THEN PRINT 1", "||", "OR does it"),
+          ("IF !a THEN PRINT 1", "!", "NOT does it"),
+          ("PRINT 5 % 2", "%", "MOD does it"),
+          ("PRINT a%2", "%", "MOD does it"),
+          ("PRINT 2 ** 3", "**", "^ does it"),
+          ("PRINT 5 // 2", "//", "' begins a comment, and \\ divides"),
+          ("// Balls", "//", "' begins a comment, and \\ divides"),
+          ("# Balls", "#", "' begins a comment"),
+          ("PRINT \"x\" & \"y\"", "&", "+ does it"),
+          ("a[1] = 5", "[", "( does it"), ("a = [1, 2]", "[", "( does it"),
+          ("COLOUR 3", "COLOUR", "COLOR does it"),
+          ("CONTINUE", "CONTINUE", "GOTO does it"),
+          # A forgotten $.
+          ("a$ = LEFT(b$, 2)", "LEFT", "LEFT$ does it"),
+          ("PRINT Chr(65)", "Chr", "CHR$ does it"),
+          ("a$ = STR(5)", "STR", "STR$ does it"),
+          ("key$ = INKEY", "INKEY", "INKEY$ does it"),
+          ("PRINT TIME", "TIME", "TIME$ does it"),
+      ]),
+    ("PRINT &HFF", "this BASIC has no &H."),
+    ("FUNCTION f$(x): END FUNCTION: PRINT f(1)",
+     "f( isn't known, but f$( is."),
+    ("DIM name$(3): name(1) = \"x\"", "name( isn't known, but name$( is."),
+    ("a = 5;", SEMICOLON), ("a = 5; b = 6", SEMICOLON),
+    ("a = 3,5", ", doesn't belong here. In a number there is a point: 3.5"),
+    ("a = 3, 5", ", doesn't belong here."),
+    ("COLOR = 3", "COLOR is written like this: COLOR n"),
     ("PRINT(\"a\", \"b\")", ", doesn't belong here."),
     ("10 CSL: PRINT 1", "Line 1 (10): CSL isn't known."),
     ("LOCATE (5, 5)", "LOCATE is written like this: LOCATE row, column"),
@@ -768,11 +836,12 @@ MISTAKES = [
     ("PRINT 1 2", "2 doesn't belong here."),
     ("PRINT )", ") doesn't belong here."),
     ("x = 5 )", ") doesn't belong here."),
-    ("x == 5", "= doesn't belong here."),
+    ("x = = 5", "= doesn't belong here."),
     ("PRINT é", "é doesn't belong here."),
     ("x = THEN", "THEN doesn't belong here."),
     ("STOP 5", "5 doesn't belong here."),
-    ("INPUT \"x\" a", "a doesn't belong here."),
+    ("INPUT \"x\" a", INPUT), ("n$ = INPUT(\"Name? \")", INPUT),
+    ("INPUT(\"Name? \")", INPUT),
     ("PRINT (1 + 2", "a ) is missing here."),
     ("DIM a(3): a(1 = 5", "a ) is missing here."),
     ("PRINT \"abc", "the \" at the end of this text is missing."),
@@ -780,16 +849,30 @@ MISTAKES = [
     (41 * "a" + " = 1", "a name can't have more than 40 letters."),
     ("LET THEN = 5", "THEN is a word of BASIC and can't be a name."),
     ("SUB next: END SUB", "next is a word of BASIC and can't be a name."),
-    ("a% = 5", "a%: a name can't end with %."),
+    ("a% = 5", "a name can't end with %: a%"),
+    ("a%=5", "a name can't end with %: a%"),
     ("data = 5", "DATA is a word of BASIC and can't be a name."),
     # Types.
     ("Name = \"x\"", "Name is for a number. The name for a text ends with $: "
      "Name$"),
     ("a$ = 1", NUMBER), ("PRINT LEN(5)", NUMBER),
     ("PRINT 1 - \"a\"", TEXT), ("IF \"a\" THEN PRINT", TEXT),
-    ("PAUSE \"a\"", TEXT), ("DIM a(\"x\")", TEXT),
-    ("PRINT \"a\" + 1", "a text and a number can't be added."),
-    ("PRINT 1 = \"a\"", "a text and a number can't be compared."),
+    ("PRINT SIN(\"a\")", TEXT), ("DIM a(\"x\")", TEXT),
+    ("PRINT \"a\" + 1", "a text and a number can't be added: STR$ makes a "
+     "text of a number."),
+    ("IF a$ > 18 THEN PRINT", "a text and a number can't be compared: VAL "
+     "makes a number of a text."),
+    # The quotes are missing, or a $.
+    *((line, f"{n} is for a number. For a text, write \"{n}\" or STR$({n}).")
+      for line, n in [
+          ("name$ = Ada", "Ada"), ("IF a$ = y THEN PRINT 1", "y"),
+          ("points = 5: a$ = \"You have \" + points", "points"),
+          ("PLAY C D E", "C"), ("PRINT LEN(abc)", "abc")]),
+    ("name$ = \"Ada\": PRINT \"Hello \" + name",
+     "name is for a number, and name$ is for a text."),
+    # In a wrong order.
+    ("PAUSE \"a\"", "PAUSE is written like this: PAUSE seconds"),
+    ("PRINT LEFT$(2, \"abc\")", "LEFT$ is written like this: LEFT$(a$, n)"),
     ("SWAP a, b$", "a text can't be swapped with a number."),
     ("FOR a$ = 1 TO 2", "FOR counts with a variable for a number."),
     # Words with too much or too little.
@@ -814,9 +897,29 @@ MISTAKES = [
     ("WHILE 1", "this WHILE has no WEND."),
     ("LOOP", "there is no DO for this LOOP."), ("DO", "this DO has no LOOP."),
     ("DO\nIF 1 THEN\nLOOP", "Line 3: the IF in line 2 has no END IF yet."),
+    ("WHILE a < 3\na = a + 1\nLOOP",
+     "Line 3: the WHILE in line 1 ends with WEND, not with LOOP."),
+    ("DO WHILE a < 3\na = a + 1\nWEND",
+     "Line 3: the DO in line 1 ends with LOOP, not with WEND."),
+    ("FOR i = 1 TO 3\nLOOP",
+     "Line 2: the FOR in line 1 ends with NEXT, not with LOOP."),
+    ("WHILE 1\nELSE\nWEND", "Line 2: there is no IF for this ELSE."),
+    ("WHILE 1\nEND WHILE", "Line 2: WHILE ends with WEND."),
+    ("DO\nUNTIL a > 5", "Line 2: UNTIL belongs behind DO or LOOP: LOOP UNTIL "
+     "a > 5"),
+    ("DO\nIF a < 5 THEN LOOP", "Line 2: LOOP can't be behind THEN."),
     ("IF 1 PRINT", "there is no THEN for this IF."),
     ("ELSE", "there is no IF for this ELSE."),
     ("END IF", "there is no IF for this END IF."),
+    # One that was meant to go on.
+    ("IF a = 5 THEN PRINT 1\nELSE PRINT 2",
+     "Line 2: there is no IF for this ELSE: " + OVER % 1),
+    ("IF a THEN PRINT 1: PRINT 2: END IF",
+     "Line 1: there is no IF for this END IF: " + OVER % 1),
+    ("IF a THEN\nIF b THEN PRINT 1\nEND IF\nEND IF",
+     "Line 4: there is no IF for this END IF: " + OVER % 2),
+    ("IF a THEN\nIF b THEN PRINT 1: END IF\nEND IF",
+     "Line 2: there is no IF for this END IF: " + OVER % 2),
     ("ELSEIF 1 THEN", "there is no IF for this ELSEIF."),
     ("IF 1 THEN\nELSE\nELSE\nEND IF",
      "Line 3: the IF in line 1 has an ELSE already."),

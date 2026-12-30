@@ -206,6 +206,7 @@ static struct {
                                  * without a bar */
     unsigned start, began;      /* the work, or 0, and this part of it */
     unsigned shown, last;       /* the dialog, and the last pause */
+    unsigned ran;               /* programs, the last time */
 } work;
 
 /* How much of the bar is black. */
@@ -369,6 +370,10 @@ int work_goes_on(const char *path, int part)
                     name_place.h);
         take_turns();
         work.last = ticks();
+    } else if (now != work.ran) {
+        /* Programs also go on between that, and before there is a dialog. */
+        hold_on(0);
+        work.ran = ticks();
     }
     if (is_stopped())
         work.part = 0;

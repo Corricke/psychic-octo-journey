@@ -68,8 +68,10 @@ enum basic_shape_kind {
     BASIC_TEXT,                 /* `text` in one line, from there on. What is
                                  * around the letters stays as it is */
     BASIC_PICTURE,              /* the file with the name `text`: a path, or a
-                                 * name in the directory of the program. This
-                                 * may take as long as reading it */
+                                 * name in the directory of the program. What is
+                                 * white in it isn't drawn, or no two figures
+                                 * could stand side by side. This may take as
+                                 * long as reading it */
 };
 
 struct basic_shape {
@@ -116,6 +118,9 @@ struct basic_host {
     /* PRINT goes on there. From 1 on; up to 10000, and what is too large means
      * the last one. */
     void (*locate)(void *data, int row, int column);
+    /* So many letters fit into a row now. 0: there are no rows, as in a
+     * file. */
+    int (*cols)(void *data);
 
     unsigned (*ticks)(void *data);      /* 100 in a second */
     void (*now)(void *data, struct basic_time *t);
