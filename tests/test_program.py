@@ -579,7 +579,11 @@ def test_the_mouse(image):
   PAUSE 0.02
 LOOP
 """
-    slow = """PRINT "wait"
+    # Without anything else to do, a pause isn't longer than it should be. It
+    # would take 10 seconds if only the clock let the desktop look.
+    slow = """t = TIMER
+FOR i = 1 TO 20: PAUSE 0.02: NEXT
+PRINT "wait"; TIMER - t < 8
 DO: PAUSE 0.02: LOOP WHILE INKEY$ = ""
 PRINT MOUSEB; MOUSEB
 """
@@ -621,11 +625,11 @@ PRINT MOUSEB; MOUSEB
         # once.
         open_program(v, "slow")
         program = run(v, "slow")
-        program.says("wait")
+        program.says("wait-1")
         v.click(*program.at(50, 50))
         v.press("spc")
         ended(v, "slow")
-        program.says("wait", "10")
+        program.says("wait-1", "10")
 
 
 # ---- several at once --------------------------------------------------------
@@ -867,9 +871,8 @@ def test_the_examples(image):
             v.settle()
             if TERMINAL.find(v.picture(), "Yes, it is"):
                 break
-            if SMALL and reads(v.picture(), *program.at(
-                    EDGE, EDGE + row * 10), 379, 10, "More than that.",
-                    TERMINAL):
+            if reads(v.picture(), *program.at(EDGE, EDGE + row * 10), 379, 10,
+                     "More than that.", TERMINAL):
                 low = guess + 1
             else:
                 program.says("Less than that.", first=row)
@@ -898,8 +901,10 @@ def test_the_examples(image):
         v.wait_for(lambda: black(program, 120, 140, 50, 20) > 50)
         v.button(0)
         v.move_to(*AWAY)
-        rows = program.dots()[20:236]
-        assert [row[72:312] for row in rows] != rows
+        # The line went by 48 to the right and 23 up from the middle.
+        assert all(black(program, 192 + x - 10, 128 + y - 10, 20, 20) > 20
+                   for a in (-1, 1) for b in (-1, 1)
+                   for x, y in ((48 * a, 23 * b), (23 * a, 48 * b)))
         v.press("c")
         v.wait_for(lambda: black(program, 0, 0, W, 236) == 0)
         leave()
