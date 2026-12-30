@@ -380,13 +380,12 @@ static void tick(struct window *w)
 
 /* Nothing stops but a paste that isn't complete. Of its last command the shell
  * may have a part already, which Ctrl-U takes away. */
-static int closing(struct window *w)
+static void closing(struct window *w)
 {
     look(w);
     if (waiting)
         stop_paste(view.running[0] ? "" : "\x15");
     from = to = 0;
-    return 1;
 }
 
 static const struct window_kind kind = {

@@ -1025,21 +1025,25 @@ static const struct paper_kind paper_kind = {
     .is_empty = is_empty, .set_saved = set_saved, .write = write_picture,
 };
 
-static int close_paint(struct window *w)
+static int may_close(struct window *w)
+{
+    let_go(w);
+    return paper_may_close(w->data);
+}
+
+static void close_paint(struct window *w)
 {
     struct paint *p = w->data;
-    let_go(w);
-    if (!paper_close(&p->paper))
-        return 0;
+    paper_closed(&p->paper);
     canvas_free(&p->canvas);
     free(p);
-    return 1;
 }
 
 static const struct window_kind kind = {
     .new_item = "New Picture",
     .draw = draw, .click = click, .key = key, .tick = tick,
-    .close = close_paint, .can = can, .command = command, .pointer = pointer,
+    .may_close = may_close, .close = close_paint, .can = can,
+    .command = command, .pointer = pointer,
 };
 
 /* Read a file. Returns 0 if that didn't work, and has said why. */

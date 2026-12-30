@@ -507,6 +507,33 @@ def test_unusual_bytes_survive(image):
         assert plain == b"a" + odd[:odd.index(b"\r")] + b"\n", plain
 
 
+def test_cancel_leaves_all_windows_open(image):
+    """Also those that were asked about before, and the ones without changes
+    in front of them."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        for name in "Untitled", "Untitled 2":
+            new_note(v, name)
+            type_text(v, name[-1] + " is here")
+        choose(v, "OctoOS", "Paint")
+        # The one that is asked about comes to the front.
+        for item, *names in (("Shut Down", "Untitled 2", "Untitled"),
+                             ("Text Screen", "Untitled", "Untitled 2")):
+            choose(v, "System", item)
+            for name, button in zip(names, ("Don't Save", "Cancel")):
+                assert says(v, f"Save changes to “{name}”?")
+                answer(v, button)
+            Note(v, "• " + name).rows(0, name[-1] + " is here")
+        for name in "Untitled 2", "Untitled":
+            Note(v, "• " + name).rows(0, name[-1] + " is here")
+            v.press("ctrl-w")
+            answer(v, "Don't Save")
+        assert place(v, "Untitled")         # the picture
+        open_menu(v, "System")
+        v.click(*place(v, "Text Screen"))
+        v.wait_for(v.is_text)
+
+
 # ---- when saving isn't so simple --------------------------------------------
 
 def test_saving_fails(image):

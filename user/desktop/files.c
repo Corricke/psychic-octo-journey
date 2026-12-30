@@ -1475,7 +1475,7 @@ static void resized(struct window *w)
     set_total(w, height(w));
 }
 
-static int let_go(struct window *w)
+static void let_go(struct window *w)
 {
     struct folder *f = w->data;
     if (f->renaming >= 0)       /* the old name is good enough for closing */
@@ -1484,7 +1484,6 @@ static int let_go(struct window *w)
     free(f);
     EACH_WINDOW(other)
         redraw(other);          /* its icon is a closed folder again */
-    return 1;
 }
 
 static int pointer(struct window *w, int x, int y)

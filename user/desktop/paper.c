@@ -272,21 +272,24 @@ int paper_is_open(const struct paper_kind *kind, const char *path)
     return 1;
 }
 
-int paper_close(struct paper *p)
+int paper_may_close(struct paper *p)
 {
     look_for_file(p);
-    if (p->kind->is_changed(p->w) &&
-        (*p->path || !p->kind->is_empty(p->w))) {
-        int answer = ask_about("Save changes to ", p->name, "?",
-                               "Save|Don't Save|Cancel");
-        if (answer == 2 || (answer == 0 && !paper_save(p)))
-            return 0;
-    }
+    if (!p->kind->is_changed(p->w) ||
+        (!*p->path && p->kind->is_empty(p->w)))
+        return 1;
+    activate(p->w);
+    int answer = ask_about("Save changes to ", p->name, "?",
+                           "Save|Don't Save|Cancel");
+    return answer == 1 || (answer == 0 && paper_save(p));
+}
+
+void paper_closed(struct paper *p)
+{
     struct paper **place = &papers;
     while (*place != p)
         place = &(*place)->next;
     *place = p->next;
-    return 1;
 }
 
 void path_changed(const char *from, const char *to)
