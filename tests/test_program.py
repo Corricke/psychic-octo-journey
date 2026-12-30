@@ -169,7 +169,14 @@ def test_from_the_menu_to_the_disk(image):
         type_text(v, "next\n")
         written = ["for i = 1 to 3", "  print i;", '  print "x"']
         note.shows(*written, "next")
+        # But only with those in front of the caret.
+        v.press("up", "up", "home", "right", "ret")
+        note.shows(*written[:2], "", *written[2:], "next")
+        assert see(v, 'print "x"', TERMINAL) == \
+            (note.left + 2 * 6, note.top + 3 * LINE)
         v.press("ctrl-z")
+        note.shows(*written, "next")
+        v.press("ctrl-end", "ctrl-z")
         note.shows(*written)
         v.press("ctrl-y")
         note.shows(*written, "next")
@@ -600,15 +607,15 @@ PRINT MOUSEB; MOUSEB
         ended(v, "mouse")
         program = run(v, "mouse")
         program.says("210 105 0", "", "in all0")
-        x, y = program.at(150, -10)
-        v.click(x, y)
+        v.move_to(*program.at(150, -17))
+        v.button(1)
+        program.says("150 0 0", "", "in all0")
+        v.button(0)
         v.press("ctrl-e")
         v.click(*program.at(150, 250))
         v.move_to(*program.at(120, 100))
         program.says("120 100 0", "", "in all0")
-        close_all = ["ctrl-w"] * 2
-        v.press(*close_all)
-        v.settle()
+        close(v, 2)
 
         # One that is over before the program looks isn't lost, and counts
         # once.
@@ -736,15 +743,16 @@ def test_sound(image):
         v.settle()
         open_program(v, "high")
         run(v, "high").says("high")
-        # The first one ends its tone, which nobody hears any more.
+        # The first one ends its tone, which nobody hears any more, and closes
+        # its window.
         bring(v, "low")
         v.press("ret")
         v.settle()
         assert speaker(v)
         close(v)
         assert speaker(v)
-        # The shell can start and end what it likes.
-        assert v.cmd("echo hello") == "hello\n"
+        # So can the shell and its programs, unless they make a tone.
+        assert v.cmd("test/timing.elf t 0 0") == "tone 0\ntone 0\n"
         assert speaker(v)
         bring(v, "high")
         v.press("ret")
