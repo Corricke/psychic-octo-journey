@@ -208,49 +208,56 @@ static int text_of_number(struct basic *b, const struct step *s)
     char text[NUMBER_TEXT];
     number_text(text, &b->numbers[s->a]);
     push_text(b, text_of(b, text, (int)strlen(text)));
-    return 10;
+    return text_cost(&b->numbers[s->a]);
 }
 
 static int value_of_text(struct basic *b, const struct step *s)
 {
     const char *end;
-    int cost = 10 + bytes_of(top_text(b)) / 8;
+    int cost = bytes_of(top_text(b)) / 8;
     if (!read_number(chars_in(top_text(b)), &end, &b->numbers[s->c]))
         stop(b, "the number in this text is too big.");
     drop_text(b);
-    return cost;
+    return cost + text_cost(&b->numbers[s->c]);
 }
 
+/* UPPER$ and LOWER$. This can take long as well: utf8_capital looks for each
+ * letter outside of ASCII in a table. */
 static int change_case(struct basic *b, int up)
 {
-    const struct text *t = top_text(b);
-    struct text *new;
-    int cost = 0;
+    struct text *t = top_text(b);
+    int at = b->done, cost = 5;
     if (!t)
         return 1;
-    new = new_text(b, t->bytes);
-    if (!new)
-        return 0;
-    memcpy(new->s, t->s, (size_t)t->bytes);
-    for (int i = 0, n; i < t->bytes; i += n) {
-        char *c = new->s + i, other[4];
+    if (!at) {                  /* a copy that nobody else uses */
+        struct text *new = new_text(b, t->bytes);
+        if (!new)
+            return 0;
+        memcpy(new->s, t->s, (size_t)t->bytes);
+        new->chars = t->chars;
+        cost += change_top(b, new);
+        t = new;
+    }
+    for (int n; at < t->bytes && cost < 5000; at += n) {
+        char *c = t->s + at, other[4];
         uint32_t code;
         n = 1;
         if (up && *c >= 'a' && *c <= 'z') {
             *c = (char)(*c - 'a' + 'A');
-        } else if (!up && (*c & 0x80) == 0) {
+        } else if (!up && !(*c & 0x80)) {
             *c = lower(*c);
         } else if (*c & 0x80) {
-            n = utf8_get(c, (uint32_t)(t->bytes - i), &code);
-            cost += 5;
+            n = utf8_get(c, (uint32_t)(t->bytes - at), &code);
             code = !n ? 0 : up ? utf8_capital(code) : utf8_small(code);
             if (n && utf8_put(code, other) == n)
                 memcpy(c, other, (size_t)n);
             n = max(n, 1);
+            cost += 5;
         }
     }
-    new->chars = t->chars;
-    return cost + change_top(b, new);
+    b->again = at < t->bytes;
+    b->done = b->again ? at : 0;
+    return cost;
 }
 
 /* STRING$: so many times the text on the stack. */
@@ -264,8 +271,10 @@ static int repeat(struct basic *b, int count)
         new = new_text(b, count * t->bytes);
         if (!new)
             return 0;
-        for (int i = 0; i < new->bytes; i += t->bytes)
-            memcpy(new->s + i, t->s, (size_t)t->bytes);
+        /* The first one, and then all that is there already. */
+        memcpy(new->s, t->s, (size_t)t->bytes);
+        for (int i = t->bytes; i < new->bytes; i *= 2)
+            memcpy(new->s + i, new->s, (size_t)min(i, new->bytes - i));
         new->chars = count * t->chars;
     }
     return change_top(b, new);
@@ -312,23 +321,23 @@ static int compare(struct basic *b, const struct step *s)
     return 2 + n / 16;
 }
 
-/* This can take long, so it is done in parts: search_at says where it goes on.
+/* This can take long, so it is done in parts: b->done says where it goes on.
  * All else is as it was. */
 static int search(struct basic *b, const struct step *s)
 {
     const struct text *what = top_text(b), *in = b->stack[b->top - 2];
-    int from = whole_part(&b->numbers[s->a]), at = b->search_at, found = 0;
+    int from = whole_part(&b->numbers[s->a]), at = b->done, found = 0;
     int length = bytes_of(what), last = bytes_of(in) - length, tried = 0;
     if (from < 1)
         return stop(b, "INSTR counts the letters from 1, not from %d.", from);
     if (!at)
         at = byte_of_char(in, from - 1);
 
-    b->search_at = 0;
+    b->done = 0;
     for (; at <= last && from <= chars_of(in); at++) {
         int n = 0;
         if (tried > 20000) {
-            b->search_at = at;
+            b->done = at;
             b->again = 1;
             return tried / 8;
         }
@@ -598,7 +607,7 @@ static int read_data(struct basic *b, const struct step *s)
     const char *item = next_data(b);
     union number *to = &b->numbers[s->c];
     char text[40];
-    int length = item ? (int)strlen(item) : 0;
+    int length = item ? (int)strlen(item) : 0, cost = 10 + length / 8;
     if (s->op == DO_READ_TEXT) {
         if (item)
             push_text(b, length > TEXT_MOST ? 0 : text_of(b, item, length));
@@ -609,8 +618,10 @@ static int read_data(struct basic *b, const struct step *s)
     } else if (!is_number(item, length, to)) {
         snprintf(text, sizeof(text), "%s", item);
         stop(b, "this READ needs a number, but the DATA is %s.", text);
+    } else {
+        cost += text_cost(to);
     }
-    return 10 + length / 8;
+    return cost;
 }
 
 /* ---- all of them -------------------------------------------------------- */
@@ -637,7 +648,7 @@ int do_function(struct basic *b, const struct step *s)
     case DO_PRINT_NUMBER:
         number_text(text, n);
         say(b, text);
-        return 20;
+        return 10 + text_cost(n);
     case DO_PRINT_TEXT:
         cost = print(b, chars_in(top_text(b)), bytes_of(top_text(b)));
         drop_text(b);

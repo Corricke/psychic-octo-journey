@@ -14,12 +14,12 @@
  *     struct basic *b = basic_new(&host, text, size);
  *     for (;;) {
  *         switch (basic_run(b, 2000)) {
- *         case BASIC_RUNS:       it could go on at once: look for events, and
- *                                whether it is time to show the picture
- *         case BASIC_WAITS:      show the picture, and come back when ticks()
+ *         case BASIC_RUNS:       it can go on at once. Now and then look for
+ *                                events, and show what has been drawn
+ *         case BASIC_WAITS:      show the picture, and call again when ticks()
  *                                is basic_wake(b), or earlier: that does no
  *                                harm
- *         case BASIC_ASKS:       show the picture, let somebody type a line
+ *         case BASIC_ASKS:       show the picture, let somebody type a line,
  *                                and give it to basic_answer
  *         case BASIC_ENDED:      it is over
  *         case BASIC_MISTAKE:    and why, says basic_mistake
@@ -27,8 +27,11 @@
  *     }
  *     basic_free(b);
  *
- * To run a program again, free it and make a new one from its text: that takes
- * a few milliseconds.
+ * To run a program again, free it and make a new one from its text: for one of
+ * a few hundred lines that takes some milliseconds.
+ *
+ * All of this needs up to 3 KB of the stack, and what the host's functions do
+ * comes on top of that.
  */
 
 struct basic;
@@ -50,7 +53,7 @@ struct basic_time {
 /*
  * Something to draw. It can lie outside of the picture, completely or in part,
  * but all numbers are tame: places are between -5000 and 5000, w and h between
- * 1 and 5000, or 1 and 512 for ovals. What is larger in the program has been
+ * 1 and 10000, or 1 and 512 for ovals. What is larger in the program has been
  * cut to what can be seen of it, or comes in parts.
  *
  * (x, y) is the left upper corner, and (x + w, y + h) is outside already.
@@ -61,10 +64,11 @@ enum basic_shape_kind {
     BASIC_OVAL, BASIC_FILLOVAL, /* circles as well */
     BASIC_PAINT,                /* all around (x, y) that has its colour and
                                  * hangs together. It is in the picture */
-    BASIC_TEXT,                 /* its first line begins there; without
-                                 * ground */
-    BASIC_PICTURE,              /* the file `text`: a path, or a name in the
-                                 * directory of the program */
+    BASIC_TEXT,                 /* `text` in one line, from there on. What is
+                                 * around the letters stays as it is */
+    BASIC_PICTURE,              /* the file with the name `text`: a path, or a
+                                 * name in the directory of the program. This
+                                 * may take as long as reading it */
 };
 
 struct basic_shape {
@@ -73,7 +77,9 @@ struct basic_shape {
                                  * white and 1 black */
     int pen;                    /* 1 to 16, for LINE, BOX and OVAL: how wide
                                  * the line is. It is inside of the box */
-    int x, y, w, h, x2, y2;
+    int x, y;
+    int w, h;                   /* for BOX and OVAL, filled or not */
+    int x2, y2;                 /* for LINE */
     const char *text;           /* n bytes and a NUL */
     int n;
     int large;                  /* the font of TEXT */
@@ -87,11 +93,11 @@ enum {
 };
 
 /*
- * The functions are called only inside of basic_new, basic_run, basic_answer
- * and basic_free, and must not call any of these. None may wait, or take
- * longer than some milliseconds. Each gets `data`. Those that return a text
- * can fail: it is the sentence for the program's mistake, such as "there is no
- * file tree.bmp.", and null if all is well. It is copied at once.
+ * The functions are called only inside of basic_run, basic_answer and
+ * basic_free, and must not call any of these. None may wait, or take longer
+ * than some milliseconds. Each gets `data`. Those that return a text can fail:
+ * it is the sentence for the program's mistake, such as "there is no file
+ * tree.bmp.", and null if all is well. It is copied at once.
  */
 struct basic_host {
     void *data;
@@ -102,15 +108,18 @@ struct basic_host {
      * '\n' begins a new line, and so does the right edge. Other control
      * characters can be in there, and mean nothing. */
     void (*print)(void *data, const char *text, int n);
+    /* An empty picture; PRINT goes on at its upper left. */
     void (*cls)(void *data);
-    /* From 1 on. They can be too large: then the last one is meant. */
+    /* PRINT goes on there. From 1 on; up to 10000, and what is too large means
+     * the last one. */
     void (*locate)(void *data, int row, int column);
 
     unsigned (*ticks)(void *data);      /* 100 in a second */
     void (*now)(void *data, struct basic_time *t);
 
-    /* The next key that was pressed, or 0: its character in Unicode, with
-     * '\n' for Enter, '\b' for Backspace, '\t' and 27, or one from above. */
+    /* The next key that was pressed, or 0 if there is none: its character in
+     * Unicode, with '\n' for Enter, '\b' for Backspace, '\t' and 27, or one
+     * from above. */
     int (*key)(void *data);
 
     /* A tone until the next one; 0 is silence. A program silences only what
@@ -120,7 +129,8 @@ struct basic_host {
 
     /* The picture. All of these are null if there is none: then a program
      * that uses it is a mistake, which basic_new finds. */
-    const char *(*window)(void *data, int w, int h);    /* a white one */
+    const char *(*window)(void *data, int w, int h);    /* a new one; see
+                                                         * cls */
     const char *(*draw)(void *data, const struct basic_shape *shape);
     int (*point)(void *data, int x, int y);     /* 1 if this dot is black. It
                                                  * is always in the picture */
@@ -159,10 +169,15 @@ struct basic *basic_new(const struct basic_host *host, const char *text,
 /*
  * Go on for about so many steps, and say how it stands then. With 0 steps
  * nothing happens but that. A step takes about as long as an addition, a tenth
- * of a microsecond in QEMU, and nothing slow is a single step: 2000 take less
- * than 1 ms, except for what the host does itself. It returns before if the
- * program has to wait, also for a PAUSE of 0, or if it asks for a key and there
- * is none: a good moment to look for one.
+ * of a microsecond in QEMU, and what is slower counts as several: 2000 take
+ * less than 1 ms. It can become a few more once in a while, with an array or a
+ * text that fills all the memory, and what the host does itself isn't in that,
+ * although everything that is drawn or printed counts for what it usually
+ * takes. So to give a program 10 ms, call this until so much time is over.
+ *
+ * It returns earlier if the program has to wait, also for a PAUSE of 0, and
+ * with BASIC_RUNS if that asks for a key and there is none: a good moment to
+ * look for events.
  */
 int basic_run(struct basic *b, int steps);
 
@@ -179,7 +194,7 @@ void basic_answer(struct basic *b, const char *line, int n);
 
 /* What is wrong, for BASIC_MISTAKE: "Line 12: there is no FOR for this NEXT."
  * The line is the 12th in the text, counted from 1, or 0 if it has to do with
- * none. */
+ * none. The sentence is gone after basic_free. */
 const char *basic_mistake(struct basic *b);
 int basic_line(const struct basic *b);
 

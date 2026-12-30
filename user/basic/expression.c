@@ -661,6 +661,10 @@ int expression(struct compiler *c)
             if (c->waiting[c->waiting_count - 1].kind != BRACKET &&
                 accept(c, ','))
                 break;
+            /* LINE (0, 0)-(9, 9) is how others write it. */
+            if (c->now.kind == ',' && c->action)
+                return mistake(c, "%s is written like this: %s",
+                               c->action->name, c->action->form);
             if (!accept(c, ')'))
                 return mistake(c, "a ) is missing here.");
             finish(c);

@@ -92,7 +92,7 @@ static void refer(struct compiler *c, int step)
     next(c);
 }
 
-/* A label in any routine but the one with this scope. */
+/* Is this a label in any routine but the one with this scope? */
 static struct symbol *find_elsewhere(struct compiler *c, int scope,
                                      const struct token *t)
 {
@@ -113,8 +113,8 @@ static void find_labels(struct compiler *c)
                            r->number };
         const struct symbol *found = find(c, LABEL, r->scope, &t);
         c->line = r->line;
-        if (!found && s->op == DO_RESTORE)
-            found = find_elsewhere(c, r->scope, &t);
+        if (!found && s->op == DO_RESTORE)      /* DATA is for everybody */
+            found = find(c, LABEL, 0, &t);
         if (found && s->op == DO_RESTORE)
             s->a = (unsigned short)c->labels[found->index].item;
         else if (found)
@@ -982,10 +982,12 @@ static void action(struct compiler *c)
 {
     const struct word *w = c->now.word;
     int base = c->value_count;
+    c->action = w;
     next(c);
     if (!at_end(c))
         while (expression(c) && accept(c, ','))
             ;
+    c->action = 0;
     if (!c->gave_up)
         finish_word(c, w, base);
 }
@@ -1008,6 +1010,9 @@ static void named(struct compiler *c)
     } else if (w) {
         mistake(c, "%s gives a value: use it in PRINT or behind =.",
                 w->name);
+    } else if (find(c, VARIABLE, 0, &c->now)) {
+        next(c);                /* x += 1, or just x */
+        out_of_place(c);
     } else {
         if (absent(c, &c->now))
             not_here(c, &c->now);
@@ -1252,6 +1257,10 @@ static void find_routine(struct compiler *c, int gives)
     }
     if (find(c, ARRAY, 0, &c->now)) {
         mistake(c, "an array has this name already.");
+        return;
+    }
+    if (c->routine_count == MOST_ROUTINES) {
+        mistake(c, "this program is too long.");
         return;
     }
     if (!room_for(c, &c->b->routines, &c->routine_room, c->routine_count,

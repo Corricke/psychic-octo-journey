@@ -586,6 +586,8 @@ NUMBER = "a number can't be used as a text."
 
 MISTAKES = [
     ("PRNIT 5", "PRNIT isn't known."), ("x", "x isn't known."),
+    ("x = 1: x += 1", "+ doesn't belong here."),
+    ("LOCATE (5, 5)", "LOCATE is written like this: LOCATE row, column"),
     ("PRINT 1\n\nPRINT 1 +", "Line 3: " + MISSING), ("GOTO", MISSING),
     ("x = : PRINT", "something is missing in front of the :"),
     ("PRINT 1 2", "2 doesn't belong here."),
@@ -706,6 +708,7 @@ MISTAKES = [
     ("PRINT 2.5 \\ 0", "2.5 \\ 0 has no result."),
     ("PRINT 0 ^ -1", "0 ^ -1 has no result."),
     ("PRINT (-8) ^ 0.5", "-8 ^ 0.5 has no result."),
+    ("x = -8: x = x ^ 0.5", "-8 ^ 0.5 has no result."),
     ("PRINT SQR(-1)", "SQR(-1) has no result."),
     ("PRINT LOG(0)", "LOG(0) has no result."),
     ("PRINT 1e300 * 1e10", "the result is too big."),

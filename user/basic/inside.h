@@ -54,7 +54,7 @@ static inline void copy_number(union number *to, const union number *from)
     to->w.tag = from->w.tag;
 }
 
-/* 0 if v is too big, or no number. */
+/* 0 if v is too big, or no number: then n stays as it was. */
 int set_number(union number *n, double v);
 /* Rounded down, and at most what an int can hold. */
 int whole_part(const union number *n);
@@ -65,6 +65,8 @@ void number_text(char text[NUMBER_TEXT], const union number *n);
 /* The number at the beginning of a text, and where that ends: at s if there is
  * none. 0 if it is too big. */
 int read_number(const char *s, const char **end, union number *n);
+/* How many steps are worth as much as one of these two. */
+int text_cost(const union number *n);
 
 /* ---- memory and texts --------------------------------------------------- */
 
@@ -191,7 +193,8 @@ struct routine {                /* a SUB or FUNCTION */
     unsigned char gives;        /* NUMBERS or TEXTS, or 0: a SUB */
 };
 enum { NUMBERS = 1, TEXTS };    /* the two types */
-#define MOST_ARGS 16
+#define MOST_ARGS     16
+#define MOST_ROUTINES 10000     /* their numbers have to fit into a short */
 
 struct call {                   /* or a GOSUB: then routine is less than 0 */
     int back;
@@ -228,7 +231,8 @@ struct basic {
 
     /* Where it is. */
     int step;
-    int again;                  /* it isn't done yet */
+    int again;                  /* it isn't finished: do it once more, */
+    int done;                   /* from this byte of a text on */
     int text_need;
     struct text **stack;
     int top, stack_room;
@@ -240,7 +244,6 @@ struct basic {
     int asks;                   /* this INPUT waits for a line, */
     char *answer;               /* which is this, */
     int answer_at;              /* and used up to here */
-    int search_at;              /* INSTR goes on here */
     unsigned long long chance;
 
     /* Time and sound. */

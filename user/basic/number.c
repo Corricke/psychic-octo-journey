@@ -23,16 +23,16 @@ static int before_the_point(const union number *n)
     return (int)(high << (e - 20) | low >> (52 - e));
 }
 
-int set_number(union number *n, double v)
+int set_number(union number *to, double v)
 {
-    n->d = v;
-    int e = exponent_of(n);
-    unsigned high = n->w.tag, low = (unsigned)n->w.i;
+    union number n;
+    n.d = v;
+    int e = exponent_of(&n), whole;
+    unsigned high = n.w.tag, low = (unsigned)n.w.i;
     if (e == 1024)
         return 0;
 
     /* Is there anything behind the point? */
-    int whole;
     if (e < 0)
         whole = !(high << 1 | low);             /* -0 is 0 */
     else if (e <= 20)
@@ -41,11 +41,12 @@ int set_number(union number *n, double v)
         whole = e <= 30 && !(low & 0xFFFFFFFFu >> (e - 20));
 
     if (whole) {
-        int i = before_the_point(n);
-        set_whole(n, high >> 31 ? -i : i);
+        int i = before_the_point(&n);
+        set_whole(&n, high >> 31 ? -i : i);
     } else if (high == 0xC1E00000 && !low) {    /* the lowest int there is */
-        set_whole(n, -0x7FFFFFFF - 1);
+        set_whole(&n, -0x7FFFFFFF - 1);
     }
+    copy_number(to, &n);
     return 1;
 }
 
@@ -58,6 +59,12 @@ int whole_part(const union number *n)
         return minus ? -0x7FFFFFFF - 1 : 0x7FFFFFFF;
     int i = before_the_point(n);
     return minus ? -i - 1 : i;
+}
+
+int text_cost(const union number *n)
+{
+    int e = exponent_of(n);
+    return is_whole(n) ? 10 : 20 + max(e, -e);
 }
 
 /* Nine digits, so that 0.1 + 0.2 is 0.3, but all of a whole number, as far as

@@ -136,6 +136,7 @@ struct compiler {
     int text_need;              /* the most of these at once */
     struct waiting waiting[MOST_VALUES];
     int waiting_count;
+    const struct word *action;  /* its values are being compiled */
 
     struct block blocks[MOST_BLOCKS];
     int block_count;

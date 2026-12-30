@@ -352,7 +352,7 @@ static void take_steps(struct basic *b, int left)
             }
             goto by_double;
         case DO_POWER:
-            left -= 10;
+            left -= 20;
         by_double:
             left -= 2;
             if (calculate(s->op, a, o, to))
@@ -444,7 +444,7 @@ static void take_steps(struct basic *b, int left)
                 goes_on = step->w.i < 0 ? count->w.i >= limit->w.i :
                                           count->w.i <= limit->w.i;
             else
-                goes_on = is_so(count, limit, value_of(step) < 0 ? 6 : 3) != 0;
+                goes_on = is_so(count, limit, value_of(step) < 0 ? 6 : 3) > 0;
             if (goes_on == (s->op == DO_NEXT))
                 next = code + s[1].c;
             continue;
@@ -517,7 +517,6 @@ static void take_steps(struct basic *b, int left)
                 next = code + b->calls[--b->depth].back;
                 continue;
             }
-            left -= 10;
             next = code + end_call(b, s);
             continue;
         case DO_GOSUB:
@@ -537,7 +536,9 @@ static void take_steps(struct basic *b, int left)
             next = code + s[i].c;
             continue;
         case DO_CALL:
-            left -= 10;
+            /* For the way back as well. */
+            left -= 20 + b->routines[s->a].number_count +
+                    b->routines[s->a].text_count;
             b->step = (int)(s - code);
             if (!begin_call(b, s))
                 return;
