@@ -1020,7 +1020,7 @@ def test_stopping_moves_and_deletions(image):
         v.key("shift", 1)
         v.click(*on_icon(v, "box"))
         v.key("shift", 0)
-        slow(v, 100)
+        slow(v, 60)
         v.drag(*on_icon(v, "n00"), *on_icon(v, "box"))
         v.move_to(*AWAY)
         wait_for_work(v, "Moving 40 items", 40)
@@ -1043,7 +1043,7 @@ def test_stopping_moves_and_deletions(image):
         choose(v, "File", "Move to Trash")
         v.wait_for(lambda: not list_of(v, "many"))
         choose(v, "System", "Empty Trash…")
-        slow(v, 100)
+        slow(v, 60)
         v.press("ret")
         wait_for_work(v, "Looking through the disk")
         wait_for_work(v, "Emptying the trash", 20)
@@ -1060,14 +1060,16 @@ def test_stopping_moves_and_deletions(image):
             {"", *left}
         assert 3 < len(there) < 44
         for path in there:
-            if path[-1] != "/":
-                assert there[path] == v.before[path.replace("Trash", "many")]
+            if path[-1] != "/":     # it was in there, or has been moved there
+                at = path.replace("Trash", "many")
+                assert there[path] == \
+                    v.before.get(at, v.before[at.replace("box/", "")])
 
 
 def test_others_change_what_is_worked_on(image):
     """The shell does it while the button is held, so nothing depends on who
     is faster."""
-    all_names = {f"n{n:02}" for n in range(12)}
+    all_names = {f"n{n:02}" for n in range(20)}
 
     def setup(v):
         v.mtools("mmd", "::/letters", "::/Trash", "::/Trash/a",
@@ -1111,7 +1113,7 @@ def test_others_change_what_is_worked_on(image):
         v.press("ctrl-a")
         slow(v, 60)
         v.press("ctrl-d")
-        wait_for_work(v, "Copying 12 items")
+        wait_for_work(v, "Copying 20 items")
         x, y = see(v, "Stop")
         hold_stop(v)
         name, = [name for name in all_names if any(
@@ -1121,13 +1123,13 @@ def test_others_change_what_is_worked_on(image):
         end(v, stop=False)
         says(v, f"“{name}” can't be copied.",
              "There is something of that name already.",
-             "11 others have been copied.")
+             "19 others have been copied.")
         assert v.cmd(f"cat 'letters/{name} copy'") == "mine\n"
 
         # What is taken out of the trash in time isn't deleted, and nothing
         # else is left there.
         choose(v, "System", "Empty Trash…")
-        slow(v, 100)
+        slow(v, 200)
         v.press("ret")
         wait_for_work(v, "Emptying the trash")
         hold_stop(v)
@@ -1156,9 +1158,11 @@ def test_quick_work_shows_no_dialog(image):
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
-        slow(v, 100)
-        for _ in range(9):
-            # Long enough to be seen, if there was something.
+        # Half a second: something that flashes up could be seen. If this
+        # computer was too busy for that, once more.
+        slow(v, 300)
+        took = 1
+        while took >= 1:
             v.press("f")
             v.settle()
             start, before = time.time(), v.screen_state()["quiet"]
@@ -1166,7 +1170,6 @@ def test_quick_work_shows_no_dialog(image):
             pictures = []
             while v.screen_state()["quiet"] < before + 5:
                 pictures.append(v.picture())
-            if time.time() - start < 1:
-                break
+            took = time.time() - start
         assert len(pictures) > 3
         assert not [1 for picture in pictures if SYSTEM.find(picture, "Stop")]

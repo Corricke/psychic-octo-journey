@@ -736,7 +736,8 @@ user/desktop/      the desktop and its applications:
   desktop.h        what the others offer to an application
   window.c         windows, the mouse, and the loop with all events
   menu.c           the menu bar
-  dialog.c         questions; field.c: a line to type in, and the clipboard
+  dialog.c         questions, and how far long work is
+  field.c          a line to type in, and the clipboard
   files.c          the windows for files; disk.c: copying, moving, deleting
   notes.c          Notes; document.c: a text with its lines and Undo
   terminal.c       the text screen in a window
