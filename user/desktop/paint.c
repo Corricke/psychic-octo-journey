@@ -35,7 +35,7 @@ static const int pens[PENS] = { 1, 2, 4, 8 };
 static const int fonts[] = { SYSTEM, SMALL };
 
 #define SPRAY_R   10
-#define TEXT_MOST 400
+#define TEXT_MOST 4000          /* bytes, more than fills a new picture */
 
 struct paint {
     struct paper paper;
@@ -50,9 +50,11 @@ struct paint {
      * place that it was taken from is white. */
     struct rect selected, hole;
     struct bitmap lifted;       /* words is null if it isn't in the air */
-    /* What is being typed, and where its first line begins. */
+    /* What is being typed, where its first line begins, and what comes
+     * next. */
     int writing, text_x, text_y, length;
     char text[TEXT_MOST];
+    struct rect caret;
 };
 
 struct dot {
@@ -74,6 +76,24 @@ static struct rect tool_place(int i)
 static int pen_count(const struct paint *p)
 {
     return p->tool == WRITE ? 2 : PENS;
+}
+
+/* The one in use, or -1 if the tool has nothing to do with them. */
+static int chosen_pen(const struct paint *p)
+{
+    switch (p->tool) {
+    case WRITE:
+        return p->font;
+    case SELECT:
+    case HAND:
+    case PENCIL:
+    case SPRAY:
+    case FILL:
+    case MAGNIFY:
+        return -1;
+    default:
+        return p->pen;
+    }
 }
 
 static struct rect pen_place(const struct paint *p, int i)
@@ -109,26 +129,18 @@ static struct rect all_of(const struct paint *p)
     return (struct rect){ 0, 0, p->canvas.dots.w, p->canvas.dots.h };
 }
 
+/* The part of the picture that is in the window. */
+static struct rect shown(const struct paint *p)
+{
+    return (struct rect){ p->x, p->y, VIEW_W >> p->zoom, VIEW_H >> p->zoom };
+}
+
 /* With both dots in it. */
 static struct rect between(struct dot a, struct dot b)
 {
     return (struct rect){ min(a.x, b.x), min(a.y, b.y),
                           max(a.x, b.x) - min(a.x, b.x) + 1,
                           max(a.y, b.y) - min(a.y, b.y) + 1 };
-}
-
-/* The caret stands behind the last line. */
-static struct rect caret_place(const struct paint *p)
-{
-    int font = fonts[p->font], start = 0, y = p->text_y;
-    for (int i = 0; i < p->length; i++) {
-        if (p->text[i] == '\n') {
-            start = i + 1;
-            y += line_height(font);
-        }
-    }
-    int width = bytes_width(font, p->text + start, p->length - start);
-    return (struct rect){ p->text_x + width - 1, y, 1, line_height(font) };
 }
 
 /* ---- drawing the window ------------------------------------------------- */
@@ -147,6 +159,7 @@ static void draw_tools(const struct paint *p)
             fill(r.x, r.y, r.w, r.h, INVERTED);
     }
 
+    int chosen = chosen_pen(p), color = chosen < 0 ? GREY : BLACK;
     for (int i = 0; i < pen_count(p); i++) {
         struct rect r = pen_place(p, i);
         int middle = r.y + r.h / 2, size = pens[i];
@@ -157,10 +170,10 @@ static void draw_tools(const struct paint *p)
             size = erasers[i];
             frame(30 - size / 2, middle - size / 2, size, size);
         } else {
-            fill(18, middle - size / 2, 24, size, BLACK);
+            fill(18, middle - size / 2, 24, size, color);
         }
         fill(0, r.y + r.h, r.w, 1, BLACK);
-        if (i == (p->tool == WRITE ? p->font : p->pen))
+        if (i == chosen)
             draw_text(SYSTEM, 5, middle - 8, "✓", BLACK);
     }
 }
@@ -240,8 +253,7 @@ static void draw_view(const struct window *w, const struct paint *p)
     if (p->selected.w)
         draw_selection(p);
     if (p->writing && caret && w == active) {
-        struct rect c = caret_place(p);
-        c = in_window(p, &c);
+        struct rect c = in_window(p, &p->caret);
         fill(c.x, c.y, c.w, c.h, BLACK);
     }
     clip_back(&before);
@@ -277,7 +289,7 @@ static void show_caret(struct window *w)
 {
     const struct paint *p = w->data;
     if (p->writing)
-        show(w, caret_place(p));
+        show(w, p->caret);
 }
 
 /* ---- changing the picture ----------------------------------------------- */
@@ -288,6 +300,14 @@ static void touch(struct window *w, struct rect r)
     struct paint *p = w->data;
     canvas_touch(&p->canvas, &r);
     show(w, r);
+}
+
+/* From now on, draw into the picture, but only where it can be seen. */
+static void draw_shown(const struct paint *p)
+{
+    struct rect r = shown(p);
+    draw_into(&p->canvas.dots);
+    clip_to(&r);
 }
 
 static void take_back(struct window *w)
@@ -347,18 +367,32 @@ static void look_at(struct window *w, int x, int y)
     p->y = y;
 }
 
+static void look_around(struct window *w, int x, int y)
+{
+    struct rect r = shown(w->data);
+    look_at(w, x - r.w / 2, y - r.h / 2);
+}
+
 static void set_zoom(struct window *w, int zoom, struct dot middle)
 {
     struct paint *p = w->data;
     p->zoom = zoom;
-    look_at(w, middle.x - (VIEW_W >> zoom) / 2,
-            middle.y - (VIEW_H >> zoom) / 2);
+    look_around(w, middle.x, middle.y);
     redraw(w);
 }
 
 static void zoom_out(struct window *w)
 {
     set_zoom(w, 0, dot_at(w->data, VIEW_X + VIEW_W / 2, VIEW_H / 2));
+}
+
+/* Undo or Redo has changed this. If it isn't in the window, it is now. */
+static void show_step(struct window *w, struct rect r)
+{
+    struct rect now = shown(w->data);
+    if (!overlap(&r, &now))
+        look_around(w, r.x + r.w / 2, r.y + r.h / 2);
+    show(w, r);
 }
 
 /* ---- selecting and moving ----------------------------------------------- */
@@ -471,28 +505,34 @@ static void use_select(struct window *w, int x, int y, int mods)
 
 /* ---- writing ------------------------------------------------------------ */
 
-/* The text is drawn anew with each letter, as another one may be gone. */
+/* The text is drawn anew with each letter, as another one may be gone or in
+ * another line. */
 static void show_text(struct window *w)
 {
     struct paint *p = w->data;
     int font = fonts[p->font], height = line_height(font), y = p->text_y;
+    int width = p->canvas.dots.w - 1 - p->text_x, at = 0;
     take_back(w);
-    for (int i = 0, end; i <= p->length; i = end + 1, y += height) {
-        for (end = i; end < p->length && p->text[end] != '\n'; end++)
-            ;
-        struct rect r = { p->text_x, y,
-                          bytes_width(font, p->text + i, end - i), height };
+    for (;; y += height) {
+        const char *line = p->text + at;
+        int n = bytes_in_line(font, line, p->length - at, width);
+        struct rect r = { p->text_x, y, bytes_width(font, line, n), height };
         touch(w, r);
         draw_into(&p->canvas.dots);
-        draw_bytes(font, r.x, y, p->text + i, end - i, BLACK);
+        draw_bytes(font, r.x, y, line, n, BLACK);
         draw_into(0);
+        p->caret = (struct rect){ r.x + r.w - 1, y, 1, height };
+        at += n;
+        if (at == p->length)
+            break;
+        if (p->text[at] == ' ' || p->text[at] == '\n')
+            at++;
     }
 
-    struct rect c = caret_place(p);             /* it has to be seen */
-    int right = p->x + (VIEW_W >> p->zoom);
-    int bottom = p->y + (VIEW_H >> p->zoom);
-    look_at(w, p->x + max(c.x + 1 - right, 0) + min(c.x - p->x, 0),
-            p->y + max(c.y + c.h - bottom, 0));
+    struct rect c = p->caret, now = shown(p);   /* it has to be seen */
+    look_at(w, now.x + max(c.x + 1 - now.x - now.w, 0) + min(c.x - now.x, 0),
+            now.y + max(c.y + c.h - now.y - now.h, 0) +
+                min(c.y - now.y, 0));
     caret_now();
     show_caret(w);
     paper_title(&p->paper);
@@ -501,16 +541,16 @@ static void show_text(struct window *w)
 static void type(struct window *w, const char *s, int n)
 {
     struct paint *p = w->data;
+    if (p->length + n > TEXT_MOST) {
+        ask(CAUTION, "This is too much text. There can be about 4000 letters "
+            "at one place.", "OK");
+        return;
+    }
     show_caret(w);
-    for (int i = 0, one; i < n; i += one) {
-        uint32_t c;
-        one = max(utf8_get(s + i, n - i, &c), 1);
-        if (p->length + one > TEXT_MOST)
-            break;
-        if ((unsigned char)s[i] < ' ' && s[i] != '\n')
-            continue;
-        memcpy(p->text + p->length, s + i, (size_t)one);
-        p->length += one;
+    for (int i = 0; i < n; i++) {
+        char c = s[i] == '\t' ? ' ' : s[i];
+        if ((unsigned char)c >= ' ' || c == '\n')
+            p->text[p->length++] = c;
     }
     show_text(w);
 }
@@ -531,8 +571,7 @@ static void use_text(struct window *w, struct dot at)
     p->writing = 1;
     p->text_x = at.x + 1;               /* the caret is where the click was */
     p->text_y = at.y - line_height(fonts[p->font]) / 2;
-    caret_now();
-    show_caret(w);
+    show_text(w);
 }
 
 /* ---- pencil, brush, spray and eraser ------------------------------------ */
@@ -579,7 +618,7 @@ static void use_pen(struct window *w, int x, int y, int mods)
         int steps = p->tool == SPRAY ? max(r.w, r.h) / 4 + 1 : 0;
         touch(w, (struct rect){ r.x - reach, r.y - reach, r.w + 2 * reach,
                                 r.h + 2 * reach });
-        draw_into(&p->canvas.dots);
+        draw_shown(p);
         for (int i = 1; i <= steps; i++)
             spray(from.x + (to.x - from.x) * i / steps,
                   from.y + (to.y - from.y) * i / steps, pen.color);
@@ -659,7 +698,7 @@ static void use_shape(struct window *w, int x, int y, int mods)
         take_back(w);
         touch(w, (struct rect){ r.x - reach, r.y - reach, r.w + 2 * reach,
                                 r.h + 2 * reach });
-        draw_into(&p->canvas.dots);
+        draw_shown(p);
         draw_shape(p, from, to);
         draw_into(0);
         if (!held)
@@ -704,7 +743,8 @@ static void choose_tool(struct window *w, enum tool tool)
         zoom_out(w);
         return;
     }
-    if (p->writing || (tool != HAND && tool != MAGNIFY))
+    /* With these, something can stay selected. */
+    if (p->writing || (tool != SELECT && tool != HAND && tool != MAGNIFY))
         let_go(w);
     p->tool = tool;
     redraw_part(w, 0, 0, TOOLS_W, VIEW_H);
@@ -713,6 +753,8 @@ static void choose_tool(struct window *w, enum tool tool)
 static void choose_pen(struct window *w, int i)
 {
     struct paint *p = w->data;
+    if (chosen_pen(p) < 0)
+        return;
     if (p->tool != WRITE) {
         p->pen = i;
     } else {
@@ -904,6 +946,7 @@ static void command(struct window *w, int command)
             delete_selected(w);
         return;
     }
+    int drawing = p->canvas.changed.w > 0, last = p->canvas.last_id;
     let_go(w);
     switch (command) {
     case DO_NEW:
@@ -916,12 +959,14 @@ static void command(struct window *w, int command)
         paper_save_as(&p->paper);
         break;
     case DO_UNDO:
-        if (p->canvas.undo)
-            show(w, canvas_undo(&p->canvas));
+        /* If something was moved or typed, but no dot is different now, that
+         * was no step, and it is enough to let it go. */
+        if (p->canvas.undo && (!drawing || p->canvas.last_id != last))
+            show_step(w, canvas_undo(&p->canvas));
         paper_title(&p->paper);
         break;
     case DO_REDO:
-        show(w, canvas_redo(&p->canvas));
+        show_step(w, canvas_redo(&p->canvas));
         paper_title(&p->paper);
         break;
     case DO_PASTE:
