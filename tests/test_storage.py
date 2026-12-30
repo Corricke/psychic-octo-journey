@@ -1294,6 +1294,14 @@ def mess(v, seed, times):
         v.send(f"test/mess.elf {seed * 4 + i} {times} &\r")
 
 
+def mess_ends(v, errors=False):
+    v.wait_for(lambda: v.out.count(b"mess ends, ") == 4, 100)
+    assert v.out.count(b"mess ends, 0 bad") == 4
+    # If somebody else got the clusters of a file, that can look like this.
+    assert errors or b"read error" not in v.out
+    v.prompt_until(lambda: "mess" not in v.cmd("ps"))
+
+
 def look_at_mess(v, also=r""):
     only_harmless(v, also, "mess")
     left = v.mtools("mdir", "-b", "::/mess").decode().split()
@@ -1307,9 +1315,7 @@ def test_everything_at_once(image):
         with VM(image, args, setup=lambda v: v.mtools("mmd", "::/mess")) as v:
             before = v.cmd("heap")
             mess(v, 1, 60)
-            v.wait_for(lambda: v.out.count(b"mess ends, ") == 4, 100)
-            assert v.out.count(b"mess ends, 0 bad") == 4
-            v.prompt_until(lambda: "mess" not in v.cmd("ps"))
+            mess_ends(v)
             assert v.cmd("heap") == before
             v.poweroff()
             assert look_at_mess(v)
@@ -1332,8 +1338,7 @@ def test_everything_at_once_on_a_bad_disk(image):
 
         with VM(image, setup=setup, drive=FAULTY) as v:
             mess(v, 11, 60)
-            v.wait_for(lambda: v.out.count(b"mess ends, ") == 4, 100)
-            assert v.out.count(b"mess ends, 0 bad") == 4
+            mess_ends(v, errors=True)
             assert v.out.count(b"error") > 5
             v.poweroff()
             assert look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
@@ -1351,8 +1356,7 @@ def test_everything_at_once_in_any_order(image):
     rng = random.Random(6)
     with VM(image, setup=setup, drive=LOGGED) as v:
         mess(v, 21, 25)
-        v.wait_for(lambda: v.out.count(b"mess ends, 0 bad") == 4, 100)
-        v.prompt_until(lambda: "mess" not in v.cmd("ps"))
+        mess_ends(v)
         v.poweroff()
         steps = writes_between_flushes(v.dir + "/log")
         with open(v.dir + "/before", "rb") as f:
@@ -1373,15 +1377,19 @@ def test_everything_at_once_in_any_order(image):
 
 def test_everything_at_once_and_a_power_cut(image):
     """Again and again on the same disk. What fsck would repair stays, so the
-    kernel has to live with it as well."""
+    kernel has to live with it as well. But if a file has two names, removing
+    one of them would ruin the other (see fat.c): then it's a new disk."""
     rng = random.Random(3)
     with VM(image, setup=lambda v: v.mtools("mmd", "::/mess")) as v:
         for seed in range(2, 10):
             mess(v, seed, 9999)
-            v.wait_for(lambda: v.out.count(b"[") > 4, 30)
+            v.wait_for(lambda: v.out.count(b"mess is busy") == 4, 60)
             time.sleep(rng.random() * 3)
             v.proc.kill()
             v.proc.wait()
+            assert b"is wrong" not in v.out and b"read error" not in v.out
             look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
+            if "share clusters" in v.fsck()[1]:
+                shutil.copyfile(image, v.img)
+                v.mtools("mmd", "::/mess")
             v.start()
-        assert "is wrong" not in v.tail(10 ** 6)

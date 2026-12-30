@@ -11,8 +11,8 @@ import time
 
 from octo import FAT_OFFSET, PROMPT, VM, Timeout
 from test_net import total
-from test_storage import check, layout, look_at_mess, mess, only_harmless, \
-    random_bytes, rules_from
+from test_storage import check, layout, look_at_mess, mess, mess_ends, \
+    only_harmless, random_bytes, rules_from
 
 STICK = "-drive if=none,id=stick,format=raw,file={} "
 PLUG = "-device usb-storage,id=plug,drive=stick,bootindex=1"
@@ -107,8 +107,7 @@ def test_all_that_can_happen_to_files_at_once(image):
     with VM(image, drive=XHCI, setup=lambda v: v.mtools("mmd", "::/mess")) \
             as v:
         mess(v, 5, 60)
-        v.wait_for(lambda: v.out.count(b"mess ends, 0 bad") == 4, 100)
-        v.prompt_until(lambda: "mess" not in v.cmd("ps"))
+        mess_ends(v)
         v.poweroff()
         assert look_at_mess(v)
         assert v.fsck()[0]

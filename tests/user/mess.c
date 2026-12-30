@@ -112,7 +112,9 @@ int main(const char *args)
     args = next_word(args, word, sizeof(word));
     state = (unsigned)parse_count(word);
     next_word(args, word, sizeof(word));
-    for (int left = parse_count(word); left; left--) {
+    for (int n = 0, times = parse_count(word); n < times; n++) {
+        if (n == 9)
+            printf("mess is busy\n");
         switch (any(8)) {
         case 0:
         case 1:
