@@ -674,7 +674,7 @@ static void draw_shape(const struct paint *p, struct dot from, struct dot to)
     if (p->tool == FULL_OVAL)
         fill_oval(r.x, r.y, r.w, r.h, PATTERN + p->pattern);
     if (p->tool == OVAL || p->tool == FULL_OVAL) {
-        draw_oval(r.x, r.y, r.w, r.h, pen);
+        draw_oval(r.x, r.y, r.w, r.h, pen, BLACK);
         return;
     }
     int across = min(pen, r.w), down = min(pen, r.h);

@@ -66,7 +66,7 @@ void frame(int x, int y, int w, int h);                 /* one dot wide */
 void fill_round(int x, int y, int w, int h, int radius, int color);
 void fill_oval(int x, int y, int w, int h, int color);
 /* The outline of that, so many dots wide. */
-void draw_oval(int x, int y, int w, int h, int pen);
+void draw_oval(int x, int y, int w, int h, int pen, int color);
 /* With a pen of so many dots in the square. */
 void draw_line(int x0, int y0, int x1, int y1, int pen);
 /* With any pen. */
@@ -106,7 +106,7 @@ void load_fonts(void);
 int line_height(int font);
 
 /* Text is in UTF-8. y is where its line begins, and there is a dot of room at
- * the right of each character. GREY is for what can't be chosen now; only the
+ * the right of each letter. GREY is for what can't be chosen now; only the
  * system font can still be read then. */
 int draw_text(int font, int x, int y, const char *s, int color);
 int draw_bytes(int font, int x, int y, const char *s, int n, int color);

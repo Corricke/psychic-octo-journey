@@ -1,12 +1,15 @@
 #include "document.h"
 #include "paper.h"
+#include "program.h"
 
-/* Notes: texts in windows. How a long one is kept in memory and broken into
- * rows is in document.c, and all about its file in paper.c. */
+/* Notes: texts in windows, and programs in BASIC, which are texts as well. How
+ * a long one is kept in memory and broken into rows is in document.c, and all
+ * about its file in paper.c. */
 
 #define LINE      12            /* one dot more than SMALL_HEIGHT, so that
                                  * nothing touches the edge of the window */
-#define WIDTH     384           /* of a new window: a line of 80 characters */
+#define WIDTH     384           /* of a new window: a line of 80 characters, */
+#define WIDE      400           /* or 64 of the font for programs */
 #define MARGIN    8             /* at both sides of the text */
 #define TOP       4             /* above it, also when it is scrolled: no row
                                  * is ever cut, neither there nor below */
@@ -20,6 +23,24 @@ struct note {
     int goal;                   /* the caret comes from so many dots from the
                                  * left, if it moves up or down; or -1 */
 };
+
+/* ---- programs ----------------------------------------------------------- */
+
+static const char basic[] = ".bas";
+
+/* By its name, or as long as it has none, by how it was begun. */
+static int is_program(const struct note *n)
+{
+    const struct paper *p = &n->paper;
+    const char *ending = ending_of(p->name);
+    return compare(*ending || *p->path ? ending : p->ending, basic) == 0;
+}
+
+/* All letters of a program are of one width. */
+static int font_for(const struct note *n)
+{
+    return is_program(n) ? TERMINAL : SMALL;
+}
 
 /* ---- drawing ------------------------------------------------------------ */
 
@@ -48,8 +69,9 @@ static void draw_text_row(struct window *w, struct document *d, int row)
     for (int i = 0, end; i < n; i = end + 1) {
         for (end = i; end < n && s[end] != '\t'; end++)
             ;
-        x = draw_bytes(SMALL, MARGIN + x, y, s + i, end - i, BLACK) - MARGIN;
-        x = doc_advance(x, '\t');
+        x = draw_bytes(d->font, MARGIN + x, y + (d->font == TERMINAL), s + i,
+                       end - i, BLACK) - MARGIN;
+        x = doc_advance(d, x, '\t');
     }
 
     /* A line end that is selected goes on to the edge of the window. */
@@ -251,6 +273,26 @@ static void undo(struct window *w, int again)
         ask(CAUTION, "There isn't enough memory for this.", "OK");
 }
 
+/* In a program, the new line begins with the same spaces as this one. */
+static void break_line(struct window *w)
+{
+    struct note *n = w->data;
+    struct document *d = &n->text;
+    int start = min(d->from, d->to), end = start, blanks = 0;
+    char text[2 + 80];
+    int length = d->crlf ? 2 : 1;
+    memcpy(text, d->crlf ? "\r\n" : "\n", 2);
+    if (is_program(n)) {
+        while (start > 0 && *doc_bytes(d, start - 1, 1) != '\n')
+            start--;
+        const char *s = doc_bytes(d, start, end - start);
+        while (blanks < min(end - start, 80) &&
+               (s[blanks] == ' ' || s[blanks] == '\t'))
+            text[length++] = s[blanks++];
+    }
+    put(w, TYPED, text, length);
+}
+
 static void key(struct window *w, int key, const struct event *e)
 {
     struct document *d = &((struct note *)w->data)->text;
@@ -296,7 +338,7 @@ static void key(struct window *w, int key, const struct event *e)
             replace(w, DELETED, to, doc_next(d, to), "", 0);
         break;
     case '\n':
-        put(w, TYPED, d->crlf ? "\r\n" : "\n", 1 + d->crlf);
+        break_line(w);
         break;
     default:
         if ((key >= ' ' || key == '\t') && key < KEY_UP)
@@ -372,9 +414,30 @@ static int write_text(struct window *w, int fd)
     return write(fd, doc_bytes(d, 0, d->size), d->size) == d->size;
 }
 
+/* The name may say now that it is a program, or that it isn't one any more. */
+static void renamed(struct window *w)
+{
+    struct note *n = w->data;
+    struct document *d = &n->text;
+    int font = d->font;
+    n->paper.what = is_program(n) ? "program" : "text";
+    d->font = font_for(n);
+    if (d->font == font)
+        return;
+    if (!doc_wrap(d, d->width)) {       /* not enough memory: as before */
+        d->font = font;
+        doc_wrap(d, d->width);
+    }
+    d->at_end = 0;
+    set_total(w, row_y(d->count));
+    show_caret(w);
+    redraw(w);
+}
+
 static const struct paper_kind paper_kind = {
     .what = "text", .ending = ".txt", .is_changed = is_changed,
     .is_empty = is_empty, .set_saved = set_saved, .write = write_text,
+    .renamed = renamed,
 };
 
 static const char needs_memory[] = "needs more memory than there is.";
@@ -426,6 +489,7 @@ static int can(struct window *w, int command)
     case DO_NEW:        return 1;
     case DO_SAVE:       return paper_can_save(&n->paper);
     case DO_SAVE_AS:    return 1;
+    case DO_RUN:        return is_program(n) && d->size > 0;
     case DO_UNDO:       return d->undo != 0;
     case DO_REDO:       return d->redo != 0;
     case DO_CUT:
@@ -449,6 +513,9 @@ static void command(struct window *w, int command)
         break;
     case DO_SAVE_AS:
         paper_save_as(&n->paper);
+        break;
+    case DO_RUN:
+        run_program(w);
         break;
     case DO_UNDO:
     case DO_REDO:
@@ -512,6 +579,7 @@ static int may_close(struct window *w)
 static void close_note(struct window *w)
 {
     struct note *n = w->data;
+    program_loses_note(w);
     paper_closed(&n->paper);
     doc_free(&n->text);
     free(n);
@@ -528,8 +596,9 @@ static const struct window_kind kind = {
 
 /* ---- what others call --------------------------------------------------- */
 
-/* A window for a file, or for a new text if path is empty. */
-static void open_note(const char *path)
+/* A window for a file, or if path is empty for something new: a text or, with
+ * its ending, a program. */
+static void open_note(const char *path, const char *ending)
 {
     struct note *n = malloc(sizeof(*n));
     if (!n) {
@@ -540,32 +609,61 @@ static void open_note(const char *path)
     if (*path)
         busy();
     paper_init(&n->paper, &paper_kind, path);
+    n->paper.ending = ending;
     n->goal = -1;
+    n->text.font = font_for(n);
     struct window *w = 0;
+    int width = is_program(n) ? WIDE : WIDTH;
     int ready = !*path || load(&n->text, path, n->paper.entry.size);
-    if (ready && !doc_wrap(&n->text, WIDTH - 2 * MARGIN)) {
+    if (ready && !doc_wrap(&n->text, width - 2 * MARGIN)) {
         complain_about(n->paper.name, needs_memory);
         ready = 0;
     }
     if (ready)
-        w = open_window(&kind, n->paper.name, WIDTH, HEIGHT, n);
+        w = open_window(&kind, n->paper.name, width, HEIGHT, n);
     if (!w) {
         doc_free(&n->text);
         free(n);
         return;
     }
     paper_opened(&n->paper, w);
+    renamed(w);
     set_total(w, row_y(n->text.count));
     caret_now();
 }
 
 void open_notes(void)
 {
-    open_note("");
+    open_note("", paper_kind.ending);
+}
+
+void open_basic(void)
+{
+    open_note("", basic);
 }
 
 void open_document(const char *path)
 {
     if (!paper_is_open(&paper_kind, path))
-        open_note(path);
+        open_note(path, paper_kind.ending);
+}
+
+const char *note_text(struct window *w, int *size)
+{
+    struct document *d = &((struct note *)w->data)->text;
+    *size = d->size;
+    return doc_bytes(d, 0, d->size);
+}
+
+void note_select_line(struct window *w, int line)
+{
+    int size, from = 0;
+    const char *s = note_text(w, &size);
+    for (; line > 1 && from < size; from++)
+        line -= s[from] == '\n';
+    int to = from;
+    while (to < size && s[to] != '\n' && s[to] != '\r')
+        to++;
+    select(w, from, to, 0);
+    show_caret(w);
 }

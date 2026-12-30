@@ -23,9 +23,9 @@ static struct item octopus_menu[2 + 10] = {
 static const struct item file_menu[] = {
     { "New Folder", 'N', DO_NEW }, { "Open", 'O', DO_OPEN },
     { "Close", 'W', DO_CLOSE }, LINE, { "Save", 'S', DO_SAVE },
-    { "Save As…", 0, DO_SAVE_AS }, LINE, { "Get Info", 'I', DO_GET_INFO },
-    { "Duplicate", 'D', DO_DUPLICATE }, { "Rename", 'R', DO_RENAME },
-    { "Move to Trash", 0, DO_TRASH },
+    { "Save As…", 0, DO_SAVE_AS }, { "Run", 'G', DO_RUN }, LINE,
+    { "Get Info", 'I', DO_GET_INFO }, { "Duplicate", 'D', DO_DUPLICATE },
+    { "Rename", 'R', DO_RENAME }, { "Move to Trash", 0, DO_TRASH },
 };
 static const struct item edit_menu[] = {
     { "Undo", 'Z', DO_UNDO }, { "Redo", 'Y', DO_REDO }, LINE,
@@ -107,6 +107,9 @@ static int rows_of(const struct menu *m)
 
 static struct item item_at(const struct menu *m, int row)
 {
+    if (row < m->count && m->items[row].command == DO_RUN &&
+        possible(DO_STOP))
+        return (struct item){ "Stop", m->items[row].key, DO_STOP };
     if (row < m->count)
         return m->items[row];
     int place = row - m->count + 1;
@@ -378,8 +381,8 @@ void menu_key(int letter)
 {
     for (int i = 0; i < MENUS; i++) {
         for (int k = 0; k < menus[i].count; k++) {
-            const struct item *item = &menus[i].items[k];
-            if (item->key != letter || !possible(item->command))
+            struct item item = item_at(&menus[i], k);
+            if (item.key != letter || !possible(item.command))
                 continue;
             /* The title shows which menu it was. */
             lit = &menus[i];
@@ -388,7 +391,7 @@ void menu_key(int letter)
             sleep(5);
             redraw_menu();
             lit = 0;
-            do_command(item->command);
+            do_command(item.command);
             return;
         }
     }

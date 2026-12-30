@@ -47,7 +47,7 @@ USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
 BASIC      := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/basic/*.c))
 # The desktop is one program made of several files.
 DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
-              $(BUILD)/user/settings.o
+              $(BUILD)/user/settings.o $(BASIC)
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 
 # Programs that misbehave on purpose; only the test image gets them.

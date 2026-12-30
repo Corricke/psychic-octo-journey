@@ -23,15 +23,17 @@ static struct font {
     int above;                  /* and over it, for the accents of capitals */
     int capitals;               /* their height */
     int height;                 /* of a line */
+    int gap;                    /* the free dots between two characters, if
+                                 * the drawings don't have them */
     struct glyph *glyphs;
     unsigned short *latin;
     int count;
 } fonts[FONTS] = {
-    { font_system_drawing, 12, 3, 9, SYSTEM_HEIGHT, glyphs[SYSTEM],
+    { font_system_drawing, 12, 3, 9, SYSTEM_HEIGHT, 1, glyphs[SYSTEM],
       latin[SYSTEM], 0 },
-    { font_small_drawing, 9, 2, 7, SMALL_HEIGHT, glyphs[SMALL], latin[SMALL],
-      0 },
-    { font_terminal_drawing, 10, 0, 8, TERMINAL_HEIGHT, glyphs[TERMINAL],
+    { font_small_drawing, 9, 2, 7, SMALL_HEIGHT, 1, glyphs[SMALL],
+      latin[SMALL], 0 },
+    { font_terminal_drawing, 10, 0, 8, TERMINAL_HEIGHT, 0, glyphs[TERMINAL],
       latin[TERMINAL], 0 },
 };
 
@@ -154,7 +156,7 @@ static void load(struct font *f)
             int width = 0;
             for (const char *s = line[1] + column; *s && *s != ' '; s++)
                 width++;
-            struct glyph *g = add(f, code, width + 1);
+            struct glyph *g = add(f, code, width + f->gap);
             for (int i = 0; i < f->drawn; i++)
                 for (int x = 0; x < width; x++)
                     if (line[1 + i][column + x] == '#')

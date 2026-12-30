@@ -172,7 +172,7 @@ void fill_oval(int x, int y, int w, int h, int color)
     }
 }
 
-void draw_oval(int x, int y, int w, int h, int pen)
+void draw_oval(int x, int y, int w, int h, int pen, int color)
 {
     for (int i = 0; i < h; i++) {
         int in = oval_inset(w, h, i), k = i - pen, thick = w - 2 * in;
@@ -183,8 +183,8 @@ void draw_oval(int x, int y, int w, int h, int pen)
             int out = oval_inset(w, h, i < h / 2 ? i - 1 : i + 1);
             thick = max(max(inner, out), in + 1) - in;
         }
-        fill(x + in, y + i, thick, 1, BLACK);
-        fill(x + w - in - thick, y + i, thick, 1, BLACK);
+        fill(x + in, y + i, thick, 1, color);
+        fill(x + w - in - thick, y + i, thick, 1, color);
     }
 }
 

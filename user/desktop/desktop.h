@@ -58,6 +58,12 @@ struct window_kind {
     void (*key)(struct window *w, int key, const struct event *e);
     void (*tick)(struct window *w);             /* twice in a second */
     void (*console)(struct window *w);          /* EV_CONSOLE has come */
+    /* For work that goes on by itself, such as that of a program: do some of
+     * it, for a millisecond or so. This is called whenever there is nothing
+     * else to do, whatever the user holds or drags. Returns in how many ticks
+     * it wants to be called again, 0 for at once or FOREVER; it may be called
+     * earlier. The same holds for it as for tick. */
+    unsigned (*run)(struct window *w);
     void (*resized)(struct window *w);
     /* Before it is closed: ask what to do with changes. 0 if it has to stay
      * open. */
@@ -95,6 +101,9 @@ int close_window(struct window *w);     /* 0 if it has refused */
 int close_all(void);                    /* or none, if one refuses */
 void activate(struct window *w);
 void set_title(struct window *w, const char *title);
+/* Another size for what it draws in. If need be it moves, so that all of it
+ * can be seen. */
+void set_size(struct window *w, int width, int height);
 
 void redraw(struct window *w);          /* with its header */
 void redraw_part(struct window *w, int x, int y, int width, int height);
@@ -111,6 +120,9 @@ struct window *window_at(int x, int y); /* a place on the screen */
  * without a move, so that a selection can scroll the window: see
  * scroll_into_view. */
 int mouse_held(struct window *w, int *x, int *y);
+
+/* The same without waiting: where is it now, and is the button down? */
+int mouse_in(const struct window *w, int *x, int *y);
 
 /* The same for a thing to press, such as a button: it is inverted while the
  * mouse is on it. 1 if that is where the button was let go. */
@@ -139,12 +151,14 @@ enum {
 
 enum {
     DO_NOTHING, DO_ABOUT,
-    DO_NEW, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_GET_INFO,
+    DO_NEW, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_RUN, DO_GET_INFO,
     DO_DUPLICATE, DO_RENAME, DO_TRASH,
     DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
     DO_ICONS, DO_LIST,
     DO_SETTINGS, DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
     DO_NEXT_WINDOW,
+    DO_STOP,                    /* if it is possible, the menu has it in the
+                                 * place of DO_RUN */
     DO_APPLICATION,             /* + its place in the table */
     DO_WINDOW = DO_APPLICATION + 100,   /* + its place: to the front */
 };
@@ -275,8 +289,9 @@ void new_folder(void) PERHAPS;
 #define TRASH "/Trash"
 void empty_trash(void) PERHAPS;
 
-/* Notes: a window for a new text. */
+/* Notes: a window for a new text, or for a new program in BASIC. */
 void open_notes(void);
+void open_basic(void);
 /* Show a text in a window. If one has it already, that comes to the front. */
 void open_document(const char *path);
 /* The same for Paint. */

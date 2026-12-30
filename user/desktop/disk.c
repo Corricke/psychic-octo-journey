@@ -436,6 +436,8 @@ int kind_by_name(const char *name)
         return PROGRAM;
     if (strcmp(word, " bmp ") == 0)
         return PICTURE_FILE;
+    if (strcmp(word, " bas ") == 0)
+        return BASIC_FILE;
     return contains(texts, word) ? TEXT_FILE
                                  : contains(others, word) ? OTHER_FILE : 0;
 }

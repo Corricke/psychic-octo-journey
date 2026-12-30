@@ -22,6 +22,8 @@ struct document {
     int *rows;
     int count, rows_room, front;
     int width;                  /* of a row, in dots */
+    int font;                   /* SMALL or TERMINAL: choose it before
+                                 * doc_wrap, and call that after a change */
 
     int from, to;               /* what is selected; the caret is at to */
     int at_end;                 /* between two rows, the caret is at the end
@@ -55,7 +57,7 @@ int doc_row_end(struct document *d, int row);
 /* How many dots are in front of this place in the row, and what is there
  * after a character. */
 int doc_x(struct document *d, int row, int pos);
-int doc_advance(int x, unsigned c);
+int doc_advance(const struct document *d, int x, unsigned c);
 /* The place in a row that is closest to x, and what at_end has to be for it.
  * Above the first row is the beginning, and below the last one the end. */
 int doc_place(struct document *d, int row, int x, int *at_end);

@@ -165,6 +165,36 @@ static const char *const text_file[] = {
     0
 };
 
+/* Its lines have numbers, as they had when BASIC was young. */
+static const char *const basic_file[] = {
+    "....#################.......",
+    "....#               ##......",
+    "....#               # #.....",
+    "....#  #  ###       #  #....",
+    "....# ##  # #       #   #...",
+    "....#  #  # #  ###  #    #..",
+    "....#  #  # #       ######..",
+    "....# ### ###            #..",
+    "....#                    #..",
+    "....# ##  ###            #..",
+    "....#   # # #            #..",
+    "....#  #  # #  ##### ##  #..",
+    "....# #   # #            #..",
+    "....# ### ###            #..",
+    "....#                    #..",
+    "....# ### ###            #..",
+    "....#   # # #            #..",
+    "....#  ## # #  ### ####  #..",
+    "....#   # # #            #..",
+    "....# ### ###            #..",
+    "....#                    #..",
+    "....#                    #..",
+    "....#                    #..",
+    "....#                    #..",
+    "....######################..",
+    0
+};
+
 static const char *const program[] = {
     ".############################.",
     "#                            #",
@@ -789,6 +819,20 @@ static const char *const small_text_file[] = {
     0
 };
 
+static const char *const small_basic_file[] = {
+    ".#######...",
+    ".#     ##..",
+    ".#     ###.",
+    ".# # #   #.",
+    ".#       #.",
+    ".# # ### #.",
+    ".#       #.",
+    ".# # ##  #.",
+    ".#       #.",
+    ".#########.",
+    0
+};
+
 static const char *const small_picture_file[] = {
     ".#######...",
     ".#     ##..",
@@ -922,6 +966,7 @@ static const char *const *const drawings[PICTURES] = {
     [FOLDER] = folder,
     [OPEN_FOLDER] = open_folder,
     [TEXT_FILE] = text_file,
+    [BASIC_FILE] = basic_file,
     [PROGRAM] = program,
     [PICTURE_FILE] = picture_file,
     [OTHER_FILE] = other_file,
@@ -936,6 +981,7 @@ static const char *const *const drawings[PICTURES] = {
     [STOP] = stop,
     [SMALL_FOLDER] = small_folder,
     [SMALL_TEXT_FILE] = small_text_file,
+    [SMALL_BASIC_FILE] = small_basic_file,
     [SMALL_PICTURE_FILE] = small_picture_file,
     [SMALL_PROGRAM] = small_program,
     [SMALL_OTHER_FILE] = small_other_file,

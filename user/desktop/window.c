@@ -12,7 +12,8 @@ struct machine machine;
 
 static int mouse_x = SCREEN_W / 2, mouse_y = SCREEN_H / 2, mouse_down;
 static unsigned next_tick;
-static int ticking;             /* a function for tick or console is called */
+static int ticking;             /* a function for tick, console or run is
+                                 * called */
 static int caret_is_new;        /* it stays for one tick more */
 
 /* What is pressed now. */
@@ -537,6 +538,17 @@ void set_title(struct window *w, const char *title)
     redraw_all_of(w);
 }
 
+void set_size(struct window *w, int width, int height)
+{
+    int above = MENU_HEIGHT + TITLE_HEIGHT + w->kind->header;
+    redraw_all_of(w);
+    w->w = width;
+    w->h = w->total = height;
+    place_window(w, limit(w->x, 1, SCREEN_W - 2 - width),
+                 limit(w->y, above, SCREEN_H - 2 - height));
+    redraw_all_of(w);
+}
+
 /* ---- scrolling ---------------------------------------------------------- */
 
 void scroll_to(struct window *w, int y)
@@ -661,14 +673,19 @@ static void resize_window(struct window *w, int x, int y)
 
 /* ---- the mouse ---------------------------------------------------------- */
 
+int mouse_in(const struct window *w, int *x, int *y)
+{
+    *x = mouse_x - w->x;
+    *y = mouse_y - w->y + w->scroll;
+    return mouse_down;
+}
+
 int mouse_held(struct window *w, int *x, int *y)
 {
     struct event e;
     if (mouse_down)
         wait_event(&e, 5);
-    *x = mouse_x - w->x;
-    *y = mouse_y - w->y + w->scroll;
-    return mouse_down;
+    return mouse_in(w, x, y);
 }
 
 static void show_pressed(struct window *w, const struct rect *r, int radius)
@@ -854,24 +871,40 @@ void caret_now(void)
     caret = caret_is_new = 1;
 }
 
+/* Each window that has something to do gets its turn. Returns in how many
+ * ticks the first of them wants the next one. */
+static unsigned run_windows(void)
+{
+    unsigned soonest = FOREVER;
+    ticking = 1;
+    for (struct window *w = windows; w; w = w->below) {
+        unsigned next = w->kind->run ? w->kind->run(w) : FOREVER;
+        soonest = next < soonest ? next : soonest;
+    }
+    ticking = 0;
+    return soonest;
+}
+
 int wait_event(struct event *e, unsigned n)
 {
     unsigned start = ticks();
     for (;;) {
+        int left = (int)(next_tick - ticks());
+        if (left <= 0 || left > TICK) {     /* next_tick begins with 0 */
+            next_tick = ticks() + (left = TICK);
+            tick();
+        }
+        /* The turns are short, so nobody notices them. */
+        unsigned pause = run_windows(), gone = ticks() - start;
         refresh();
         show_pointer(pointer_here());
 
-        int left = (int)(next_tick - ticks());
-        if (left <= 0 || left > TICK) {     /* next_tick begins with 0 */
-            next_tick = ticks() + TICK;
-            tick();
-            continue;
-        }
-        unsigned gone = ticks() - start;
         if (n != FOREVER && gone > n)
             gone = n;
         if (n != FOREVER && n - gone < (unsigned)left)
             left = (int)(n - gone);
+        if (pause < (unsigned)left)
+            left = (int)pause;
         int got = next_event(e, (unsigned)left);
         if (got < 0)
             exit(1);
