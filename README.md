@@ -434,10 +434,10 @@ ovals circles, and Pencil, Brush and Eraser stay in one row or column.
 
 *Undo* takes back one stroke after another, also past a *Save*. All that is
 typed at one place is one step, and so is all that is done with something
-selected until it is put down. If the place isn't in the window, that moves
-there. The steps of a picture have 256 KB together:
-that is room for hundreds of strokes, but only for some twenty that change all
-of it. A very large picture keeps the last four of those at least.
+selected until it is put down. What it changes is always shown: if need be, the
+picture moves in its window. The steps of a picture have 256 KB together: that
+is room for hundreds of strokes, but only for some twenty that change all of
+it. A very large picture keeps the last four of those at least.
 
 *Cut* and *Copy* take what is selected. *Paste* puts it into the middle of the
 window, selected, also in another picture. The clipboard has what was copied
