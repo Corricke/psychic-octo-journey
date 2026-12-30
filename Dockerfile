@@ -1,5 +1,5 @@
 # OctoOS in QEMU, with its screen on a web page. See "In a browser" in
-# README.md; "docker compose up --build" builds and starts it.
+# README.md; "docker compose up" builds and starts it.
 
 FROM ubuntu:24.04 AS build
 # The compiler is one for 32-bit x86, whatever this computer has.
@@ -29,8 +29,8 @@ COPY --from=build /novnc/usr/share/novnc/vendor container/web/vendor/
 COPY --from=build /novnc/usr/share/doc/novnc/copyright container/web/
 COPY examples examples
 COPY container container
-RUN ln -s /data/disk.img disk.img && install -d -o www-data /data
+# Whoever fetched OctoOS may have a umask that lets nobody else read it.
+RUN chmod -R a+rX Makefile examples container && \
+    ln -s /data/disk.img disk.img && install -d -o www-data /data
 USER www-data
-VOLUME /data
-EXPOSE 8080
 CMD ["container/start"]

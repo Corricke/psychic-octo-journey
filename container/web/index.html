@@ -17,8 +17,8 @@ button { margin: 12px 0 0; padding: 4px 14px; font: inherit; color: #aaa;
 <div id="screen"></div>
 <p id="off" hidden>OctoOS is switched off. When it is started again, its
 screen comes back here.</p>
-<button title="Then OctoOS gets all keys, also those that belong to the
- browser otherwise, such as Ctrl-W">Full screen</button>
+<button title="In Chrome and Edge, OctoOS then gets Ctrl-W and such keys, too">
+Full screen</button>
 
 <script type="module">
 import RFB from "./core/rfb.js";
@@ -44,8 +44,7 @@ function fit() {
 }
 
 function connect() {
-    rfb = new RFB(screen, new URL("screen", location.href)
-                              .href.replace(/^http/, "ws"));
+    rfb = new RFB(screen, `ws://${location.host}/screen`);
     rfb.background = "#000";
     rfb.addEventListener("connect", () => {
         off.hidden = true;
@@ -68,8 +67,10 @@ addEventListener("resize", fit);
 button.addEventListener("click", async () => {
     await document.documentElement.requestFullscreen();
     await navigator.keyboard?.lock?.();         /* not in every browser */
-    rfb.focus();
 });
+
+/* A click beside the picture doesn't take the keyboard away from it. */
+addEventListener("mousedown", event => event.preventDefault());
 
 /* Ctrl-W closes a window in OctoOS, but here all of the page: better ask. */
 addEventListener("beforeunload", event => {
