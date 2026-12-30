@@ -267,12 +267,17 @@ void draw_text_in(int font, int x, int y, int width, const char *s, int color,
     /* The free dot after the last character doesn't count. */
     int all = text_width(font, s) - 1;
     if (all > width) {
-        int n = bytes_that_fit(font, s, (int)strlen(s),
-                               width + 1 - text_width(font, ellipsis));
-        while (n > 0 && s[n - 1] == ' ')
-            n--;
-        x = draw_bytes(font, x, y, s, n, color);
-        draw_text(font, x, y, ellipsis, color);
+        int room = width + 1 - text_width(font, ellipsis);
+        int length = (int)strlen(s), end = all + 1;     /* its width */
+        int start = bytes_that_fit(font, s, length, room / 2);
+        while (start > 0 && s[start - 1] == ' ')
+            start--;
+        x = draw_bytes(font, x, y, s, start, color);
+        x = draw_text(font, x, y, ellipsis, color);
+        room -= bytes_width(font, s, start);
+        while (length > 0 && (end > room || *s == ' '))
+            end -= char_width(font, next(&s, &length));
+        draw_text(font, x, y, s, color);
         return;
     }
     if (where == CENTER)

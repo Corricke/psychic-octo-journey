@@ -119,7 +119,8 @@ int bytes_that_fit(int font, const char *s, int n, int width);
 /* The place between two characters that is closest to x, counted in bytes. */
 int byte_at(int font, const char *s, int n, int x);
 
-/* No wider than width; what is too long ends in an ellipsis. */
+/* No wider than width; what is too long has an ellipsis in the middle, as the
+ * end of a name can be what matters: "copy 2.txt". */
 enum { LEFT, CENTER, RIGHT };
 void draw_text_in(int font, int x, int y, int width, const char *s, int color,
                   int place);

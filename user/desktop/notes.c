@@ -504,14 +504,17 @@ static void tick(struct window *w)
     paper_tick(w->data);
 }
 
-static int close_note(struct window *w)
+static int may_close(struct window *w)
+{
+    return paper_may_close(w->data);
+}
+
+static void close_note(struct window *w)
 {
     struct note *n = w->data;
-    if (!paper_close(&n->paper))
-        return 0;
+    paper_closed(&n->paper);
     doc_free(&n->text);
     free(n);
-    return 1;
 }
 
 static const struct window_kind kind = {
@@ -519,8 +522,8 @@ static const struct window_kind kind = {
     .min_w = 120, .min_h = TOP + 7 * LINE, .line = LINE,
     .new_item = "New Note",
     .draw = draw, .click = click, .key = key, .tick = tick,
-    .resized = resized, .close = close_note, .can = can, .command = command,
-    .pointer = pointer,
+    .resized = resized, .may_close = may_close, .close = close_note,
+    .can = can, .command = command, .pointer = pointer,
 };
 
 /* ---- what others call --------------------------------------------------- */

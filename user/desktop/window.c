@@ -453,14 +453,15 @@ int raise_window(const struct window_kind *kind)
     return w != 0;
 }
 
-int close_window(struct window *w)
+static int may_close(struct window *w)
 {
-    /* From tick at any moment, but not while somebody works with it. The
-     * command of a menu would go to another one. */
-    if (ticking && (mouse_down || menu_is_open || has(windows, DIALOG)))
-        return 0;
-    if (has(w, GROUND) || (w->kind->close && !w->kind->close(w)))
-        return 0;
+    return !w->kind->may_close || w->kind->may_close(w);
+}
+
+static void remove_window(struct window *w)
+{
+    if (w->kind->close)
+        w->kind->close(w);
     redraw_all_of(w);
     take_out(w);
     if (active == w)
@@ -470,14 +471,31 @@ int close_window(struct window *w)
         w->kind = 0;
     else
         free(w);
+}
+
+int close_window(struct window *w)
+{
+    /* From tick at any moment, but not while somebody works with it. The
+     * command of a menu would go to another one. */
+    if (ticking && (mouse_down || menu_is_open || has(windows, DIALOG)))
+        return 0;
+    if (has(w, GROUND) || !may_close(w))
+        return 0;
+    remove_window(w);
     return 1;
 }
 
+/* All questions come before the first window goes: after a Cancel, nothing is
+ * lost. */
 int close_all(void)
 {
-    while (windows->below)
-        if (!close_window(windows))
+    for (struct window *w = windows, *next; w; w = next) {
+        next = w->below;                /* asking brings it to the front */
+        if (!may_close(w))
             return 0;
+    }
+    while (windows->below)
+        remove_window(windows);
     return 1;
 }
 

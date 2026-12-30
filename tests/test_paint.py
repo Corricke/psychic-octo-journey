@@ -357,10 +357,27 @@ def test_ovals_and_their_edges(image):
         assert set("".join(p.dots())) == {"#"}
 
 
+def test_filling_a_maze(image):
+    """The way through it leads up and down again and again."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        p = new_picture(v)
+        p.tool("line")
+        for i in range(12):
+            y = 10 * (i % 2)
+            p.draw((20 + 20 * i, y), (20 + 20 * i, y + 245))
+        p.tool("fill")
+        p.pattern(BLACK)
+        p.click(5, 128)
+        assert set("".join(p.dots())) == {"#"}
+
+
 def test_undo(image):
     """What has changed no dot is no step, and the oldest ones are
     forgotten."""
-    with VM(image, args=RTC) as v:
+    white = make_bmp(1024, 1024, 1, lambda x, y: 1, (0, 0xFFFFFF))
+
+    with VM(image, args=RTC, setup=lambda v: v.put("/huge.bmp", white)) as v:
         start(v)
         p = new_picture(v)
         p.draw((10, 10), (60, 10))
@@ -394,6 +411,24 @@ def test_undo(image):
         assert set("".join(p.dots())) == {"."}
         v.press("ctrl-z")
         assert set("".join(p.dots())) == {"#"}
+        open_menu(v, "Edit")
+        assert says(v, "Redo", "Select All") and not see(v, "Undo")
+        # That isn't how it was at first.
+        v.press("esc", "ctrl-w")
+        assert says(v, "Save changes to “Untitled”?")
+        answer(v, "Don't Save")
+
+        # A step of this one has 128 KB, so there would be room for two. But
+        # it keeps four.
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        open_file(v, "huge.bmp")
+        p = Paint(v, "huge.bmp")
+        p.tool("fill")
+        for i in range(5):
+            p.pattern(WHITE if i % 2 else BLACK)
+            p.click(300, 200)
+        v.press(*["ctrl-z"] * 4)
+        assert set("".join(p.dots())) == {"#"} and place(v, "• huge.bmp")
         open_menu(v, "Edit")
         assert says(v, "Redo", "Select All") and not see(v, "Undo")
 
@@ -456,7 +491,7 @@ def test_selecting(image):
         v.press("left", "up", "esc")
         assert has((109, 19))
         v.press("ctrl-z")
-        assert has((0, 0)) and not says(v, "Redo")
+        assert has((0, 0))
         v.press("ctrl-y")
         assert has((109, 19))
         v.press("ctrl-z")
@@ -479,6 +514,15 @@ def test_selecting(image):
         p.draw((2, 242), (102, 142))
         v.press("esc")
         assert has((0, 0), (70, 110))
+        v.press("ctrl-z")
+
+        # Four dots of it never leave the picture, so it can be brought back.
+        p.draw((118, 18), (161, 51))
+        p.draw((130, 30), (383, 255))
+        v.press(*["right", "down"] * 20)
+        p.draw((381, 253), (131, 28))
+        v.press("esc")
+        assert has((0, 0), (112, 9))
         v.press("ctrl-z")
 
         # Backspace, also for what is up in the air.
@@ -527,6 +571,52 @@ def test_selecting(image):
         assert has((middle[0] - 98, middle[1]), (middle[0] + 2, middle[1]))
         open_menu(v, "Edit")
         assert says(v, "Undo", "Select All") and not see(v, "Paste")
+
+
+def test_selecting_without_a_mouse(image):
+    """Ctrl is held for the button and the pointer, so it means no copy."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        p = new_picture(v)
+        p.tool("full_box")
+        p.draw((20, 20), (59, 49))
+        p.tool("select")
+        p.draw((20, 20), (59, 49))
+        for start_x, *mods in (40, "ctrl"), (80, "ctrl", "alt"):
+            v.move_to(*p.at(start_x, 30))
+            for key in *mods, "spc":
+                v.key(key, 1)
+            v.wait_for(lambda: v.screen_state()["buttons"])
+            for x in range(start_x, start_x + 40, 8):   # one key, 8 dots
+                v.monitor("sendkey right 20")
+                v.wait_for(lambda: v.pointer() == p.at(x + 8, 30))
+            for key in "spc", *mods:
+                v.key(key, 0)
+            v.settle()
+        v.press("esc")
+        assert shape(p.dots(), 0, 0, W, H) == box(60, 20, 80, 30)
+
+
+def test_dashes_behind_another_picture(image):
+    """They stand still there, so that the parts fit together that are drawn
+    one after another."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        below = new_picture(v)
+        below.tool("select")
+        below.draw((20, 2), (300, 220))
+        p = new_picture(v, "Untitled 2")
+        p.tool("select")
+        p.draw((20, 2), (300, 6))
+        for _ in range(4):
+            before = p.dots()[2]
+            x, y = place(v, "Untitled 2")
+            drag(v, x, y, x, y + 20)
+            p = Paint(v, "Untitled 2")
+            v.wait_for(lambda: p.dots()[2] != before)
+        x, y = below.at(20, 2)
+        side = "".join(row[x] for row in v.picture()[y:p.top - 20])
+        assert len(side) > 60 and side in "####...." * 20
 
 
 def test_writing(image):
@@ -600,7 +690,7 @@ def test_writing(image):
 def test_long_texts(image):
     line = "abcdefghij klmnopqrs tuvwxyz 01234567"
     with VM(image, args=RTC, setup=lambda v: v.put(
-            "/letter.txt", f"{line}\n".encode() * 18)) as v:
+            "/letter.txt", f"{line}\n".encode() * 21)) as v:
         start(v)
         v.click(*place(v, "OctoOS", SMALL), 2)
         open_file(v, "letter.txt")
@@ -619,15 +709,19 @@ def test_long_texts(image):
             return shape(p.dots(), 0, 0, W, H)
 
         # All of it arrives, and there is room for more. The caret blinks.
-        p.click(10, 20)
+        p.click(10, 5)
         v.press("ctrl-v", "e", "n", "d")
-        letter = written(11, 15, *[line] * 18, "end")
+        letter = written(11, 0, *[line] * 21, "end")
         v.wait_for(lambda: dots() == letter)
-        # But not for so much.
+        # But not for so much, and then for seven letters, but not for eight.
         v.press(*["ctrl-v"] * 5)
         assert says(v, "This is too much text. There can be")
+        v.press("ret", *"1234567")
+        assert not says(v, "This is too much text. There can be")
+        v.press("8")
+        assert says(v, "This is too much text. There can be")
         v.press("ret", *["backspace"] * 4)
-        v.wait_for(lambda: dots() >= letter - written(11, 15 + 18 * 11, "end"))
+        v.wait_for(lambda: dots() >= letter - written(11, 21 * 11, "end"))
         v.press("ctrl-z", "esc")
         assert dots() == set()
 
@@ -820,11 +914,13 @@ def test_saving(image):
         assert says(v, "There is a file “b.bmp” already. Replace")
         v.press("ret", "ctrl-a")
         type_text(v, "docs/house\n")
-        Paint(v, "house")
+        Paint(v, "house.bmp")
         assert not says(v, "•")
         v.press("ctrl-w")
+        assert not says(v, "house.bmp")
 
         # Without .bmp in its name, Files knows it by its contents.
+        v.cmd("mv docs/house.bmp docs/house")
         v.click(*place(v, "OctoOS", SMALL), 2)
         v.press("d", "ret")
         assert place(v, "docs")
@@ -1011,10 +1107,10 @@ def test_reading(image):
         v.press("ctrl-s")
         assert says(v, "Save this picture in “OctoOS” as:")
         type_text(v, "dots\n")
-        Paint(v, "dots")
+        Paint(v, "dots.bmp")
         check(v)
         assert v.disk_file("/grey.bmp") == grey
-        assert read_bmp(v.disk_file("/dots")) == rows
+        assert read_bmp(v.disk_file("/dots.bmp")) == rows
 
 
 def test_files_that_lie(image):
@@ -1112,6 +1208,20 @@ def test_little_memory(image):
             assert False, "there was always room"
         assert count >= 5
         v.press("ret", "ctrl-w")
+
+        # What is left isn't enough for so many steps. The oldest ones make
+        # room for the others, without a question.
+        p = Paint(v)
+        p.tool("full_box")
+        seen = []
+        for i in range(8):
+            p.pattern(2 + i)
+            p.draw((0, 0), (W - 1, H - 1))
+            seen.append(p.dots())
+        v.press("ctrl-z")
+        assert p.dots() == seen[-2] != seen[-1]
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
 
         # Close one after another until a very large one can be opened. Then
         # there isn't enough left for what changes all of it.

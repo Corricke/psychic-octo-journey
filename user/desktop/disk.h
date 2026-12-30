@@ -31,12 +31,20 @@ void folder_around(char folder[PATH_SIZE], const char *path);
 /* folder/name. 0 if that is too long. */
 int join(char path[PATH_SIZE], const char *folder, const char *name);
 /* The same for something new, which gets `more` added to its name before the
- * extension, and a number if that is taken: "text copy 2.txt". */
+ * ending, and a number if that is taken: "text copy 2.txt". */
 int new_path(char path[PATH_SIZE], const char *folder, const char *name,
              const char *more, int is_folder);
 
+/* What tells the kind of a file, from the last dot in its name on: ".txt". ""
+ * if there is none, as in "Dr. No". */
+const char *ending_of(const char *path);
+
+/* Take the spaces away that are around a name. Returns where it begins. */
+const char *trim(char *name);
 /* Can something have this name? */
 int is_name(const char *name);
+/* Is this the path that only the trash can have? Then why() says so. */
+int is_for_trash(const char *path);
 
 /* ---- what goes wrong ---------------------------------------------------- */
 

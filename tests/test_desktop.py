@@ -380,10 +380,10 @@ def test_dialogs(image):
         v.settle()
         assert see(v, "answer 0: new", SMALL)
 
-        # A title of any length ends with an ellipsis if it has to.
+        # A title of any length has an ellipsis in the middle if it has to.
         v.press("ctrl-s")
         v.settle()
-        assert see(v, "i t…")
+        assert see(v, "iii…iii") and see(v, "iii the end")
 
         # Bold characters in a terminal stay in their cells.
         row = v.picture()[top + 10][left + 149:left + 210]

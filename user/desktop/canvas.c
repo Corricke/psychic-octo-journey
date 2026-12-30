@@ -166,7 +166,7 @@ static int size_of(int words)
 }
 
 /* Forget the oldest ones until all others take no more than this. */
-static void forget(struct canvas *c, int most)
+static void forget_steps(struct canvas *c, int most)
 {
     struct step **s = &c->undo;
     for (; *s; s = &(*s)->older) {
@@ -198,11 +198,11 @@ int canvas_done(struct canvas *c)
         return 1;
     }
     free_steps(&c->redo);
-    forget(c, max(KEPT_MOST, KEPT_LEAST * all) - size);
+    forget_steps(c, max(KEPT_MOST, KEPT_LEAST * all) - size);
     while (!(s = malloc((size_t)size))) {
         if (!c->undo)
             return 0;
-        forget(c, kept(c) - 1);         /* one after another */
+        forget_steps(c, kept(c) - 1);   /* one after another */
     }
     *s = (struct step){ c->undo, ++c->last_id, r.x, r.y, r.w, r.h };
     for (int y = 0; y < r.h; y++)

@@ -73,12 +73,30 @@ void folder_around(char folder[PATH_SIZE], const char *path)
     folder[max((int)(last_name(path) - path) - 1, 1)] = '\0';
 }
 
+const char *ending_of(const char *path)
+{
+    const char *name = last_name(path), *end = name + strlen(name), *dot = end;
+    for (const char *s = name; s < end; s++)
+        if (*s == '.' && s != name)
+            dot = s;
+    return strlen(dot) <= 16 && !strchr(dot, ' ') ? dot : end;
+}
+
 static const char *reason = "";         /* for why() */
 static const char too_long[] =
     "The names of the folders around it are too long.";
 static const char no_folder[] = "The folder isn't there any more.";
 static const char damaged[] = "Something is wrong with the disk.";
 static int failed(void);
+
+const char *trim(char *name)
+{
+    for (size_t n = strlen(name); n && name[n - 1] == ' '; )
+        name[--n] = '\0';
+    while (*name == ' ')
+        name++;
+    return name;
+}
 
 int is_name(const char *name)
 {
@@ -121,19 +139,15 @@ int new_path(char path[PATH_SIZE], const char *folder, const char *name,
              const char *more, int is_folder)
 {
     char new[NAME_SIZE], end[40], number[12] = "";
-    int length = (int)strlen(name), dot = length;
-    if (!is_folder)             /* no longer than .config, and not first */
-        for (int i = length - 1; i > 0 && i > length - 8; i--)
-            if (name[i] == '.' && dot == length)
-                dot = i;
-    length = without(name, dot, more);
+    const char *ending = is_folder ? "" : ending_of(name);
+    int length = without(name, (int)(strlen(name) - strlen(ending)), more);
     /* If that is gone, each name there would look like a taken one. */
     if (!folder_exists(folder)) {
         reason = no_folder;
         return 0;
     }
     for (int n = 2; n < 1000; n++) {
-        snprintf(end, sizeof(end), "%s%s%s", more, number, name + dot);
+        snprintf(end, sizeof(end), "%s%s%s", more, number, ending);
         int keep = NAME_SIZE - 1 - (int)strlen(end);
         if (keep > length)
             keep = length;
@@ -187,6 +201,14 @@ static const char for_trash[] = "This name belongs to the trash.";
 static const char locked[] = "It is protected against changes.";
 static const char not_empty[] = "There is still something in it.";
 static const char memory[] = "There isn't enough memory.";
+
+int is_for_trash(const char *path)
+{
+    if (compare(path, TRASH) != 0)
+        return 0;
+    reason = for_trash;
+    return 1;
+}
 
 int no_memory(void)
 {
@@ -403,14 +425,11 @@ int kind_by_name(const char *name)
         " txt md c h asm s py sh cfg conf ini log csv html css js json xml ";
     static const char others[] =
         " bin img o a com exe gif png jpg jpeg ico pdf zip gz wav mp3 ";
-    char word[10];
-    const char *dot = 0;
-    for (const char *s = name; *s; s++)
-        if (*s == '.')
-            dot = s;
-    if (!dot || strlen(dot) > sizeof(word) - 2 || strchr(dot, ' '))
+    char word[20];
+    const char *ending = ending_of(name);
+    if (!*ending)
         return 0;
-    snprintf(word, sizeof(word), " %s ", dot + 1);
+    snprintf(word, sizeof(word), " %s ", ending + 1);
     for (char *s = word; *s; s++)
         *s = lower(*s);
     if (strcmp(word, " elf ") == 0)
@@ -468,10 +487,8 @@ int make_folder(const char *path)
 
 int give_name(const char *path, const char *new_path)
 {
-    if (compare(new_path, TRASH) == 0) {
-        reason = for_trash;
+    if (is_for_trash(new_path))
         return 0;
-    }
     /* The kernel would move it into a folder of that name. */
     if (compare(path, new_path) != 0 && folder_exists(new_path) == 1) {
         reason = taken;
@@ -496,12 +513,9 @@ int move_into(const char *folder, const char *path, int is_folder,
     }
     /* Without the dot, a folder that is gone would be taken for a new name
      * of what is moved. */
-    if (!join(inside, folder, ".") || !join(to, folder, name))
+    if (!join(inside, folder, ".") || !join(to, folder, name) ||
+        is_for_trash(to))
         return 0;
-    if (compare(to, TRASH) == 0) {
-        reason = for_trash;
-        return 0;
-    }
     forget();
     if (rename(path, inside) == 0)
         return 1;

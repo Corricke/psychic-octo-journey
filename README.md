@@ -32,8 +32,8 @@ octo:/> kill 4
 ```
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
-mouse: files with a trash, Notes for writing, the command line in a window, a
-calculator, a clock and a puzzle.
+mouse: files with a trash, Notes for writing, Paint for drawing, the command
+line in a window, a calculator, a clock and a puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
@@ -340,15 +340,17 @@ folder what is in that. Each folder has a window of its own. The line at its
 top says how many things are in there, and how much of the disk is used and
 free. *View* shows them as icons, or as a list with sizes and dates; folders
 come first. A window follows whatever changes in its folder, also from the
-shell, and closes if the folder is gone.
+shell, and closes if the folder is gone. If there isn't enough memory to look
+again, the line at its top says so until there is.
 
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
 | open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
-| move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
+| move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
+| throw away | *Move to Trash*, or the Delete key |
 
 *New Folder* makes one in the window at the front, or on the disk if there is
 none. *Get Info* tells the kind, the size, the date and the place; for a
@@ -368,8 +370,8 @@ What has been moved, copied or deleted by then stays so. Only the copy of a
 folder that isn't complete yet goes away again. Something else that the shell
 or a program has put into it meanwhile stays there, and a dialog says so.
 
-*Move to Trash* and the bin at the bottom right put things into the directory
-`/Trash`, where they get another name if there is one like it. Open the bin to
+*Move to Trash* and the trash at the bottom right put things into the directory
+`/Trash`, where they get another name if there is one like it. Open the trash to
 get them out again. *System → Empty Trash* deletes them for good, after a
 question, also what is read-only. If the disk is so full that there is no
 room for `/Trash`, you can delete something directly instead. Outside of all
@@ -400,12 +402,14 @@ or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
 *Save*.
 
 A dot in front of the name in the title says that something hasn't been saved.
-*Save* asks for a name if there is none yet, and *Save As* always does. The file
-goes into the folder that is named there, or somewhere else if you type a path
-such as `/letters/ada.txt`. For a new text it is the one whose window is
-nearest to the front, but never `bin`, where the programs are. Closing the
-window, *Text Screen*, *Restart* and *Shut Down* ask what to do with changes;
-`shutdown` in the shell doesn't.
+*Save* asks for a name if there is none yet, and *Save As* always does. A name
+without an ending gets `.txt`, or the one that the file had before; to have
+none, rename the file afterwards. The file goes into the folder that is named
+there, or somewhere else if you type a path such as `/letters/ada.txt`. For a
+new text it is the one whose window is nearest to the front, but never `bin`,
+where the programs are. Closing the window, *Text Screen*, *Restart* and *Shut
+Down* ask what to do with changes, and after *Cancel* all windows are still
+open; `shutdown` in the shell doesn't ask.
 
 When saving fails, because the disk is full for example, the old file is still
 there, and the text stays in its window. If the file isn't what it was when it
@@ -413,11 +417,11 @@ was opened, Notes asks before it writes over it. If it was deleted meanwhile,
 its text counts as not saved, and if it is in the trash, *Save* asks for
 another place.
 
-A text can have up to 1 MB. All that are open, what *Undo* needs and the
-clipboard share less than 4 MB, however much memory the computer has. Tabs,
-line endings, a missing newline at the end and bytes that aren't UTF-8 are kept
-as they are. Characters without a drawing, such as Greek letters, are shown as
-boxes and kept as well. A file with NUL bytes isn't a text.
+A text can have up to 1 MB. All texts and pictures that are open, what *Undo*
+needs and the clipboard share less than 4 MB, however much memory the computer
+has. Tabs, line endings, a missing newline at the end and bytes that aren't
+UTF-8 are kept as they are. Characters without a drawing, such as Greek letters,
+are shown as boxes and kept as well. A file with NUL bytes isn't a text.
 
 ### Paint
 
@@ -430,7 +434,7 @@ end. Then draw with the button held down.
 
 | tool | |
 |---|---|
-| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved. The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
+| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved (without a mouse, only with Alt). The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
 | Hand | moves the picture in its window, if there is more of it than can be seen |
 | Pencil | thin and black, but white if it begins on something black |
 | Brush | round, in the pattern |
@@ -450,7 +454,8 @@ typed at one place is one step, and so is all that is done with something
 selected until it is put down. What it changes is always shown: if need be, the
 picture moves in its window. The steps of a picture have 256 KB together: that
 is room for hundreds of strokes, but only for some twenty that change all of
-it. A very large picture keeps the last four of those at least.
+it. A very large picture keeps the last four of those at least. All pictures and
+texts that are open share their memory, see [Notes](#notes).
 
 *Cut* and *Copy* take what is selected. *Paste* puts it into the middle of the
 window, selected, also in another picture. The clipboard has what was copied
@@ -458,13 +463,13 @@ last, a text or a picture, and *Paste* is grey where that can't go. While you
 type, Text takes a text from there.
 
 *Save*, the questions and the dot in the title are the same as in Notes, also
-when others change or delete the file. Its name should end in `.bmp`, so that
-other computers know what it is. A file from elsewhere can have 1, 4, 8, 24 or
-32 bits for each dot, and up to 1024x1024 of them, but it can't be compressed.
-If there are colours or greys in it, they become black dots, more of them where
-it is darker. That is a new picture without a name, so the file stays as it is.
-Paint can't change the size of a picture, and other kinds of files, such as
-`.png` and `.jpg`, can't be read.
+when others change or delete the file. A name without an ending gets `.bmp`, by
+which other computers know what it is. A file from elsewhere can have 1, 4, 8,
+24 or 32 bits for each dot, and up to 1024x1024 of them, but it can't be
+compressed. If there are colours or greys in it, they become black dots, more of
+them where it is darker. That is a new picture without a name, so the file stays
+as it is. Paint can't change the size of a picture, and other kinds of files,
+such as `.png` and `.jpg`, can't be read.
 
 ### The terminal window
 
@@ -494,8 +499,8 @@ games are `snake.elf` and `blocks.elf` in the folder `bin`.) If something else
 is still running, or somebody has begun a line, a dialog says so instead.
 
 *Restart* and *Shut Down* ask first if a program is running here, as they can't
-know what it hasn't saved. But `shutdown` typed here doesn't ask about texts in
-other windows.
+know what it hasn't saved. But `shutdown` typed here doesn't ask about texts and
+pictures in other windows.
 
 ### Settings
 

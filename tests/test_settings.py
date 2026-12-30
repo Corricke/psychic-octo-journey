@@ -537,12 +537,14 @@ def test_startup_and_the_windows(image):
 
 
 def test_windows_that_cannot_start(image):
-    """Then there is the text screen, with one line that says why."""
+    """Then there is the text screen, which says why, and what is meant."""
     missing = "no such file: /bin/desktop.elf\n"
+    not_started = "/bin/desktop.elf: not started\n"
 
     def setup(v):
         v.mtools("mdel", "::/bin/desktop.elf")
         v.put(*YES)
+        v.program = v.mtools("mtype", "::/bin/cp.elf")
 
     with VM(image, setup=setup) as v:
         assert switch_on(v) == STARTING + missing
@@ -553,11 +555,13 @@ def test_windows_that_cannot_start(image):
         v.cmd("rm startup")
         assert switch_on(v, ("/bin/desktop.elf", b"a text")) == STARTING + \
             "/bin/desktop.elf is not a program (to run it as a script: " \
-            "do /bin/desktop.elf)\n"
+            "do /bin/desktop.elf)\n" + not_started
+
+        assert switch_on(v, ("/bin/desktop.elf", v.program[:4000])) == \
+            STARTING + "not a valid executable\n" + not_started
 
         # One that ends at once, by an error, isn't started again.
-        switch_on(v, ("/bin/desktop.elf",
-                      v.mtools("mtype", "::/bin/cp.elf")))
+        switch_on(v, ("/bin/desktop.elf", v.program))
         v.prompt_until(lambda: b"desktop exited (1)" in v.out)
         assert v.cmd("") == ""
         assert v.out.count(b"usage: cp") == 1

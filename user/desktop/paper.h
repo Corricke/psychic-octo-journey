@@ -50,7 +50,8 @@ int paper_can_save(const struct paper *p);
 int paper_save(struct paper *p);
 int paper_save_as(struct paper *p);
 /* Ask what to do with changes. 0 if the window has to stay open. */
-int paper_close(struct paper *p);
+int paper_may_close(struct paper *p);
+void paper_closed(struct paper *p);     /* its window is going away */
 
 /* “name” what: with what the kernel has said about it. */
 void complain_about(const char *name, const char *what);
