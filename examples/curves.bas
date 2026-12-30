@@ -17,16 +17,16 @@ DO
   way = ring - wheel
   x = middlex + way + hole
   y = middley
-  steps = turns * 60
+  steps = turns * 120
 
   FOR i = 1 TO steps
-    a = i / 60 * 2 * PI
+    a = i / 120 * 2 * PI
     b = a * way / wheel
     oldx = x: oldy = y
     x = middlex + way * COS(a) + hole * COS(b)
     y = middley + way * SIN(a) - hole * SIN(b)
     LINE oldx, oldy, x, y
-    IF i MOD 5 = 0 THEN PAUSE 0.01
+    IF i MOD 10 = 0 THEN PAUSE 0.01
     IF MOUSEB THEN EXIT FOR
   NEXT i
 

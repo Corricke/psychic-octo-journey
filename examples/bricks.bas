@@ -35,8 +35,11 @@ SUB wall
   left = columns * rows
 END SUB
 
-' The ball lies on the paddle until somebody clicks.
+' The ball lies on the paddle until somebody clicks. MOUSEB
+' also tells of a click while the last ball was flying, so it
+' has to be 0 once before one counts.
 SUB throw
+  LOCAL ready, click
   SOUND 0
   DO
     y = floor - 5
@@ -44,7 +47,9 @@ SUB throw
     picture
     message "Click to throw the ball."
     PAUSE 0.02
-  LOOP UNTIL MOUSEB
+    click = MOUSEB
+    IF click = 0 THEN ready = 1
+  LOOP UNTIL ready AND click
   dx = speed / 2
   dy = -speed
 END SUB
@@ -119,9 +124,8 @@ SUB message(a$)
 END SUB
 
 SUB waitforclick
-  DO
-    PAUSE 0.02
-  LOOP UNTIL MOUSEB
+  DO: PAUSE 0.02: LOOP WHILE MOUSEB     ' not an earlier one
+  DO: PAUSE 0.02: LOOP UNTIL MOUSEB
 END SUB
 
 ' A tone that is over after three pictures.
