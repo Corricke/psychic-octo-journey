@@ -7,6 +7,7 @@
 #define TICK         50         /* from one call of tick to the next */
 
 struct window *windows, *active;
+int window_count;
 struct machine machine;
 
 static int mouse_x = SCREEN_W / 2, mouse_y = SCREEN_H / 2, mouse_down;
@@ -171,8 +172,8 @@ static void draw_title(const struct window *w, const struct rect *r)
     draw_text_in(SYSTEM, x, r->y + 2, width, w->title, BLACK, CENTER);
 }
 
-/* An arrow for one of the ends of a scroll bar. */
-static void draw_arrow(int x, int y, int down)
+/* For the ends of a scroll bar. */
+void draw_arrow(int x, int y, int down)
 {
     for (int i = 0; i < 5; i++)
         fill(x + 8 - i, y + (down ? 10 - i : 6 + i), 2 * i + 1, 1, BLACK);
@@ -412,6 +413,8 @@ struct window *open_window(const struct window_kind *kind, const char *title,
     } else {
         find_place(new);
     }
+    if (!(kind->flags & (GROUND | DIALOG)))
+        new->place = ++window_count;
     new->below = windows;
     windows = new;
     if (active)
@@ -453,6 +456,27 @@ int raise_window(const struct window_kind *kind)
     return w != 0;
 }
 
+struct window *window_in_menu(int place)
+{
+    struct window *w = windows;
+    while (w && w->place != place)
+        w = w->below;
+    return w;
+}
+
+/* The one in front goes behind all others. So going on like this shows one
+ * after the other. */
+void next_window(void)
+{
+    struct window *front = windows, *last = front;
+    while (last->below->below)          /* the ground stays below it */
+        last = last->below;
+    activate(front->below);
+    take_out(front);
+    front->below = last->below;
+    last->below = front;
+}
+
 static int may_close(struct window *w)
 {
     return !w->kind->may_close || w->kind->may_close(w);
@@ -467,6 +491,12 @@ static void remove_window(struct window *w)
     if (active == w)
         active = windows;
     redraw_all_of(active);
+    if (w->place) {
+        window_count--;
+        for (struct window *other = windows; other; other = other->below)
+            if (other->place > w->place)
+                other->place--;
+    }
     if (w == &for_dialog)
         w->kind = 0;
     else
@@ -501,7 +531,9 @@ int close_all(void)
 
 void set_title(struct window *w, const char *title)
 {
+    redraw_menu();              /* before and after: its width may change */
     snprintf(w->title, sizeof(w->title), "%s", title);
+    redraw_menu();
     redraw_all_of(w);
 }
 
