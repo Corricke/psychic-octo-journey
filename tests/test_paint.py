@@ -5,7 +5,7 @@ import re
 import struct
 
 from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, is_grey,
-                     open_menu, place, see, start, type_text)
+                     open_menu, place, see, start, trim, type_text)
 from octo import VM
 from test_desktop import RTC
 from test_make import ROOT
@@ -90,6 +90,13 @@ def box(x, y, w, h):
     return {(i, j) for j in range(y, y + h) for i in range(x, x + w)}
 
 
+def is_ground(v, x, y, w, h):
+    """The checkerboard around a small picture, with nothing on it."""
+    picture = v.picture()
+    return is_grey(picture, x, y, w, h) and \
+        len(shape(picture, x, y, w, h)) == w * h // 2
+
+
 def read_bmp(data):
     """The rows of one that has a bit for each dot, as strings."""
     kind, size, _, start, info, w, h, planes, bits, packed = \
@@ -163,9 +170,24 @@ def test_every_tool(image):
             assert now != seen[-1]
             seen.append(now)
 
+        def pointed(x, y, size):
+            """The black dots around that one, with the pointer on it."""
+            v.move_to(*p.at(x, y))
+            v.settle()
+            x, y = p.at(x - size // 2, y - size // 2)
+            return shape(v.picture(), x, y, size, size)
+
+        assert pointed(200, 100, 13) == {(6 + i, 6 + j) for k in (3, 4, 5) for
+                                         i, j in ((k, 0), (-k, 0), (0, k),
+                                                  (0, -k))}
         p.draw((10, 10), (30, 10), (30, 20))    # Pencil, to begin with
         done()
+        # It has no widths. They are grey, and it doesn't matter what is
+        # clicked there.
+        p.pen(3)
+        assert not see(v, "✓")
         p.tool("line")
+        assert see(v, "✓")
         for i, pen in enumerate((1, 2, 4, 8)):
             p.pen(i)
             p.draw((10 + 30 * i, 40), (30 + 30 * i, 40))
@@ -207,6 +229,13 @@ def test_every_tool(image):
         p.click(30, 80)                 # in the ring
         done()
 
+        # The eraser's pointer is as large as what it takes away: black, with
+        # a white line inside of that.
+        p.tool("eraser")
+        p.pen(3)
+        assert pointed(30, 80, 24) == box(0, 0, 24, 24) - \
+            (box(7, 7, 10, 10) - box(8, 8, 8, 8))
+
         # On black, the pencil is white, and so is the eraser.
         p.tool("pencil")
         p.draw((25, 80), (35, 80))
@@ -221,7 +250,8 @@ def test_every_tool(image):
         v.move_to(*p.at(250, 100))
         v.button(1)
         x, y = p.at(230, 80)
-        v.wait_for(lambda: len(shape(v.picture(), x, y, 41, 41)) > 100)
+        v.wait_for(lambda: len(shape(v.picture(), x, y, 41, 41) -
+                               box(14, 14, 13, 13)) > 60)  # not the pointer
         v.button(0)
         done()
 
@@ -296,6 +326,94 @@ def test_every_tool(image):
     assert all((i - 20) ** 2 + (j - 20) ** 2 <= 100 for i, j in dots)
 
 
+def test_ovals_and_their_edges(image):
+    """However flat an oval is, no pattern runs in or out."""
+    ovals = [(1, 10, 10, 63, 17), (1, 10, 40, 65, 155), (1, 90, 10, 200, 21),
+             (1, 90, 50, 5, 40), (1, 110, 50, 2, 90), (1, 130, 50, 26, 8),
+             (1, 130, 70, 31, 107), (2, 180, 50, 57, 9), (2, 180, 70, 23, 150),
+             (4, 220, 70, 61, 23), (8, 290, 70, 80, 150)]
+    with VM(image, args=RTC) as v:
+        start(v)
+        p = new_picture(v)
+        p.tool("oval")
+        for pen, x, y, w, h in ovals:
+            p.pen((1, 2, 4, 8).index(pen))
+            p.draw((x, y), (x + w - 1, y + h - 1))
+        lines = p.dots()
+        for pen, x, y, w, h in ovals:
+            rows = [row[x:x + w] for row in lines[y:y + h]]
+            assert rows == rows[::-1] == [row[::-1] for row in rows]
+            assert all("#" in row for row in rows), (w, h)
+            assert any(row[0] == "#" for row in rows), (w, h)
+        p.tool("fill")
+        p.click(0, 0)
+        black = p.dots()
+        middles = [(x + w // 2, y + h // 2) for pen, x, y, w, h in ovals
+                   if min(w, h) > 2 * pen]
+        assert len(middles) == len(ovals) - 1
+        assert black[H - 1][W - 1] == "#"
+        for x, y in middles:
+            assert black[y][x] == ".", (x, y)
+            p.click(x, y)
+        assert set("".join(p.dots())) == {"#"}
+
+
+def test_undo(image):
+    """What has changed no dot is no step, and the oldest ones are
+    forgotten."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        p = new_picture(v)
+        p.draw((10, 10), (60, 10))
+        line = p.dots()
+
+        # Only white is moved. Then something is moved away and back again.
+        # Undo ends that, and leaves the line alone.
+        p.tool("select")
+        p.draw((100, 100), (120, 120))
+        p.draw((110, 110), (130, 110))
+        v.press("ctrl-z")
+        assert p.dots() == line
+        p.draw((5, 5), (70, 20))
+        p.draw((20, 15), (120, 95), (20, 15))
+        v.press("ctrl-z")
+        assert p.dots() == line
+        p.tool("text")
+        p.click(100, 100)
+        v.press("spc", "ctrl-z")
+        assert p.dots() == line
+        v.press("ctrl-z")
+        assert set("".join(p.dots())) == {"."}
+
+        # Each of these changes the whole picture, which has 12 KB: there is
+        # room for 21.
+        p.tool("fill")
+        for i in range(24):
+            p.pattern(WHITE if i % 2 else BLACK)
+            p.click(300, 200)
+        v.press(*["ctrl-z"] * 20)
+        assert set("".join(p.dots())) == {"."}
+        v.press("ctrl-z")
+        assert set("".join(p.dots())) == {"#"}
+        open_menu(v, "Edit")
+        assert says(v, "Redo", "Select All") and not see(v, "Undo")
+
+
+def test_several_pictures(image):
+    """They hardly fit on the screen, but part of each can be seen."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        pictures = [new_picture(v)]
+        for i in range(2, 7):
+            v.press("ctrl-n")
+            pictures.append(Paint(v, f"Untitled {i}"))
+            if i == 4:                  # the upper edge of the first
+                first = pictures[0]
+                v.click(first.left + 60, first.top - 18)
+                Paint(v, "Untitled")
+        assert len({(p.left, p.top) for p in pictures}) == 6
+
+
 # ---- selecting, and the clipboard -------------------------------------------
 
 def test_selecting(image):
@@ -326,6 +444,13 @@ def test_selecting(image):
             {first[51][x:x + 4] for x in range(18, 58)}
         v.wait_for(lambda: p.dots()[18][18:62] != first[18][18:62])
 
+        # It can be looked at with Hand and Zoom before it is moved.
+        p.tool("hand")
+        p.tool("zoom")
+        p.click(40, 40)
+        p.tool("zoom")
+        p.tool("select")
+
         # Moving leaves white behind. All of it is one step.
         p.draw((30, 30), (130, 40))
         p.draw((130, 40), (140, 50))
@@ -337,12 +462,13 @@ def test_selecting(image):
         assert has((109, 19))
         v.press("ctrl-z")
 
-        # With Ctrl, each time a copy more.
+        # With Ctrl or Alt, each time a copy more.
         p.draw((18, 18), (61, 51))
-        v.key("ctrl", 1)
-        p.draw((30, 30), (130, 30))
-        p.draw((130, 30), (130, 130))
-        v.key("ctrl", 0)
+        for held, *way in (("ctrl", (30, 30), (130, 30)),
+                           ("alt", (130, 30), (130, 130))):
+            v.key(held, 1)
+            p.draw(*way)
+            v.key(held, 0)
         v.press("esc")
         assert has((0, 0), (100, 0), (100, 100))
         v.press("ctrl-z")
@@ -396,7 +522,7 @@ def test_selecting(image):
         assert SYSTEM.find([row.translate({35: 46, 46: 35})
                             for row in v.picture()], "Untitled.txt")
         v.press("esc", "ctrl-a", "ctrl-c")
-        v.click(*p.box)                     # to the front
+        v.click(p.left + 4, p.top - 10)     # to the front
         v.settle()
         v.press("ctrl-v")
         assert has((middle[0] - 98, middle[1]), (middle[0] + 2, middle[1]))
@@ -470,6 +596,67 @@ def test_writing(image):
         Paint(v, "Untitled.bmp")
         check(v)
         assert read_bmp(v.disk_file("/Untitled.bmp")) == text
+
+
+def test_long_texts(image):
+    line = "abcdefghij klmnopqrs tuvwxyz 01234567"
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/letter.txt", f"{line}\n".encode() * 18)) as v:
+        start(v)
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        open_file(v, "letter.txt")
+        v.press("ctrl-a", "ctrl-c", "ctrl-w", "ctrl-w")
+        p = new_picture(v)
+        p.tool("text")
+        p.pen(1, all=2)
+
+        def written(x, y, *lines):
+            """The dots of these lines."""
+            return {(x + i, y + 11 * k + 2 + j) for k, text in enumerate(lines)
+                    for j, row in enumerate(SMALL.draw(text))
+                    for i, c in enumerate(row) if c == "#"}
+
+        def dots():
+            return shape(p.dots(), 0, 0, W, H)
+
+        # All of it arrives, and there is room for more. The caret blinks.
+        p.click(10, 20)
+        v.press("ctrl-v", "e", "n", "d")
+        letter = written(11, 15, *[line] * 18, "end")
+        v.wait_for(lambda: dots() == letter)
+        # But not for so much.
+        v.press(*["ctrl-v"] * 5)
+        assert says(v, "This is too much text. There can be")
+        v.press("ret", *["backspace"] * 4)
+        v.wait_for(lambda: dots() >= letter - written(11, 15 + 18 * 11, "end"))
+        v.press("ctrl-z", "esc")
+        assert dots() == set()
+
+        # At the edge of the picture, words go to the next line.
+        p.click(300, 100)
+        type_text(v, "some words that go on below")
+        lines = [""]
+        for word in "some words that go on below".split():
+            longer = f"{lines[-1]} {word}".strip()
+            if len(SMALL.draw(longer)[0]) <= W - 1 - 301:
+                lines[-1] = longer
+            else:
+                lines.append(word)
+        assert len(lines) > 1
+        v.wait_for(lambda: dots() == written(301, 95, *lines))
+        v.press("ctrl-z")
+
+        # In Zoom the caret is always seen, on its way down and up.
+        p.tool("zoom")
+        p.click(10, 10)
+        p.tool("text")
+        p.pen(0, all=2, zoomed=True)
+        p.click(100, 100)
+        type_text(v, "ab\ncd\nef\ngh")
+        v.press(*["backspace"] * 11)
+        type_text(v, "Q")
+        v.wait_for(lambda: trim(row[::8] for row in p.dots()[::8]) ==
+                   trim(SYSTEM.draw("Q")))
 
 
 # ---- Zoom, and pictures of other sizes --------------------------------------
@@ -549,7 +736,13 @@ def test_zoom_and_hand(image):
             big[y - 5][x + 10 + i] = "#"
         assert zoomed(x + 10, y - 5)
         v.press("ctrl-z", "ctrl-y")
-        # A click on the tool leads back, and Line is still chosen.
+        # What leaves the part that is shown leaves no dots there.
+        p.tool("brush")
+        p.draw((100, 200), (100, 265), (204, 265), (204, 200))
+        for i in range(25, 32):
+            big[y - 5 + i][x + 10 + 12] = big[y - 5 + i][x + 10 + 25] = "#"
+        assert zoomed(x + 10, y - 5)
+        # A click on the tool leads back, and Brush is still chosen.
         p.tool("zoom")
         middle = x + 10 + 24 - 192, y - 5 + 16 - 128
         assert p.dots() == part(*middle)
@@ -558,6 +751,13 @@ def test_zoom_and_hand(image):
         for j in range(11):
             big[middle[1] + j][middle[0]] = "#"
         assert p.dots() == part(*middle)
+        # Undo and Redo show what they do, wherever that is.
+        p.tool("hand")
+        p.draw((0, 0), (380, 0))
+        p.draw((0, 0), (380, 0))
+        assert p.dots() == part(0, middle[1])
+        v.press("ctrl-z", "ctrl-y")
+        assert p.dots() == part(middle[0] - 192, 0)
         v.press("ctrl-s", "ctrl-w")
 
         # A small one lies in the middle, and only that can be drawn on.
@@ -567,7 +767,7 @@ def test_zoom_and_hand(image):
         rows = p.dots()
         assert [row[x:x + 40] for row in rows[y:y + 21]] == part(0, 0, 40, 21)
         assert set(rows[y - 1][x - 1:x + 41]) == {"#"}
-        assert is_grey(v.picture(), *p.at(4, 4), 160, 100)
+        assert is_ground(v, *p.at(4, 4), 160, 100)
         p.tool("brush")
         p.click(20, 20)
         assert not says(v, "•")
@@ -578,14 +778,14 @@ def test_zoom_and_hand(image):
         p.pattern(WHITE)
         p.click(x, y)
         assert p.dots()[y][x:x + 7] == "......."
-        assert is_grey(v.picture(), *p.at(4, 4), 160, 100)
+        assert is_ground(v, *p.at(4, 4), 160, 100)
         p.tool("zoom")
         p.click(20, 20)                 # only this one finds it from there
         x, y = (48 - 40) // 2 * 8, (32 - 21) // 2 * 8
         rows = p.dots()
         assert set(rows[y - 1][x - 1:x + 321]) == {"#"} and \
             set(rows[y + 21 * 8][x - 1:x + 321]) == {"#"}
-        assert is_grey(v.picture(), *p.at(4, 4), 24, 200)
+        assert is_ground(v, *p.at(4, 4), 24, 200)
         v.press("ctrl-s")
         check(v)
         assert read_bmp(v.disk_file("/big.bmp")) == part(0, 0, 1000, 400)
