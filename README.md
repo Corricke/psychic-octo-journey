@@ -325,9 +325,9 @@ Ctrl with the space bar clicks.
 *Windows* lists all windows in the order in which they were opened, with a tick
 at the active one. Choose one to bring it to the front, also from below others.
 *Next Window* (Ctrl-E) puts the one in front behind all others, so pressing it
-again and again shows one after the other. If the list is longer than the
-screen, it has an arrow at its end, and moves for as long as the pointer is
-there.
+again and again shows one after the other. If there are more windows than fit
+on the screen, the list has an arrow at its end, and goes on for as long as the
+pointer is on that.
 
 The menu at the left end has the small applications:
 

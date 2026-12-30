@@ -5,7 +5,7 @@
 #define ROW       16
 #define MARGIN    16            /* at the left of a menu's rows, for a tick */
 #define MOST_ROWS 19            /* so many fit on the screen; see `top` */
-#define LONGEST   200           /* a window's name is cut off there */
+#define LONGEST   200           /* dots of a window's name; see draw_text_in */
 
 struct item {
     const char *name;           /* null for a line between two groups; see
@@ -274,6 +274,7 @@ static void choose(int row)
     chosen = row;
 }
 
+/* Show this row at the top, as far as there are enough below it. */
 static void scroll_menu(int row)
 {
     row = limit(row, 0, rows_of(lit) - MOST_ROWS);
@@ -298,7 +299,7 @@ static void use_arrows(int key)
         }
         if (possible(item_at(lit, row).command)) {
             choose(row);
-            /* Where no arrow is. */
+            /* To where no arrow is in its place. */
             scroll_menu(limit(top, row - MOST_ROWS + 2, row - 1));
         }
     }

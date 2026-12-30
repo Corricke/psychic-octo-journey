@@ -128,49 +128,60 @@ def test_finding_windows(image):
 
 
 def test_changes_while_it_is_open(image):
-    name = "a name that is too long for one line of the menu.txt"
-    long = "a name that is…of the menu.txt"
+    wide = "what makes it wide.txt"
+    name = "a name that is too long for the menu.txt"
+    cut = "a name that is…or the menu.txt"
 
     def setup(v):
         v.mtools("mmd", "::/Letters")
+        v.put("/" + wide, b"w\n")
         v.put("/" + name, b"a\n")
-        v.put("/w.txt", b"w\n")
     with VM(image, setup=setup) as v:
         start(v)
         click_icon(v, "OctoOS", 2)
-        click_icon(v, "Letters", 2)
-        for letter in "a", "w":
-            choose(v, "Windows", "OctoOS")
-            v.press(letter, "ret")
-        assert is_active(v, "w.txt")
-        open_menu(v, "Windows")
-        assert rows(v, *FIRST, "OctoOS", "Letters", long, "✓w.txt")
+        v.press("w", "ret")
+        assert is_active(v, wide)
 
-        # Texts whose file is gone have changed. The menu gets their dots, and
-        # the row that is chosen stays.
-        v.press("up")
-        v.cmd("rm /w.txt")
-        v.wait_for(lambda: rows(v, *FIRST, "OctoOS", "Letters", long,
-                                ">✓• w.txt"))
-        v.press("up", "up", "up", "ret")
+        # A text whose file is gone has changed, and its name gets a dot. This
+        # makes the menu wider.
+        open_menu(v, "Windows")
+        assert rows(v, *FIRST, "OctoOS", "✓" + wide)
+        v.cmd(f"rm '/{wide}'")
+        v.wait_for(lambda: rows(v, *FIRST, "OctoOS", "✓• " + wide))
+        v.settle()
+
+        def menu():
+            return [row[215:450] for row in v.picture()[:90]]
+        shown = menu()
+        v.press("esc")
+        open_menu(v, "Windows")
+        assert menu() == shown
+        v.press("down", "down", "ret")
         assert is_active(v, "OctoOS")
 
         # A window whose folder is gone closes, but not yet: each row still
         # belongs to the window that it names. The disk's window tells when
         # they have noticed.
+        click_icon(v, "Letters", 2)
+        choose(v, "Windows", "OctoOS")
+        v.press("a", "ret")
+        assert is_active(v, name)
+        choose(v, "Windows", "OctoOS")
+        names = *FIRST, "✓OctoOS", "• " + wide, "Letters", cut
         open_menu(v, "Windows")
+        assert rows(v, *names)
         assert see(v, "Letters", SMALL)
         v.cmd("rm /Letters")
         v.wait_for(lambda: not see(v, "Letters", SMALL))
         v.settle()
-        assert rows(v, *FIRST, "✓OctoOS", "Letters", long, "• w.txt")
-        v.click(*place(v, long))
+        assert rows(v, *names)
+        v.click(*place(v, cut))
         v.move_to(*AWAY)
         assert is_active(v, name)
 
         def has_closed():
             open_menu(v, "Windows")
-            found = rows(v, *FIRST, "OctoOS", "✓" + long, "• w.txt")
+            found = rows(v, *FIRST, "OctoOS", "• " + wide, "✓" + cut)
             v.press("esc")
             return found
         v.wait_for(has_closed)
