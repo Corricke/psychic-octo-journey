@@ -1155,6 +1155,47 @@ def test_reading_what_others_change(image):
         assert v.disk_file("/over") == new
 
 
+def test_two_names_for_what_is_read(image):
+    """As after a move that was cut short. The same move again only takes one
+    of the names away, and adding to a file doesn't change the other."""
+    data, more = random_bytes(200_000), random_bytes(70_000, 2)
+
+    def setup(v):
+        v.put("/ONE", data)
+        v.put("/TWO", b"")
+        v.put("/MORE", more)
+        with open(v.img, "rb") as f:
+            f.seek(FAT_OFFSET + dirent_offset(v, b"ONE        ") + 26)
+            start_and_size = f.read(6)
+        v.poke(dirent_offset(v, b"TWO        ") + 26, start_and_size)
+
+    for first in "", "cat more >> one", "cat more >> two":
+        with VM(image, setup=setup) as v:
+            for name in "one", "two":
+                v.send(f"test/pieces.elf read {name} /go &\r")
+                v.expect(f"{name} is open\r\n")
+            if first:
+                assert v.cmd(first) == ""
+                other = "two" if first[-3:] == "one" else "one"
+                assert v.cmd(f"wc {other}").endswith(", 200000 bytes\n")
+            assert v.cmd("mv one two") == ""
+            start = len(v.out)
+            v.cmd("echo > go")
+            v.wait_for(lambda: v.out[start:].count(b" is read: ") == 2)
+            said = v.out[start:].decode().replace("\r", "")
+            for name in "one", "two":
+                assert f"{name} is read: {checksum(data)}" in said, said
+            v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+            v.poweroff()
+            # What was added to "two" is no part of it any more, but still
+            # belongs to it: both names led to the same clusters.
+            only_harmless(v, MORE_CLUSTERS if first[-3:] == "two" else "",
+                          first)
+            assert v.disk_file("/one") is None
+            assert v.disk_file("/two") == \
+                data + more * (first[-3:] == "one"), first
+
+
 def test_writing_that_is_given_up(image):
     """By discard, or because the program is stopped: nothing is left of it.
     Until then it may take the room of others, but not after that."""
