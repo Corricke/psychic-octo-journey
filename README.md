@@ -686,7 +686,7 @@ the picture isn't seen:
 | `OVAL x, y, w, h`, `FILLOVAL x, y, w, h` | what fits into that rectangle |
 | `PAINT x, y` | fill all around that dot that has its colour |
 | `TEXT x, y, a$`, `TEXT x, y, a$, 1` | letters at any place, in a small or a large font |
-| `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, with its upper left corner there. It comes from the folder of the program (`/` if it isn't saved yet), or has a whole path. It is read once, and is quick after that. Only what is black in it is drawn, and what is there already stays in its white parts: see below |
+| `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, with its upper left corner there. It comes from the folder of the program (`/` if it isn't saved yet), or has a whole path. It is read once, and is quick after that. Only what is black in it is drawn, and what is there already stays in its white parts, until a `CLS`: see below |
 | `POINT(x, y)` | 1 if that dot is black, 0 if not |
 | `MOUSEX`, `MOUSEY`, `MOUSEB` | where the mouse is in the picture, or at its edge if it is outside, and 1 if its button is down in there or was pressed since the last time. So an earlier click counts as well: `DO: PAUSE 0.02: LOOP WHILE MOUSEB` lets go of it before the program waits for a new one |
 
@@ -819,10 +819,10 @@ make run-vga    # QEMU with its window, for the desktop, and stdio as well
 make run-web    # like run, and a browser can look at the files
 ```
 
-Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`, or
-press Ctrl-] and then x. That, or closing its window, is like pulling the plug:
-what is saved stays, and what was just being written is lost. The editor, `more`
-and the games need a terminal of at least 80x24 characters.
+Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`. Ctrl-]
+and then x ends it as well, but that, or closing its window, is like pulling the
+plug: what is saved stays, and what was just being written is lost. The editor,
+`more` and the games need a terminal of at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it,
