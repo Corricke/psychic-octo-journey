@@ -349,6 +349,7 @@ shell, and closes if the folder is gone.
 | move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
+| throw away | *Move to Trash*, or the Delete key |
 
 *New Folder* makes one in the window at the front, or on the disk if there is
 none. *Get Info* tells the kind, the size, the date and the place; for a

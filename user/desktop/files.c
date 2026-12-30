@@ -1319,6 +1319,10 @@ static void key(struct window *w, int key, const struct event *e)
         if (possible(DO_OPEN))
             do_command(DO_OPEN);
         break;
+    case KEY_DELETE:            /* Backspace is for a letter typed wrong */
+        if (possible(DO_TRASH))
+            do_command(DO_TRASH);
+        break;
     case KEY_UP:
     case KEY_DOWN:
     case KEY_LEFT:

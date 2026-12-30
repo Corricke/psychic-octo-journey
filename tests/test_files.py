@@ -358,7 +358,7 @@ def test_finding_by_name(image):
         # another window begins one.
         for keys, name in ((("esc", "n"), "note"), (("tab", "o"), "Owl"),
                            (("x", "backspace", "l"), "letter"),
-                           (("delete", "n"), "note")):
+                           (("end", "n"), "note")):
             type_fast(v, keys)
             assert selected(v, *all_of_them) == [name + ".txt"]
         v.press("right", "y", "ret")
@@ -737,6 +737,38 @@ def test_emptying_the_trash(image):
         assert shows(v, "0 items", SMALL)
         check(v)
         assert files(v, "/Trash") == {"/": None, "/Trash/": None}
+
+
+def test_long_names_and_the_delete_key(image):
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/Haus am Meer.bmp", b"no picture")) as v:
+        open_disk(v)
+        # As icons, too, copies can be told apart: the end of a name is there.
+        v.press("ctrl-n")
+        type_text(v, "Holidays 2026\n")
+        v.press("ctrl-d")
+        assert len(selected(v, "copy")) == 1
+        v.press("left", "ctrl-d")
+        assert selected(v, "copy 2") == ["copy 2"]
+        assert len(SMALL.find(v.picture(), "copy")) == 1
+        found = find(v, ".bmp")
+        assert found and find(v, "Haus")[1] == found[1]
+        # In a list there is room for all of it.
+        choose(v, "View", "as List")
+        assert selected(v, "Holidays 2026 copy 2")
+        assert find(v, "Haus am Meer.bmp")
+
+        # Delete puts what is selected into the trash, once and not from
+        # there. Backspace may be meant for a letter.
+        v.press("backspace", "delete", "delete")
+        v.settle()
+        assert list_of(v, "/Trash") == {"Holidays 2026 copy 2"}
+        assert {"Holidays 2026", "Holidays 2026 copy"} <= list_of(v, "/")
+        click(v, "Trash", 2)
+        v.press("h", "delete")
+        assert selected(v, "Holidays 2026 copy 2")
+        assert not see(v, "OK")
+        check(v)
 
 
 def test_a_move_that_was_cut_short(image):
