@@ -355,7 +355,8 @@ static void place_window(struct window *w, int x, int y)
  * opened again is where it was. */
 static void find_place(struct window *new)
 {
-    int w = new->w, h = new->h, most = SCREEN_W - 70 - w;
+    int w = new->w, most = SCREEN_W - 70 - w;
+    int lowest = SCREEN_H - 8 - new->h - new->kind->header;
     if (most < 1) {             /* it covers the icons: as little as it can */
         place_window(new, (SCREEN_W - w) / 2,
                      MENU_HEIGHT + TITLE_HEIGHT + 4 + new->kind->header);
@@ -364,11 +365,11 @@ static void find_place(struct window *new)
     for (int i = 0; i < 30; i++) {
         const struct window *other = windows;
         int x = limit(24 + i % 6 * 18, 1, most), near = 9;
-        int y = limit(50 + i % 5 * 20, 0, SCREEN_H - 8 - h - new->kind->header);
-        /* For one as large as that of Paint there is little room. But the
+        int y = limit(50 + i % 5 * 20, 0, lowest);
+        /* One as large as that of Paint has no room for such steps. But the
          * upper edge of the first four can be seen, to click there, and no
          * two are at the same place. */
-        if (most < 24) {
+        if (most < 24 && lowest < 70) {
             x = 3 + (i + i / 5 + 1) % 5 * 4;
             y = 42 + (i + 1) % 5 * 4;
             near = 0;
