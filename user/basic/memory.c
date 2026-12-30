@@ -2,16 +2,16 @@
 
 /* ---- memory ------------------------------------------------------------- */
 
-/* All blocks hang together, so that they can be given back without looking
+/* All pieces hang together, so that they can be given back without looking
  * for them in the program. */
-struct block {
-    struct block *next, *before;
+struct piece {
+    struct piece *next, *before;
     size_t size, unused;        /* 16 bytes, so that a double fits behind */
 };
 
 void *take_memory(struct basic *b, size_t size)
 {
-    struct block *new = 0;
+    struct piece *new = 0;
     if (size <= b->host.memory &&
         b->used + size + sizeof(*new) <= b->host.memory)
         new = malloc(size + sizeof(*new));
@@ -33,7 +33,7 @@ void give_memory(struct basic *b, void *p)
 {
     if (!p)
         return;
-    struct block *old = (struct block *)p - 1;
+    struct piece *old = (struct piece *)p - 1;
     if (old->before)
         old->before->next = old->next;
     else

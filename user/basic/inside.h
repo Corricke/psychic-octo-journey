@@ -251,7 +251,8 @@ struct basic {
     int saved_top, saved_room;
     struct call *calls;
     int depth, call_room;
-    int column;                 /* of what PRINT writes, from 0 on */
+    int column;                 /* where PRINT goes on, from 0. Behind the
+                                 * last one, the next letter begins a row */
     int asks;                   /* this INPUT waits for a line, */
     char *answer;               /* which is this, */
     int answer_at;              /* and used up to here */
@@ -272,7 +273,7 @@ struct basic {
     int width, height, color, pen;
 
     /* Memory. */
-    struct block *first, *last;
+    struct piece *first, *last;
     struct page *pages[8];      /* with room for texts of each size */
     struct text *letters[128];  /* the texts of one character */
     size_t used;

@@ -22,6 +22,12 @@ static void locate(void *data, int row, int column)
     printf("locate %d %d\n", row, column);
 }
 
+static int cols(void *data)
+{
+    (void)data;
+    return 0;
+}
+
 static unsigned now_ticks(void *data)
 {
     (void)data;
@@ -91,8 +97,8 @@ int main(const char *args)
 {
     static char text[40000];
     struct basic_host host = {
-        0, 1 << 20, print, cls, locate, now_ticks, now, key, sound, window,
-        draw, point, mouse
+        0, 1 << 20, print, cls, locate, cols, now_ticks, now, key, sound,
+        window, draw, point, mouse
     };
     char path[ARGS_MAX], number[ARGS_MAX];
     int size = 0, n, state, steps = 1000;

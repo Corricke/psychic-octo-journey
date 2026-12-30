@@ -420,13 +420,22 @@ static int inkey(struct basic *b)
 
 /* ---- PRINT -------------------------------------------------------------- */
 
+/* How many letters fit into a row. */
+static int cols_of(const struct basic *b)
+{
+    int cols = b->host.cols(b->host.data);
+    return cols ? cols : 0x7FFFFFFF;
+}
+
 static int print(struct basic *b, const char *s, int n)
 {
+    int cols = cols_of(b);
     for (int i = 0; i < n; i++) {
-        if (s[i] == '\n')
+        int letter = (unsigned char)s[i] >= ' ' && s[i] != 0x7F &&
+                     is_first_byte(s[i]);
+        if (s[i] == '\n' || (letter && b->column == cols))
             b->column = 0;
-        else
-            b->column += is_first_byte(s[i]);
+        b->column += letter;
     }
     if (n)
         b->host.print(b->host.data, s, n);
@@ -445,6 +454,21 @@ static int print_spaces(struct basic *b, int count)
     for (count = min(count, TEXT_MOST); count > 0; count -= 32)
         cost += print(b, spaces, min(count, 32));
     return cost;
+}
+
+/* To the next column of 16. If that doesn't begin in this row, it is the first
+ * one of the next. */
+static int next_column(struct basic *b)
+{
+    int next = b->column / 16 * 16 + 16;
+    return print_spaces(b, min(next, cols_of(b)) - b->column);
+}
+
+/* Whatever is there already stays. */
+static int go_to_column(struct basic *b, int column)
+{
+    int now = b->column == cols_of(b) ? 0 : b->column;
+    return print_spaces(b, max(column, 1) - 1 - now);
 }
 
 /* ---- INPUT -------------------------------------------------------------- */
@@ -659,10 +683,8 @@ int do_function(struct basic *b, const struct step *s)
         drop_text(b);
         return cost;
     case DO_PRINT_LINE:   return print(b, "\n", 1);
-    case DO_PRINT_COMMA:  return print_spaces(b, 16 - b->column % 16);
-    case DO_PRINT_TAB:
-        /* Whatever is there already stays. */
-        return print_spaces(b, max(whole_part(n), 1) - 1 - b->column);
+    case DO_PRINT_COMMA:  return next_column(b);
+    case DO_PRINT_TAB:    return go_to_column(b, whole_part(n));
     case DO_INPUT:
         b->asks = b->step;
         return ask(b);
@@ -714,7 +736,7 @@ int do_function(struct basic *b, const struct step *s)
         count = min(max(whole_part(&b->numbers[s->b]), 1), 10000);
         b->host.locate(b->host.data, min(max(whole_part(n), 1), 10000),
                        count);
-        b->column = count - 1;
+        b->column = min(count, cols_of(b)) - 1;
         return 10;
     }
     return calculate(b, s);

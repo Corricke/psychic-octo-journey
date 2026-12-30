@@ -350,6 +350,11 @@ static void locate(void *data, int row, int column)
     p->col = min(column, p->cols) - 1;
 }
 
+static int cols(void *data)
+{
+    return ((struct program *)data)->cols;
+}
+
 /* White on black from edge to edge, so that nobody takes it for something that
  * the program has printed. */
 static void print_mistake(struct program *p, const char *s)
@@ -596,9 +601,9 @@ static struct basic *compile(struct program *p)
 {
     struct basic_host host = {
         .data = p, .memory = MEMORY, .print = print, .cls = clear,
-        .locate = locate, .ticks = get_ticks, .now = now, .key = next_key,
-        .tone = sound, .window = new_picture, .draw = draw_shape,
-        .point = point, .mouse = mouse,
+        .locate = locate, .cols = cols, .ticks = get_ticks, .now = now,
+        .key = next_key, .tone = sound, .window = new_picture,
+        .draw = draw_shape, .point = point, .mouse = mouse,
     };
     return basic_new(&host, p->text, p->size);
 }
