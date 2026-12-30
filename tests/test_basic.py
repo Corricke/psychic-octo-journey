@@ -869,7 +869,7 @@ MISTAKES = [
           ("points = 5: a$ = \"You have \" + points", "points"),
           ("PLAY C D E", "C"), ("PRINT LEN(abc)", "abc")]),
     ("name$ = \"Ada\": PRINT \"Hello \" + name",
-     "name is for a number. There is a name$ as well."),
+     "name is for a number, and name$ is for a text."),
     # In a wrong order.
     ("PAUSE \"a\"", "PAUSE is written like this: PAUSE seconds"),
     ("PRINT LEFT$(2, \"abc\")", "LEFT$ is written like this: LEFT$(a$, n)"),

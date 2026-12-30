@@ -266,7 +266,7 @@ static void no_text(struct compiler *c, const struct value *v,
             continue;
         name_text(c, t.start, t.length, text);
         if (has_dollar(c, &t))
-            mistake(c, "%s is for a number. There is a %s$ as well.", text,
+            mistake(c, "%s is for a number, and %s$ is for a text.", text,
                     text);
         else
             mistake(c, "%s is for a number. For a text, write \"%s\" or "
