@@ -104,7 +104,8 @@ int fat_rename(const char *from, const char *to, int replace);
  * after a read error. */
 #define NO_NUMBER 0xFFFFFFFFu
 void fat_space(uint32_t *total, uint32_t *left);
-/* Goes up with every change of a file or directory. */
+/* Goes up with every change of a file or directory, and when one that was gone
+ * already gives its room back. */
 uint32_t fat_changes(void);
 
 int fat_cd(const char *path);

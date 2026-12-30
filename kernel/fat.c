@@ -111,7 +111,7 @@ static int fat_buf_changed;             /* and not yet on the disk */
 static uint8_t dir_buf[SECTOR_SIZE];    /* one sector of a directory, */
 static uint32_t dir_buf_lba;            /* this one, or NO_SECTOR */
 
-static uint32_t changes;        /* of directories so far, for fat_changes */
+static uint32_t changes;        /* so far, for fat_changes */
 
 /* How many clusters are free? It takes a while to count them, so only once,
  * and then it is kept up to date. */
@@ -374,6 +374,8 @@ static uint16_t cluster_alloc(void)
 
 static void chain_free(uint16_t cluster)
 {
+    if (cluster)
+        changes++;              /* there will be more room */
     /* Ends at any value that isn't a cluster. A chain that loops ends
      * too: its start is free by then. */
     while (cluster_ok(cluster)) {
@@ -767,11 +769,11 @@ int fat_open(const char *path, struct fat_reader *r)
 
 int fat_read(struct fat_reader *r, void *to, uint32_t n)
 {
+    if (!n)
+        return 0;
     /* Look only now where it goes on: that can have changed, see
      * fat_append. */
     int cluster = r->at ? next_cluster(r->at) : r->first;
-    if (!n)
-        return 0;
     if (cluster <= 0 || !(r->at = chain_read((uint16_t)cluster, to, n))) {
         console_puts("read error\n");
         return -1;

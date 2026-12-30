@@ -1188,6 +1188,19 @@ def test_writing_that_is_given_up(image):
         check(v)
 
 
+def test_shutdown_in_the_middle(image):
+    """Programs are stopped then, and give back what no file has."""
+    data = random_bytes(200_000)
+    with VM(image, setup=lambda v: v.put("/data", data)) as v:
+        for line in ("read data /never", "write new 200000 /never"):
+            v.cmd(f"test/pieces.elf {line} &")
+        v.wait_for(lambda: b"data is open" in v.out and
+                   b"new has 200000 bytes" in v.out)
+        v.cmd("rm data")
+        check(v)
+        assert v.disk_file("/new") is None
+
+
 def records(data):
     """Is this a file of test/mess.elf, complete?"""
     at = 0
