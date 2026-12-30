@@ -493,6 +493,19 @@ def test_ways_around_the_windows(image):
         v.expect(PROMPT)
         assert v.cmd("echo fine") == "fine\n"
         assert not came("never") and not came(ELSEWHERE) and v.is_text()
+        v.poweroff()
+
+        # That goes for Ctrl-C between two lines as well. It runs itself, so
+        # that there are enough of them.
+        v.put("/startup", b"echo begin\n" + b"echo go on, and on and on\n" *
+              10_000 + b"do /startup\n")
+        v.start(wait=False)
+        v.expect("\nbegin\r\ngo on, ", 30)
+        v.send(CTRL_C)
+        v.expect(re.compile(rb"\^C\r\n/startup: stopped at line \d+\r\n"), 30)
+        v.expect(PROMPT)
+        assert v.cmd("echo fine") == "fine\n"
+        assert not came(ELSEWHERE) and v.is_text()
 
 
 def test_startup_and_the_windows(image):
