@@ -229,6 +229,9 @@ int out_of_place(struct compiler *c)
     char text[NAME_SIZE];
     int start = c->now.start;
     const char *s = c->text + start;
+    if ((c->now.kind == THE_END || c->now.kind == LINE_END) && c->comment)
+        return mistake(c, "something is missing in front of the '. It begins a "
+                       "comment, and a text stands between two \".");
     if (c->now.kind == THE_END || c->now.kind == LINE_END)
         return mistake(c, "something is missing at the end.");
     if (c->now.kind == ':')
@@ -383,7 +386,8 @@ void next_token(struct compiler *c)
         c->line++;
     while (c->at < c->size && is_space(c->text[c->at]))
         c->at++;
-    if (letter(c, c->at) == '\'')
+    c->comment = letter(c, c->at) == '\'';
+    if (c->comment)
         while (letter(c, c->at) != '\n')
             c->at++;
     t->start = c->at;

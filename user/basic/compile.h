@@ -112,6 +112,7 @@ struct compiler {
     int only_names;             /* the first look: no number matters yet */
     int effort;                 /* what reading the numbers has cost */
     struct token now;
+    int comment;                /* there is one in front of it */
 
     struct symbol *symbols;
     int symbol_count, symbol_room;

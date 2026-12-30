@@ -796,6 +796,8 @@ OVER = "that in line %d is over with its line. For several lines, write " \
        "nothing behind THEN."
 SEMICOLON = "; doesn't belong here. Between two statements there is a :, " \
             "and nothing at the end of a line."
+QUOTE = "something is missing in front of the '. It begins a comment, and a " \
+        'text stands between two ".'
 INPUT = 'INPUT is written like this: INPUT "Your name? "; n$'
 
 MISTAKES = [
@@ -856,6 +858,9 @@ MISTAKES = [
     ("PRINT é", "é doesn't belong here."),
     ("x = THEN", "THEN doesn't belong here."),
     ("STOP 5", "5 doesn't belong here."),
+    # A text between the wrong quotes is a comment.
+    ("name$ = 'Ada'", QUOTE), ("IF INKEY$ = 'q' THEN PRINT\nEND", QUOTE),
+    ("x = \nPRINT ' a comment", MISSING),
     ("INPUT \"x\" a", INPUT), ("n$ = INPUT(\"Name? \")", INPUT),
     ("INPUT(\"Name? \")", INPUT),
     ("PRINT (1 + 2", "a ) is missing here."),
