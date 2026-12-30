@@ -186,15 +186,14 @@ static const char *missing_ending(const struct paper *p, const char *name)
 static int new_place(const struct paper *p, char path[PATH_SIZE],
                      const char *folder, const char *typed)
 {
+    char whole[PATH_SIZE + 20];
     struct dir_entry e;
     if (!make_path(path, folder, typed))
         return 0;
-    size_t n = strlen(path);
-    const char *ending = missing_ending(p, path);
     if (!path[1] || look_up(path, &e))  /* what is there is meant as it is */
         return 1;
-    snprintf(path + n, PATH_SIZE - n, "%s", ending);
-    return n + strlen(ending) < PATH_SIZE;
+    snprintf(whole, sizeof(whole), "%s%s", path, missing_ending(p, path));
+    return make_path(path, "/", whole);
 }
 
 /* Ask for a name until it works, or not any more. */

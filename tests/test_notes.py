@@ -542,6 +542,7 @@ def test_what_a_new_name_becomes(image):
     def setup(v):
         v.put("/plain", b"one")
         v.put("/page.html", b"two")
+        v.put("/Memo.txt", b"three")
         v.mtools("mmd", "::/docs")
 
     with VM(image, args=RTC, setup=setup) as v:
@@ -571,12 +572,14 @@ def test_what_a_new_name_becomes(image):
             type_text(v, typed + "\n")
             assert says(v, sentence)
             v.press("ret", "esc")
-        new_note(v)
-        v.press("ctrl-s")
-        type_text(v, "plain\n")
-        assert says(v, "There is a file “plain” already.")
-        answer(v, "Replace")
-        Note(v, "plain")
+        # And it is written as in its directory.
+        for typed, name in ("plain", "plain"), ("memo", "Memo.txt"):
+            new_note(v)
+            v.press("ctrl-s")
+            type_text(v, typed + "\n")
+            assert says(v, f"There is a file “{name}” already.")
+            answer(v, "Replace")
+            Note(v, name)
         check(v)
         new = {"/" + name for name in v.mtools(
             "mdir", "-b", "::/").decode().replace("::/", "").split("\n")}
@@ -584,7 +587,6 @@ def test_what_a_new_name_becomes(image):
             "/Letter to Zoe.txt", "/dr. no.txt", "/read.me", "/trash.txt",
             "/more.html", "/x.txt", "/simple", "/simple.txt"}, new
         assert v.disk_file("/docs/ann.txt") == b"" == v.disk_file("/plain")
-
 
 
 def test_saving_fails(image):
