@@ -95,9 +95,10 @@ enum { A_CONSTANT, A_VARIABLE, BETWEEN };
 
 /* An operator or bracket that waits for its second part. */
 struct waiting {
-    int kind;                   /* a token, or one of those below */
-    const struct word *word;    /* a function of BASIC */
-    int index;                  /* or an array, or a FUNCTION */
+    int kind;                   /* the step of an operator, or whose bracket
+                                 * it is: see expression.c */
+    const struct word *word;    /* that of a function of BASIC, */
+    int index;                  /* or of this array or FUNCTION */
     int base;                   /* the first of its values */
 };
 #define MOST_VALUES 100         /* at once */
@@ -196,11 +197,14 @@ int type_of(const struct compiler *c, const struct token *t);
 int variable(struct compiler *c, const struct token *t);
 /* The same for one that belongs to the routine only. */
 int own_variable(struct compiler *c, const struct token *t);
-int new_number(struct compiler *c);     /* a place in `numbers`; one of the */
-int own_number(struct compiler *c);     /* routine, if this is in one */
+/* A new place in `numbers` or `texts`. The second one belongs to the routine,
+ * if this is in one. */
+int new_number(struct compiler *c);
+int own_number(struct compiler *c);
 int new_text_place(struct compiler *c);
+/* The place of a constant: of this number, or of the text in c->now. */
 int constant(struct compiler *c, double v);
-int text_constant(struct compiler *c);          /* c->now */
+int text_constant(struct compiler *c);
 
 /* Add a step. Returns its place, or 0 if something is wrong. */
 int emit(struct compiler *c, enum op op, int x, int a, int b, int to);

@@ -141,12 +141,13 @@ enum op {
     DO_LOAD, DO_STORE,          /* array, index, number; MORE: indexes */
     DO_LOAD_TEXT, DO_STORE_TEXT,
     DO_PUSH, DO_SET,            /* text variable */
-    DO_JOIN, DO_COMPARE,        /* x: which of the six from DO_EQUAL on */
     DO_DROP,
 
-    DO_GOSUB, DO_RETURN, DO_ON, DO_CALL, DO_LEAVE, DO_END,
+    DO_GOSUB, DO_RETURN, DO_ON, DO_CALL, DO_LEAVE,
 
     /* From here on, functions.c does it. */
+    DO_END,
+    DO_JOIN, DO_COMPARE,        /* x: which of the six from DO_EQUAL on */
     DO_DIM, DO_READ_NUMBER, DO_READ_TEXT, DO_RESTORE,
     DO_PRINT_NUMBER, DO_PRINT_TEXT, DO_PRINT_LINE, DO_PRINT_COMMA,
     DO_PRINT_TAB, DO_INPUT, DO_INPUT_NUMBER, DO_INPUT_TEXT,
@@ -156,8 +157,9 @@ enum op {
     DO_UPPER, DO_LOWER, DO_INSTR, DO_STRING, DO_SPACE, DO_TIME, DO_DATE,
     DO_INKEY,
     DO_RANDOMIZE, DO_PAUSE, DO_CLS, DO_LOCATE,
+    /* From here on, sound.c. */
     DO_SOUND, DO_BEEP, DO_PLAY,
-    /* And from here on, picture.c. */
+    /* From here on, picture.c. */
     DO_WINDOW, DO_COLOR, DO_PEN, DO_PLOT, DO_LINE, DO_BOX, DO_FILLBOX,
     DO_CIRCLE, DO_FILLCIRCLE, DO_OVAL, DO_FILLOVAL, DO_PAINT, DO_TEXT,
     DO_PICTURE, DO_POINT, DO_WIDTH, DO_HEIGHT, DO_MOUSEX, DO_MOUSEY,
