@@ -307,13 +307,14 @@ int look_up(const char *path, struct dir_entry *e)
 
 /*
  * All that is in a folder, and in the folders there, as deep as they go. No
- * function calls itself for that, as the stack is small: the way back up is
- * in the path, and where to go on is found again there. What was found last
- * may be deleted before the next step.
+ * function calls itself for that, as the stack is small. What was found last
+ * may be deleted before the next step, and somebody else may change anything:
+ * what is left keeps its place in its folder.
  */
 struct walk {
     char path[PATH_SIZE];       /* what this step is about */
     size_t top;                 /* the length of the first folder's path */
+    int depth;                  /* so many folders further down */
     enum step {
         FIRST, A_FILE,
         INTO,                   /* a folder, before all that is in it, */
@@ -321,8 +322,8 @@ struct walk {
         LOST,                   /* here it can't go on, but further up */
         LAST
     } step;
-    unsigned pos;
     struct dir_entry e;
+    unsigned pos[PATH_SIZE / 2];        /* where to go on, at each depth */
 };
 
 static void walk_into(struct walk *w, const char *folder)
@@ -339,7 +340,7 @@ static enum step next_step(struct walk *w)
     if (w->step == A_FILE || w->step == OUT_OF)
         last_name(w->path)[-1] = '\0';
     if (w->step != LOST)
-        while ((got = list_dir(w->path, &w->pos, &w->e)) == 1)
+        while ((got = list_dir(w->path, &w->pos[w->depth], &w->e)) == 1)
             if (!is_dots(w->e.name))
                 break;
     if (got < 0)
@@ -347,19 +348,12 @@ static enum step next_step(struct walk *w)
     if (got == 1 && !join(w->path, w->path, w->e.name))
         got = -1;
     if (got == 1 && w->e.is_dir)
-        w->pos = 0;
+        w->pos[++w->depth] = 0;
     if (got)
         return w->step = got < 0 ? LOST : w->e.is_dir ? INTO : A_FILE;
-
-    if (strlen(w->path) == w->top)
+    if (w->depth == 0)
         return w->step = LAST;
-    char *name = last_name(w->path);
-    name[-1] = '\0';
-    w->pos = 0;
-    while (list_dir(w->path, &w->pos, &w->e) == 1 &&
-           strcmp(w->e.name, name) != 0)
-        ;
-    name[-1] = '/';
+    w->depth--;
     return w->step = OUT_OF;
 }
 
