@@ -31,11 +31,11 @@ int main(const char *args)
 
     int fd = *path ? open(path, O_RDONLY) : 0;
     if (fd < 0)
-        return 1;
+        return end_output(0);
 
     /* Ask for more only while lines are missing: whoever writes to the
      * pipe may never stop on its own. */
-    int n;
+    int n = 0;
     while (lines && (n = read(fd, buf, sizeof(buf))) > 0) {
         int len = 0;
         while (len < n && lines)
@@ -46,5 +46,5 @@ int main(const char *args)
             return 1;
         }
     }
-    return close(1) < 0;        /* the kernel has said why */
+    return end_output(n >= 0);
 }

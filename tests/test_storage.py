@@ -29,6 +29,14 @@ def dirent_offset(v, name83):
         return root + f.read(data - root).index(name83)
 
 
+def is_in_root(v, name83):
+    """The same as a question, for while the machine runs."""
+    try:
+        return dirent_offset(v, name83) > 0
+    except ValueError:
+        return False
+
+
 def check(v):
     v.poweroff()
     clean, report = v.fsck()
@@ -58,17 +66,18 @@ def test_failed_overwrite_keeps_the_old_file(image):
 
 
 def test_too_big_a_write_keeps_the_old_file(image):
-    big = bytes(range(256)) * 4096          # exactly 1 MiB, the limit
+    """Too big is only what the disk has no room for."""
+    big = bytes(range(256)) * 4096 + b"!"
 
     def setup(v):
         v.put("/BIG.BIN", big)
-        v.put("/BIGGER.BIN", big + b"!")
+        v.put("/HUGE.BIN", bytes(8 << 20))
         v.put("/KEEP.TXT", b"precious\n")
 
     with VM(image, setup=setup) as v:
-        assert "1048576 bytes copied" in \
-            v.cmd("run bin/cp.elf big.bin b2.bin", 60)
-        v.cmd("run bin/cp.elf bigger.bin keep.txt", 60)
+        assert v.cmd("run bin/cp.elf big.bin b2.bin", 60) == \
+            "1048577 bytes copied\n"
+        assert "disk full" in v.cmd("run bin/cp.elf huge.bin keep.txt", 60)
         assert v.cmd("cat keep.txt") == "precious\n"
         check(v)
         assert v.disk_file("/B2.BIN") == big
@@ -216,7 +225,9 @@ def test_damaged_files_do_no_harm(image):
     with VM(image, setup=setup) as v:
         before = v.cmd("heap")
         assert "read error" in v.cmd("cat badstart.txt")
-        assert "out of memory" in v.cmd("cat badsize.txt")
+        # Of this one there is more to read than there is.
+        assert "read error" in v.cmd("cat badsize.txt")
+        assert "read error" in v.cmd("cat hello.txt >> badsize.txt")
         v.cmd("cat loop.txt", 20)
         for name in ("badstart.txt", "badsize.txt", "loop.txt"):
             assert v.cmd("rm " + name) == ""
@@ -395,17 +406,19 @@ def only_harmless(v, also, n):
 
 
 def break_off(image, setup, command, verify, also=r"", once=False,
-              what="write"):
+              what="write", stride=1):
     """Run a command again and again, with the disk refusing the 1st write
     and all later ones, then the 2nd, and so on until it goes through.
     Whatever is on the disk then must pass verify(vm, succeeded, n) and
     only_harmless(). With `once`, only the nth write fails; `what` can also
-    be "flush"."""
+    be "flush". With a stride it is only about every so many-th write."""
     if not once and what == "write":
         power_cuts(image, setup, command, verify, also)
     once = 'once = "on"\n' if once else ""
     event = {"write": "write_aio", "flush": "flush_to_disk"}[what]
-    for n in range(1, 60):
+    rng = random.Random(2)
+    tries = [n + rng.randrange(stride) for n in range(1, 60 * stride, stride)]
+    for n in tries:
         def write_rules(v):
             setup(v)
             with open(v.dir + "/rules", "w") as f:
@@ -475,6 +488,9 @@ def power_cuts(image, setup, command, verify, also):
             return [[i for i in range(n) if bits >> i & 1]
                     for bits in range(2 ** n - 1)]
         every = range(n)
+        if n > 60:                  # a large piece of data
+            return [[], every[:-1], every[1:], every[:n // 2],
+                    [i for i in every if rng.random() < 0.9]]
         return [list(every[:i]) for i in every] + \
             [list(every[i:]) for i in every[1:]] + \
             [[i for i in every if i != j] for j in every] + \
@@ -873,3 +889,558 @@ def test_a_directory_that_is_not_there(image):
         assert v.cmd("cat hello.txt/").startswith("Hello")
         assert v.cmd("write hello.txt/ Bye") == "ok\n"
         assert v.cmd("cat hello.txt") == "Bye\n"
+
+
+# ---- files in pieces of 64 KiB ----------------------------------------------
+
+PIECE = 65536
+# What fsck says about a file that was being added to.
+MORE_CLUSTERS = (r"/.*|  File size is \d+ bytes, cluster chain length is "
+                 r"> \d+ bytes\.|  Truncating file to \d+ bytes\.")
+
+
+def random_bytes(n, seed=1):
+    return random.Random(seed).randbytes(n)
+
+
+def checksum(data):
+    """What test/pieces.elf says."""
+    total = 0
+    for byte in data:
+        total = (total * 31 + byte) & 0xFFFFFFFF
+    return f"{len(data)} bytes, sum {total:x}\n"
+
+
+def have_read(v, start):
+    """What it says when it has read a file. All of the line has to be there,
+    not only its beginning."""
+    return re.findall(rb" is read: .*\n", v.out[start:])
+
+
+def test_files_larger_than_the_memory(image):
+    big = random_bytes(5 << 20)
+    with VM(image, ["-m", "4M"], setup=lambda v: v.put("/big", big)) as v:
+        before = v.cmd("heap")
+        assert v.cmd("cp big copy", 60) == f"{len(big)} bytes copied\n"
+        v.cmd("echo x > short")
+        v.cmd("cat short >> copy")
+        # No room for it once more: then there is nothing of it.
+        assert "disk full" in v.cmd("cp copy another", 60)
+        v.cmd("rm big")
+        assert v.cmd("cat copy > again", 60) == ""
+        assert v.cmd("heap") == before
+        check(v)
+        assert v.disk_file("/copy") == v.disk_file("/again") == big + b"x\n"
+        assert v.disk_file("/another") is None
+
+
+def test_adding_to_a_file(image):
+    """At every place in a cluster, less than a piece and more. What was
+    there stays where it is."""
+    sizes = [0, 1, 511, 512, 2047, 2048, 2049, 6000, PIECE - 1, PIECE,
+             PIECE + 1, 100_000]
+    added = {"few": b"some\n", "much": random_bytes(70_000), "none": b"",
+             "exact": random_bytes(PIECE, 2)}
+
+    def setup(v):
+        for name, data in added.items():
+            v.put("/" + name, data)
+        for n in sizes:
+            for name in added:
+                v.put(f"/{name}{n}", random_bytes(n, n))
+
+    with VM(image, setup=setup) as v:
+        clusters = v.mtools("mshowfat", "::few100000").split(b"<")[1][:4]
+        for n in sizes:
+            for name in added:
+                assert v.cmd(f"cat {name} >> {name}{n}") == ""
+        # To itself: only what it had at the start.
+        v.cmd("cat exact >> exact")
+        check(v)
+        for n in sizes:
+            for name, data in added.items():
+                assert v.disk_file(f"/{name}{n}") == \
+                    random_bytes(n, n) + data, (name, n)
+        assert v.disk_file("/exact") == 2 * added["exact"]
+        assert v.mtools("mshowfat", "::few100000").split(b"<")[1][:4] == \
+            clusters
+
+
+def test_adding_while_somebody_keeps_a_log(image):
+    """Who adds much needs longer than who adds a line, again and again. He
+    gets his turn nevertheless, and kill gets rid of him."""
+    big = b"".join(b"%d\n" % i for i in range(60_000))
+    line = b"one more line\n"
+    with VM(image, setup=lambda v: v.put("/big", big)) as v:
+        v.send("test/pieces.elf log log /go &\r")
+        v.expect("log has a line\r\n")
+        v.cmd("")
+        assert v.cmd("cat big >> log", 60) == ""
+        for _ in range(3):
+            said = v.cmd("head -n 99999 big >> log &")
+        v.cmd("kill " + re.search(r"\[(\d+)\]", said)[1], 60)
+        v.prompt_until(lambda: "head" not in v.cmd("ps"))
+        start = len(v.out)
+        v.cmd("echo > go")
+        v.wait_for(lambda: b" lines\r\n" in v.out[start:])
+        lines = int(re.search(rb"log has (\d+) lines", v.out[start:])[1])
+        v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+        check(v)
+        log = v.disk_file("/log")
+        assert log.count(big) in (3, 4)
+        assert log.count(line) == lines
+        # What the last one had written when it was stopped.
+        assert big.startswith(log.replace(big, b"").replace(line, b""))
+
+
+def test_broken_off_in_pieces(image):
+    """The first piece is on the disk before anything else is known."""
+    old, new = random_bytes(5000), random_bytes(PIECE + 5000, 2)
+
+    def setup(v):
+        v.put("/KEEP.TXT", old)
+        v.put("/NEW", new)
+
+    for command, result, also in (
+            ("cat new > keep.txt", new, r""),
+            ("cat new >> keep.txt", old + new, MORE_CLUSTERS)):
+        def verify(v, done, n):
+            assert v.disk_file("/KEEP.TXT") in \
+                ([result] if done else [old, result]), (command, n)
+
+        def undone(v, done, n):
+            done |= b"some space was not freed" in v.out
+            assert v.disk_file("/KEEP.TXT") == (result if done else old), \
+                (command, n)
+            assert done or v.fsck()[0], (command, n)
+
+        assert break_off(image, setup, command, verify, also,
+                         stride=20) > 135
+        assert break_off(image, setup, command, undone, once=True,
+                         stride=20) > 135
+        assert break_off(image, setup, command, undone, what="flush",
+                         once=True) >= 5
+
+
+def test_broken_off_adding(image):
+    """With few writes, so each of them is tried."""
+    # One without a full cluster, one with a part of another, and one that has
+    # nothing but full ones.
+    for size, flushes in (300, 3), (5000, 4), (6144, 3):
+        old, new = random_bytes(size), random_bytes(3000, 2)
+
+        def setup(v):
+            v.put("/KEEP.TXT", old)
+            v.put("/NEW", new)
+
+        def verify(v, done, n):
+            assert v.disk_file("/KEEP.TXT") in \
+                ([old + new] if done else [old, old + new]), (size, n)
+
+        def again(v, done, n):
+            """The same once more, if it was left with more clusters."""
+            verify(v, done, n)
+            if "chain length" not in v.fsck()[1]:
+                return
+            there = v.disk_file("/KEEP.TXT")
+            with open(v.dir + "/rules", "w"):
+                pass                    # a disk without errors again
+            v.start()
+            assert v.cmd("cat new >> keep.txt") == "", (size, n)
+            assert v.cmd("rm new") == "", (size, n)
+            v.poweroff()
+            assert v.disk_file("/KEEP.TXT") == there + new, (size, n)
+            assert "KEEP" not in v.fsck()[1], (size, n)
+
+        def undone(v, done, n):
+            done |= b"some space was not freed" in v.out
+            assert v.disk_file("/KEEP.TXT") == \
+                (old + new if done else old), (size, n)
+            assert done or v.fsck()[0], (size, n)
+
+        command = "cat new >> keep.txt"
+        assert break_off(image, setup, command, again, MORE_CLUSTERS) > 8
+        assert break_off(image, setup, command, undone, once=True) > 8
+        assert break_off(image, setup, command, undone, what="flush",
+                         once=True) == flushes + 1
+
+
+def fail_to_read(v, name83, at):
+    """Make the disk refuse to read the cluster with this byte of a file."""
+    fat, _, data, size = layout(v)
+    with open(v.img, "rb") as f:
+        f.seek(FAT_OFFSET + dirent_offset(v, name83) + 26)
+        cluster, = struct.unpack("<H", f.read(2))
+        for _ in range(at // size):
+            f.seek(FAT_OFFSET + fat + 2 * cluster)
+            cluster, = struct.unpack("<H", f.read(2))
+    with open(v.dir + "/rules", "w") as f:
+        f.write('[inject-error]\nevent = "read_aio"\nerrno = "5"\nsector = '
+                f'"{2048 + (data + (cluster - 2) * size) // 512}"\n')
+
+
+def test_an_error_while_a_file_is_read(image):
+    """In the first piece or in the second. Nobody takes that for the end,
+    and what isn't complete is never saved."""
+    data = b"%s\n" * 9000 % tuple(b"line %d" % i for i in range(9000))
+    assert len(data) > PIECE + 9000
+
+    failed, code = "read error\n", "exit code 1\n"
+    kept = failed + "/keep not saved: it would not be complete\n"
+    for at in 0, 5000, PIECE + 5000:
+        def setup(v):
+            v.put("/DATA", data)
+            v.put("/KEEP", b"precious\n")
+            v.put("/COUNT.BAS", b"DO: INPUT a$: n = n + 1: PRINT n: LOOP")
+            fail_to_read(v, b"DATA       ", at)
+
+        with VM(image, setup=setup, drive=FAULTY) as v:
+            before = v.cmd("heap")
+            for line, said in (
+                    ("cp data keep", failed + "cp: cannot read " +
+                     "all of " * (at > PIECE) + "data\n" + code),
+                    ("cat data > keep", kept),
+                    ("cat data >> keep", kept),
+                    ("wc data", failed + code),
+                    ("sort data", failed + code),
+                    ("grep -c line data", failed + code),
+                    ("grep xyz data", failed + code),
+                    ("wc data > keep", kept + code),
+                    ("sort data > keep", kept + code),
+                    ("grep line data > keep", kept + code),
+                    ("head -n 9000 data >> keep", kept + code),
+                    ("more data > keep", kept + code),
+                    # An error comes to the end of a pipe, too.
+                    ("cat data | wc", failed + code),
+                    ("cat data | sort > keep", kept + code),
+                    ("grep line data | sort | head -n 9000 > keep",
+                     kept + code),
+                    ("basic data > keep", kept + code),
+                    ("cat data | basic count.bas > keep", failed +
+                     "Line 1: there is no more to read for this INPUT.\n" +
+                     kept.removeprefix(failed) + code),
+                    ("edit data", failed + "edit: data: read error\n" *
+                     (at > PIECE) + code)):
+                assert v.cmd(line) == said, (line, at)
+                assert v.cmd("cat keep") == "precious\n", (line, at)
+            if at > PIECE:
+                assert v.cmd("more < data > keep") == kept + code
+                # What is left of a line isn't taken for one.
+                said = v.cmd("calc < data", 60)
+                *_, last, _, _ = said.removesuffix(
+                    "read error\nexit code 1\n").split("\n")
+                assert last.encode() + b"\n" in data, said[-200:]
+                assert v.cmd("head -n 2 data") == "line 0\nline 1\n"
+                assert v.cmd("cat data | head -n 1") == "line 0\n"
+            assert v.cmd("heap") == before
+            check(v)
+
+
+def test_what_is_not_there_changes_nothing(image):
+    """A mistake in a name costs nobody the file that he wanted to fill."""
+    with VM(image) as v:
+        for line in ("cat nothing", "ls nothing", "sort nothing",
+                     "grep x nothing", "cat nothing | sort"):
+            v.cmd("echo precious > keep")
+            assert "/keep not saved: " in v.cmd(line + " > keep"), line
+            assert v.cmd("cat keep") == "precious\n", line
+            assert "/new not saved: " in v.cmd(line + " >> new"), line
+        assert "new" not in v.cmd("ls")
+        check(v)
+
+
+def test_the_end_of_the_old_file_cannot_be_read(image):
+    """What is added needs it. The disk isn't full then."""
+    old = random_bytes(10_000)
+
+    def setup(v):
+        v.put("/KEEP", old)
+        v.put("/BIG", bytes(PIECE + 1))
+        fail_to_read(v, b"KEEP       ", 9000)
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        for line in "echo x >> keep", "cat big >> keep":
+            assert v.cmd(line) == "read error: /keep not saved\n", line
+        check(v)
+        assert v.disk_file("/KEEP") == old
+
+
+def test_a_disk_that_gets_full_at_any_piece(image):
+    data = random_bytes(3 * PIECE + 100)
+
+    def setup(v):
+        v.put("/data", data)
+        v.put("/keep", b"precious")
+
+    for room in range(0, len(data) + 4096, PIECE // 2):
+        with VM(image, setup=lambda v: (setup(v), fill(v, room))) as v:
+            for line in ("cp data new", "cat data > keep", "cat data >> keep",
+                         "test/pieces.elf write new 200000 /hello.txt"):
+                fits = room > len(data) + 2048
+                assert ("disk full" in v.cmd(line)) != fits, (line, room)
+                v.cmd("rm new")
+                if fits:
+                    v.cmd("write keep precious")
+            if not fits:
+                assert v.cmd("cat keep") == "precious"
+            check(v)
+
+
+def test_reading_what_others_change(image):
+    """A reader gets what was there when it opened the file. Its clusters
+    belong to nobody else before it is done."""
+    old = {name: random_bytes(200_000 + i, i) for i, name in
+           enumerate(("removed", "replaced", "added", "moved", "over",
+                      "twice", "killed"))}
+    new = random_bytes(150_000, 9)
+
+    def setup(v):
+        for name, data in old.items():
+            v.put("/" + name, data)
+        v.put("/new", new)
+
+    with VM(image, setup=setup) as v:
+        before = v.cmd("heap")
+        numbers = {}
+        for name in *old, "twice":
+            v.mark = len(v.out)
+            v.send(f"test/pieces.elf read {name} /go &\r")
+            numbers[name] = re.search(r"\[(\d+)\]", v.expect(
+                f"{name} is open\r\n"))[1]
+            v.cmd("")
+        for line in ("rm removed", "cat new > replaced", "cat new >> added",
+                     "mv moved elsewhere", "mv new over", "rm twice",
+                     "kill " + numbers["killed"], "rm killed"):
+            v.cmd(line)
+        # These would take their clusters if they could.
+        for i in range(99):
+            if "disk full" in v.cmd(f"cp over fill{i}"):
+                break
+        v.cmd("rm fill0")
+        start = len(v.out)
+        v.cmd("echo > go")
+        wanted = [f"{name} is read: {checksum(data)}" for name, data in
+                  [*old.items(), ("twice", old["twice"])] if name != "killed"]
+        v.wait_for(lambda: len(have_read(v, start)) == len(wanted))
+        text = v.out[start:].decode().replace("\r", "")
+        assert all(text.count(line) == wanted.count(line)
+                   for line in wanted), text
+        v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+        assert v.cmd("heap") == before
+        check(v)
+        assert v.disk_file("/replaced") == new
+        assert v.disk_file("/added") == old["added"] + new
+        assert v.disk_file("/elsewhere") == old["moved"]
+        assert v.disk_file("/over") == new
+
+
+def test_two_names_for_what_is_read(image):
+    """As after a move that was cut short. The same move again only takes one
+    of the names away, and adding to a file doesn't change the other."""
+    data, more = random_bytes(200_000), random_bytes(70_000, 2)
+
+    def setup(v):
+        v.put("/ONE", data)
+        v.put("/TWO", b"")
+        v.put("/MORE", more)
+        with open(v.img, "rb") as f:
+            f.seek(FAT_OFFSET + dirent_offset(v, b"ONE        ") + 26)
+            start_and_size = f.read(6)
+        v.poke(dirent_offset(v, b"TWO        ") + 26, start_and_size)
+
+    for first in "", "cat more >> one", "cat more >> two":
+        with VM(image, setup=setup) as v:
+            for name in "one", "two":
+                v.send(f"test/pieces.elf read {name} /go &\r")
+                v.expect(f"{name} is open\r\n")
+            if first:
+                assert v.cmd(first) == ""
+                other = "two" if first[-3:] == "one" else "one"
+                assert v.cmd(f"wc {other}").endswith(", 200000 bytes\n")
+            assert v.cmd("mv one two") == ""
+            start = len(v.out)
+            v.cmd("echo > go")
+            v.wait_for(lambda: len(have_read(v, start)) == 2)
+            said = v.out[start:].decode().replace("\r", "")
+            for name in "one", "two":
+                assert f"{name} is read: {checksum(data)}" in said, said
+            v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+            v.poweroff()
+            # What was added to "two" is no part of it any more, but still
+            # belongs to it: both names led to the same clusters.
+            only_harmless(v, MORE_CLUSTERS if first[-3:] == "two" else "",
+                          first)
+            assert v.disk_file("/one") is None
+            assert v.disk_file("/two") == \
+                data + more * (first[-3:] == "one"), first
+
+
+def test_writing_that_is_given_up(image):
+    """By discard, or because the program is stopped: nothing is left of it.
+    Until then it may take the room of others, but not after that."""
+    def setup(v):
+        v.put("/keep", b"precious")
+        fill(v, 300_000)
+
+    with VM(image, setup=setup) as v:
+        for n, (what, size) in enumerate((what, size) for what in
+                                         ("drop", "write") for size in
+                                         (100, PIECE, PIECE + 1, 250_000)):
+            v.mark = len(v.out)
+            v.send(f"test/pieces.elf {what} keep {size} /go{n} &\r")
+            text = v.expect(f"keep has {size} bytes\r\n")
+            v.cmd("")
+            if size == 250_000:
+                assert "disk full" in v.cmd("cp bin/desktop.elf x")
+            start = len(v.out)
+            if what == "drop":
+                v.cmd(f"echo > go{n}")
+                v.wait_for(lambda: b"keep is closed: 0\r\n" in v.out[start:])
+                assert b"saved" not in v.out[start:]
+            else:
+                v.cmd("kill " + re.search(r"\[(\d+)\]", text)[1])
+                v.wait_for(lambda: b"/keep not saved: program stopped\r\n" in
+                           v.out[start:])
+            v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+            assert v.cmd("cat keep") == "precious", (what, size)
+            assert v.cmd("cp bin/desktop.elf x").endswith("bytes copied\n")
+            v.cmd("rm x")
+        check(v)
+
+
+def test_shutdown_in_the_middle(image):
+    """Programs are stopped then, and give back what no file has."""
+    data = random_bytes(200_000)
+    with VM(image, setup=lambda v: v.put("/data", data)) as v:
+        for line in ("read data /never", "write new 200000 /never"):
+            v.cmd(f"test/pieces.elf {line} &")
+        v.wait_for(lambda: b"data is open" in v.out and
+                   b"new has 200000 bytes" in v.out)
+        v.cmd("rm data")
+        check(v)
+        assert v.disk_file("/new") is None
+
+
+def records(data):
+    """Is this a file of test/mess.elf, complete?"""
+    at = 0
+    while at < len(data):
+        if data[at:at + 4] != b"MESS" or len(data) < at + 12:
+            return False
+        size, seed = struct.unpack_from("<II", data, at + 4)
+        at += 12
+        made = bytearray()
+        for _ in range(size):
+            seed = (seed * 69069 + 1) & 0xFFFFFFFF
+            made.append(seed >> 24)
+        if data[at:at + size] != made:
+            return False
+        at += size
+    return True
+
+
+def mess(v, seed, times):
+    """Four programs that do everything at once with the same few files."""
+    for i in range(4):
+        v.send(f"test/mess.elf {seed * 4 + i} {times} &\r")
+
+
+def mess_ends(v, errors=False):
+    v.wait_for(lambda: v.out.count(b" bad\r\n") == 4, 100)
+    assert v.out.count(b"mess ends, 0 bad") == 4
+    # If somebody else got the clusters of a file, that can look like this.
+    assert errors or b"read error" not in v.out
+    v.prompt_until(lambda: "mess" not in v.cmd("ps"))
+
+
+def look_at_mess(v, also=r""):
+    only_harmless(v, also, "mess")
+    left = v.mtools("mdir", "-b", "::/mess").decode().split()
+    for path in left:
+        assert records(v.disk_file(path[3:])), path
+    return left
+
+
+def test_everything_at_once(image):
+    for args in ["-m", "4M"], []:
+        with VM(image, args, setup=lambda v: v.mtools("mmd", "::/mess")) as v:
+            before = v.cmd("heap")
+            mess(v, 1, 60)
+            mess_ends(v)
+            assert v.cmd("heap") == before
+            v.poweroff()
+            assert look_at_mess(v)
+            assert v.fsck()[0]
+
+
+def test_everything_at_once_on_a_bad_disk(image):
+    """Now and then a write fails, or a flush."""
+    rng = random.Random(4)
+    for event, last, errors in (("write_aio", 400, 30),
+                                ("flush_to_disk", 200, 30)):
+        def setup(v):
+            v.mtools("mmd", "::/mess")
+            with open(v.dir + "/rules", "w") as f:
+                f.write(rules_from(event, last, 'once = "on"\nerrno = "5"\n'))
+                for n in rng.sample(range(5, last), errors):
+                    f.write(f'[inject-error]\nevent = "{event}"\n'
+                            f'state = "{n}"\nonce = "on"\nerrno = "5"\n' +
+                            'iotype = "flush"\n' * (event[0] == "f"))
+
+        with VM(image, setup=setup, drive=FAULTY) as v:
+            mess(v, 11, 60)
+            mess_ends(v, errors=True)
+            assert v.out.count(b"error") > 5
+            v.poweroff()
+            assert look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
+
+
+def test_everything_at_once_in_any_order(image):
+    """What a drive was told since the last flush, it may have done or not when
+    the power fails. Each of the programs' files is whole nevertheless."""
+    def setup(v):
+        v.mtools("mmd", "::/mess")
+        shutil.copyfile(v.img, v.dir + "/before")
+        with open(v.dir + "/log", "w") as f:
+            f.truncate(1 << 24)
+
+    rng = random.Random(6)
+    with VM(image, setup=setup, drive=LOGGED) as v:
+        mess(v, 21, 25)
+        mess_ends(v)
+        v.poweroff()
+        steps = writes_between_flushes(v.dir + "/log")
+        with open(v.dir + "/before", "rb") as f:
+            disk = bytearray(f.read())
+        cuts = rng.sample(range(len(steps)), 40)
+        for n, step in enumerate(steps):
+            if n in cuts:
+                state, done = disk[:], rng.random()
+                for offset, sector in step:
+                    if rng.random() < done:
+                        state[offset:offset + len(sector)] = sector
+                with open(v.img, "wb") as f:
+                    f.write(state)
+                look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
+            for offset, sector in step:
+                disk[offset:offset + len(sector)] = sector
+
+
+def test_everything_at_once_and_a_power_cut(image):
+    """Again and again on the same disk. What fsck would repair stays, so the
+    kernel has to live with it as well. But if a file has two names, removing
+    one of them would ruin the other (see fat.c): then it's a new disk."""
+    rng = random.Random(3)
+    with VM(image, setup=lambda v: v.mtools("mmd", "::/mess")) as v:
+        for seed in range(2, 10):
+            mess(v, seed, 9999)
+            v.wait_for(lambda: v.out.count(b"mess is busy") == 4, 60)
+            time.sleep(rng.random() * 3)
+            v.proc.kill()
+            v.proc.wait()
+            assert b"is wrong" not in v.out and b"read error" not in v.out
+            look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
+            if "share clusters" in v.fsck()[1]:
+                shutil.copyfile(image, v.img)
+                v.mtools("mmd", "::/mess")
+            v.start()

@@ -85,11 +85,11 @@ def test_no_memory_for_the_card(image):
     for card in ("e1000", "rtl8139"):
         with Peer(card=card) as p, VM(
                 image, args=[*p.args, "-m", "6M"], fds=p.fds,
-                setup=lambda v: v.put("/hold", bytes(2440 << 10))) as v:
-            v.cmd("test/spin.elf < hold &", 30)     # which it never reads
+                setup=lambda v: v.files_to_hold()) as v:
+            holding = v.hold_memory(40)
             assert "no network card" in v.cmd("net", 30)
-            pid, = re.findall(r"(\d+) .*spin", v.cmd("ps"))
-            v.cmd("kill " + pid)
+            for pid in holding:
+                v.cmd("kill " + pid)
             assert "10.9.0.2/24" in v.cmd("net", 30)
 
 
@@ -1077,14 +1077,15 @@ def test_two_ports_share_the_table(image):
 
 
 # What test/hog.elf opens until the kernel has no room left for the buffers of
-# a connection. With 8 MB of memory it has less than 4 MiB for itself, and the
-# big file takes most of them.
+# a connection. One program can't open enough for that, so hold_memory comes
+# first and leaves it HOG_ROOM.
+HOG_ROOM = 600
 HOG = [131072, 65536, 32768]
 TAKE_ALL = f"test/hog.elf {' '.join(map(str, HOG))}"
 
 
 def files_for_hog(v):
-    v.put("/hold", bytes(5 << 19))
+    v.files_to_hold()
     for n in HOG:
         v.put(f"/{n}", bytes(n))
 
@@ -1099,7 +1100,7 @@ def test_no_memory_for_who_waits(image):
             t.send(SYN)
             return t.handshake()
 
-        v.cmd("sleep 9999 < hold &", 60)
+        v.hold_memory(HOG_ROOM)
         v.send("test/tcp.elf listen 7 k t t c t r9 &\r")
         pid = re.search(r"\[(\d+)\]", v.expect("listening", 30))[1]
         call()

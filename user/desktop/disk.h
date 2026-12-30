@@ -69,19 +69,18 @@ int look_up(const char *path, struct dir_entry *e);
 
 /* What kind of file it is, by its icon in art.h: TEXT_FILE, BASIC_FILE,
  * PICTURE_FILE, PROGRAM or OTHER_FILE. By its name, that may be 0: only its
- * contents can tell. Looking inside takes the kernel as long as reading all of
- * it, so it isn't done if the name says OTHER_FILE; -1 if it can't be done.
- * After both, why() tells why the file can't be shown. */
+ * contents can tell. Nobody looks inside if the name says OTHER_FILE; -1 if
+ * that can't be done. After both, why() tells why the file can't be shown. */
 int kind_by_name(const char *name);
 int kind_by_look(const char *path);
 
 /* ---- what can take long ------------------------------------------------- */
 
 /*
- * The functions for that call one like this before each file and folder, with
- * its path and how much of the work that is. If it returns 0, they stop and
- * return -1. It lets others go on, who may change the same folders and what
- * why() says.
+ * The functions for that call one like this before each file and folder, and
+ * before each piece of a large file, with its path and how much of the work
+ * that is. If it returns 0, they stop and return -1. It lets others go on, who
+ * may change the same folders and what why() says.
  */
 typedef int may_go_on(const char *path, int part);
 #define ONE 16                  /* each file or folder is so much, */
@@ -109,8 +108,8 @@ int give_name(const char *path, const char *new_path);
 int move_into(const char *folder, const char *path, int is_folder,
               char to[PATH_SIZE]);
 /* A file of so many bytes, to a place where there is nothing. All of it, or
- * nothing. With `look`, it sees once more whether there is still nothing, right
- * before it writes. */
+ * nothing. With `look`, or if it takes long, it sees once more whether there is
+ * still nothing, right before the end. */
 int copy_file(const char *path, const char *to, unsigned size, int look,
               may_go_on *go_on);
 /* A folder with all that is in it. If this returns 0 or -1, a part of the copy

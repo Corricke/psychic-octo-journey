@@ -19,8 +19,8 @@ from netpeer import ACK, FIN, RST, SYN, Peer
 from octo import QEMU, QEMU_ARGS, VM, PROMPT
 from test_make import Project
 from test_names import patch_name
-from test_net import TAKE_ALL, echo_reply, files_for_hog
-from test_usb import SLOW, uptime
+from test_net import HOG_ROOM, TAKE_ALL, echo_reply, files_for_hog
+from test_usb import XHCI, uptime
 
 BIG = random.Random(8).randbytes(1 << 20)
 
@@ -195,14 +195,17 @@ def test_types(image):
         assert head["Content-Length"] == str(len(types["notes"][0]))
 
 
-def test_head_reads_no_file(image):
-    """Not even one that would need more memory than there is."""
-    with server(image, lambda v: v.put("/big", bytes(5 << 20)),
-                ["-m", "8M"]) as v:
-        assert get(v, "/big")[0] == 500
+def test_more_than_there_is_memory(image):
+    """Two at once, of a file that is larger than the memory. The head alone
+    comes without it."""
+    big = random.Random(4).randbytes(9 << 20)
+    with server(image, lambda v: v.put("/big", big), ["-m", "8M"]) as v:
         status, head, body = get(v, "/big", "HEAD")
         assert (status, body) == (200, b"")
-        assert head["Content-Length"] == str(5 << 20)
+        assert head["Content-Length"] == str(len(big))
+        with ThreadPoolExecutor(2) as pool:
+            assert all(answer[2] == big for answer in
+                       pool.map(lambda _: get(v, "/big"), range(2)))
 
 
 def test_strange_requests(image):
@@ -295,25 +298,32 @@ def test_a_slow_disk(image):
         assert get(v, "/hello.txt")[0] == 200   # who comes after him
         return s
 
-    with server(image, lambda v: v.put("/big", bytes(6 << 20)),
-                drive=SLOW) as v:
+    def setup(v):
+        out = v.dir + "/many"
+        os.mkdir(out)
+        for n in range(800):
+            open(f"{out}/one of a lot of files, number {n}", "w").close()
+        v.mtools("mcopy", "-s", out, "::/")
+
+    with server(image, setup, drive=XHCI) as v:
         # The first one has the first place, so the others are looked at in
-        # the same round, after his file.
-        with ask("/big") as first, ask("/hello.txt") as quick, \
+        # the same round, after all those names. No single read takes so long
+        # that the BIOS gives up.
+        with ask("/many/none") as first, ask("/hello.txt") as quick, \
                 ask("/hello.txt") as slow:
+            v.monitor("block_set_io_throttle stick 0 0 0 2 0 0")
             first.sendall(b"\r\n")
             time.sleep(0.5)             # so that it's reading that
             quick.sendall(b"\r\n")
-            assert first.recv(12) == b"HTTP/1.1 200"
+            assert first.recv(12) == b"HTTP/1.1 404"
             assert quick.recv(12) == b"HTTP/1.1 200"
             assert slow.recv(12) == b""
 
 
 def test_visitors_who_take_nothing(image):
-    """A file that is being sent is in the kernel's memory. So there are only
-    a few at a time, and whoever takes nothing for 20 seconds has to go if
-    others need the memory, or his place."""
-    big = random.Random(5).randbytes(1_600_000)         # two are too much
+    """Others get the same large file meanwhile. But whoever takes nothing
+    for 20 seconds has to go if others need his place."""
+    big = random.Random(5).randbytes(1_600_000)
     with Peer() as p, VM(image, args=p.args, fds=p.fds,
                          setup=lambda v: v.put("/big", big)) as v:
         def ask(path):
@@ -339,33 +349,21 @@ def test_visitors_who_take_nothing(image):
             t.send(ACK)
             return rest + t.data(size - len(rest))
 
-        def came(t):
-            return [s for s in t.all if s.data or s.flags & FIN]
-
         v.mark = len(v.out)
         v.send("serve &\r")
         v.expect("now, until you stop serve with kill\r\n", 30)
         stuck("/lorem.txt"), stuck("/lorem.txt"), stuck("/big")
         start = uptime(v)
-        gone, second = ask("/big"), ask("/big")
-        # That makes room for one more, and the third gets a place before the
-        # second. But it's not his turn before him.
-        gone.send(ACK | FIN)
-        assert answer(ask("/hello.txt"), 34).startswith(b"Hello")
-        third = ask("/big")
-        assert "copied" in v.cmd("cp lorem.txt copy.txt")
-        assert not came(second) and not came(third)
-        assert uptime(v) - start < 15   # so /big hasn't had to go yet
+        second, third = ask("/big"), ask("/big")
         assert answer(second, len(big)) == big
         assert answer(third, len(big)) == big
 
-        # Three places are free again. The others are for those who come
-        # now, although nobody needs the memory. (TCP gives up after 60 s.)
-        start = uptime(v)
-        for _ in range(3):
-            stuck("/lorem.txt")
+        # That leaves two places. With these all are taken, and there is one
+        # for somebody else only when the first three have to go. (TCP gives
+        # up after 60 s.)
+        stuck("/lorem.txt"), stuck("/lorem.txt")
         assert answer(ask("/hello.txt"), 34).startswith(b"Hello")
-        assert uptime(v) - start < 15
+        assert 20 <= uptime(v) - start < 60
 
 
 def test_no_memory_for_a_visitor(image):
@@ -375,7 +373,7 @@ def test_no_memory_for_a_visitor(image):
         v.mark = len(v.out)
         v.send("serve &\r")
         v.expect("now, until", 30)
-        v.cmd("sleep 9999 < hold &", 60)
+        v.hold_memory(HOG_ROOM)
         v.send(TAKE_ALL + "\r")
         v.expect("ready", 30)
         # Five have all places. After 2 seconds without a request the next

@@ -15,7 +15,7 @@ int main(const char *args)
 
     int fd = *path ? open(path, O_RDONLY) : 0;
     if (fd < 0)
-        return 1;
+        return end_output(0);
 
     unsigned lines = 0, words = 0, bytes = 0;
     int in_word = 0;
@@ -35,6 +35,7 @@ int main(const char *args)
         }
     }
 
-    printf("%u lines, %u words, %u bytes\n", lines, words, bytes);
-    return close(1) < 0;        /* the kernel has said why */
+    if (n == 0)
+        printf("%u lines, %u words, %u bytes\n", lines, words, bytes);
+    return end_output(n == 0);
 }

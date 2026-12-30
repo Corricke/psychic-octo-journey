@@ -229,7 +229,6 @@ const char *kernel_says(void)
         { "can't be typed", no_letters }, { "read-only", locked },
         { "inside it", into_itself }, { "name too long", long_name },
         { "too long", too_long },
-        { "too big", "OctoOS can't write files of more than 1 MB." },
         { "memory", memory },
         { "only be read",
           "The disk can only be read. Perhaps it is write-protected." },
@@ -455,11 +454,9 @@ int kind_by_look(const char *path)
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         failed();
-        if (reason == memory)
-            reason = "It is too large.";
         return -1;
     }
-    int n = read(fd, text, sizeof(text));
+    int n = read(fd, text, sizeof(text));       /* it has this already */
     close(fd);
     if (n >= 4 && memcmp(text, "\x7F" "ELF", 4) == 0)
         return PROGRAM;
@@ -532,40 +529,54 @@ int move_into(const char *folder, const char *path, int is_folder,
 
 /* ---- copying ------------------------------------------------------------ */
 
-/* The kernel collects what is written, and close puts all of it on the disk
- * or nothing. */
+/* Whatever goes wrong, only a complete file gets its name: with close. Until
+ * then its folder can't be moved, so a small one is made without a break. */
 int copy_file(const char *path, const char *to, unsigned size, int look,
               may_go_on *go_on)
 {
-    static char part[4096];
-    int n, there = E_MISSING, out = -1, all = part_of(size);
-    if (!go_on(path, all / 2))
+    static char part[16384];
+    int n, go = go_on(path, part_of(size % sizeof(part)));
+    if (!go)
         return -1;
     forget();
-    int in = open(path, O_RDONLY);      /* this reads all of it */
+    int in = open(path, O_RDONLY);
     if (in < 0)
         return failed();
-    if (!go_on(path, all - all / 2)) {
-        close(in);
-        return -1;
-    }
-    forget();
-    if (look)
-        there = open(to, O_TRY);
-    if (there == E_MISSING)
-        out = open(to, O_WRONLY);
-    else if (there >= 0)
-        close(there);
-    while (out >= 0 && (n = read(in, part, sizeof(part))) > 0)
-        if (write(out, part, n) != n)
+    int out = open(to, O_WRONLY);
+    if (out < 0)
+        failed();
+    while (out >= 0 && (n = read(in, part, sizeof(part))) != 0) {
+        if (n < 0)
+            failed();
+        if (n < 0 ||
+            (n == (int)sizeof(part) && !(go = go_on(path, n / 1024)))) {
+            discard(out);
+            out = -1;
             break;
+        }
+        forget();
+        if (write(out, part, n) != n)
+            break;                      /* close says why */
+    }
     close(in);
-    if (out >= 0 && close(out) == 0)
-        return 1;
-    failed();
-    if (there >= 0)
-        reason = taken;
-    return 0;
+    if (out < 0)
+        return go ? 0 : -1;
+
+    /* While a large file was copied, somebody may have made one there. */
+    if (look || size > sizeof(part)) {
+        forget();
+        int there = open(to, O_TRY);
+        if (there != E_MISSING) {
+            failed();
+            if (there >= 0) {
+                close(there);
+                reason = taken;
+            }
+            discard(out);
+            return 0;
+        }
+    }
+    return close(out) == 0 || failed();
 }
 
 /* What the copy of a folder has made so far, the newest first. If it has to

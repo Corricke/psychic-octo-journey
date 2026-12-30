@@ -202,7 +202,8 @@ static struct {
      * calculate without floating point, which not every computer has. */
     int all, done;              /* without what is going on now: */
     int part;
-    unsigned count;             /* of files and folders so far */
+    unsigned count;             /* of files and folders so far, for work
+                                 * without a bar */
     unsigned start, began;      /* the work, or 0, and this part of it */
     unsigned shown, last;       /* the dialog, and the last pause */
 } work;
@@ -334,6 +335,17 @@ static int takes_long(unsigned now)
             (time && work.all - work.done > work.done * SECOND / time));
 }
 
+/* What is worked on now, unless it's all in the first line: Copying “name”. */
+static void set_work_name(const char *path)
+{
+    char all[NAME_SIZE + 10];
+    snprintf(work.name, sizeof(work.name), "%s", name_of(path));
+    snprintf(all, sizeof(all), "“%s”", work.name);
+    int from = (int)strlen(work.text) - (int)strlen(all);
+    if (from > 0 && strcmp(work.text + from, all) == 0)
+        *work.name = '\0';
+}
+
 int work_goes_on(const char *path, int part)
 {
     unsigned now = ticks();
@@ -351,7 +363,7 @@ int work_goes_on(const char *path, int part)
         work.last = now - PAUSE;
     }
     if (work.w && now - work.last >= PAUSE) {
-        snprintf(work.name, sizeof(work.name), "%s", name_of(path));
+        set_work_name(path);
         redraw_bar();
         redraw_part(work.w, name_place.x, name_place.y, name_place.w,
                     name_place.h);

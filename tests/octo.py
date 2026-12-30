@@ -184,6 +184,32 @@ class VM:
         self.mark = len(self.out)
         return re.search(rb"\n\[(\d+)\]", self.out[start:])[1].decode()
 
+    def files_to_hold(self):
+        """For hold_memory, while the machine is off."""
+        self.put("/hold64", bytes(70_000))
+        self.put("/hold8", bytes(8000))
+
+    def hold_memory(self, leave):
+        """Leave the kernel only about so many KiB for itself: programs in the
+        background keep files open, and it has up to 64 KiB of each in its
+        memory. Returns the numbers of these programs."""
+        numbers = []
+        for size in 64, 8:
+            while True:
+                free = int(re.search(r"largest free: (\d+)",
+                                     self.cmd("heap", 30))[1])
+                # Each program takes some as well, and so does each file.
+                n = min((free - leave - 24) // (size + 2), 13)
+                if n <= 0:
+                    break
+                start = len(self.out)
+                self.cmd(f"test/hold.elf {n} /hold{size} &", 60)
+                self.wait_for(lambda: b"holds %d\r\n" % n in
+                              self.out[start:], 30)
+                numbers += re.findall(r"\n\[(\d+)\] test/hold",
+                                      self.out[start:].decode("latin1"))
+        return numbers
+
     def run_for(self, seconds):
         """Let the machine run for so long. If this computer stops QEMU, that
         doesn't count: the monitor says nothing until it goes on."""

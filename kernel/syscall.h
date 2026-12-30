@@ -44,6 +44,7 @@
 #define SYS_POWER   41
 #define SYS_SETTING 42
 #define SYS_LAYOUT  43
+#define SYS_DISCARD 44
 
 /* Failed calls return -1, but those for the network and for reading from it
  * return one of the numbers in net.h, and opening a file that isn't there

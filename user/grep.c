@@ -17,12 +17,12 @@ static int ignore_case, invert, numbers, count_only;
 static int fd;
 static char in[4096], out[4096];
 static int in_pos, in_len, out_len;
-static int at_end;
+static int at_end, failed;
 
 static void fail(const char *why)
 {
     fdprintf(2, "grep: %s\n", why);
-    exit(1);
+    exit(end_output(0));
 }
 
 static int usage(void)
@@ -73,6 +73,7 @@ static int next_byte(void)
         in_pos = 0;
         in_len = read(fd, in, sizeof(in));
         if (in_len <= 0) {
+            failed = in_len < 0;
             in_len = 0;
             return -1;
         }
@@ -109,7 +110,7 @@ static int get_line(char **line)
         }
         buf[len++] = (char)c;
     }
-    return len ? len : -1;
+    return len && !failed ? len : -1;
 }
 
 /* How many bytes at a and b are the same, 0 if they differ: one, or a whole
@@ -211,7 +212,7 @@ int main(const char *args)
         if (write(0, "", 0) < 0)
             fdprintf(2, "grep: if %s belongs to the pattern, put that in "
                         "quotes\n", path);
-        return 1;
+        return end_output(0);
     }
 
     unsigned number = 0, found = 0;
@@ -231,10 +232,10 @@ int main(const char *args)
         put(line, len);
         put("\n", 1);
     }
-    if (count_only) {
+    if (count_only && !failed) {
         put_number(found);
         put("\n", 1);
     }
     flush();
-    return close(1) < 0;        /* the kernel has said why */
+    return end_output(!failed);
 }

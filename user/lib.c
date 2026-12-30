@@ -379,10 +379,18 @@ int parse_count(const char *s)
     return n;
 }
 
+int end_output(int complete)
+{
+    if (complete)
+        return close(1) < 0;
+    discard(1);
+    return 1;
+}
+
 void reader_init(struct reader *r, int fd)
 {
     r->fd = fd;
-    r->pos = r->len = 0;
+    r->failed = r->pos = r->len = 0;
 }
 
 int read_byte(struct reader *r)
@@ -391,6 +399,7 @@ int read_byte(struct reader *r)
         r->pos = 0;
         r->len = read(r->fd, r->buf, sizeof(r->buf));
         if (r->len <= 0) {
+            r->failed = r->len < 0;
             r->len = 0;
             return -1;
         }

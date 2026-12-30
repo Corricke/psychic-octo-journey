@@ -255,6 +255,10 @@ static void answer(struct basic *b)
         in.pos = in.len = 0;
     }
     char *line = input_ended ? 0 : read_line(&in);
+    if (in.failed) {            /* a part of a line is no answer */
+        free(line);
+        line = 0;
+    }
     int n = line ? (int)strlen(line) : 0;
     if (n && line[n - 1] == '\r')
         n--;
@@ -287,12 +291,12 @@ int main(const char *args)
     int size, state;
     char *text = load(path, &size);
     if (!text)
-        return 1;
+        return end_output(0);
     struct basic *b = basic_new(&host, text, size);
     free(text);
     if (!b) {
         fdprintf(2, "basic: not enough memory\n");
-        return 1;
+        return end_output(0);
     }
 
     while ((state = basic_run(b, 5000)) < BASIC_ENDED) {
@@ -310,8 +314,9 @@ int main(const char *args)
             conmode(0);
         fdprintf(2, "%s%s\n", console_out && in_line ? "\n" : "",
                  basic_mistake(b));
+        end_output(!in.failed);
         return 1;
     }
     basic_free(b);
-    return close(1) < 0;        /* the kernel has said why */
+    return end_output(!in.failed);
 }

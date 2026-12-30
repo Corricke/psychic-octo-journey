@@ -40,12 +40,59 @@ int fat_find_file(const char *path, uint32_t *size);
 /* Is there nothing at this path, in a directory that does exist, so that a
  * file could be made there? */
 int fat_is_missing(const char *path);
+
+/*
+ * Files are read and written in pieces of this size, as nobody else gets a
+ * turn while the disk works. The last piece of a file can be shorter.
+ */
+#define FAT_PIECE 65536u        /* a cluster never has more */
+
+/* A file that is being read. It stays as it was when it was opened, whoever
+ * changes or removes it. */
+struct fat_reader {
+    uint32_t size, pos;
+    uint16_t first;             /* where its contents begin on the disk, */
+    uint16_t at;                /* and the cluster that was read last */
+    int unnamed;                /* only readers have this chain now */
+    struct fat_reader *next;
+};
+int fat_open(const char *path, struct fat_reader *r);   /* -1: says why */
+/* The next n bytes, which have to be there. After -1, with a message, only
+ * fat_close makes sense. */
+int fat_read(struct fat_reader *r, void *to, uint32_t n);
+void fat_close(struct fat_reader *r);           /* fine if it isn't open */
 void *fat_read_file(const char *path, uint32_t *size); /* kmalloc'd */
 
-/* Could fat_write_file(path) work? Says why not and returns -1, else
- * returns whether the file exists already. */
+/* What is being written, and has no name yet: all zeros to begin with. */
+struct fat_writer {
+    uint16_t first, last;       /* the clusters so far */
+    uint32_t size;
+};
+/* Write the next piece. -1 if there is no room or on an error, without a
+ * message. Then all of them are gone. */
+int fat_write(struct fat_writer *w, const void *piece);
+void fat_drop(struct fat_writer *w);    /* give the room back */
+
+/* Could a file be written there? Says why not and returns -1, else returns
+ * whether it exists already. */
 int fat_check_write(const char *path);
+/* Give all that has been written, and `size` bytes more, up to a piece, this
+ * name. A file that has it is replaced. If this fails, that is as it was, and
+ * w is dropped. */
+int fat_save(const char *path, struct fat_writer *w, const void *data,
+             uint32_t size);
 int fat_write_file(const char *path, const void *data, uint32_t size);
+
+/* The same, but add it to the file. Its last cluster is seldom full, and what
+ * is added goes on in it. So the first bytes of w, or of data if there are none
+ * in w, have to be room for the bytes that are in that cluster: as many as
+ * fat_tail says now. (It returns -1 with a message if the file can't be
+ * written, and 0 if there is none.) data is changed; it has room for a
+ * piece, except if all of it is in there. */
+int fat_tail(const char *path);
+int fat_append(const char *path, struct fat_writer *w, void *data,
+               uint32_t size);
+
 /* A file or an empty directory. */
 int fat_rm(const char *path, int read_only_too);
 int fat_mkdir(const char *path);
@@ -57,7 +104,8 @@ int fat_rename(const char *from, const char *to, int replace);
  * after a read error. */
 #define NO_NUMBER 0xFFFFFFFFu
 void fat_space(uint32_t *total, uint32_t *left);
-/* Goes up with every change of a file or directory. */
+/* Goes up with every change of a file or directory, and when one that was gone
+ * already gives its room back. */
 uint32_t fat_changes(void);
 
 int fat_cd(const char *path);
@@ -68,11 +116,14 @@ const char *fat_cwd(void);      /* e.g. "/", "/docs"; in NAME_SIZE */
 struct fat_hold {
     uint16_t dir;
     const char *why;
+    int alone;                  /* others can't save files in it now */
     struct fat_hold *next;
 };
 void fat_hold_cwd(struct fat_hold *h, const char *why);
 /* The directory that a file is in, or will be. -1 if there is none. */
 int fat_hold_parent(struct fat_hold *h, const char *path, const char *why);
+/* Has somebody else the directory for himself, so that h has to wait? */
+int fat_has_to_wait(const struct fat_hold *h);
 void fat_release(struct fat_hold *h);   /* fine if it doesn't hold any */
 
 #endif

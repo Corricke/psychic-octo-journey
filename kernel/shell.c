@@ -796,7 +796,8 @@ static void cmd_ls(char *args)
     if (times)
         args = split_args(args);
     plain_spaces(args);
-    while (fat_list(args, &pos, &e) > 0 && !stopped()) {
+    int r;
+    while ((r = fat_list(args, &pos, &e)) > 0 && !stopped()) {
         if (times && datetime_ok(&e.modified))
             out_time(&e.modified);
         else if (times)         /* some systems don't write one */
@@ -808,19 +809,22 @@ static void cmd_ls(char *args)
         else
             outf("%s  %u bytes\n", e.name, e.size);
     }
+    if (r < 0)
+        file_discard(out, INCOMPLETE);
 }
 
 static void cmd_cat(char *args)
 {
     char buf[512];
-    int n;
+    int n = -1;
     struct file *f = file_open(args, O_RDONLY);
-    if (!f)
-        return;
-    while ((n = file_read(f, buf, sizeof(buf))) > 0 && !stopped())
+    while (f && (n = file_read(f, buf, sizeof(buf))) > 0 && !stopped())
         if (file_write(out, buf, (uint32_t)n) < 0)
             break;
-    file_close(f);
+    if (n < 0)                  /* it has said so, but half a copy is none */
+        file_discard(out, INCOMPLETE);
+    if (f)
+        file_close(f);
 }
 
 /* write takes the rest of the line literally, quotes and all. */

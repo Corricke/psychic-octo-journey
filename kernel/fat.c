@@ -12,6 +12,8 @@
  *
  *  - some clusters marked used that no file owns, or the FAT copies
  *    differing;
+ *  - a file that something was being added to with clusters behind its end:
+ *    they are its own, and go when it goes or when more is added to it;
  *  - parts of a long name without their file, or a file that was being
  *    renamed with only its short name (or, if the checksums happen to
  *    agree, with a long one that is half old and half new);
@@ -30,6 +32,19 @@
  *
  * The BIOS can't pass that on to a drive. So on a USB stick a power cut, but
  * not an error, can do worse if the stick changes the order.
+ *
+ * Files are read and written in pieces, and between two of them others can do
+ * anything here, or fail with it. That does no harm, as
+ *
+ *  - a piece ends with disk_sync, so nothing of it is only in fat_buf or in
+ *    the drive's memory, where somebody else's error would lose it;
+ *  - the clusters of a file that is being written are marked used, and no
+ *    entry points at them before all of them are on the disk;
+ *  - what a file held when it was opened for reading is never written over.
+ *    If its last name goes, its clusters are freed when the last reader is
+ *    done (after a power cut before that, they are some that no file owns).
+ *    Adding to a file changes only what comes behind its last full cluster,
+ *    and puts a copy of the rest there.
  */
 
 #define SECTOR_SIZE 512
@@ -84,6 +99,7 @@ static struct {
 /* cluster 0 stands for the root directory throughout this driver */
 static uint16_t cwd_cluster;
 static struct fat_hold *holds;  /* on directories that have to stay */
+static struct fat_reader *readers;      /* of files, and so of their chains */
 static char cwd_path[NAME_SIZE] = "/";
 
 static uint8_t sector_buf[SECTOR_SIZE];
@@ -95,7 +111,7 @@ static int fat_buf_changed;             /* and not yet on the disk */
 static uint8_t dir_buf[SECTOR_SIZE];    /* one sector of a directory, */
 static uint32_t dir_buf_lba;            /* this one, or NO_SECTOR */
 
-static uint32_t changes;        /* of directories so far, for fat_changes */
+static uint32_t changes;        /* so far, for fat_changes */
 
 /* How many clusters are free? It takes a while to count them, so only once,
  * and then it is kept up to date. */
@@ -221,6 +237,11 @@ static int cluster_ok(uint32_t cluster)
     return cluster >= 2 && cluster <= fs.max_cluster;
 }
 
+static uint32_t cluster_bytes(void)
+{
+    return fs.sectors_per_cluster * SECTOR_SIZE;
+}
+
 static uint32_t cluster_lba(uint16_t cluster)
 {
     return fs.data_lba + (uint32_t)(cluster - 2) * fs.sectors_per_cluster;
@@ -276,7 +297,7 @@ static int fat_get(uint16_t cluster)
 }
 
 /* Whoever uses this has to call disk_sync, or after an error chain_free or
- * fat_forget. */
+ * fat_forget, before anybody else gets a turn. */
 static int fat_set(uint16_t cluster, uint16_t value)
 {
     if (!cluster_ok(cluster) || fat_load(cluster) < 0)
@@ -353,6 +374,8 @@ static uint16_t cluster_alloc(void)
 
 static void chain_free(uint16_t cluster)
 {
+    if (cluster)
+        changes++;              /* there will be more room */
     /* Ends at any value that isn't a cluster. A chain that loops ends
      * too: its start is free by then. */
     while (cluster_ok(cluster)) {
@@ -688,7 +711,7 @@ static uint32_t chain_piece(uint16_t cluster, uint32_t size, uint16_t *next)
 {
     uint32_t bytes = 0;
     for (*next = cluster; cluster_ok(cluster); cluster++) {
-        bytes += fs.sectors_per_cluster * SECTOR_SIZE;
+        bytes += cluster_bytes();
         if (bytes >= size)
             return size;
         int n = next_cluster(cluster);
@@ -701,50 +724,102 @@ static uint32_t chain_piece(uint16_t cluster, uint32_t size, uint16_t *next)
     return 0;
 }
 
-static int chain_read(uint16_t cluster, uint8_t *dst, uint32_t size)
+/* Read what begins with a cluster. Returns the one in which it ends, or 0 on
+ * an error. */
+static uint16_t chain_read(uint16_t cluster, uint8_t *dst, uint32_t size)
 {
+    uint16_t last = 0;
     while (size) {
         uint32_t lba = cluster_lba(cluster);
+        last = cluster;
         uint32_t n = chain_piece(cluster, size, &cluster);
         uint32_t whole = n / SECTOR_SIZE, rest = n % SECTOR_SIZE;
         if (!n || disk_read(lba, whole, dst) < 0)
-            return -1;
+            return 0;
         if (rest) {
             if (disk_read(lba + whole, 1, sector_buf) < 0)
-                return -1;
+                return 0;
             memcpy(dst + whole * SECTOR_SIZE, sector_buf, rest);
         }
+        last += (uint16_t)((n - 1) / cluster_bytes());
         dst += n;
         size -= n;
     }
+    return last;
+}
+
+int fat_open(const char *path, struct fat_reader *r)
+{
+    struct found f;
+    if (!mounted())
+        return -1;
+    if (resolve(path, WHOLE, &f, 0) < 0) {
+        kprintf("%s: %s\n", resolve_error, path);
+        return -1;
+    }
+    if (f.d.attr & ATTR_DIR) {
+        kprintf("%s is a directory\n", path);
+        return -1;
+    }
+    *r = (struct fat_reader){ .size = f.d.size, .first = f.d.cluster_lo,
+                              .next = readers };
+    readers = r;
     return 0;
+}
+
+int fat_read(struct fat_reader *r, void *to, uint32_t n)
+{
+    if (!n)
+        return 0;
+    /* Look only now where it goes on: that can have changed, see
+     * fat_append. */
+    int cluster = r->at ? next_cluster(r->at) : r->first;
+    if (cluster <= 0 || !(r->at = chain_read((uint16_t)cluster, to, n))) {
+        console_puts("read error\n");
+        return -1;
+    }
+    r->pos += n;
+    return 0;
+}
+
+/* Nothing points at this chain any more. Whoever still reads it frees it
+ * later. */
+static void chain_release(uint16_t first)
+{
+    int in_use = 0;
+    for (struct fat_reader *r = readers; r; r = r->next)
+        if (r->first == first)
+            in_use = r->unnamed = 1;
+    if (!in_use)
+        chain_free(first);
+}
+
+void fat_close(struct fat_reader *r)
+{
+    for (struct fat_reader **p = &readers; *p; p = &(*p)->next) {
+        if (*p == r) {
+            *p = r->next;
+            if (r->unnamed)
+                chain_release(r->first);
+            return;
+        }
+    }
 }
 
 void *fat_read_file(const char *path, uint32_t *size)
 {
-    struct found f;
-    if (!mounted())
+    struct fat_reader r;
+    if (fat_open(path, &r) < 0)
         return 0;
-    if (resolve(path, WHOLE, &f, 0) < 0) {
-        kprintf("%s: %s\n", resolve_error, path);
-        return 0;
-    }
-    if (f.d.attr & ATTR_DIR) {
-        kprintf("%s is a directory\n", path);
-        return 0;
-    }
-
-    uint8_t *buf = kmalloc(f.d.size ? f.d.size : 1);
+    uint8_t *buf = kmalloc(r.size ? r.size : 1);
     if (!buf) {
         console_puts("out of memory\n");
-        return 0;
-    }
-    if (chain_read(f.d.cluster_lo, buf, f.d.size) < 0) {
-        console_puts("read error\n");
+    } else if (fat_read(&r, buf, r.size) < 0) {
         kfree(buf);
-        return 0;
+        buf = 0;
     }
-    *size = f.d.size;
+    fat_close(&r);
+    *size = r.size;
     return buf;
 }
 
@@ -759,36 +834,43 @@ static int cluster_zero(uint16_t cluster)
     return 0;
 }
 
-/* Allocate a chain for `size` bytes. Returns the first cluster, or 0 if
- * there isn't enough room or on an error. */
-static uint16_t chain_alloc(uint32_t size)
+/* Make a chain longer, for `size` more bytes. Returns the first new cluster,
+ * or 0 if there isn't enough room or on an error. */
+static uint16_t chain_grow(struct fat_writer *w, uint32_t size)
 {
-    uint32_t cluster_bytes = fs.sectors_per_cluster * SECTOR_SIZE;
-    uint16_t first = 0, prev = 0;
-
-    for (uint32_t done = 0; done < size; done += cluster_bytes) {
+    uint16_t begin = 0;
+    for (uint32_t done = 0; done < size; done += cluster_bytes()) {
         uint16_t c = cluster_alloc();
-        if (!first)
-            first = c;
-        if (!c || (prev && fat_set(prev, c) < 0)) {
-            if (c != first)
-                chain_free(c);
-            chain_free(first);
+        if (!c || (w->last && fat_set(w->last, c) < 0)) {
+            chain_free(c);
             return 0;
         }
-        prev = c;
+        if (!begin)
+            begin = c;
+        w->last = c;
+        if (!w->first)
+            w->first = c;
     }
-    return first;
+    return begin;
 }
 
-/* Put `size` bytes of data in a new chain, so that they are safely on the
- * disk. Returns its first cluster, or 0 on failure. */
-static uint16_t chain_write(const uint8_t *src, uint32_t size)
+void fat_drop(struct fat_writer *w)
 {
-    uint16_t first = chain_alloc(size), cluster = first;
-    if (!first)
-        return 0;
+    chain_free(w->first);
+    *w = (struct fat_writer){ 0 };
+}
 
+/* Write `size` more bytes, so that they are safely on the disk. What was
+ * there before has to end with a whole cluster. On failure w is dropped. */
+static int chain_write(struct fat_writer *w, const uint8_t *src,
+                       uint32_t size)
+{
+    if (!size)
+        return 0;
+    uint16_t cluster = chain_grow(w, size);
+    if (!cluster)
+        goto fail;
+    w->size += size;
     while (size) {
         /* Whole sectors straight from the data, the rest padded. */
         uint32_t lba = cluster_lba(cluster);
@@ -806,10 +888,24 @@ static uint16_t chain_write(const uint8_t *src, uint32_t size)
         size -= n;
     }
     if (disk_sync() == 0)
-        return first;
+        return 0;
 fail:
-    chain_free(first);
-    return 0;
+    fat_drop(w);
+    return -1;
+}
+
+int fat_write(struct fat_writer *w, const void *piece)
+{
+    return chain_write(w, piece, FAT_PIECE);
+}
+
+/* Let a chain go on with another cluster, or end if that is 0. */
+static int chain_link(uint16_t from, uint16_t to)
+{
+    if (fat_set(from, to ? to : CLUSTER_EOC) == 0 && disk_sync() == 0)
+        return 0;
+    fat_forget();               /* it may be so now in one FAT or both */
+    return -1;
 }
 
 /* ---- changing directories ----------------------------------------------- */
@@ -874,8 +970,7 @@ static int dir_grow(uint16_t last)
         console_puts("disk full or write error\n");
         return -1;
     }
-    if (fat_set(last, c) < 0 || disk_sync() < 0) {
-        fat_forget();
+    if (chain_link(last, c) < 0) {
         console_puts("write error\n");
         return -1;              /* may be linked in one FAT: don't free */
     }
@@ -1166,37 +1261,134 @@ int fat_check_write(const char *path)
     return find_writable(path, &dir, &f);
 }
 
-int fat_write_file(const char *path, const void *data, uint32_t size)
+int fat_save(const char *path, struct fat_writer *w, const void *data,
+             uint32_t size)
 {
     struct found dir, f;
     int parts = 0;              /* an old file keeps its name */
     int exists = find_writable(path, &dir, &f);
-    if (exists < 0)
-        return -1;
-    if (exists)
+    if (exists > 0)
         set_time(&f.d, 0);
-    else if ((parts = new_entry(dir.d.cluster_lo, &f.d, &f.pos)) < 0)
+    if (exists < 0 ||
+        (!exists &&
+         (parts = new_entry(dir.d.cluster_lo, &f.d, &f.pos)) < 0)) {
+        fat_drop(w);
         return -1;
+    }
 
     /* The old contents stay until the new ones are safely in place. */
     uint16_t old = f.d.cluster_lo;
-    uint16_t first = chain_write(data, size);
-    if (size && !first) {
+    if (chain_write(w, data, size) < 0) {
         kprintf("disk full or write error: %s not saved\n", path);
         return -1;
     }
-    f.d.cluster_lo = first;
+    f.d.cluster_lo = w->first;
     f.d.cluster_hi = 0;
-    f.d.size = size;
+    f.d.size = w->size;
     nsaved = 0;
     if (put_entry(f.pos, parts, &f.d, 0) < 0) {
         kprintf("write error: %s not saved\n", path);
         if (undo() == 0)        /* else the new data may be in use */
-            chain_free(first);
+            fat_drop(w);
         return -1;
     }
-    chain_free(old);
+    chain_release(old);
     return 0;
+}
+
+int fat_write_file(const char *path, const void *data, uint32_t size)
+{
+    struct fat_writer w = { 0 };
+    return fat_save(path, &w, data, size);
+}
+
+int fat_tail(const char *path)
+{
+    struct found dir, f;
+    int exists = find_writable(path, &dir, &f);
+    return exists > 0 ? (int)(f.d.size % cluster_bytes()) : exists;
+}
+
+/* Copy the first n bytes of a cluster to one that is in use already behind
+ * them. Returns what went wrong, or 0. */
+static const char *copy_front(uint16_t from, uint16_t to, uint32_t n,
+                              uint8_t *buf)
+{
+    uint32_t sectors = (n + SECTOR_SIZE - 1) / SECTOR_SIZE;
+    if (disk_read(cluster_lba(to), sectors, buf) < 0 ||
+        !chain_read(from, buf, n))
+        return "read error";
+    if (data_write(cluster_lba(to), sectors, buf) < 0 || disk_sync() < 0)
+        return "write error";
+    return 0;
+}
+
+/*
+ * The full clusters of the old file stay where they are. The end of it is
+ * copied to the front of the new ones, and they take the place of the cluster
+ * that it was in. The entry doesn't tell of them yet: up to the size that it
+ * has, the file is the same with them as before. Then one write of the entry
+ * adds them. If there is no full cluster, that write leads to them as well.
+ */
+int fat_append(const char *path, struct fat_writer *w, void *data,
+               uint32_t size)
+{
+    struct found dir, f;
+    int exists = find_writable(path, &dir, &f);
+    if (exists < 0) {           /* perhaps only for this moment */
+        fat_drop(w);
+        return -1;
+    }
+    if (!exists || !f.d.size)
+        return exists && !size ? 0 : fat_save(path, w, data, size);
+    uint32_t tail = f.d.size % cluster_bytes();
+    uint32_t added = w->size + size - tail;
+    if (!added)
+        return 0;
+
+    /* The last full cluster, and what comes behind it so far, if anything. */
+    uint32_t full = f.d.size / cluster_bytes();
+    int before = 0, old = full < fs.max_cluster ? f.d.cluster_lo : -1;
+    for (; old > 0 && full; full--) {
+        before = old;
+        old = next_cluster((uint16_t)before);
+    }
+
+    /* What hasn't been written yet can get its front here. */
+    int early = w->first != 0;
+    const char *problem = "read error";
+    if (old >= 0 && !full && f.d.size <= 0xFFFFFFFF - added &&
+        (early || !tail || chain_read((uint16_t)old, data, tail))) {
+        problem = "disk full or write error";
+        if (chain_write(w, data, size) == 0)
+            problem = early && tail
+                ? copy_front((uint16_t)old, w->first, tail, data) : 0;
+    }
+    if (problem) {
+        kprintf("%s: %s not saved\n", problem, path);
+        fat_drop(w);
+        return -1;
+    }
+
+    int undone = 1;
+    nsaved = 0;
+    f.d.size += added;
+    if (!before)
+        f.d.cluster_lo = w->first;
+    set_time(&f.d, 0);
+    if (!before || chain_link((uint16_t)before, w->first) == 0) {
+        if (put_entry(f.pos, 0, &f.d, 0) == 0) {
+            chain_release((uint16_t)old);
+            return 0;
+        }
+        undone = undo() == 0;
+    }
+    /* What isn't certainly undone may be in use now. */
+    if (undone && (!before ||
+                   chain_link((uint16_t)before, (uint16_t)old) == 0))
+        fat_drop(w);
+    kprintf("write error: %s not saved\n", path);
+    return -1;
 }
 
 /* 1 if a directory has no entries but "." and "..", 0 if it has, -1 if it
@@ -1249,7 +1441,7 @@ int fat_rm(const char *path, int read_only_too)
         console_puts("write error\n");
         return -1;
     }
-    chain_free(f.d.cluster_lo);
+    chain_release(f.d.cluster_lo);
     tidy(f.first, f.parts);     /* a long name may have begun further ahead */
     return 0;
 }
@@ -1543,7 +1735,7 @@ int fat_rename(const char *from, const char *to, int replace)
         return -1;
     }
     if (exists && dst.d.cluster_lo != d.cluster_lo)
-        chain_free(dst.d.cluster_lo);
+        chain_release(dst.d.cluster_lo);
     /* The long name still counts if none of it is gone, which can be if all
      * of it is in the sector before, and the short one is the same. */
     if (tidy(src.first, left) < 0 && left == src.parts && !src.at.off &&
@@ -1577,7 +1769,7 @@ const char *fat_cwd(void)
 
 static void hold(struct fat_hold *h, uint16_t dir, const char *why)
 {
-    *h = (struct fat_hold){ dir, why, holds };
+    *h = (struct fat_hold){ .dir = dir, .why = why, .next = holds };
     holds = h;
 }
 
@@ -1592,6 +1784,14 @@ int fat_hold_parent(struct fat_hold *h, const char *path, const char *why)
     if (!fs.mounted || resolve(path, PARENT, &dir, 0) < 0)
         return -1;
     hold(h, dir.d.cluster_lo, why);
+    return 0;
+}
+
+int fat_has_to_wait(const struct fat_hold *h)
+{
+    for (const struct fat_hold *o = holds; o; o = o->next)
+        if (o != h && o->alone && o->dir == h->dir)
+            return 1;
     return 0;
 }
 

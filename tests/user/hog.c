@@ -1,8 +1,8 @@
 #include "lib.h"
 
 /* hog FILE...: opens each file as often as it can, after an Enter, and keeps
- * them open. The kernel has them in its memory, so if the last one is small
- * there isn't much left of that. */
+ * them open. The kernel has up to 64 KB of each in its memory, so if the last
+ * one is small there isn't much left of that. */
 
 int main(const char *args)
 {

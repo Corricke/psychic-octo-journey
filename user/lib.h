@@ -57,6 +57,12 @@ double strtod(const char *s, const char **end);
  * result is null if the word doesn't fit. */
 const char *next_word(const char *args, char *word, size_t max);
 
+/* Close the standard output, and return the end code for that. If the input
+ * couldn't be read to its end, the output isn't complete either: then it is not
+ * saved, and the next program in a pipe gets an error, too. The kernel has said
+ * what was wrong. */
+int end_output(int complete);
+
 /* A whole number, or -1 if the word is anything else. One that is too big
  * loses digits at its end, but is still a hundred million or more. */
 int parse_count(const char *word);
@@ -64,12 +70,13 @@ int parse_count(const char *word);
 /* Buffered reading from a descriptor. */
 struct reader {
     int fd;
+    int failed;                 /* it didn't end, but can't be read further */
     int pos, len;
     char buf[512];
 };
 
 void reader_init(struct reader *r, int fd);
-int read_byte(struct reader *r);        /* -1 at the end */
+int read_byte(struct reader *r);        /* -1 at the end, or if it fails */
 /* The next line without its newline, to be freed by the caller. Null at
  * the end of the input or when memory runs out. */
 char *read_line(struct reader *r);

@@ -161,6 +161,12 @@ def test_bad_addresses(image):
         assert v.asked == []
 
 
+def endless(handler):
+    handler.wfile.write(b"HTTP/1.0 200 OK\r\n\r\n")
+    while True:
+        handler.wfile.write(b"again and again\n" * 1000)
+
+
 def test_big_files(image):
     big = random.Random(7).randbytes(1 << 20)
     k64 = [big[i:i + 65536] for i in range(0, 1 << 20, 65536)]
@@ -174,7 +180,8 @@ def test_big_files(image):
 
     pages = {"/big": page(big), "/pieces": chunks(*k64), "/slow": drip,
              "/more": page(big + b"!"), "/pieces2": chunks(*k64, b"!"),
-             "/endless": page(big + b"!", length=False),
+             "/no_length": page(big + b"!", length=False),
+             "/endless": endless,
              "/huge": page(b"x", "Content-Length: 99999999999999",
                            length=False)}
     with web(image, pages) as v:
@@ -188,9 +195,17 @@ def test_big_files(image):
         assert v.cmd(f"fetch {v.url}/more | wc", 60).endswith(
             ", 1048577 bytes\n")
 
-        # What is too big doesn't take the place of the old file.
-        for path in ("more", "pieces2", "endless", "huge"):
-            assert "1 MiB at most" in v.cmd(f"fetch {v.url}/{path} a.bin", 60)
+        for path in ("more", "pieces2", "no_length"):
+            assert v.cmd(f"fetch {v.url}/{path} {path}", 60) == \
+                "1048577 bytes saved\n"
+        # What is too big doesn't take the place of the old file, and if the
+        # server says how big it is, that needs no trying.
+        assert v.cmd(f"fetch {v.url}/huge a.bin", 60) == \
+            "fetch: a.bin: there isn't enough room for it on the disk\n" + \
+            FAILED
+        assert v.cmd(f"fetch {v.url}/endless a.bin", 90).endswith(
+            "disk full or write error: /a.bin not saved\n"
+            "fetch: cannot save a.bin\n" + FAILED)
 
         v.mark = len(v.out)
         v.send(f"fetch {v.url}/slow c.bin\r")
@@ -201,6 +216,9 @@ def test_big_files(image):
         v.poweroff()
         for name in ("A", "B", "C"):
             assert v.disk_file(f"/{name}.BIN") == big, name
+        for name in ("more", "pieces2", "no_length"):
+            assert v.disk_file("/" + name) == big + b"!", name
+        assert v.fsck()[0]
 
 
 def test_in_the_background(image):
@@ -221,11 +239,11 @@ def test_in_the_background(image):
 
 
 def test_a_small_machine(image):
-    """The network, 1 MiB for the program and 1 MiB for the file."""
-    big = random.Random(9).randbytes(1 << 20)
+    """The network, and a file that is larger than the memory."""
+    big = random.Random(9).randbytes(7 << 20)
     with web(image, {"/big": page(big)}, ["-m", "6M"]) as v:
-        assert v.cmd(f"fetch {v.url}/big big.bin", 60).endswith(
-            "1048576 bytes saved\n")
+        assert v.cmd(f"fetch {v.url}/big big.bin", 90).endswith(
+            "7340032 bytes saved\n")
         v.poweroff()
         assert v.disk_file("/BIG.BIN") == big
 
@@ -311,16 +329,12 @@ def test_a_server_falls_silent(image):
 def test_nobody_reads_on(image):
     """head leaves after a line. The rest of an endless answer doesn't
     keep fetch running."""
-    def endless(handler):
-        handler.wfile.write(b"HTTP/1.0 200 OK\r\n\r\n")
-        while True:
-            handler.wfile.write(b"again and again\n" * 1000)
-
     with web(image, {"/": endless}) as v:
         v.cmd("net", 30)
         assert v.cmd(f"fetch {v.url}/ | head -n 2", 30) == \
             "again and again\n" * 2
-        # In the background it goes on until the file is full.
+        # In the background it goes on until the disk is full.
         v.cmd(f"fetch {v.url}/ > all.txt &")
-        v.wait_for(lambda: b"all.txt not saved: too big" in v.out, 30)
+        v.wait_for(lambda: b"disk full or write error: /all.txt not saved" in
+                   v.out, 90)
         assert "all.txt" not in v.cmd("ls")

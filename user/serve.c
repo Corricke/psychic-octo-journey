@@ -10,16 +10,12 @@
 #define PATH_LEN   (255 * 3 + 1)        /* 255 characters, as the kernel */
 #define HEAD_MAX   65536        /* of a request */
 
-/* The kernel has a file in its memory as long as it is open, and others need
- * that too. So the files that are sent at the same time have this many bytes
- * together, not counting small ones. A bigger one is sent alone. */
-#define OPEN_MAX   (3 * 1024 * 1024)
-#define SMALL      (64 * 1024)
-
-/* How long one can take to ask, and then to get the answer. And for how long
- * nothing may happen before others can have his place, or his memory. */
+/* How long one can take to ask, and then to get the answer, with a second more
+ * for each so many bytes of a file. And for how long nothing may happen before
+ * others can have his place. */
 #define ASK_TIME   (10 * SECOND)
 #define SEND_TIME  (300 * SECOND)
+#define SEND_RATE  16384
 #define ASK_IDLE   (2 * SECOND)
 #define SEND_IDLE  (20 * SECOND)
 
@@ -30,7 +26,6 @@ static struct client {
     enum {
         FREE,
         ASKING,
-        WAITING,                /* for a file, until it's his turn */
         SENDING,                /* a file */
         LISTING,                /* a directory */
     } state;
@@ -44,7 +39,6 @@ static struct client {
     unsigned head;              /* all bytes of it */
     char path[PATH_LEN];
     unsigned size;              /* of the file */
-    unsigned number;            /* of his request */
     unsigned pos;               /* in the directory */
 } clients[CLIENTS];
 
@@ -267,33 +261,13 @@ static int find(char *path, struct dir_entry *e)
     return 0;
 }
 
-/* Can he have his file now? Whoever has asked first gets his first, so that
- * nobody waits for ever, not even for a file that has to go alone. */
-static int his_turn(const struct client *c)
-{
-    unsigned sent = 0;          /* bytes of those that are being sent */
-    if (c->size <= SMALL)
-        return 1;
-    for (const struct client *o = clients; o < clients + CLIENTS; o++) {
-        if (o->size <= SMALL)
-            continue;
-        if (o->state == WAITING && o->number < c->number)
-            return 0;
-        if (o->state == SENDING)
-            sent += o->size;
-    }
-    return !sent || sent + c->size <= OPEN_MAX;
-}
-
 /* The beginning of a file. */
-static void send_file(struct client *c, unsigned size, int only_head)
+static void send_file(struct client *c, int only_head)
 {
     const char *type = type_of(c->path);
     char first[1024];
     int n = 0;
 
-    /* It is read as a whole here, which takes time and memory. For the head
-     * alone that would be a waste. */
     if (!only_head) {
         c->file = open(c->path, O_RDONLY);
         if (c->file < 0 || (n = read(c->file, first, sizeof(first))) < 0) {
@@ -305,15 +279,14 @@ static void send_file(struct client *c, unsigned size, int only_head)
     }
     begin(c, "200 OK", type);
     add("\r\nContent-Length: ");
-    add_number(size);
+    add_number(c->size);
     add("\r\n\r\n");
     memcpy(piece + used, first, (size_t)n);
     used += n;
     c->state = SENDING;
 }
 
-/* The whole request is here, and the client WAITING. That's what he stays if
- * it isn't his turn yet: then this has to be called again when it is. */
+/* The whole request is here. */
 static void answer(struct client *c)
 {
     struct dir_entry e;
@@ -346,10 +319,8 @@ static void answer(struct client *c)
         c->state = LISTING;
         c->pos = 0;
     } else {
-        c->size = only_head ? 0 : e.size;
-        if (!his_turn(c))
-            return;
-        send_file(c, e.size, only_head);
+        c->size = e.size;
+        send_file(c, only_head);
         if (c->state != SENDING)
             return;
     }
@@ -361,7 +332,6 @@ static void answer(struct client *c)
 /* Take what a client has sent. Only the first line matters. */
 static void listen_to(struct client *c)
 {
-    static unsigned requests;
     int n = read(c->fd, piece, sizeof(piece));
     if (n <= 0) {               /* gone, or never wanted anything */
         hang_up(c);
@@ -375,8 +345,6 @@ static void listen_to(struct client *c)
         if (ch == '\n') {
             c->got_line = 1;
             if (++c->ends == 2) {
-                c->state = WAITING;
-                c->number = ++requests;
                 answer(c);
                 return;
             }
@@ -439,7 +407,7 @@ static void send_piece(struct client *c)
 static unsigned waits_for(const struct client *c)
 {
     return c->state == FREE ? 0
-         : c->state <= WAITING ? CAN_READ(c->fd) : CAN_WRITE(c->fd);
+         : c->state == ASKING ? CAN_READ(c->fd) : CAN_WRITE(c->fd);
 }
 
 /* That has happened. */
@@ -452,8 +420,6 @@ static void go_on(struct client *c)
         send_piece(c);
     else if (c->state == LISTING)
         send_row(c);
-    else if (read(c->fd, piece, sizeof(piece)) <= 0)
-        hang_up(c);             /* he doesn't want his file any more */
 }
 
 /* Was `since` more than `limit` ticks before `now`? It can also be later. */
@@ -467,15 +433,15 @@ static int is_over(unsigned since, int limit, unsigned now)
 static int is_idle(const struct client *c, unsigned now)
 {
     return c->state == ASKING ? is_over(c->since, ASK_IDLE, now)
-         : c->state > WAITING && is_over(c->moved, SEND_IDLE, now);
+         : c->state != FREE && is_over(c->moved, SEND_IDLE, now);
 }
 
-/* Has he had all of his time? It's shorter if others need his memory. */
-static int is_too_slow(const struct client *c, unsigned now, int needed)
+/* Has he had all of his time? */
+static int is_too_slow(const struct client *c, unsigned now)
 {
+    int more = (int)(c->size / SEND_RATE) * SECOND;
     return c->state == ASKING ? is_over(c->since, ASK_TIME, now)
-         : c->state > WAITING && (is_over(c->since, SEND_TIME, now) ||
-              (needed && c->size > SMALL && is_idle(c, now)));
+         : c->state != FREE && is_over(c->since, SEND_TIME + more, now);
 }
 
 /* Serve until something goes wrong, and return what. */
@@ -485,13 +451,9 @@ static int serve(int listener)
     for (;;) {
         unsigned want = 0, now = ticks();
         struct client *place = 0;       /* for a new one */
-        int needed = 0;                 /* does somebody wait for memory? */
         for (struct client *c = clients; c < clients + CLIENTS; c++) {
-            if (c->state == WAITING && his_turn(c))
-                answer(c);
             if (c->state == FREE && !place)
                 place = c;
-            needed |= c->state == WAITING;
             want |= waits_for(c);
         }
         for (struct client *c = clients; !place && c < clients + CLIENTS; c++)
@@ -531,7 +493,7 @@ static int serve(int listener)
         for (struct client *c = clients; c < clients + CLIENTS; c++) {
             if (ready & waits_for(c))
                 go_on(c);
-            if (is_too_slow(c, now, needed))
+            if (is_too_slow(c, now))
                 hang_up(c);
         }
     }
