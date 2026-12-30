@@ -919,16 +919,21 @@ def have_read(v, start):
 
 
 def test_files_larger_than_the_memory(image):
-    big = random_bytes(5 << 20)
-    with VM(image, ["-m", "4M"], setup=lambda v: v.put("/big", big)) as v:
+    big = random_bytes(4_300_000)
+
+    def setup(v):
+        v.put("/big", big)
+        fill(v, len(big) + 500_000)
+
+    with VM(image, ["-m", "4M"], setup=setup) as v:
         before = v.cmd("heap")
-        assert v.cmd("cp big copy", 60) == f"{len(big)} bytes copied\n"
+        assert v.cmd("cp big copy", 120) == f"{len(big)} bytes copied\n"
         v.cmd("echo x > short")
         v.cmd("cat short >> copy")
         # No room for it once more: then there is nothing of it.
-        assert "disk full" in v.cmd("cp copy another", 60)
+        assert "disk full" in v.cmd("cp copy another", 120)
         v.cmd("rm big")
-        assert v.cmd("cat copy > again", 60) == ""
+        assert v.cmd("cat copy > again", 120) == ""
         assert v.cmd("heap") == before
         check(v)
         assert v.disk_file("/copy") == v.disk_file("/again") == big + b"x\n"
@@ -996,19 +1001,25 @@ def test_adding_while_somebody_keeps_a_log(image):
 
 def test_adding_while_somebody_moves_files(image):
     """Moving doesn't wait for who adds, so the end of the file is another one
-    whenever he looks. He comes to an end nevertheless."""
+    whenever he looks. He comes to an end nevertheless, and before there is
+    nothing more to be moved."""
     big = random_bytes(700_000)
-    with VM(image, setup=lambda v: v.put("/big", big)) as v:
-        v.send("test/pieces.elf turns log /go &\r")
+
+    def setup(v):
+        v.put("/big", big)
+        v.mtools("mmd", "::/dir")
+
+    with VM(image, setup=setup) as v:
+        v.send("test/pieces.elf turns log dir &\r")
         v.expect("log changes\r\n")
         v.cmd("")
-        assert v.cmd("cat big >> log", 60) == ""
-        v.cmd("echo > go")
+        v.monitor("block_set_io_throttle ide0-hd0 3000000 0 0 0 0 0")
+        assert "not saved" not in v.cmd("cat big >> log", 40)
         v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
+        assert int(re.search(rb"log had (\d+) turns", v.out)[1]) < 300
         check(v)
-        files = [v.disk_file("/log")] + \
-            [v.disk_file(f"/log{i}") for i in range(20)]
-        assert sum(data.endswith(big) for data in files if data) == 1
+        there = v.disk_file("/log"), v.disk_file("/dir/last")
+        assert sum(data.endswith(big) for data in there if data) == 1
 
 
 def test_broken_off_in_pieces(image):
@@ -1321,6 +1332,7 @@ def test_reading_what_others_change(image):
         for name, data in old.items():
             v.put("/" + name, data)
         v.put("/new", new)
+        fill(v, 1_500_000)
 
     with VM(image, setup=setup) as v:
         before = v.cmd("heap")

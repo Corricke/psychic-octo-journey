@@ -8,8 +8,8 @@
  * pieces write FILE BYTES WHEN: writes so much, and saves it after the pause.
  * pieces drop FILE BYTES WHEN: the same with discard.
  * pieces log FILE WHEN: adds a line, again and again, until there is WHEN.
- * pieces turns FILE WHEN: files of other sizes take turns in its place, until
- *     there is WHEN, or something else is there.
+ * pieces turns FILE DIR: 300 files, each a byte longer than the one before,
+ *     take turns in its place, until something has been added to one of them.
  * pieces gulp FILE BYTES: reads so much with one call.
  * pieces pour FILE BYTES: writes so much with one call.
  */
@@ -48,23 +48,37 @@ static int keep_a_log(const char *name, const char *when)
     return 0;
 }
 
-static int take_turns(const char *name, const char *when)
+static void make(const char *name, int size)
 {
-    char other[ARGS_MAX + 4];
-    for (int i = 0; i < 20; i++) {
-        snprintf(other, sizeof(other), "%s%d", name, i);
-        int fd = open(other, O_WRONLY);
-        write(fd, part, i + 1);
-        close(fd);
-    }
+    int fd = open(name, O_WRONLY);
+    write(fd, part, size);
+    close(fd);
+}
+
+/* They are made in DIR, as who saves something beside FILE may have to wait
+ * for others who do so. */
+static int take_turns(const char *name, const char *dir)
+{
+    char next[ARGS_MAX + 8], last[ARGS_MAX + 8];
+    int turn, n;
+    snprintf(next, sizeof(next), "%s/next", dir);
+    snprintf(last, sizeof(last), "%s/last", dir);
+    make(name, 1);
     printf("%s changes\n", name);
-    for (int i = 0; !exists(when); i = (i + 1) % 20) {
-        snprintf(other, sizeof(other), "%s%d", name, i);
-        if (rename(other, name) < 0)
+    for (turn = 1; turn < 300; turn++) {
+        make(next, turn + 1);
+        sleep(20);
+        rename(name, last);
+        if (rename(next, name) < 0)     /* somebody has made one there */
             break;
-        yield();
-        rename(name, other);
+        int fd = open(last, O_RDONLY);
+        n = read(fd, part, PART);
+        close(fd);
+        if (n != turn)
+            break;
+        remove(last);
     }
+    printf("%s had %d turns\n", name, turn);
     return 0;
 }
 
