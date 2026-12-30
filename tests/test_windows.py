@@ -15,10 +15,13 @@ def rows(v, *names):
     one that is chosen, and then comes a tick if it has one. - is a line, and
     ▲ and ▼ are the arrows."""
     picture = v.picture()
-    left = SYSTEM.find(inverted(picture), "Windows")[0][0] - 8
+    title = SYSTEM.find(inverted(picture), "Windows")
+    if not title:
+        return False                    # it isn't open yet
+    left = title[0][0] - 8
     # One of the first two rows isn't chosen: it is white above its name.
-    right = next(picture[y].index("#", left + 1) for y in (20, 20 + ROW)
-                 if picture[y][left + 1] == ".")
+    right = next((picture[y].index("#", left + 1) for y in (20, 20 + ROW)
+                  if picture[y][left + 1] == "."), left + 1)
     foot = picture[20 + ROW * len(names)][left:left + 100]
 
     def is_there(i, name):
