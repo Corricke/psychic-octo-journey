@@ -1,0 +1,897 @@
+"""Programs in BASIC on the desktop: writing them in Notes, and the windows in
+which they run."""
+
+from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
+                     inverted, open_menu, place, reads, see, start, trim,
+                     type_text)
+from octo import VM
+from test_desktop import RTC
+from test_files import click as click_icon
+from test_float import NO_FPU
+from test_games import heard
+from test_notes import LINE, MARGIN, TOP
+from test_paint import in_pattern, make_bmp, read_bmp
+from test_storage import check
+from test_settings import text_screen
+from test_time import speaker
+from test_windows import FIRST, is_active, rows
+
+W, H = 384, 256                 # of a new picture
+EDGE = 3                        # around the text in it
+ENDED = " – ended"
+ENDLESS = "DO\ni = i + 1\nLOOP\n"
+
+
+def is_front(v, name):
+    """Is this the whole title of the active window? Then where. This doesn't
+    wait until the desktop rests."""
+    picture, width = v.picture(), len(SYSTEM.draw(name)[0])
+    places = [(x, y) for x, y in SYSTEM.find(picture, name) if y > 20 and
+              picture[y + 3][x - 14:x - 8] == "######" and
+              picture[y + 3][x + width + 8:x + width + 14] == "######"]
+    return places[0] if places else None
+
+
+def corner(v, *names):
+    """Where the inner part of the active window with one of these names
+    begins."""
+    found = []
+
+    def look():
+        found[:] = filter(None, (is_front(v, name) for name in names))
+        return found
+    v.wait_for(look, 20)
+    x, y = found[0]
+    box = v.picture()[y + 1].rindex(".#" + "." * 9 + "#.", 0, x) + 1
+    return box - 8, y + 14
+
+
+class Text:
+    """A program in the active window of Notes."""
+
+    def __init__(self, v, name):
+        self.v = v
+        x, y = corner(v, name)
+        self.left, self.top = x + MARGIN, y + TOP + 1
+
+    def shows(self, *lines):
+        """These are the first rows, and there is no other after them."""
+        def right():
+            picture = self.v.picture()
+            return all(reads(picture, self.left, self.top + i * LINE, 380, 10,
+                             line, TERMINAL)
+                       for i, line in enumerate([*lines, ""]))
+        self.v.wait_for(right)
+
+    def selected(self, row, line):
+        """That line is white on black, and it only."""
+        def right():
+            picture = inverted(self.v.picture())
+            return TERMINAL.find(picture, line) == \
+                [(self.left, self.top + row * LINE)]
+        self.v.wait_for(right)
+
+
+class Program:
+    """The window in which one runs, active now."""
+
+    def __init__(self, v, name):
+        self.v = v
+        self.left, self.top = corner(v, name, name + ENDED)
+
+    def says(self, *lines, first=0):
+        """These are the rows of text from this one on. A caret at the end
+        doesn't count."""
+        def right():
+            picture = self.v.picture()
+            return all(reads(picture, self.left + EDGE,
+                             self.top + EDGE + (first + i) * 10, 379, 10,
+                             line, TERMINAL)
+                       for i, line in enumerate(lines))
+        self.v.wait_for(right, 20)
+
+    def mistake(self, row, line):
+        """White on black in that row, from edge to edge."""
+        def right():
+            y = self.top + EDGE + row * 10
+            rows = [r[self.left:self.left + W]
+                    for r in self.v.picture()[y:y + 10]]
+            return {r[:EDGE] + r[-EDGE:] for r in rows} == {"######"} and \
+                trim(inverted(rows)) == trim(TERMINAL.draw(line))
+        self.v.wait_for(right)
+
+    def at(self, x, y):
+        return self.left + x, self.top + y
+
+    def dots(self, w=W, h=H):
+        """The picture. The pointer isn't over it, or doesn't matter."""
+        return [row[self.left:self.left + w]
+                for row in self.v.picture()[self.top:self.top + h]]
+
+
+def put(v, *programs, folder=""):
+    for name, text in programs:
+        v.put(f"{folder}/{name}.bas", text.encode())
+
+
+def open_program(v, name):
+    """From the window with the disk's files, which is active."""
+    click_icon(v, name + ".bas", 2)
+    return Text(v, name + ".bas")
+
+
+def run(v, name):
+    """Run what is in the active window. A program without end never lets the
+    desktop rest, so nothing here waits for that."""
+    v.press("ctrl-g")
+    return Program(v, name)
+
+
+def bring(v, name):
+    """To the front, by the Windows menu. The names of others can begin with
+    this one."""
+    open_menu(v, "Windows")
+    picture, width = v.picture(), len(SYSTEM.draw(name)[0])
+    x, y = next((x, y) for x, y in SYSTEM.find(picture, name) if y > 50 and
+                "#" not in "".join(row[x + width:x + width + 9]
+                                   for row in picture[y:y + 12]))
+    v.click(x + 5, y + 6)
+    v.move_to(*AWAY)
+    v.wait_for(lambda: is_front(v, name))
+
+
+def ended(v, name):
+    v.wait_for(lambda: SYSTEM.find(v.picture(), name + ENDED), 30)
+
+
+def close(v, times=1):
+    """The windows in front."""
+    v.press(*["ctrl-w"] * times)
+    v.settle()
+
+
+# ---- writing ----------------------------------------------------------------
+
+def test_from_the_menu_to_the_disk(image):
+    with VM(image, args=RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "BASIC")
+        note = Text(v, "Untitled")
+        v.press("ctrl-g")                       # there is nothing to be run
+        v.settle()
+        assert is_active(v, "Untitled")
+        # A new line begins like the one before.
+        type_text(v, 'for i = 1 to 3\n  print i;\nprint "x"\n')
+        v.press("backspace", "backspace")
+        type_text(v, "next\n")
+        written = ["for i = 1 to 3", "  print i;", '  print "x"']
+        note.shows(*written, "next")
+        v.press("ctrl-z")
+        note.shows(*written)
+        v.press("ctrl-y")
+        note.shows(*written, "next")
+        run(v, "Untitled").says("1x", "2x", "3x", "")
+        ended(v, "Untitled")
+
+        v.press("ctrl-e", "ctrl-s")
+        assert place(v, "Save this program in “OctoOS” as:")
+        type_text(v, "count\n")
+        v.wait_for(lambda: is_active(v, "count.bas"))
+        # What is in the window runs, saved or not.
+        v.press("up", "end")
+        type_text(v, ": print 7")
+        run(v, "count").says("1x", "2x", "3x", "7")
+        ended(v, "count")
+
+        # From its own window, it runs the newest text.
+        v.press("ctrl-e")
+        type_text(v, "; 8")
+        v.press("ctrl-e")
+        run(v, "count").says("1x", "2x", "3x", "78")
+        ended(v, "count")
+        # Without that window as well: the one that it had.
+        v.press("ctrl-e", "ctrl-w")
+        answer(v, "Don't Save")
+        v.settle()
+        assert not see(v, "count.bas") and is_active(v, "count" + ENDED)
+        run(v, "count").says("1x", "2x", "3x", "78")
+        ended(v, "count")
+
+        # Opened again, the text belongs to the same window.
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "count").shows(*written, "next")
+        run(v, "count").says("1x", "2x", "3x", "")
+        ended(v, "count")
+        open_menu(v, "Windows")
+        assert rows(v, *FIRST, "✓count" + ENDED, "OctoOS", "count.bas")
+        v.press("esc")
+        text_screen(v)
+        v.poweroff()
+        assert v.disk_file("/count.bas") == \
+            b'for i = 1 to 3\n  print i;\n  print "x"\nnext\n'
+
+
+def test_the_name_says_what_it_is(image):
+    """A program is a text with a name that ends in .bas, and no other."""
+    def setup(v):
+        v.put("/letter.txt", b"Dear Ada,\n")
+        put(v, ("small", "PRINT 1\n"))
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "small.bas")
+        v.press("ctrl-i")
+        assert place(v, "Kind: program in BASIC")
+        v.press("ret")
+        note = open_program(v, "small")
+        note.shows("PRINT 1")
+        open_menu(v, "File")
+        assert see(v, "Run")
+        v.press("esc")
+
+        def save_as(name):
+            choose(v, "File", "Save As…")
+            type_text(v, name + "\n")
+            v.settle()
+        save_as("plain.txt")
+        v.wait_for(lambda: SMALL.find(v.picture(), "PRINT 1"))
+        assert not TERMINAL.find(v.picture(), "PRINT 1")
+        v.press("ctrl-g")
+        v.settle()
+        assert is_active(v, "plain.txt")
+        choose(v, "File", "Save As…")
+        assert place(v, "Save this text in “OctoOS” as:")
+        type_text(v, "/examples/again.BAS\n")
+        Text(v, "again.BAS").shows("PRINT 1")
+        # Another name from elsewhere does the same.
+        run(v, "again").says("1")
+        ended(v, "again")
+        close(v, 2)
+        click_icon(v, "letter.txt", 2)
+        v.wait_for(lambda: SMALL.find(v.picture(), "Dear Ada,"))
+        v.cmd("mv letter.txt letter.bas")
+        v.press("ctrl-e", "ctrl-e")
+        v.settle()
+
+
+# ---- mistakes ---------------------------------------------------------------
+
+def test_mistakes(image):
+    programs = [
+        ("early", 'PRINT "x"\nPRNIT 5\n'),
+        ("late", 'PRINT "a"; "b"\nPAUSE 0.3\nPRINT 1/0\nPRINT\n'),
+        ("other", 'INPUT a$\nPRINT 1/0\n'),
+        ("text", 'a = 1\nname = "Ada, countess of Lovelace"\n'),
+        ("long", 'LOCATE 25, 1\nPRINT "at the foot"\nPICTURE "' +
+         "a very long name " * 5 + 'for it.bmp", 1, 1\n')]
+    def setup(v):
+        v.mtools("mmd", "::/mine")
+        put(v, *programs, folder="/mine")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "mine", 2)
+        # Before it runs: there is no window for it.
+        note = open_program(v, "early")
+        v.press("ctrl-g")
+        assert place(v, "Line 2: PRNIT isn't known.")
+        v.press("ret")
+        note.selected(1, "PRNIT 5")
+        assert is_active(v, "early.bas")
+        type_text(v, "print 5")
+        run(v, "early").says("x", "5", "")
+        ended(v, "early")
+        # In the window of a program that ran, Run tells it in the text.
+        v.press("ctrl-e", "ctrl-a")
+        type_text(v, "NEXT")
+        bring(v, "early" + ENDED)
+        v.press("ctrl-g")
+        assert place(v, "Line 1: there is no FOR for this NEXT.")
+        v.press("ret")
+        note.selected(0, "NEXT")
+        v.wait_for(lambda: is_front(v, "• early.bas"))
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
+        close(v)
+
+        # While it runs: in the picture, and the text stays behind it.
+        note = open_program(v, "late")
+        program = run(v, "late")
+        ended(v, "late")
+        program.says("ab")
+        program.mistake(1, "Line 3: 1 / 0 has no result.")
+        assert is_active(v, "late" + ENDED)
+        bring(v, "late.bas")
+        note.selected(2, "PRINT 1/0")
+        close(v, 2)
+
+        # If the text isn't what ran, nobody knows which line it was.
+        open_program(v, "other")
+        program = run(v, "other")
+        program.says("?")
+        v.press("ctrl-e", "ret")
+        bring(v, "other")
+        type_text(v, "x\n")
+        ended(v, "other")
+        program.mistake(1, "Line 2: 1 / 0 has no result.")
+        bring(v, "• other.bas")
+        Text(v, "• other.bas").shows("", "INPUT a$", "PRINT 1/0")
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
+        close(v)
+
+        open_program(v, "text")
+        v.press("ctrl-g")
+        assert place(v, "Line 2: name is for a number. The")
+        v.press("ret")
+        close(v)
+
+        # A long one, below the last line.
+        open_program(v, "long")
+        program = run(v, "long")
+        ended(v, "long")
+        program.says("at the foot", first=22)
+        program.mistake(23, "Line 3: there is no file a very long name a "
+                        "very long name a")
+        program.mistake(24, "very long name a very long name a very long name "
+                        "for it.bmp.")
+
+
+# ---- text and keys ----------------------------------------------------------
+
+def test_typing(image):
+    programs = [
+        ("ask", 'INPUT "Name"; n$\nINPUT "How many? ", a, b\n'
+         'PRINT n$; a + b\nk$ = INKEY$: PRINT "<"; k$; ">"\n'
+         'FOR i = 1 TO 20: PRINT "line"; i: NEXT\nINPUT "", l$\n'
+         'PRINT LEN(l$); RIGHT$(l$, 2)\n'),
+        ("keys", 'DO\n  k$ = INKEY$\n  IF k$ <> "" THEN PRINT k$; " ";\n'
+         '  PAUSE 0.02\nLOOP UNTIL k$ = "q"\nINPUT "Now: ", a$\n'
+         'PRINT "["; a$; "]"\n'),
+        ("small", 'WINDOW 64, 64\nDO\n  INPUT a$\n  PRINT LEN(a$)\n'
+         'LOOP UNTIL a$ = ""')]
+    with VM(image, args=RTC, setup=lambda v: put(v, *programs)) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "ask")
+        program = run(v, "ask")
+        program.says("Name?")
+        type_text(v, "Adz")
+        v.press("backspace", "left", "esc")     # only the first one counts
+        type_text(v, "a\n")
+        program.says("Name? Ada", "How many?")
+        # What isn't right is asked again. Typed ahead, it isn't lost.
+        type_text(v, "many\n4, 5\n")
+        # So much has been printed that the picture has moved up. Nothing of
+        # the line above is left.
+        program.says("This isn't a number. Please try again.",
+                     "How many? 4, 5", "Ada9", "<>", "line1")
+        program.says("line18", "line19", "line20", first=21)
+        assert {*program.dots()[:EDGE]} == {"." * W}
+        # The line goes on in the next row, and moves it as well.
+        type_text(v, "a" * 60 + "bcdefg")
+        program.says("line19", "line20", "a" * 60 + "bcd", "efg", first=21)
+        v.press(*["backspace"] * 5)
+        program.says("line19", "line20", "a" * 60 + "b", "", first=21)
+        type_text(v, "x\n")
+        ended(v, "ask")
+        program.says("a" * 60 + "bx", "62bx", first=23)
+        close(v, 2)
+
+        # One by one, with those of the menus left out.
+        open_program(v, "keys")
+        program = run(v, "keys")
+        v.press("a", "up", "left", "ret", "esc", "backspace", "ctrl-c",
+                "shift-b", "home", "pgdn", "delete", "tab")
+        program.says("a UP LEFT ENTER ESC BACKSPACE B HOME PAGEDOWN DELETE "
+                     "TAB")
+        # What was typed for that isn't in the line for the question.
+        v.press("x", "q")
+        v.press("y", "z", "ret")
+        v.wait_for(lambda: TERMINAL.find(v.picture(), "Now:") or
+                   SYSTEM.find(v.picture(), "keys" + ENDED))
+        if not SYSTEM.find(v.picture(), "keys" + ENDED):
+            v.press("ret")
+        ended(v, "keys")
+        close(v, 2)
+
+        # Only so much that all of it can be seen: 9 letters in 4 rows.
+        open_program(v, "small")
+        v.press("ctrl-g")
+        v.settle()
+        x, y = TERMINAL.find(v.picture(), "?")[0]
+        type_text(v, "0123456789" * 5 + "\n")
+        v.wait_for(lambda: TERMINAL.find(v.picture(), "36"))
+        assert TERMINAL.find(v.picture(), "36") == [(x, y + 40 - 10)]
+        v.press("ret")
+        v.settle()
+
+
+# ---- the picture ------------------------------------------------------------
+
+def test_drawing(image):
+    """Dot by dot, with a picture that is painted here in the same way."""
+    text = """COLOR 5: FILLBOX 200, 20, 100, 50
+COLOR 1: BOX 200, 20, 100, 50
+PEN 3: BOX 310, 20, 40, 30: LINE 200, 90, 300, 90
+COLOR 13: LINE 200, 100, 300, 100: OVAL 210, 110, 11, 9
+COLOR 0: FILLBOX 220, 30, 10, 10: TEXT 260, 40, "in white"
+COLOR 9: PAINT 320, 30
+COLOR 1: FILLOVAL -10, 250, 20, 20: FILLBOX 380, 0, 9, 9
+TEXT 20, 200, "Small": TEXT 20, 215, "Large", 1
+PICTURE "tree.bmp", 100, 200: PICTURE "/there/on.bmp", 370, 250
+LOCATE 20, 10: PRINT "on it"
+PRINT POINT(201, 25); POINT(200, 25); WIDTH; HEIGHT
+"""
+    def tree(x, y):
+        return int((x * y) % 5 != 0)
+
+    def setup(v):
+        v.mtools("mmd", "::/there")
+        put(v, ("draw", text), ("sizes", """WINDOW 100, 80
+FILLBOX 0, 0, 100, 80: INPUT "", a$
+WINDOW 480, 300
+BOX 0, 0, 480, 300: INPUT "", a$
+CLS: PRINT "1": PRINT "2": PRINT "3"
+LINE 0, 299, 479, 299: LOCATE 99, 99: PRINT "xy";
+INPUT "", a$: WINDOW 384, 256
+"""), folder="/there")
+        v.put("/there/tree.bmp", make_bmp(40, 30, 1, tree, (0, 0xFFFFFF)))
+        v.put("/there/on.bmp", make_bmp(40, 30, 1, lambda x, y: 0,
+                                        (0, 0xFFFFFF)))
+
+    want = [["."] * W for _ in range(H)]
+
+    def fill(x, y, w, h, color):
+        for j in range(max(y, 0), min(y + h, H)):
+            for i in range(max(x, 0), min(x + w, W)):
+                want[j][i] = ".#"[in_pattern(color, i, j)]
+
+    def box(x, y, w, h, pen, color=1):
+        fill(x, y, w, pen, color)
+        fill(x, y + h - pen, w, pen, color)
+        fill(x, y, pen, h, color)
+        fill(x + w - pen, y, pen, h, color)
+
+    def write(x, y, line, font, dot="#"):
+        for j, row in enumerate(font.draw(line)):
+            for i, c in enumerate(row):
+                if c == "#":
+                    want[y + j][x + i] = dot
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "there", 2)
+        open_program(v, "draw")
+        program = run(v, "draw")
+        ended(v, "draw")
+        fill(200, 20, 100, 50, 5)
+        box(200, 20, 100, 50, 1)
+        box(310, 20, 40, 30, 3)
+        fill(199, 89, 103, 3, 1)
+        fill(199, 99, 103, 3, 13)
+        fill(220, 30, 10, 10, 0)
+        write(260, 42, "in white", SMALL, ".")
+        fill(313, 23, 34, 24, 9)
+        fill(380, 0, 9, 9, 1)
+        write(20, 202, "Small", SMALL)
+        write(20, 218, "Large", SYSTEM)
+        for y in range(30):
+            for x in range(40):
+                want[200 + y][100 + x] = "#."[tree(x, y)]
+        fill(370, 250, 14, 6, 1)
+        fill(EDGE + 9 * 6, EDGE + 190, 30, 10, 0)
+        write(EDGE + 9 * 6, EDGE + 190, "on it", TERMINAL)
+        fill(EDGE, EDGE + 200, 48, 10, 0)
+        write(EDGE, EDGE + 200, "01384256", TERMINAL)
+        got = program.dots()
+        # The two round ones are looked at with their outline only.
+        assert trim(row[210:221] for row in got[110:119])[0].strip(".")
+        assert got[255][:8] == "#" * 8 and got[250][:8] != "#" * 8
+        for rows in want, got:
+            for y in range(H):
+                line = list(rows[y])
+                if 110 <= y < 119:
+                    line[210:221] = "." * 11
+                if y >= 250:
+                    line[:10] = "." * 10
+                rows[y] = "".join(line)
+        assert [y for y in range(H) if want[y] != got[y]] == []
+
+        # For Paint, and from there to the disk.
+        v.press("ctrl-c")
+        choose(v, "OctoOS", "Paint")
+        v.press("ctrl-v", "ctrl-s")
+        v.settle()
+        type_text(v, "/copy\n")
+        v.settle()
+        close(v, 3)
+
+        # Other sizes, always on the screen as a whole.
+        open_program(v, "sizes")
+        v.press("ctrl-g")
+        v.settle()
+        # Black from the frame to the shadow, in all its rows and those of the
+        # frame above and below them.
+        rows = [row[57:57 + 103] for row in v.picture()[60:200]]
+        assert rows.count("#" * 103) == 80 + 2
+        v.press("ret")
+        v.move_to(300, BAR)                     # it reaches down to the foot
+        v.settle()
+        program = Program(v, "sizes")
+        rows = program.dots(480, 300)
+        assert program.left + 480 < 512 and program.top + 300 < 342
+        assert rows[0] == rows[299] == "#" * 480 and \
+            {row[0] + row[479] for row in rows} == {"##"} and \
+            {row[100] for row in rows[1:299]} == {"."}
+        v.press("ret")
+        # The end of a line behind the last place moves the picture up, once.
+        program.says("3", first=1)
+        rows = program.dots(480, 300)
+        assert rows[289][20:] == "#" * 460 and rows[299] == "." * 480
+        v.press("ret")
+        ended(v, "sizes")
+        assert Program(v, "sizes").left > 0
+        close(v, 4)
+        text_screen(v)
+        check(v)
+        assert read_bmp(v.disk_file("/copy.bmp"))[:110] == want[:110]
+
+
+# ---- the mouse --------------------------------------------------------------
+
+def test_the_mouse(image):
+    text = """DO
+  x = MOUSEX: y = MOUSEY: b = MOUSEB
+  LOCATE 1, 1: PRINT x; " "; y; " "; b; "    "
+  n = n + b
+  IF b THEN LOCATE 2, 1: PRINT "at"; x; " "; y; "    "
+  LOCATE 3, 1: PRINT "in all"; SGN(n)
+  PAUSE 0.02
+LOOP
+"""
+    slow = """PRINT "wait": PAUSE 1
+PRINT MOUSEB; MOUSEB
+"""
+    with VM(image, args=RTC, setup=lambda v: put(
+            v, ("mouse", text), ("slow", slow))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "mouse")
+        program = run(v, "mouse")
+        v.move_to(*program.at(100, 90))
+        program.says("100 90 0", "", "in all0")
+        # Outside, it is at the edge.
+        v.move_to(*program.at(-50, 262))
+        program.says("0 255 0")
+        v.move_to(*program.at(200, 100))
+        v.button(1)
+        program.says("200 100 1", "at200 100")
+        v.move_to(*program.at(210, 105))
+        program.says("210 105 1", "at210 105")
+        v.button(0)
+        program.says("210 105 0", "at210 105")
+        # A click on the title isn't one for the program, nor one that only
+        # brings it to the front.
+        v.press("ctrl-g")
+        ended(v, "mouse")
+        program = run(v, "mouse")
+        program.says("210 105 0", "", "in all0")
+        x, y = program.at(150, -10)
+        v.click(x, y)
+        v.press("ctrl-e")
+        v.click(*program.at(150, 250))
+        v.move_to(*program.at(120, 100))
+        program.says("120 100 0", "", "in all0")
+        close_all = ["ctrl-w"] * 2
+        v.press(*close_all)
+        v.settle()
+
+        # One that is over before the program looks isn't lost, and counts
+        # once.
+        open_program(v, "slow")
+        program = run(v, "slow")
+        program.says("wait")
+        v.click(*program.at(50, 50))
+        ended(v, "slow")
+        program.says("wait", "10")
+
+
+# ---- several at once --------------------------------------------------------
+
+def test_an_endless_loop_disturbs_nobody(image):
+    programs = [
+        ("endless", 'PRINT "here"\n' + ENDLESS),
+        ("count", "DO\ni = i + 1\nLOCATE 1, 1: PRINT i\nPAUSE 0.02\nLOOP"),
+        ("short", "DO: PAUSE 0.02: LOOP UNTIL MOUSEX > 300\n"
+         "LOCATE 20, 1: PRINT 5\n")]
+    with VM(image, args=RTC, setup=lambda v: put(v, *programs)) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "endless")
+        first = run(v, "endless")
+        first.says("here")                      # it is shown without a pause
+        # Two of them, and one that has to go on meanwhile.
+        v.click(478, 50, 2)
+        v.wait_for(lambda: is_front(v, "OctoOS"))
+        x, y = SMALL.find(v.picture(), "count.bas")[0]
+        v.click(x + 20, y - 15, 2)
+        v.wait_for(lambda: is_front(v, "count.bas"))
+        second = run(v, "count")
+
+        def number():
+            return trim(row[EDGE:100] for row in
+                        second.dots(100, EDGE + 10)[EDGE:])
+        before = number()
+        v.wait_for(lambda: number() != before)
+
+        # In a menu,
+        v.click(*place_now(v, "Edit"))
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "Copy"))
+        before = number()
+        v.wait_for(lambda: number() != before)
+        v.press("esc")
+        # and while its window is dragged: only when the button is let go, that
+        # goes to the outline.
+        x, y = second.at(60, -10)
+        v.move_to(x, y)
+        v.button(1)
+        v.move_to(x - 30, y - 5)
+        before = number()
+        v.wait_for(lambda: number() != before)
+        v.button(0)
+        moved = Program(v, "count")
+        assert moved.at(30, 5) == (second.left, second.top)
+
+        # Writing goes on as well.
+        choose_now(v, "OctoOS", "Notes")
+        v.wait_for(lambda: is_front(v, "Untitled"))
+        type_text(v, "Dear Ada, it is quick")
+        v.wait_for(lambda: SMALL.find(v.picture(), "Dear Ada, it is quick"))
+        v.press("ctrl-a", "backspace", "ctrl-w")
+        v.wait_for(lambda: is_front(v, "count"))
+
+        # Stop, by the menu and by its key; then there is Run in its place.
+        choose_now(v, "File", "Stop")
+        ended(v, "count")
+        v.click(*place_now(v, "File"))
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "Run"))
+        assert not SYSTEM.find(v.picture(), "Stop")
+        v.press("esc", "ctrl-w", "ctrl-w", "ctrl-w")
+        v.wait_for(lambda: is_front(v, "endless"))
+        v.press("ctrl-g")
+        ended(v, "endless")
+        v.settle(20)                    # and the computer rests
+        close(v, 2)
+
+        # If it ends while the menu is open, Stop stays there, and does
+        # nothing: it isn't Run.
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "short")
+        program = run(v, "short")
+        v.click(*place_now(v, "File"))
+        v.move_to(*program.at(350, 220))
+        program.says("5", first=19)
+        v.settle(5)
+        assert see(v, "Stop") and not see(v, "Run")
+        v.click(*place(v, "Stop"))
+        ended(v, "short")
+        v.settle()
+        program.says("5", first=19)
+
+
+def place_now(v, text):
+    x, y = SYSTEM.find(v.picture(), text)[0]
+    return x + 5, y + 6
+
+
+def choose_now(v, menu, item):
+    """In a menu, while a program never rests."""
+    v.click(*((14, BAR) if menu == "OctoOS" else place_now(v, menu)))
+    v.wait_for(lambda: SYSTEM.find(v.picture(), item))
+    v.click(*place_now(v, item))
+
+
+def test_sound(image):
+    """There is one speaker for all: the last tone is heard, and nobody ends
+    those of others."""
+    wav = ("-drive format=raw,file={} -audiodev wav,id=snd,path={dir}/wav "
+           "-machine pcspk-audiodev=snd")
+    programs = [
+        ("low", 'SOUND 300\nPRINT "low": INPUT a$: SOUND 0\nINPUT a$\n'),
+        ("high", 'SOUND 900\nPRINT "high": INPUT a$: SOUND 1500\nINPUT a$'),
+        ("tune", 'PLAY "T255 O5 L8 C E G"\n')]
+    with VM(image, args=RTC, drive=wav, setup=lambda v: put(
+            v, *programs)) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "low")
+        run(v, "low").says("low")
+        assert speaker(v)
+        v.click(478, 50, 2)
+        v.settle()
+        open_program(v, "high")
+        run(v, "high").says("high")
+        # The first one ends its tone, which nobody hears any more.
+        bring(v, "low")
+        v.press("ret")
+        v.settle()
+        assert speaker(v)
+        close(v)
+        assert speaker(v)
+        # The shell can start and end what it likes.
+        assert v.cmd("echo hello") == "hello\n"
+        assert speaker(v)
+        bring(v, "high")
+        v.press("ret")
+        v.settle()
+        assert speaker(v)
+        v.press("ctrl-g")
+        ended(v, "high")
+        assert not speaker(v)
+        run(v, "high")
+        v.wait_for(lambda: speaker(v))
+        close(v)
+        assert not speaker(v)
+        v.click(478, 50, 2)
+        v.settle()
+        open_program(v, "tune")
+        run(v, "tune")
+        ended(v, "tune")
+        # With the text screen everything ends.
+        run(v, "tune")
+        choose_now(v, "System", "Text Screen")
+        v.wait_for(v.is_text)
+        assert not speaker(v)
+        v.poweroff()
+        notes = heard(v)
+    for want in 300, 900, 1500, 523, 659, 784:
+        assert any(abs(n - want) < want * 0.04 for n in notes), (want, notes)
+
+
+# ---- limits -----------------------------------------------------------------
+
+def test_a_computer_with_little_memory(image):
+    programs = [
+        ("small", 'PRINT "It works."\nCIRCLE 100, 100, 50\n'),
+        ("greedy", 'PRINT "x"\nDIM a(200000)\nPRINT "never"\n'),
+        ("grows", 'DIM t$(30000)\nDO\n  t$(i) = STRING$(500, "x") + STR$(i)\n'
+         '  i = i + 1\nLOOP\n')]
+    full = "Line 2: there isn't enough memory for the array a."
+    with VM(image, args=[*RTC, "-m", "4"], setup=lambda v: put(
+            v, *programs)) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "small")
+        program = run(v, "small")
+        program.says("It works.")
+        ended(v, "small")
+        close(v, 2)
+        open_program(v, "greedy")
+        program = run(v, "greedy")
+        ended(v, "greedy")
+        program.says("x")
+        program.mistake(1, full)
+        close(v, 2)
+        open_program(v, "grows")
+        program = run(v, "grows")
+        ended(v, "grows")
+        program.mistake(0, "Line 3: there isn't enough memory for this.")
+        # All of it is back.
+        close(v, 2)
+        choose(v, "OctoOS", "Paint")
+        v.wait_for(lambda: is_active(v, "Untitled"))
+
+
+def test_without_an_fpu(image):
+    with VM(image, args=[*RTC, *NO_FPU], setup=lambda v: put(
+            v, ("small", "PRINT 1\n"))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "small").shows("PRINT 1")
+        v.press("ctrl-g")
+        assert place(v, "BASIC needs a computer with a")
+        v.press("ret")
+        v.settle()
+        assert is_active(v, "small.bas")
+
+
+# ---- the examples -----------------------------------------------------------
+
+def test_the_examples(image):
+    """Each of them begins as it should. More of it only people can judge."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "examples", 2)
+
+        def example(name):
+            open_program(v, name)
+            return run(v, name)
+
+        def leave():
+            v.press("ctrl-w", "ctrl-w")
+            v.settle()
+        program = example("guess")
+        program.says("I am thinking of a number from 1 to 100.", "",
+                     "What is it?")
+        low, high, row = 1, 100, 3
+        while low < high:       # until it is found
+            guess = (low + high) // 2
+            type_text(v, f"{guess}\n")
+            v.settle()
+            if TERMINAL.find(v.picture(), "Yes, it is"):
+                break
+            if SMALL and reads(v.picture(), *program.at(
+                    EDGE, EDGE + row * 10), 379, 10, "More than that.",
+                    TERMINAL):
+                low = guess + 1
+            else:
+                program.says("Less than that.", first=row)
+                high = guess - 1
+            row += 2
+        else:
+            type_text(v, f"{low}\n")
+        v.wait_for(lambda: TERMINAL.find(v.picture(), "Once more (y or n)?"))
+        type_text(v, "n\n")
+        ended(v, "guess")
+        leave()
+
+        def black(program, x=0, y=0, w=W, h=H):
+            return sum(row[x:x + w].count("#")
+                       for row in program.dots()[y:y + h])
+        program = example("curves")
+        v.wait_for(lambda: black(program) > 1500, 30)
+        leave()
+
+        program = example("mirror")
+        v.wait_for(lambda: SMALL.find(v.picture(), "Draw with the mouse."))
+        v.move_to(*program.at(220, 100))
+        v.button(1)
+        v.wait_for(lambda: black(program, 160, 155, 10, 5))
+        v.move_to(*program.at(260, 110))
+        v.wait_for(lambda: black(program, 120, 140, 50, 20) > 50)
+        v.button(0)
+        v.move_to(*AWAY)
+        rows = program.dots()[20:236]
+        assert [row[72:312] for row in rows] != rows
+        v.press("c")
+        v.wait_for(lambda: black(program, 0, 0, W, 236) == 0)
+        leave()
+
+        program = example("tune")
+        v.wait_for(lambda: speaker(v))
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "Ode to Joy"))
+        leave()
+        assert not speaker(v)
+
+        program = example("bricks")
+        v.wait_for(lambda: SYSTEM.find(v.picture(),
+                                       "Click to throw the ball."))
+        # Beside the ball, so that it falls down three times.
+        for left in 2, 1, 0:
+            v.move_to(*program.at(180, 200))
+            v.button(1)
+            v.wait_for(lambda: not SYSTEM.find(v.picture(), "Click"))
+            v.button(0)
+            v.move_to(*program.at(1, 200))
+            v.wait_for(lambda: SYSTEM.find(v.picture(), f"Balls: {left}"), 60)
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "Game over."))
+        v.click(*program.at(100, 200))
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "Points: 0"))
+        leave()
+
+        program = example("life")
+        v.press("spc", "c")
+        v.wait_for(lambda: black(program) == 0)
+        for x, y in (100, 100), (108, 100), (116, 100):
+            v.click(*program.at(x + 4 - 100 % 8, y + 4 - 100 % 8))
+            v.wait_for(lambda: black(program, x - 4, 96, 8, 8) > 20)
+        v.press("spc")
+        # Three in a row turn round, and back.
+        v.move_to(*AWAY)
+        v.wait_for(lambda: black(program, 104, 88, 8, 24) > 90)
+        v.wait_for(lambda: black(program, 96, 96, 24, 8) > 90)

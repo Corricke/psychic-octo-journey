@@ -732,7 +732,9 @@ MISTAKES = [
     ("SUB next: END SUB", "next is a word of BASIC and can't be a name."),
     ("a% = 5", "a%: a name can't end with %."),
     # Types.
-    ("a = \"x\"", TEXT), ("a$ = 1", NUMBER), ("PRINT LEN(5)", NUMBER),
+    ("Name = \"x\"", "Name is for a number. The name for a text ends with $: "
+     "Name$"),
+    ("a$ = 1", NUMBER), ("PRINT LEN(5)", NUMBER),
     ("PRINT 1 - \"a\"", TEXT), ("IF \"a\" THEN PRINT", TEXT),
     ("PAUSE \"a\"", TEXT), ("DIM a(\"x\")", TEXT),
     ("PRINT \"a\" + 1", "a text and a number can't be added."),

@@ -19,6 +19,7 @@ DO
     throw
     play
   LOOP
+  picture
   message "Game over. Click to play again."
   waitforclick
 LOOP

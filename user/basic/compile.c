@@ -417,12 +417,21 @@ static void store(struct compiler *c, const struct target *t)
 
 static void assign(struct compiler *c)
 {
+    struct token name = c->now;
     struct target t = get_target(c);
+    char text[NAME_SIZE];
     if (!c->gave_up && !accept(c, '=')) {
         out_of_place(c);
         return;
     }
     expression(c);
+    /* Most languages do without the $, so many people forget it. */
+    if (t.type == NUMBERS && c->value_count &&
+        c->values[c->value_count - 1].type == TEXTS) {
+        name_text(c, name.start, name.length, text);
+        mistake(c, "%s is for a number. The name for a text ends with $: "
+                "%s$", text, text);
+    }
     store(c, &t);
 }
 

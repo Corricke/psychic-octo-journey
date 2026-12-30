@@ -220,6 +220,8 @@ static void make_room(struct program *p)
         return;
     memmove(b->words, b->words + up, (size_t)(all - up) * sizeof(unsigned));
     memset(b->words + all - up, 0, (size_t)up * sizeof(unsigned));
+    /* Or the feet of the line that is gone would still be seen. */
+    memset(b->words, 0, (size_t)(MARGIN * n) * sizeof(unsigned));
     touch(p, 0, 0, b->w, b->h);
     p->row = p->rows - 1;
 }

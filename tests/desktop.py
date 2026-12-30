@@ -14,7 +14,9 @@ AWAY = W // 2, H - 3            # here the pointer covers nothing
 # What QEMU calls these keys, on the US layout.
 KEYS = {" ": "spc", ".": "dot", ",": "comma", "/": "slash", "-": "minus",
         "\n": "ret", "\t": "tab", ":": "shift-semicolon", "?": "shift-slash",
-        "'": "apostrophe"}
+        "'": "apostrophe", '"': "shift-apostrophe", ";": "semicolon",
+        "=": "equal", "+": "shift-equal", "(": "shift-9", ")": "shift-0",
+        "*": "shift-8", "$": "shift-4"}
 
 
 class Font:
