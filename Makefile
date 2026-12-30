@@ -44,7 +44,8 @@ USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
               snake blocks net ping fetch serve
 # The desktop is one program made of several files.
-DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c))
+DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
+              $(BUILD)/user/settings.o
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 
 # Programs that misbehave on purpose; only the test image gets them.
@@ -105,8 +106,9 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
-# The programs use this one file of the kernel, too.
-$(BUILD)/user/utf8.o: kernel/utf8.c Makefile | $(BUILD)
+# The programs use these two files of the kernel, too.
+$(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \
+        kernel/%.c Makefile | $(BUILD)
 	@mkdir -p $(BUILD)/user
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 

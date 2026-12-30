@@ -11,6 +11,7 @@
 #include "net.h"
 #include "random.h"
 #include "screen.h"
+#include "keyboard.h"
 #include "gfx.h"
 #include "machine.h"
 
@@ -206,6 +207,23 @@ static int sys_files(uint32_t call, uint32_t path, uint32_t to)
            call == SYS_MKDIR ? fat_mkdir(full) : fat_rename(full, full_to, 0);
 }
 
+/* A layout of the keyboard: 1 if it is in use, 0 if not, -1 if there is none
+ * of that number. */
+static int sys_layout(int i, uint32_t to)
+{
+    struct keyboard_layout l;
+    const char *country;
+    int used;
+    const char *name = keyboard_layout(i, &country, &used);
+    if (!name || !user_range(to, sizeof(l)))
+        return -1;
+    memset(&l, 0, sizeof(l));
+    memcpy(l.name, name, strlen(name));
+    memcpy(l.country, country, strlen(country));
+    memcpy((void *)to, &l, sizeof(l));
+    return used;
+}
+
 /* What only the program can do that has the screen. */
 static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
 {
@@ -244,6 +262,10 @@ static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
         if (a == POWER_OFF || a == POWER_RESTART)
             machine_power((int)a);
         return -1;
+    case SYS_SETTING:
+        return machine_setting((int)a, (int)b);
+    case SYS_LAYOUT:
+        return sys_layout((int)a, b);
     }
     return -1;
 }
@@ -343,6 +365,8 @@ int syscall_dispatch(struct regs *r)
     case SYS_TYPE:
     case SYS_MESSAGE:
     case SYS_POWER:
+    case SYS_SETTING:
+    case SYS_LAYOUT:
         return sys_screen(r->eax, r->ebx, r->ecx, r->edx);
     case SYS_REMOVE:
     case SYS_RENAME:

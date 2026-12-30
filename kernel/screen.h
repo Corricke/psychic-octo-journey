@@ -43,6 +43,10 @@ struct console_view {
     char running[64];
 };
 
+struct keyboard_layout {
+    char name[8], country[40];
+};
+
 struct task;
 
 int screen_has(const struct task *t);   /* does that one have it? */

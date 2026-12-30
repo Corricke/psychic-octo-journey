@@ -191,9 +191,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   for raw console input, sleep, waitkey (is there input within so many
   ticks?), tone, one to list a directory, those for the network (20 to 28),
   and those for the screen as a picture, for removing, renaming and making
-  files and directories, and for what there is to know about the machine (30
-  to 41). User wrappers live in `user/syscall.h`, `user/inet.h` and
-  `user/screen.h`.
+  files and directories, and for what there is to know about the machine and
+  to set on it (30 to 43). User wrappers live in `user/syscall.h`,
+  `user/inet.h` and `user/screen.h`.
   Pointers from user programs are checked against the process's page
   tables before use; a bad one makes the call return -1.
 - **Shell**: line editor with history and Tab completion, a parser for
@@ -236,10 +236,12 @@ terminal, such as Chinese ones and emoji, accents that are characters of
 their own, and Hebrew and Arabic, which run from right to left.
 
 The PS/2 keyboard starts out with the American layout. `keys` lists the
-others, and `keys de` changes to the German one, for example; as a line in
-the file `/startup` it does so at every start. AltGr and dead keys work: ´
-and then e make é, and with the space bar it is ´ itself. Ctrl goes by the
-letter printed on the key. A serial terminal has a layout of its own.
+others, and `keys de` changes to the German one, for example, until the
+computer is switched off. The [settings](#settings) of the desktop keep it for
+good, and so does the line `keyboard de` in the file `/settings`. AltGr and
+dead keys work: ´ and then e make é, and with the space bar it is ´ itself.
+Ctrl goes by the letter printed on the key. A serial terminal has a layout of
+its own.
 
 | command | description |
 |---|---|
@@ -297,11 +299,17 @@ It says so and waits for a second. **Any key then skips it**, such as Enter
 later. A key of the PS/2 keyboard can also be held down while the machine
 starts.
 
+If the [settings](#settings) say so, the desktop starts after that, also when a
+line of `/startup` was wrong, or a second after the start if there is no
+`/startup`. The same key skips it, and it doesn't start after Ctrl-C either:
+then you have the prompt. A line `desktop` in `/startup` starts it whatever the
+settings say.
+
 ## The desktop
 
 `desktop` shows windows, menus and icons instead of the text: black and white,
-512x342 dots, for a mouse. With the line `desktop` in `/startup` the computer
-starts with it. *System → Text Screen* leads back; the shell has gone on
+512x342 dots, for a mouse. The computer can also start with it: see
+[Settings](#settings). *System → Text Screen* leads back; the shell has gone on
 meanwhile, also on the serial port. *Restart* and *Shut Down* are there, too.
 
 A menu opens with a click, and another one chooses; or hold the button from the
@@ -436,6 +444,49 @@ is still running, or somebody has begun a line, a dialog says so instead.
 *Restart* and *Shut Down* ask first if a program is running here, as they can't
 know what it hasn't saved. But `shutdown` typed here doesn't ask about texts in
 other windows.
+
+### Settings
+
+*System → Settings* has four things to choose. Each works as soon as you click
+on it, and is kept for the next start.
+
+- **Background**: what is to be seen behind the windows.
+- **Keyboard**: the layout, for the windows and for the text screen. `keys` in
+  the shell changes it only until the computer is switched off, unless you
+  click here on the one that is marked then.
+- **Sound**: without it, no program can be heard. The games still show what
+  their own key M has set.
+- **Start with the windows**: the computer goes straight to the desktop. *Text
+  Screen* leads to the text as ever, and so does any key in the second before
+  the windows come.
+
+All this is in the text file `/settings`, which you can also write yourself:
+
+```
+keyboard de
+sound off
+windows yes
+background 14
+```
+
+The keyboards have the names that `keys` lists. The backgrounds are 0 (white),
+5, 4, 3, 2 (greys, from the lightest to the darkest), 1 (black), 8 (lines), 13
+(bricks), 14 (waves) and 15 (scales); without that line it is 3. The numbers
+between them are patterns that the window leaves out, as they are restless
+behind names and windows. If one of these four words, in small letters, is
+followed by something that makes no sense, that line isn't used, and the text
+screen says so. Lines about anything else are ignored without a word.
+
+The file is read when the computer starts, before `/startup`: if that has a line
+with `keys`, this one counts. The window changes only the lines of what you
+click on. When the file is changed in another way, it goes on showing what is so
+now, and only *Start with the windows* goes by the file.
+
+If the file can't be written, because the disk is full for example, a dialog
+says so. What you choose then lasts only until the computer is switched off,
+even if there is room again later, and *Start with the windows* can't be changed
+at all. A folder of this name, or a file of more than 4 KB, is never used or
+changed.
 
 ## Building
 
@@ -650,8 +701,9 @@ to 2000 actions and 1 MiB of erased text; beyond that it forgets the oldest,
 and all of them if the text needs the memory.
 
 The games are played with the arrow keys or W, A, S and D, on the screen or in
-a terminal. P pauses, M switches the sound on and off, Q pressed twice or
-Ctrl-C quits, and Ctrl-L draws the screen again if the terminal has lost it.
+a terminal. P pauses, M switches the game's sound on and off (nothing is heard
+if the [settings](#settings) have none), Q pressed twice or Ctrl-C quits, and
+Ctrl-L draws the screen again if the terminal has lost it.
 What programs in the background print meanwhile is shown after the game. `-l 5`
 begins at level 5 of 10, `-q` without sound, and `-s 7` gives the same game
 every time. With `-t` nothing moves without a key, for slow connections and for
@@ -709,7 +761,8 @@ kernel/net.c       network task, Ethernet, ARP, IPv4, ICMP, UDP
 kernel/dhcp.c      gets an address from the network
 kernel/tcp.c       TCP connections
 kernel/random.c    numbers that can't be guessed
-kernel/machine.c   date, sizes and version for programs; switching off
+kernel/machine.c   date, sizes, version, settings for programs; switching off
+kernel/settings.c  takes the lines of /settings apart, for the desktop as well
 kernel/shell.c     command shell
 kernel/string.c    mem*/str* routines
 kernel/linker.ld   links the kernel as a flat binary at 0x10000
@@ -736,6 +789,7 @@ user/desktop/      the desktop and its applications:
   files.c          the windows for files; disk.c: copying, moving, deleting
   notes.c          Notes; document.c: a text with its lines and Undo
   terminal.c       the text screen in a window
+  settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones
   draw.c           areas, lines and pictures; text.c: text in three fonts
   font_*.c, art.c  the fonts, icons and pointers as drawings

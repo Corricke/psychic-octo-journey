@@ -58,7 +58,7 @@ static const struct layout layouts[] = {
       "~!@#$%^&*()_+"           "QWERTYUIOP{}"
       "ASDFGHJKL:\"|"           "|ZXCVBNM<>?",
       "", "" },
-    { "us-intl", "USA, international, with dead keys",
+    { "us-intl", "USA, international",
       GRAVE "1234567890-="      "qwertyuiop[]"
       "asdfghjkl;" QUOTE "\\"   "\\zxcvbnm,./",
       TILDE "!@#$%" CIRCUMFLEX "&*()_+"         "QWERTYUIOP{}"
@@ -119,9 +119,18 @@ int keyboard_set(const char *name)
     return -1;
 }
 
-const char *keyboard_layout(int i, const char **country, int *used)
+int keyboard_use(int i)
 {
     if (i >= NLAYOUTS)
+        return -1;
+    if (i >= 0)
+        layout = &layouts[i];
+    return (int)(layout - layouts);
+}
+
+const char *keyboard_layout(int i, const char **country, int *used)
+{
+    if (i < 0 || i >= NLAYOUTS)
         return 0;
     *country = layouts[i].country;
     *used = layout == &layouts[i];

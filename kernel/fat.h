@@ -35,6 +35,8 @@ struct fat_entry {              /* also in user/syscall.h: struct dir_entry */
  * calls, so the caller may sleep while the directory changes. */
 int fat_list(const char *path, uint32_t *pos, struct fat_entry *e);
 int fat_is_file(const char *path);      /* quietly; -1 on a read error */
+/* The same, and how large it is. */
+int fat_find_file(const char *path, uint32_t *size);
 /* Is there nothing at this path, in a directory that does exist, so that a
  * file could be made there? */
 int fat_is_missing(const char *path);

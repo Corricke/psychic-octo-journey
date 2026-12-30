@@ -45,6 +45,12 @@ int utf8_count(const char *s)
     return n;
 }
 
+int utf8_mark(const char *s, uint32_t size)
+{
+    return size >= 3 && s[0] == '\xEF' && s[1] == '\xBB' && s[2] == '\xBF' ? 3
+                                                                          : 0;
+}
+
 int utf8_plain(uint32_t c)
 {
     static const uint16_t ranges[][2] = {

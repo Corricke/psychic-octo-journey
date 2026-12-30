@@ -138,7 +138,7 @@ enum {
     DO_DUPLICATE, DO_RENAME, DO_TRASH,
     DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
     DO_ICONS, DO_LIST,
-    DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
+    DO_SETTINGS, DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
     DO_APPLICATION,             /* + its place in the table */
 };
 #define CHECKED 2
@@ -277,6 +277,8 @@ void use_menus(const struct event *e);  /* the button is down in their bar */
 void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);
 void open_about(void);
+void open_settings(void);
+extern int background;                  /* of the ground: one of patterns */
 
 struct application {
     const char *name;

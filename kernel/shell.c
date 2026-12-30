@@ -19,6 +19,7 @@
 #include "machine.h"
 #include "screen.h"
 #include "serial.h"
+#include "settings.h"
 
 #define LINE_MAX   256          /* in bytes, with the NUL */
 #define HIST_MAX   8
@@ -455,8 +456,7 @@ static void cmd_do(char *args)
     if (!s->text)
         return;
     memcpy(s->name, args, strlen(args) + 1);
-    /* Some editors put a mark at the start of UTF-8 text. */
-    s->pos = s->size >= 3 && memcmp(s->text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+    s->pos = (uint32_t)utf8_mark(s->text, s->size);
     s->line = 0;
     nscripts++;
     wrong = 0;
@@ -488,6 +488,7 @@ static int script_line(char *buf)
     s->line++;
     if (console_interrupted()) {
         console_puts("^C\n");
+        interrupted = 1;
         stop_scripts();
         return 0;
     }
@@ -525,26 +526,83 @@ static int script_line(char *buf)
     return 1;
 }
 
-/* Run /startup if there is one, before the first prompt. If it does harm,
- * there has to be a way around it. Any key will do: on a PS/2 keyboard one
- * can be held down while the machine starts, and it repeats. */
-static void run_startup(void)
+/* ---- the start ----------------------------------------------------------- */
+
+/* The desktop starts when /startup is done, unless that did it. */
+static int windows_wanted;
+
+/* 0 if that makes no sense. */
+static int use_setting(int which, const char *word)
 {
-    char path[] = "/startup";
-    int found = fat_is_file(path);
+    int value = setting_value(which, word);
+    if (which == SET_KEYBOARD)
+        return keyboard_set(word) == 0;
+    if (value < 0)
+        return which == SETTINGS;
+    if (which == SET_WINDOWS)
+        windows_wanted = value;
+    else
+        machine_setting(which, value);
+    return 1;
+}
+
+/* See settings.h. */
+static void load_settings(void)
+{
+    char path[] = SETTINGS_PATH, word[SETTING_SIZE];
+    uint32_t size;
+    int found = fat_find_file(path, &size), line = 0;
     if (found < 0)
         kprintf("read error: %s\n", path);
     if (found <= 0)
         return;
-    console_puts("Running /startup. Any key now skips it, Ctrl-C stops it.\n");
+    if (size > SETTINGS_MAX) {
+        kprintf("%s: too long, not used\n", path);
+        return;
+    }
+    char *text = fat_read_file(path, &size);
+    if (!text) {                /* it has said why */
+        kprintf("%s: not used\n", path);
+        return;
+    }
+    for (int pos = utf8_mark(text, size); pos < (int)size; ) {
+        line++;
+        if (!use_setting(settings_line(text, (int)size, &pos, word), word))
+            kprintf("%s: line %d makes no sense\n", path, line);
+    }
+    kfree(text);
+}
+
+/* Run /startup if there is one, before the first prompt, and then perhaps the
+ * desktop. If that does harm, there has to be a way around it. Any key will
+ * do: on a PS/2 keyboard one can be held down while the machine starts, and it
+ * repeats. */
+static void run_startup(void)
+{
+    char path[] = "/startup";
+    const char *say = "Running /startup. Any key now skips it, "
+                      "Ctrl-C stops it.\n";
+    int found = fat_is_file(path);
+    if (found < 0)
+        kprintf("read error: %s\n", path);
+    if (found <= 0 && !windows_wanted)
+        return;
+    if (windows_wanted)
+        say = found > 0 ? "Running /startup, then the windows. Any key now "
+                          "skips both, Ctrl-C stops it.\n"
+                        : "Starting the windows. Any key now keeps the text "
+                          "screen.\n";
+    console_puts(say);
     if (console_waiting(TIMER_HZ)) {
         console_puts("Skipped.\n");
+        windows_wanted = 0;
         /* Until it is released: it repeats, first after half a second. */
         while (console_waiting(TIMER_HZ * 7 / 10))
             console_getc();
         return;
     }
-    cmd_do(path);
+    if (found > 0)
+        cmd_do(path);
 }
 
 /* ---- helpers for commands ------------------------------------------------ */
@@ -1390,6 +1448,7 @@ static void reap_zombies(void);
 static void cmd_desktop(char *args)
 {
     static struct stage s = { .name = "desktop", .path = "/bin/desktop.elf" };
+    windows_wanted = 0;         /* one try is enough, whoever makes it */
     reap_zombies();             /* it may have ended just now */
     int found = fat_is_file(s.path);
     /* It may be there, but not have the screen yet. */
@@ -1909,6 +1968,7 @@ void shell_run(void)
     char line[LINE_MAX];
 
     out = file_console();
+    load_settings();
     run_startup();
     for (;;) {
         /* A script, or lines that are waiting, must not keep the others from
@@ -1916,6 +1976,12 @@ void shell_run(void)
          * line would cost whole turns of a program that computes. */
         task_yield();
         reap_zombies();
+        if (interrupted)
+            windows_wanted = 0; /* somebody wants the prompt */
+        if (windows_wanted && !nscripts) {
+            *line = '\0';
+            cmd_desktop(line);
+        }
         if (!nscripts)
             read_line(line);
         else if (!script_line(line))
