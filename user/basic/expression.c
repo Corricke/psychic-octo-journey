@@ -648,7 +648,7 @@ static int named(struct compiler *c)
 
     /* A word of BASIC, or of others, may be the name of a variable here. */
     int own = is_variable(c, &t);
-    if (!w && absent(c, &t) && (bracket || !own))
+    if (!w && (bracket || !own) && absent(c, &t))
         return not_here(c, &t);
     if (!w && bracket)
         return not_known(c, &t, "FUNCTION");
