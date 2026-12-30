@@ -184,7 +184,7 @@ def test_writing_and_saving(image):
         v.press("ctrl-s")
         type_text(v, "empty")
         v.press("ret")
-        assert says(v, "empty") and not says(v, "Untitled 2")
+        assert says(v, "empty.txt") and not says(v, "Untitled 2")
         v.press("ctrl-w")
 
         v.press("ctrl-s")
@@ -228,7 +228,7 @@ def test_writing_and_saving(image):
         check(v)
         assert v.disk_file("/Letter.txt") == text.encode() + b"."
         assert v.disk_file("/Untitled.txt") is None
-        assert v.disk_file("/empty") == b""
+        assert v.disk_file("/empty.txt") == b""
         assert v.disk_file("/letters/letters.txt") == b"x"
         assert v.disk_file("/bin.txt") == b"x"
 
@@ -507,7 +507,85 @@ def test_unusual_bytes_survive(image):
         assert plain == b"a" + odd[:odd.index(b"\r")] + b"\n", plain
 
 
+def test_cancel_leaves_all_windows_open(image):
+    """Also those that were asked about before, and the ones without changes
+    in front of them."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        for name in "Untitled", "Untitled 2":
+            new_note(v, name)
+            type_text(v, name[-1] + " is here")
+        choose(v, "OctoOS", "Paint")
+        # The one that is asked about comes to the front.
+        for item, *names in (("Shut Down", "Untitled 2", "Untitled"),
+                             ("Text Screen", "Untitled", "Untitled 2")):
+            choose(v, "System", item)
+            for name, button in zip(names, ("Don't Save", "Cancel")):
+                assert says(v, f"Save changes to “{name}”?")
+                answer(v, button)
+            Note(v, "• " + name).rows(0, name[-1] + " is here")
+        for name in "Untitled 2", "Untitled":
+            Note(v, "• " + name).rows(0, name[-1] + " is here")
+            v.press("ctrl-w")
+            answer(v, "Don't Save")
+        assert place(v, "Untitled")         # the picture
+        open_menu(v, "System")
+        v.click(*place(v, "Text Screen"))
+        v.wait_for(v.is_text)
+
+
 # ---- when saving isn't so simple --------------------------------------------
+
+def test_what_a_new_name_becomes(image):
+    """Without spaces around it, and nobody loses the ending by typing over
+    it."""
+    def setup(v):
+        v.put("/plain", b"one")
+        v.put("/page.html", b"two")
+        v.mtools("mmd", "::/docs")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        begin(v)
+        for path, *names in (
+                (None, ("  Letter to Zoe", "Letter to Zoe.txt"),
+                 ("docs/ann ", "ann.txt"), ("/dr. no", "dr. no.txt"),
+                 ("trash", "trash.txt"), ("read.me", "read.me")),
+                ("/page.html", ("more", "more.html"),
+                 ("list.markdown", "list.markdown"), ("x.txt", "x.txt")),
+                ("/plain", ("simple", "simple"), ("simple.txt", "simple.txt"))):
+            note = open_text(v, path) if path else new_note(v)
+            for typed, name in names:
+                choose(v, "File", "Save As…")
+                type_text(v, typed + "\n")
+                Note(v, name)
+                assert not says(v, "Save this text")
+            v.press("ctrl-w")
+
+        # What is there already is meant as it is, and the place of the trash
+        # is for nothing else.
+        open_text(v, "/plain")
+        for typed, sentence in (
+                ("docs", "There is a folder “docs” already."),
+                ("trash", "This name belongs to the trash.")):
+            choose(v, "File", "Save As…")
+            type_text(v, typed + "\n")
+            assert says(v, sentence)
+            v.press("ret", "esc")
+        new_note(v)
+        v.press("ctrl-s")
+        type_text(v, "plain\n")
+        assert says(v, "There is a file “plain” already.")
+        answer(v, "Replace")
+        Note(v, "plain")
+        check(v)
+        new = {"/" + name for name in v.mtools(
+            "mdir", "-b", "::/").decode().replace("::/", "").split("\n")}
+        assert new >= {
+            "/Letter to Zoe.txt", "/dr. no.txt", "/read.me", "/trash.txt",
+            "/more.html", "/x.txt", "/simple", "/simple.txt"}, new
+        assert v.disk_file("/docs/ann.txt") == b"" == v.disk_file("/plain")
+
+
 
 def test_saving_fails(image):
     def setup(v):
@@ -636,6 +714,9 @@ def test_what_others_do_to_a_file(image):
         assert says(v, "“b.txt” couldn't be saved.")
         assert says(v, "The folder isn't there any more.")
         v.press("ret")
+        choose(v, "File", "Save As…")
+        assert says(v, "Save this text in “OctoOS” as:")
+        v.press("esc")
         v.cmd("mv other papers")
         v.press("ctrl-s")
         assert not is_changed(v)
@@ -666,6 +747,34 @@ def test_what_others_do_to_a_file(image):
         check(v)
         assert v.disk_file("/b.txt") == b"zfrom the shell\n"
         assert v.disk_file("/Trash/b.txt") == b"from the shell\n"
+
+
+def test_a_change_in_the_same_moment(image):
+    """The time of a file has steps of two seconds. Even if the clock stands
+    still, and the size is the same, a change is noticed."""
+    with VM(image, args=RTC, setup=lambda v: v.put("/a.txt", b"0")) as v:
+        # Bit 7 of the clock's register 11 is for whoever wants to set it.
+        v.monitor("stop\no /b 0x70 0x0b\no /b 0x71 0x82\ncont")
+        v.cmd("write a.txt one")
+        first = v.cmd("ls -l a.txt")
+        begin(v)
+        open_text(v, "/a.txt")
+        v.cmd("write a.txt two")
+        assert v.cmd("ls -l a.txt") == first
+        v.press("x", "ctrl-s")
+        assert says(v, "“a.txt” has changed on the disk since")
+        v.press("esc", "ctrl-w")
+        answer(v, "Don't Save")
+
+        # But moving it is no change of the text.
+        open_text(v, "/a.txt")
+        v.cmd("mkdir box")
+        v.cmd("mv a.txt box/b.txt")
+        tell_form(v, "/a.txt:/box/b.txt", "Moved")
+        v.click(400, 200)
+        v.press("ctrl-end", "x", "ctrl-s")
+        assert not is_changed(v)
+        assert v.cmd("cat box/b.txt") == "two\nx"
 
 
 def test_little_memory(image):

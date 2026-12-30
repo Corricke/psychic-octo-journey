@@ -47,6 +47,7 @@ struct folder {
     char typed[64];             /* the beginning of a name, see typed_name */
     unsigned typed_at;
     unsigned seen;              /* machine.disk_changes when it was read */
+    int no_room;                /* for reading it again: each tick tries it */
 };
 
 static const struct window_kind kind;
@@ -170,6 +171,7 @@ static int read_folder(struct folder *f)
     struct list new = { 0 }, *old = &f->list;
     unsigned pos = 0;
     int got;
+    f->no_room = 0;
     while ((got = list_dir(f->path, &pos, &e)) == 1) {
         /* The trash is on the ground, not in the window of the disk. */
         if (is_dots(e.name) || (e.is_dir && !f->path[1] &&
@@ -178,6 +180,7 @@ static int read_folder(struct folder *f)
         struct item *item = add_to(&new, &e);
         if (!item) {
             free_list(&new);
+            f->no_room = 1;
             return no_memory();
         }
         int i = find_in(old, e.is_dir, e.name);
@@ -328,10 +331,15 @@ static void draw_header(struct window *w, int width)
 {
     const struct folder *f = w->data;
     char text[40], size[24];
-    snprintf(text, sizeof(text), "%d item%s", f->list.count,
-             f->list.count == 1 ? "" : "s");
-    draw_text(SMALL, 8, 2, text, BLACK);
-    if (disk.disk_free <= disk.disk_total) {
+    if (f->no_room) {
+        draw_text_in(SMALL, 8, 2, width - 16, "Not enough memory to show "
+                     "what has changed", BLACK, LEFT);
+    } else {
+        snprintf(text, sizeof(text), "%d item%s", f->list.count,
+                 f->list.count == 1 ? "" : "s");
+        draw_text(SMALL, 8, 2, text, BLACK);
+    }
+    if (disk.disk_free <= disk.disk_total && !f->no_room) {
         size_text(size, disk.disk_total - disk.disk_free);
         snprintf(text, sizeof(text), "%s used", size);
         draw_text_in(SMALL, 0, 2, width, text, BLACK, CENTER);
@@ -961,7 +969,7 @@ static void place_field(struct window *w)
 static void start_rename(struct window *w, int i)
 {
     struct folder *f = w->data;
-    const char *name = name_in(&f->list, i), *dot = 0;
+    const char *name = name_in(&f->list, i);
     struct rect r = { 0, 0, room_for_field(w), SMALL_HEIGHT };
     select_only(w, i);
     show_item(w, i);
@@ -970,11 +978,8 @@ static void start_rename(struct window *w, int i)
     f->tried = 0;
     field_init(&f->field, SMALL, &r, name, NAME_SIZE);
     /* What kind of file it is should stay, unless somebody means it. */
-    for (const char *s = name + 1; *name && *s; s++)
-        if (*s == '.')
-            dot = s;
-    if (dot && !f->list.items[i].is_folder)
-        f->field.to = (int)(dot - name);
+    if (!f->list.items[i].is_folder)
+        f->field.to -= (int)strlen(ending_of(name));
     caret_now();
     place_field(w);
 }
@@ -991,15 +996,12 @@ static int use_new_name(struct window *w, int quiet)
     static char path[PATH_SIZE], to[PATH_SIZE], text[NAME_SIZE + 300];
     static char name[NAME_SIZE];
     struct folder *f = w->data;
-    const char *old = name_in(&f->list, f->renaming), *new = name;
-    int length = (int)strlen(f->field.text), given = 0;
-    /* Without spaces around it. But the field keeps them, as the user may go
-     * on there, and so does an old name that has some. */
+    const char *old = name_in(&f->list, f->renaming), *new;
+    int given = 0;
+    /* The field keeps the spaces around it, as the user may go on there, and
+     * so does an old name that has some. */
     snprintf(name, sizeof(name), "%s", f->field.text);
-    while (length && name[length - 1] == ' ')
-        name[--length] = '\0';
-    while (*new == ' ')
-        new++;
+    new = trim(name);
     if (!*new || strcmp(new, old) == 0 || strcmp(f->field.text, old) == 0) {
         stop_rename(w);
         return 1;
@@ -1325,6 +1327,10 @@ static void key(struct window *w, int key, const struct event *e)
         if (possible(DO_OPEN))
             do_command(DO_OPEN);
         break;
+    case KEY_DELETE:            /* Backspace is for a letter typed wrong */
+        if (possible(DO_TRASH))
+            do_command(DO_TRASH);
+        break;
     case KEY_UP:
     case KEY_DOWN:
     case KEY_LEFT:
@@ -1458,7 +1464,8 @@ static void tick(struct window *w)
             return;
         }
     }
-    if (f->seen != machine.disk_changes && now - last >= rest) {
+    if ((f->no_room || f->seen != machine.disk_changes) &&
+        now - last >= rest) {
         if (read_again(w) < 0)
             close_window(w);
         /* If the disk is slow and somebody changes it all the time, others
@@ -1475,7 +1482,7 @@ static void resized(struct window *w)
     set_total(w, height(w));
 }
 
-static int let_go(struct window *w)
+static void let_go(struct window *w)
 {
     struct folder *f = w->data;
     if (f->renaming >= 0)       /* the old name is good enough for closing */
@@ -1484,7 +1491,6 @@ static int let_go(struct window *w)
     free(f);
     EACH_WINDOW(other)
         redraw(other);          /* its icon is a closed folder again */
-    return 1;
 }
 
 static int pointer(struct window *w, int x, int y)

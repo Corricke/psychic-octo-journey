@@ -340,7 +340,8 @@ folder what is in that. Each folder has a window of its own. The line at its
 top says how many things are in there, and how much of the disk is used and
 free. *View* shows them as icons, or as a list with sizes and dates; folders
 come first. A window follows whatever changes in its folder, also from the
-shell, and closes if the folder is gone.
+shell, and closes if the folder is gone. If there isn't enough memory to look
+again, the line at its top says so until there is.
 
 | to | |
 |---|---|
@@ -349,6 +350,7 @@ shell, and closes if the folder is gone.
 | move | drag it onto a folder, a window, the disk or the bin. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
+| throw away | *Move to Trash*, or the Delete key |
 
 *New Folder* makes one in the window at the front, or on the disk if there is
 none. *Get Info* tells the kind, the size, the date and the place; for a
@@ -400,12 +402,14 @@ or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
 *Save*.
 
 A dot in front of the name in the title says that something hasn't been saved.
-*Save* asks for a name if there is none yet, and *Save As* always does. The file
-goes into the folder that is named there, or somewhere else if you type a path
-such as `/letters/ada.txt`. For a new text it is the one whose window is
-nearest to the front, but never `bin`, where the programs are. Closing the
-window, *Text Screen*, *Restart* and *Shut Down* ask what to do with changes;
-`shutdown` in the shell doesn't.
+*Save* asks for a name if there is none yet, and *Save As* always does. A name
+without an ending gets `.txt`, or the one that the file had before; to have
+none, rename the file afterwards. The file goes into the folder that is named
+there, or somewhere else if you type a path such as `/letters/ada.txt`. For a
+new text it is the one whose window is nearest to the front, but never `bin`,
+where the programs are. Closing the window, *Text Screen*, *Restart* and *Shut
+Down* ask what to do with changes, and after *Cancel* all windows are still
+open; `shutdown` in the shell doesn't ask.
 
 When saving fails, because the disk is full for example, the old file is still
 there, and the text stays in its window. If the file isn't what it was when it
@@ -430,7 +434,7 @@ end. Then draw with the button held down.
 
 | tool | |
 |---|---|
-| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved. The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
+| Select | drag a frame around something, and then drag what is in it to another place. Where it was is white then; with Ctrl or Alt it stays, and a copy is moved (without a mouse, only with Alt). The arrows move it by one dot, Backspace deletes it, and Esc, a click elsewhere or another tool puts it down, but not Hand and Zoom |
 | Hand | moves the picture in its window, if there is more of it than can be seen |
 | Pencil | thin and black, but white if it begins on something black |
 | Brush | round, in the pattern |
@@ -458,9 +462,10 @@ last, a text or a picture, and *Paste* is grey where that can't go. While you
 type, Text takes a text from there.
 
 *Save*, the questions and the dot in the title are the same as in Notes, also
-when others change or delete the file. Its name should end in `.bmp`, so that
-other computers know what it is. A file from elsewhere can have 1, 4, 8, 24 or
-32 bits for each dot, and up to 1024x1024 of them, but it can't be compressed.
+when others change or delete the file. A name without an ending gets `.bmp`, by
+which other computers know what it is. A file from elsewhere can have 1, 4, 8,
+24 or 32 bits for each dot, and up to 1024x1024 of them, but it can't be
+compressed.
 If there are colours or greys in it, they become black dots, more of them where
 it is darker. That is a new picture without a name, so the file stays as it is.
 Paint can't change the size of a picture, and other kinds of files, such as

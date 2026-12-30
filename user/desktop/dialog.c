@@ -1,7 +1,7 @@
 #include "desktop.h"
 #include "disk.h"
 
-/* Dialogs: a question, and nothing else goes on before it is answered. */
+/* Dialogs: questions, and how far work is that takes long. */
 
 #define WIDTH   344
 #define TEXT_X  64              /* the icon is at the left of it */
@@ -198,6 +198,8 @@ static struct {
                                  * active before */
     int icon, can_stop, stopped;
     char text[NAME_SIZE + 40], name[NAME_SIZE];
+    /* 5 million for a disk of 4 GB that is full. That is little enough to
+     * calculate without floating point, which not every computer has. */
     int all, done;              /* without what is going on now: */
     int part;
     unsigned count;             /* of files and folders so far */
@@ -208,8 +210,7 @@ static struct {
 /* How much of the bar is black. */
 static int bar_width(void)
 {
-    double part = (double)work.done / work.all;
-    return limit((int)(part * (TEXT_W - 4)), 0, TEXT_W - 4);
+    return limit(work.done * (TEXT_W - 4) / work.all, 0, TEXT_W - 4);
 }
 
 static void draw_work(struct window *w)
@@ -323,13 +324,14 @@ int work_ends(void)
     return work.stopped;
 }
 
-/* Is it time for the dialog? Not if this will be done in a moment, by the time
- * it took so far. */
+/* Is it time for the dialog? Not if this will be done in a moment, by what was
+ * done in the time so far. */
 static int takes_long(unsigned now)
 {
-    double left = work.all - work.done, time = now - work.began;
+    int time = (int)(now - work.began);
     return (int)(now - work.start) >= SECOND &&
-           (!work.all || !work.can_stop || left * time > work.done * SECOND);
+           (!work.all || !work.can_stop ||
+            (time && work.all - work.done > work.done * SECOND / time));
 }
 
 int work_goes_on(const char *path, int part)

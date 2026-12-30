@@ -57,9 +57,10 @@ struct window_kind {
     void (*tick)(struct window *w);             /* twice in a second */
     void (*console)(struct window *w);          /* EV_CONSOLE has come */
     void (*resized)(struct window *w);
-    /* It is going to be closed: free data and return 1, or return 0 if it
-     * has to stay open. */
-    int (*close)(struct window *w);
+    /* Before it is closed: ask what to do with changes. 0 if it has to stay
+     * open. */
+    int (*may_close)(struct window *w);
+    void (*close)(struct window *w);            /* it is: free data */
     /* Is this command possible now? With CHECKED the menu shows a tick. */
     int (*can)(struct window *w, int command);
     void (*command)(struct window *w, int command);
@@ -89,7 +90,7 @@ struct window *open_window(const struct window_kind *kind, const char *title,
  * comes to the front. */
 int raise_window(const struct window_kind *kind);
 int close_window(struct window *w);     /* 0 if it has refused */
-int close_all(void);
+int close_all(void);                    /* or none, if one refuses */
 void activate(struct window *w);
 void set_title(struct window *w, const char *title);
 

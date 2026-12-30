@@ -7,6 +7,7 @@ from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
                      inverted, open_menu, place, see, start, type_text)
 from octo import VM, utf8
 from test_desktop import RTC
+from test_float import NO_FPU
 from test_names import patch_name
 from test_storage import FAULTY, check, fill, rules_from
 from test_usb import XHCI
@@ -321,6 +322,8 @@ def test_opening(image):
         v.wait_for(lambda: see(v, "Terminal"))
         v.expect("\"/it's here/my program.elf\"")
         v.expect("Hello from ring 3!")
+        # Not even the desktop itself ends without a word.
+        assert v.cmd("/bin/desktop.elf").startswith("the desktop can't start: ")
 
 
 def type_fast(v, letters):
@@ -358,7 +361,7 @@ def test_finding_by_name(image):
         # another window begins one.
         for keys, name in ((("esc", "n"), "note"), (("tab", "o"), "Owl"),
                            (("x", "backspace", "l"), "letter"),
-                           (("delete", "n"), "note")):
+                           (("end", "n"), "note")):
             type_fast(v, keys)
             assert selected(v, *all_of_them) == [name + ".txt"]
         v.press("right", "y", "ret")
@@ -739,6 +742,38 @@ def test_emptying_the_trash(image):
         assert files(v, "/Trash") == {"/": None, "/Trash/": None}
 
 
+def test_long_names_and_the_delete_key(image):
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/Haus am Meer.bmp", b"no picture")) as v:
+        open_disk(v)
+        # As icons, too, copies can be told apart: the end of a name is there.
+        v.press("ctrl-n")
+        type_text(v, "Holidays 2026\n")
+        v.press("ctrl-d")
+        assert len(selected(v, "copy")) == 1
+        v.press("left", "ctrl-d")
+        assert selected(v, "copy 2") == ["copy 2"]
+        assert len(SMALL.find(v.picture(), "copy")) == 1
+        found = find(v, ".bmp")
+        assert found and find(v, "Haus")[1] == found[1]
+        # In a list there is room for all of it.
+        choose(v, "View", "as List")
+        assert selected(v, "Holidays 2026 copy 2")
+        assert find(v, "Haus am Meer.bmp")
+
+        # Delete puts what is selected into the trash, once and not from
+        # there. Backspace may be meant for a letter.
+        v.press("backspace", "delete", "delete")
+        v.settle()
+        assert list_of(v, "/Trash") == {"Holidays 2026 copy 2"}
+        assert {"Holidays 2026", "Holidays 2026 copy"} <= list_of(v, "/")
+        click(v, "Trash", 2)
+        v.press("h", "delete")
+        assert selected(v, "Holidays 2026 copy 2")
+        assert not see(v, "OK")
+        check(v)
+
+
 def test_a_move_that_was_cut_short(image):
     """The disk refuses to write in the middle of it, for a folder into the
     trash and a file out of there. Then they are in both places, and emptying
@@ -876,6 +911,42 @@ def test_many_files_in_little_memory(image):
         click(v, "Trash", 2)
         assert shows(v, "300 items", SMALL)
         check(v)
+
+
+def test_no_memory_to_look_again(image):
+    """A window that can't show what has changed says so, until it can."""
+    def setup(v):
+        out = v.dir + "/many"
+        os.mkdir(out)
+        for n in range(350):
+            with open(f"{out}/a file with a rather long name {n}", "w"):
+                pass
+        v.mtools("mcopy", "-s", out, "::/")
+
+    sentence = "Not enough memory to show what has changed"
+    with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
+        open_disk(v)
+        click(v, "many", 2)
+        assert shows(v, "350 items", SMALL)
+        choose(v, "OctoOS", "Paint")
+        for _ in range(200):
+            v.press("ctrl-n")
+            if shows(v, "There isn't enough memory for another"):
+                break
+        else:
+            assert False, "there was always room"
+        v.press("ret")
+        click(v, "OctoOS", 2)
+        click(v, "many", 2)
+        v.press("ctrl-n")
+        assert shows(v, sentence, SMALL) and not see(v, "350 items", SMALL)
+        assert "untitled folder" in list_of(v, "many")
+        for _ in range(8):
+            v.click(300, 335)           # a picture that is behind it
+            v.press("ctrl-w")
+        v.wait_for(lambda: see(v, "351 items", SMALL), 30)
+        assert not see(v, sentence, SMALL)
+        assert find(v, "untitled folder")
 
 
 # ---- work that takes long ---------------------------------------------------
@@ -1228,6 +1299,27 @@ def test_others_change_what_is_worked_on(image):
             assert there[f"/letters/{n}"] == n.encode()
             assert there[f"/letters/{n} copy"] == (
                 b"mine\n" if n == name else n.encode())
+
+
+def test_long_work_without_an_fpu(image):
+    """How far it is can be calculated on every computer."""
+    def setup(v):
+        v.mtools("mmd", "::/letters")
+        for n in range(60):
+            v.put(f"/letters/{n}", b"x")
+
+    with VM(image, args=(*RTC, *NO_FPU), setup=setup) as v:
+        open_disk(v)
+        click(v, "letters")
+        slow(v, 60)
+        v.press("ctrl-d")
+        wait_for_work(v, "Copying “letters”", 30)
+        assert bar(v, "Copying") < 256
+        v.press("esc")
+        slow(v, 0)
+        v.settle()
+        assert shows(v, "OctoOS") and not see(v, "Stop")
+        assert "letters copy" not in list_of(v, "/")
 
 
 def test_quick_work_shows_no_dialog(image):

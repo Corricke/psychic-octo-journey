@@ -50,6 +50,7 @@ struct paint {
      * place that it was taken from is white. */
     struct rect selected, hole;
     struct bitmap lifted;       /* words is null if it isn't in the air */
+    int marched;                /* how far the dashes around it have moved */
     /* What is being typed, and where its first line begins. */
     int writing, text_x, text_y, length;
     char text[TEXT_MOST];
@@ -217,23 +218,23 @@ static void draw_small(const struct paint *p)
     clip_back(&before);
 }
 
-static int marching;            /* the dashes around what is selected move */
-
-static void draw_dashes(int x, int y, int step_x, int step_y, int n)
+static void draw_dashes(int x, int y, int step_x, int step_y, int n,
+                        int marched)
 {
     for (int i = 0; i < n; i++)
         fill(x + i * step_x, y + i * step_y, 1, 1,
-             (i - marching) & 4 ? WHITE : BLACK);
+             (i - marched) & 4 ? WHITE : BLACK);
 }
 
 /* On its outermost dots, so that it is seen even around the whole picture. */
 static void draw_selection(const struct paint *p)
 {
     struct rect r = in_window(p, &p->selected);
-    draw_dashes(r.x, r.y, 1, 0, r.w);
-    draw_dashes(r.x + r.w - 1, r.y, 0, 1, r.h);
-    draw_dashes(r.x + r.w - 1, r.y + r.h - 1, -1, 0, r.w);
-    draw_dashes(r.x, r.y + r.h - 1, 0, -1, r.h);
+    int right = r.x + r.w - 1, bottom = r.y + r.h - 1;
+    draw_dashes(r.x, r.y, 1, 0, r.w, p->marched);
+    draw_dashes(right, r.y, 0, 1, r.h, p->marched);
+    draw_dashes(right, bottom, -1, 0, r.w, p->marched);
+    draw_dashes(r.x, bottom, 0, -1, r.h, p->marched);
 }
 
 static void draw_view(const struct window *w, const struct paint *p)
@@ -983,7 +984,7 @@ static void tick(struct window *w)
     struct paint *p = w->data;
     if (w == active) {
         show_caret(w);
-        marching = (marching + 2) % 8;
+        p->marched = (p->marched + 2) % 8;
         if (p->selected.w)
             show(w, p->selected);
     }
@@ -1025,21 +1026,25 @@ static const struct paper_kind paper_kind = {
     .is_empty = is_empty, .set_saved = set_saved, .write = write_picture,
 };
 
-static int close_paint(struct window *w)
+static int may_close(struct window *w)
+{
+    let_go(w);
+    return paper_may_close(w->data);
+}
+
+static void close_paint(struct window *w)
 {
     struct paint *p = w->data;
-    let_go(w);
-    if (!paper_close(&p->paper))
-        return 0;
+    paper_closed(&p->paper);
     canvas_free(&p->canvas);
     free(p);
-    return 1;
 }
 
 static const struct window_kind kind = {
     .new_item = "New Picture",
     .draw = draw, .click = click, .key = key, .tick = tick,
-    .close = close_paint, .can = can, .command = command, .pointer = pointer,
+    .may_close = may_close, .close = close_paint, .can = can,
+    .command = command, .pointer = pointer,
 };
 
 /* Read a file. Returns 0 if that didn't work, and has said why. */

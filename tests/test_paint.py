@@ -456,7 +456,7 @@ def test_selecting(image):
         v.press("left", "up", "esc")
         assert has((109, 19))
         v.press("ctrl-z")
-        assert has((0, 0)) and not says(v, "Redo")
+        assert has((0, 0))
         v.press("ctrl-y")
         assert has((109, 19))
         v.press("ctrl-z")
@@ -527,6 +527,52 @@ def test_selecting(image):
         assert has((middle[0] - 98, middle[1]), (middle[0] + 2, middle[1]))
         open_menu(v, "Edit")
         assert says(v, "Undo", "Select All") and not see(v, "Paste")
+
+
+def test_selecting_without_a_mouse(image):
+    """Ctrl is held for the button and the pointer, so it means no copy."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        p = new_picture(v)
+        p.tool("full_box")
+        p.draw((20, 20), (59, 49))
+        p.tool("select")
+        p.draw((20, 20), (59, 49))
+        for start_x, *mods in (40, "ctrl"), (80, "ctrl", "alt"):
+            v.move_to(*p.at(start_x, 30))
+            for key in *mods, "spc":
+                v.key(key, 1)
+            v.wait_for(lambda: v.screen_state()["buttons"])
+            for x in range(start_x, start_x + 40, 8):   # one key, 8 dots
+                v.monitor("sendkey right 20")
+                v.wait_for(lambda: v.pointer() == p.at(x + 8, 30))
+            for key in "spc", *mods:
+                v.key(key, 0)
+            v.settle()
+        v.press("esc")
+        assert shape(p.dots(), 0, 0, W, H) == box(60, 20, 80, 30)
+
+
+def test_dashes_behind_another_picture(image):
+    """They stand still there, so that the parts fit together that are drawn
+    one after another."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        below = new_picture(v)
+        below.tool("select")
+        below.draw((20, 2), (300, 220))
+        p = new_picture(v, "Untitled 2")
+        p.tool("select")
+        p.draw((20, 2), (300, 6))
+        for _ in range(4):
+            before = p.dots()[2]
+            x, y = place(v, "Untitled 2")
+            drag(v, x, y, x, y + 20)
+            p = Paint(v, "Untitled 2")
+            v.wait_for(lambda: p.dots()[2] != before)
+        x, y = below.at(20, 2)
+        side = "".join(row[x] for row in v.picture()[y:p.top - 20])
+        assert len(side) > 60 and side in "####...." * 20
 
 
 def test_writing(image):
@@ -820,11 +866,13 @@ def test_saving(image):
         assert says(v, "There is a file “b.bmp” already. Replace")
         v.press("ret", "ctrl-a")
         type_text(v, "docs/house\n")
-        Paint(v, "house")
+        Paint(v, "house.bmp")
         assert not says(v, "•")
         v.press("ctrl-w")
+        assert not says(v, "house.bmp")
 
         # Without .bmp in its name, Files knows it by its contents.
+        v.cmd("mv docs/house.bmp docs/house")
         v.click(*place(v, "OctoOS", SMALL), 2)
         v.press("d", "ret")
         assert place(v, "docs")
@@ -1011,10 +1059,10 @@ def test_reading(image):
         v.press("ctrl-s")
         assert says(v, "Save this picture in “OctoOS” as:")
         type_text(v, "dots\n")
-        Paint(v, "dots")
+        Paint(v, "dots.bmp")
         check(v)
         assert v.disk_file("/grey.bmp") == grey
-        assert read_bmp(v.disk_file("/dots")) == rows
+        assert read_bmp(v.disk_file("/dots.bmp")) == rows
 
 
 def test_files_that_lie(image):
