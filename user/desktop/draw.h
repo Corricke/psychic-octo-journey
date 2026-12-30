@@ -26,12 +26,24 @@ static inline int limit(int v, int low, int high)
 
 extern unsigned char screen_bits[SCREEN_H * SCREEN_PITCH];
 
+/* A picture of any size. Every row begins with a new word, and the first dot
+ * is the highest bit of the first byte, as on the screen. What is left over in
+ * the last word of a row stays 0. */
+struct bitmap {
+    int w, h;
+    unsigned *words;            /* h * WORDS(w) */
+};
+#define WORDS(w) (((w) + 31) / 32)
+
 int overlap(const struct rect *a, const struct rect *b);
 int inside(const struct rect *r, int x, int y);
 /* What two rectangles have in common; w or h is 0 or less if nothing. */
 struct rect common(const struct rect *a, const struct rect *b);
 
 void draw_on(int x, int y, const struct rect *clip);    /* both on the screen */
+/* From now on, everything here draws into this one, whose first dot is the
+ * origin. Null: on the screen again. Not in a function that draws a window. */
+void draw_into(const struct bitmap *b);
 /* Is any of this going to be seen? Saves the drawing of long lists. */
 int is_seen(int x, int y, int w, int h);
 
@@ -39,10 +51,15 @@ int is_seen(int x, int y, int w, int h);
 struct rect clip_to(const struct rect *r);
 void clip_back(const struct rect *before);
 
-/* The grey patterns belong to the screen, so that two areas join up. The last
- * two turn round all dots or every other one, and doing so again brings back
- * what was there. */
-enum { WHITE, BLACK, GREY, LIGHT_GREY, INVERTED, GREY_INVERTED };
+/* The grey patterns belong to the screen, so that two areas join up. INVERTED
+ * and GREY_INVERTED turn round all dots or every other one, and doing so again
+ * brings back what was there. PATTERN + i is one of those below. */
+enum { WHITE, BLACK, GREY, LIGHT_GREY, INVERTED, GREY_INVERTED, PATTERN };
+
+/* Eight rows of eight dots, over and over. The first two are all white and all
+ * black. */
+#define PATTERNS 16
+extern const unsigned char patterns[PATTERNS][8];
 
 void fill(int x, int y, int w, int h, int color);
 void frame(int x, int y, int w, int h);                 /* one dot wide */

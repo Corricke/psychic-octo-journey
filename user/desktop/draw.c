@@ -4,17 +4,19 @@
  * lowest byte first. So all rows of dots are worked out as words whose
  * highest bit is the leftmost dot, and turned round when they are written. */
 
-#define WORDS (SCREEN_PITCH / 4)        /* in a row */
-
 unsigned char screen_bits[SCREEN_H * SCREEN_PITCH]
     __attribute__((aligned(4)));
 
+static const struct bitmap screen = {
+    SCREEN_W, SCREEN_H, (unsigned *)(void *)screen_bits
+};
+static const struct bitmap *target = &screen;
 static struct rect clip = { 0, 0, SCREEN_W, SCREEN_H };
 static int origin_x, origin_y;
 
 static unsigned *row_words(int y)
 {
-    return (unsigned *)(void *)screen_bits + y * WORDS;
+    return target->words + y * WORDS(target->w);
 }
 
 /* ---- rectangles --------------------------------------------------------- */
@@ -40,10 +42,17 @@ int inside(const struct rect *r, int x, int y)
 
 void draw_on(int x, int y, const struct rect *area)
 {
-    static const struct rect screen = { 0, 0, SCREEN_W, SCREEN_H };
+    struct rect all = { 0, 0, target->w, target->h };
     origin_x = x;
     origin_y = y;
-    clip = common(area, &screen);
+    clip = common(area, &all);
+}
+
+void draw_into(const struct bitmap *b)
+{
+    target = b ? b : &screen;
+    struct rect all = { 0, 0, target->w, target->h };
+    draw_on(0, 0, &all);
 }
 
 struct rect clip_to(const struct rect *r)
@@ -68,10 +77,31 @@ int is_seen(int x, int y, int w, int h)
 
 /* ---- filling ------------------------------------------------------------ */
 
+const unsigned char patterns[PATTERNS][8] = {
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },     /* white, */
+    { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },     /* black, */
+    { 0x77, 0xDD, 0x77, 0xDD, 0x77, 0xDD, 0x77, 0xDD },     /* and between */
+    { 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55 },     /* them: GREY, */
+    { 0x88, 0x22, 0x88, 0x22, 0x88, 0x22, 0x88, 0x22 },     /* LIGHT_GREY */
+    { 0x80, 0x00, 0x08, 0x00, 0x80, 0x00, 0x08, 0x00 },
+    { 0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00 },     /* lines */
+    { 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88 },
+    { 0x11, 0x22, 0x44, 0x88, 0x11, 0x22, 0x44, 0x88 },
+    { 0x88, 0x44, 0x22, 0x11, 0x88, 0x44, 0x22, 0x11 },
+    { 0xFF, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80 },     /* a grid */
+    { 0x82, 0x44, 0x28, 0x10, 0x28, 0x44, 0x82, 0x01 },     /* a net */
+    { 0xF0, 0xF0, 0xF0, 0xF0, 0x0F, 0x0F, 0x0F, 0x0F },     /* squares */
+    { 0xFF, 0x80, 0x80, 0x80, 0xFF, 0x08, 0x08, 0x08 },     /* bricks */
+    { 0x18, 0x24, 0x42, 0x81, 0x18, 0x24, 0x42, 0x81 },     /* waves */
+    { 0x80, 0x80, 0x41, 0x3E, 0x08, 0x08, 0x14, 0xE3 },     /* scales */
+};
+
 /* The dots of a row that are to be black, or turned round. All bytes of a
  * pattern are the same, so there is nothing to be swapped in it. */
 static unsigned pattern(int color, int y)
 {
+    if (color >= PATTERN)
+        return patterns[color - PATTERN][y % 8] * 0x01010101u;
     switch (color) {
     case BLACK:
     case INVERTED:      return 0xFFFFFFFF;
@@ -98,7 +128,7 @@ void fill(int x, int y, int w, int h, int color)
         unsigned *p = row_words(y) + r.x / 32, bits = pattern(color, y);
         unsigned mask = left;
         for (int i = 0; i <= words; i++) {
-            if (color >= INVERTED)
+            if (color == INVERTED || color == GREY_INVERTED)
                 p[i] ^= bits & mask;
             else
                 p[i] = (p[i] & ~mask) | (bits & mask);
