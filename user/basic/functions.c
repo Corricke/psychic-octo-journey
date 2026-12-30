@@ -1,0 +1,705 @@
+#include "inside.h"
+
+/* The functions, and all statements that take a while, except for pictures
+ * and sound. */
+
+/* ---- results ------------------------------------------------------------ */
+
+static int give_number(struct basic *b, const struct step *s, double v)
+{
+    if (!set_number(&b->numbers[s->c], v))
+        stop(b, "the result is too big.");
+    return 5;
+}
+
+static int give_whole(struct basic *b, const struct step *s, int i)
+{
+    set_whole(&b->numbers[s->c], i);
+    return 1;
+}
+
+static struct text *top_text(const struct basic *b)
+{
+    return b->stack[b->top - 1];
+}
+
+static void push_text(struct basic *b, struct text *t)
+{
+    b->stack[b->top++] = t;
+}
+
+static void drop_text(struct basic *b)
+{
+    release(b, b->stack[--b->top]);
+}
+
+/* This text takes the place of the last one on the stack. */
+static int change_top(struct basic *b, struct text *new)
+{
+    struct text **top = &b->stack[b->top - 1];
+    int cost = (bytes_of(*top) + bytes_of(new)) / 16;
+    release(b, *top);
+    *top = new;
+    return cost + 3;
+}
+
+/* ---- numbers ------------------------------------------------------------ */
+
+void shuffle(struct basic *b)
+{
+    unsigned low, high;
+    __asm__ volatile ("rdtsc" : "=a"(low), "=d"(high));
+    b->chance += (unsigned long long)high << 32 | low;
+}
+
+/* 64 bits by chance ("splitmix"). */
+static unsigned long long chance(struct basic *b)
+{
+    unsigned long long x = b->chance += 0x9E3779B97F4A7C15u;
+    x = (x ^ x >> 30) * 0xBF58476D1CE4E5B9u;
+    x = (x ^ x >> 27) * 0x94D049BB133111EBu;
+    return x ^ x >> 31;
+}
+
+/* RND: from 0 up to 1; with a number from 2 on, one from 1 to that. */
+static int random(struct basic *b, const struct step *s)
+{
+    int most = whole_part(&b->numbers[s->a]);
+    unsigned long long x = chance(b);
+    union number n;
+    if (most > 1 && most < 0x7FFFFFFF)
+        return give_whole(b, s, (int)((x >> 32) * (unsigned)most >> 32) + 1);
+    /* The bits of a number from 1 up to 2. */
+    n.w.tag = 0x3FF00000u | (unsigned)(x >> 44);
+    n.w.i = (int)(x >> 12);
+    if (most <= 1)
+        return give_number(b, s, n.d - 1);
+    return give_number(b, s, floor((n.d - 1) * value_of(&b->numbers[s->a])) +
+                             1);
+}
+
+static int randomize(struct basic *b, const struct step *s)
+{
+    const union number *n = &b->numbers[s->a];
+    if (s->x)
+        b->chance = (unsigned long long)n->w.tag << 32 | (unsigned)n->w.i;
+    else
+        shuffle(b);
+    return 1;
+}
+
+/* What is 5 in the next digit is rounded up, also if it is a tiny bit less
+ * because a double can't say it exactly: 2.675 gives 2.68. */
+static double round_to(double v, int digits)
+{
+    long double unit = 1, scaled;
+    if (digits > 15 || digits < -300)
+        return digits > 0 ? v : 0;
+    for (int i = digits < 0 ? -digits : digits; i; i--)
+        unit *= 10;
+    scaled = digits < 0 ? fabs(v) / unit : fabs(v) * unit;
+    if (scaled >= 1e15)
+        return v;
+    scaled = floor((double)(scaled + 0.5L + scaled * 1e-15L));
+    scaled = digits < 0 ? scaled * unit : scaled / unit;
+    return (double)(v < 0 ? -scaled : scaled);
+}
+
+static int no_value(struct basic *b, const char *name, const union number *n)
+{
+    char text[NUMBER_TEXT];
+    number_text(text, n);
+    return stop(b, "%s(%s) has no result.", name, text);
+}
+
+static int calculate(struct basic *b, const struct step *s)
+{
+    const union number *n = &b->numbers[s->a], *o = &b->numbers[s->b];
+    union number *to = &b->numbers[s->c];
+    double x = value_of(n), y = value_of(o);
+    switch (s->op) {
+    case DO_ABS:   give_number(b, s, fabs(x)); break;
+    case DO_SGN:   give_whole(b, s, (x > 0) - (x < 0)); break;
+    case DO_INT:
+    case DO_FIX:
+        /* Up here a whole number of this size is one already. */
+        if (is_whole(n))
+            copy_number(to, n);
+        else if (fabs(x) >= 2147483647)
+            give_number(b, s, s->op == DO_FIX && x < 0 ? ceil(x) : floor(x));
+        else
+            give_whole(b, s, whole_part(n) + (s->op == DO_FIX && x < 0));
+        break;
+    case DO_MIN:   copy_number(to, x < y ? n : o); break;
+    case DO_MAX:   copy_number(to, x > y ? n : o); break;
+    case DO_ROUND: give_number(b, s, round_to(x, whole_part(o))); break;
+    case DO_SQR:
+        if (x < 0)
+            return no_value(b, "SQR", n);
+        give_number(b, s, sqrt(x));
+        break;
+    case DO_LOG:
+        if (x <= 0)
+            return no_value(b, "LOG", n);
+        give_number(b, s, log(x));
+        break;
+    case DO_EXP:   give_number(b, s, exp(x)); break;
+    case DO_SIN:   give_number(b, s, sin(x)); break;
+    case DO_COS:   give_number(b, s, cos(x)); break;
+    case DO_TAN:   give_number(b, s, tan(x)); break;
+    case DO_ATN:   give_number(b, s, atan(x)); break;
+    case DO_ATN2:  give_number(b, s, atan2(x, y)); break;
+    }
+    return s->op >= DO_SQR && s->op <= DO_LOG ? 30 : 5;
+}
+
+/* ---- texts -------------------------------------------------------------- */
+
+static int too_long(struct basic *b)
+{
+    return stop(b, "a text can't have more than %d letters.", TEXT_MOST);
+}
+
+/* So many characters of the last text, from this one on, counted from 0. */
+static int part_of_top(struct basic *b, int first, int count)
+{
+    struct text *t = top_text(b), *new = 0;
+    int all = chars_of(t);
+    if (first <= 0 && count >= all)
+        return 1;
+    if (count > 0 && first < all) {
+        int from = byte_of_char(t, first);
+        int to = byte_of_char(t, first + min(count, all - first));
+        new = text_of(b, t->s + from, to - from);
+    }
+    return change_top(b, new);
+}
+
+static int middle(struct basic *b, const struct step *s)
+{
+    int from = whole_part(&b->numbers[s->a]);
+    if (from < 1)
+        return stop(b, "MID$ counts the letters from 1, not from %d.", from);
+    return part_of_top(b, from - 1, whole_part(&b->numbers[s->b]));
+}
+
+static int character(struct basic *b, const struct step *s)
+{
+    int c = whole_part(&b->numbers[s->a]);
+    char text[8];
+    if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000))
+        return stop(b, "CHR$(%d) isn't a letter.", c);
+    push_text(b, text_of(b, text, utf8_put((uint32_t)c, text)));
+    return 3;
+}
+
+static int code_of(struct basic *b, const struct step *s)
+{
+    const struct text *t = top_text(b);
+    uint32_t c = 0;
+    if (t && !utf8_get(t->s, (uint32_t)t->bytes, &c))
+        c = (unsigned char)t->s[0];
+    drop_text(b);
+    return give_whole(b, s, (int)c);
+}
+
+static int text_of_number(struct basic *b, const struct step *s)
+{
+    char text[NUMBER_TEXT];
+    number_text(text, &b->numbers[s->a]);
+    push_text(b, text_of(b, text, (int)strlen(text)));
+    return 10;
+}
+
+static int value_of_text(struct basic *b, const struct step *s)
+{
+    const char *end;
+    int cost = 10 + bytes_of(top_text(b)) / 8;
+    if (!read_number(chars_in(top_text(b)), &end, &b->numbers[s->c]))
+        stop(b, "the number in this text is too big.");
+    drop_text(b);
+    return cost;
+}
+
+static int change_case(struct basic *b, int up)
+{
+    const struct text *t = top_text(b);
+    struct text *new;
+    int cost = 0;
+    if (!t)
+        return 1;
+    new = new_text(b, t->bytes);
+    if (!new)
+        return 0;
+    memcpy(new->s, t->s, (size_t)t->bytes);
+    for (int i = 0, n; i < t->bytes; i += n) {
+        char *c = new->s + i, other[4];
+        uint32_t code;
+        n = 1;
+        if (up && *c >= 'a' && *c <= 'z') {
+            *c = (char)(*c - 'a' + 'A');
+        } else if (!up && (*c & 0x80) == 0) {
+            *c = lower(*c);
+        } else if (*c & 0x80) {
+            n = utf8_get(c, (uint32_t)(t->bytes - i), &code);
+            cost += 5;
+            code = !n ? 0 : up ? utf8_capital(code) : utf8_small(code);
+            if (n && utf8_put(code, other) == n)
+                memcpy(c, other, (size_t)n);
+            n = max(n, 1);
+        }
+    }
+    new->chars = t->chars;
+    return cost + change_top(b, new);
+}
+
+/* STRING$: so many times the text on the stack. */
+static int repeat(struct basic *b, int count)
+{
+    const struct text *t = top_text(b);
+    struct text *new = 0;
+    if (t && count > 0) {
+        if (count > TEXT_MOST / t->bytes)
+            return too_long(b);
+        new = new_text(b, count * t->bytes);
+        if (!new)
+            return 0;
+        for (int i = 0; i < new->bytes; i += t->bytes)
+            memcpy(new->s + i, t->s, (size_t)t->bytes);
+        new->chars = count * t->chars;
+    }
+    return change_top(b, new);
+}
+
+static int join(struct basic *b)
+{
+    struct text *second = top_text(b), *first = b->stack[b->top - 2], *new;
+    if (first && second) {
+        if (first->bytes + second->bytes > TEXT_MOST)
+            return too_long(b);
+        new = new_text(b, first->bytes + second->bytes);
+        if (!new)
+            return 0;
+        memcpy(new->s, first->s, (size_t)first->bytes);
+        memcpy(new->s + first->bytes, second->s, (size_t)second->bytes);
+        new->chars = first->chars + second->chars;
+    } else {
+        new = hold(first ? first : second);
+    }
+    drop_text(b);
+    return change_top(b, new);
+}
+
+/* By the numbers of the letters: UTF-8 has the same order. */
+static int compare(struct basic *b, const struct step *s)
+{
+    const struct text *second = top_text(b), *first = b->stack[b->top - 2];
+    int n = min(bytes_of(first), bytes_of(second));
+    int order = memcmp(chars_in(first), chars_in(second), (size_t)n), is;
+    if (!order)
+        order = bytes_of(first) - bytes_of(second);
+    switch (s->x) {
+    case DO_EQUAL:     is = order == 0; break;
+    case DO_NOT_EQUAL: is = order != 0; break;
+    case DO_LESS:      is = order < 0; break;
+    case DO_NOT_LESS:  is = order >= 0; break;
+    case DO_MORE_THAN: is = order > 0; break;
+    default:           is = order <= 0;
+    }
+    drop_text(b);
+    drop_text(b);
+    give_whole(b, s, -is);
+    return 2 + n / 16;
+}
+
+/* This can take long, so it is done in parts: search_at says where it goes on.
+ * All else is as it was. */
+static int search(struct basic *b, const struct step *s)
+{
+    const struct text *what = top_text(b), *in = b->stack[b->top - 2];
+    int from = whole_part(&b->numbers[s->a]), at = b->search_at, found = 0;
+    int length = bytes_of(what), last = bytes_of(in) - length, tried = 0;
+    if (from < 1)
+        return stop(b, "INSTR counts the letters from 1, not from %d.", from);
+    if (!at)
+        at = byte_of_char(in, from - 1);
+
+    b->search_at = 0;
+    for (; at <= last && from <= chars_of(in); at++) {
+        int n = 0;
+        if (tried > 20000) {
+            b->search_at = at;
+            b->again = 1;
+            return tried / 8;
+        }
+        while (n < length && in->s[at + n] == what->s[n])
+            n++;
+        tried += n + 1;
+        if (n == length) {
+            /* Which character is it? */
+            found = at + 1;
+            for (int i = 0; i < at && in->bytes != in->chars; i++)
+                found -= !is_first_byte(in->s[i]);
+            break;
+        }
+    }
+    drop_text(b);
+    drop_text(b);
+    give_whole(b, s, found);
+    return 5 + tried / 8 + at / 16;
+}
+
+static void two_digits(char *to, int v)
+{
+    to[0] = (char)('0' + v / 10 % 10);
+    to[1] = (char)('0' + v % 10);
+}
+
+static int date_or_time(struct basic *b, int date)
+{
+    struct basic_time t;
+    char text[] = "00:00:00", day[] = "2000-00-00";
+    memset(&t, 0, sizeof(t));
+    b->host.now(b->host.data, &t);
+    if (date) {
+        two_digits(day, t.year / 100);
+        two_digits(day + 2, t.year);
+        two_digits(day + 5, t.month);
+        two_digits(day + 8, t.day);
+        push_text(b, text_of(b, day, 10));
+    } else {
+        two_digits(text, t.hour);
+        two_digits(text + 3, t.minute);
+        two_digits(text + 6, t.second);
+        push_text(b, text_of(b, text, 8));
+    }
+    return 100;
+}
+
+static int inkey(struct basic *b)
+{
+    static const char *const names[] = {
+        "UP", "DOWN", "RIGHT", "LEFT", "HOME", "END", "DELETE", "PAGEUP",
+        "PAGEDOWN"
+    };
+    int key = b->host.key(b->host.data), n;
+    char text[8];
+    const char *name = text;
+    if (key >= BASIC_UP && key <= BASIC_PAGE_DOWN) {
+        name = names[key - BASIC_UP];
+    } else if (key == '\n' || key == '\r') {
+        name = "ENTER";
+    } else if (key == 27) {
+        name = "ESC";
+    } else if (key == '\t') {
+        name = "TAB";
+    } else if (key == '\b' || key == 127) {
+        name = "BACKSPACE";
+    } else {
+        n = key > 0 && key < BASIC_UP ? utf8_put((uint32_t)key, text) : 0;
+        text[n] = '\0';
+    }
+    push_text(b, text_of(b, name, (int)strlen(name)));
+    /* If there is none, others can have their turn. */
+    return *name ? 10 : 1 << 20;
+}
+
+/* ---- PRINT -------------------------------------------------------------- */
+
+static int print(struct basic *b, const char *s, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (s[i] == '\n')
+            b->column = 0;
+        else
+            b->column += is_first_byte(s[i]);
+    }
+    if (n)
+        b->host.print(b->host.data, s, n);
+    return 10 + n / 4;
+}
+
+static void say(struct basic *b, const char *s)
+{
+    print(b, s, (int)strlen(s));
+}
+
+static int print_spaces(struct basic *b, int count)
+{
+    static const char spaces[] = "                                ";
+    int cost = 0;
+    for (count = min(count, TEXT_MOST); count > 0; count -= 32)
+        cost += print(b, spaces, min(count, 32));
+    return cost;
+}
+
+/* ---- INPUT -------------------------------------------------------------- */
+
+/* Ask once more, if that is so. */
+static int ask(struct basic *b)
+{
+    const struct step *s = &b->code[b->asks];
+    const struct text *question = b->texts[s->a];
+    const char *text = chars_in(question);
+    char last = question ? text[question->bytes - 1] : '\0';
+    print(b, text, bytes_of(question));
+    /* "Your name? " says all, but "YOUR NAME" doesn't. */
+    if (s->x && last != ' ')
+        say(b, last && strchr("?:!.>=", last) ? " " : "? ");
+    give(b, b->answer);
+    b->answer = 0;
+    b->answer_at = 0;
+    b->state = BASIC_ASKS;
+    return PAUSED;
+}
+
+/* The next part of the line, up to a comma, or all that is left for a text
+ * at the end. Returns where it is, its length, and whether there was one. */
+static const char *next_part(struct basic *b, int all, int *length,
+                             int *comma)
+{
+    const char *line = b->answer ? b->answer : "", *from, *to;
+    from = line + b->answer_at;
+    while (*from == ' ' || *from == '\t')
+        from++;
+    if (all) {
+        to = from + strlen(from);
+    } else if (*from == '"') {
+        for (to = ++from; *to && *to != '"'; to++)
+            ;
+    } else {
+        for (to = from; *to && *to != ','; to++)
+            ;
+    }
+    *length = (int)(to - from);
+    while (!all && *to && *to != ',')
+        to++;
+    *comma = *to == ',';
+    b->answer_at = (int)(to - line) + *comma;
+    return from;
+}
+
+/* Is this all of a number, with nothing but spaces around it? */
+static int is_number(const char *s, int length, union number *n)
+{
+    const char *end;
+    if (!length || !read_number(s, &end, n) || end == s)
+        return 0;
+    while (end < s + length && (*end == ' ' || *end == '\t'))
+        end++;
+    return end == s + length;
+}
+
+void basic_answer(struct basic *b, const char *line, int n)
+{
+    if (b->state != BASIC_ASKS)
+        return;
+    const struct step *s = &b->code[b->asks];
+    union number number;
+    int length, comma;
+    b->state = BASIC_RUNS;
+    b->column = 0;
+    b->step = b->asks;          /* for a mistake */
+    n = min(n, TEXT_MOST);
+    if (!line)
+        stop(b, "there is no more to read for this INPUT.");
+    else if (!(b->answer = take(b, (size_t)n + 1)))
+        no_memory(b);
+    if (b->state == BASIC_MISTAKE)
+        return;
+    memcpy(b->answer, line, (size_t)n);
+    b->answer[n] = '\0';
+
+    const char *wrong = 0;
+    for (int i = 0; i < s->b && !wrong; i++) {
+        int is_text = s->c >> i & 1, is_last = i == s->b - 1;
+        const char *from = next_part(b, is_text && is_last, &length, &comma);
+        if (!is_text && !is_number(from, length, &number))
+            wrong = "This isn't a number. Please try again.\n";
+        else if (comma == is_last)
+            wrong = "";         /* too much, or not enough */
+    }
+    b->answer_at = 0;
+    b->step = b->asks + 1;
+    if (!wrong)
+        return;
+    if (*wrong) {
+        say(b, wrong);
+    } else {
+        char text[NUMBER_TEXT];
+        set_whole(&number, s->b);
+        number_text(text, &number);
+        say(b, "Please type ");
+        say(b, text);
+        say(b, s->b == 1 ? " number.\n" :
+                   " values, with a comma between them.\n");
+    }
+    ask(b);
+}
+
+/* ---- DIM, READ ---------------------------------------------------------- */
+
+static int dim(struct basic *b, const struct step *s)
+{
+    struct array *a = &b->arrays[s->a];
+    int at[3] = { s->b, 0, 0 };
+    unsigned size[3] = { 0, 0, 0 };
+    size_t each = a->is_text ? sizeof(struct text *) : sizeof(union number);
+    double count = 1;
+    char text[NUMBER_TEXT];
+    if (s->x > 1) {
+        at[1] = s[1].a;
+        at[2] = s[1].b;
+    }
+    for (int i = 0; i < s->x; i++) {
+        int most = whole_part(&b->numbers[at[i]]);
+        if (most < 0) {
+            number_text(text, &b->numbers[at[i]]);
+            return stop(b, "%s can't be the largest index of an array.",
+                        text);
+        }
+        size[i] = (unsigned)most + 1;
+        count *= size[i];
+    }
+
+    /* A second DIM makes a new array. */
+    if (a->data && a->is_text)
+        for (int i = 0; i < a->count; i++)
+            release(b, ((struct text **)a->data)[i]);
+    give(b, a->data);
+    a->data = 0;
+    memset(a->size, 0, sizeof(a->size));
+    if (count * (double)each <= 0x7FFFFFF)
+        a->data = take(b, (size_t)count * each);
+    if (!a->data)
+        return stop(b, "there isn't enough memory for the array %s.",
+                    b->names + a->name);
+    a->count = (int)count;
+    memcpy(a->size, size, sizeof(size));
+    for (int i = 0; i < a->count; i++) {
+        if (a->is_text)
+            ((struct text **)a->data)[i] = 0;
+        else
+            set_whole((union number *)a->data + i, 0);
+    }
+    return 10 + a->count / 8;
+}
+
+static const char *next_data(struct basic *b)
+{
+    if (b->item < b->item_count)
+        return b->data + b->items[b->item++];
+    stop(b, "there is no more DATA to READ.");
+    return 0;
+}
+
+static int read_data(struct basic *b, const struct step *s)
+{
+    const char *item = next_data(b);
+    union number *to = &b->numbers[s->c];
+    char text[40];
+    int length = item ? (int)strlen(item) : 0;
+    if (s->op == DO_READ_TEXT) {
+        if (item)
+            push_text(b, length > TEXT_MOST ? 0 : text_of(b, item, length));
+        if (length > TEXT_MOST)
+            too_long(b);
+    } else if (!length) {
+        set_whole(to, 0);
+    } else if (!is_number(item, length, to)) {
+        snprintf(text, sizeof(text), "%s", item);
+        stop(b, "this READ needs a number, but the DATA is %s.", text);
+    }
+    return 10 + length / 8;
+}
+
+/* ---- all of them -------------------------------------------------------- */
+
+int do_function(struct basic *b, const struct step *s)
+{
+    const union number *n = &b->numbers[s->a];
+    char text[NUMBER_TEXT];
+    const char *part;
+    int cost, count, comma;
+    switch (s->op) {
+    case DO_JOIN:         return join(b);
+    case DO_COMPARE:      return compare(b, s);
+    case DO_END:
+        b->state = BASIC_ENDED;
+        return PAUSED;
+    case DO_DIM:          return dim(b, s);
+    case DO_READ_NUMBER:
+    case DO_READ_TEXT:    return read_data(b, s);
+    case DO_RESTORE:
+        b->item = s->a;
+        return 1;
+
+    case DO_PRINT_NUMBER:
+        number_text(text, n);
+        say(b, text);
+        return 20;
+    case DO_PRINT_TEXT:
+        cost = print(b, chars_in(top_text(b)), bytes_of(top_text(b)));
+        drop_text(b);
+        return cost;
+    case DO_PRINT_LINE:   return print(b, "\n", 1);
+    case DO_PRINT_COMMA:  return print_spaces(b, 16 - b->column % 16);
+    case DO_PRINT_TAB:
+        /* Whatever is there already stays. */
+        return print_spaces(b, max(whole_part(n), 1) - 1 - b->column);
+    case DO_INPUT:
+        b->asks = b->step;
+        return ask(b);
+    case DO_INPUT_NUMBER:
+        /* basic_answer has looked at all of them. */
+        part = next_part(b, 0, &count, &comma);
+        if (!is_number(part, count, &b->numbers[s->c]))
+            set_whole(&b->numbers[s->c], 0);
+        return 10;
+    case DO_INPUT_TEXT:
+        part = next_part(b, s->x, &count, &comma);
+        push_text(b, text_of(b, part, count));
+        return 10;
+
+    case DO_RND:          return random(b, s);
+    case DO_RANDOMIZE:    return randomize(b, s);
+    case DO_TIMER:
+        return give_number(b, s, b->host.ticks(b->host.data) / 100.0);
+    case DO_LEN:
+        count = chars_of(top_text(b));
+        drop_text(b);
+        return give_whole(b, s, count);
+    case DO_LEFT:         return part_of_top(b, 0, whole_part(n));
+    case DO_RIGHT:
+        count = min(max(whole_part(n), 0), chars_of(top_text(b)));
+        return part_of_top(b, chars_of(top_text(b)) - count, count);
+    case DO_MID:          return middle(b, s);
+    case DO_CHR:          return character(b, s);
+    case DO_ASC:          return code_of(b, s);
+    case DO_STR:          return text_of_number(b, s);
+    case DO_VAL:          return value_of_text(b, s);
+    case DO_UPPER:        return change_case(b, 1);
+    case DO_LOWER:        return change_case(b, 0);
+    case DO_INSTR:        return search(b, s);
+    case DO_STRING:       return repeat(b, whole_part(n));
+    case DO_SPACE:
+        push_text(b, text_of(b, " ", 1));
+        return repeat(b, whole_part(n));
+    case DO_TIME:         return date_or_time(b, 0);
+    case DO_DATE:         return date_or_time(b, 1);
+    case DO_INKEY:        return inkey(b);
+
+    case DO_PAUSE:        return wait_seconds(b, n);
+    case DO_CLS:
+        b->host.cls(b->host.data);
+        b->column = 0;
+        return 20;
+    case DO_LOCATE:
+        count = min(max(whole_part(&b->numbers[s->b]), 1), 10000);
+        b->host.locate(b->host.data, min(max(whole_part(n), 1), 10000),
+                       count);
+        b->column = count - 1;
+        return 10;
+    }
+    return calculate(b, s);
+}

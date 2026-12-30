@@ -1,0 +1,295 @@
+#ifndef BASIC_INSIDE_H
+#define BASIC_INSIDE_H
+
+#include "../lib.h"
+#include "../math.h"
+#include "basic.h"
+
+/*
+ * What the files of the interpreter share. compile.c turns the text into
+ * steps, with expression.c and words.c, and run.c takes one after another,
+ * with functions.c, picture.c and sound.c for the slower ones.
+ */
+
+static inline int min(int a, int b) { return a < b ? a : b; }
+static inline int max(int a, int b) { return a > b ? a : b; }
+
+/* ---- numbers ------------------------------------------------------------ */
+
+/*
+ * A number is a double, but one that is whole and fits into an int is kept as
+ * that: without floating point, most work is many times quicker, above all in
+ * QEMU. It is always kept so if it can be. So two numbers are the same if
+ * their bits are, and what isn't whole isn't 0.
+ */
+union number {
+    double d;
+    struct {
+        int i;
+        unsigned tag;           /* WHOLE, which is no double's upper half: */
+    } w;                        /* there is never a NAN or an INFINITY */
+};
+#define WHOLE 0x7FF90000u
+
+static inline int is_whole(const union number *n)
+{
+    return n->w.tag == WHOLE;
+}
+
+static inline void set_whole(union number *n, int i)
+{
+    n->w.i = i;
+    n->w.tag = WHOLE;
+}
+
+static inline double value_of(const union number *n)
+{
+    return is_whole(n) ? n->w.i : n->d;
+}
+
+/* As two halves: QEMU takes ten times as long for a double. */
+static inline void copy_number(union number *to, const union number *from)
+{
+    to->w.i = from->w.i;
+    to->w.tag = from->w.tag;
+}
+
+/* 0 if v is too big, or no number. */
+int set_number(union number *n, double v);
+/* Rounded down, and at most what an int can hold. */
+int whole_part(const union number *n);
+
+/* As PRINT writes it. */
+#define NUMBER_TEXT 32
+void number_text(char text[NUMBER_TEXT], const union number *n);
+/* The number at the beginning of a text, and where that ends: at s if there is
+ * none. 0 if it is too big. */
+int read_number(const char *s, const char **end, union number *n);
+
+/* ---- memory and texts --------------------------------------------------- */
+
+/* Memory of this program. A null pointer if there is none left, or if it has
+ * had its share. */
+void *take(struct basic *b, size_t size);
+void give(struct basic *b, void *p);
+void give_all(struct basic *b);
+/* Room for one more in a list that has `count` of so many bytes each. If
+ * there is no memory for it the old list stays, and this returns 0. */
+int grow(struct basic *b, void *list, int *room, int count, size_t each);
+
+#define TEXT_MOST 32767         /* bytes in a text */
+
+/* A null pointer is the empty text. Nobody changes a text after it was made,
+ * so that many can use the same. */
+struct text {
+    struct page *page;          /* where it lies, if it is small */
+    int refs;                   /* how many use it */
+    int bytes, chars;
+    char s[];                   /* and a NUL */
+};
+
+/* For so many bytes, to be filled in, with set_chars at the end. Null and a
+ * mistake if there is no memory for it. */
+struct text *new_text(struct basic *b, int bytes);
+struct text *set_chars(struct text *t);
+struct text *text_of(struct basic *b, const char *s, int bytes);
+void release(struct basic *b, struct text *t);
+
+static inline struct text *hold(struct text *t)
+{
+    if (t)
+        t->refs++;
+    return t;
+}
+
+static inline int bytes_of(const struct text *t) { return t ? t->bytes : 0; }
+static inline int chars_of(const struct text *t) { return t ? t->chars : 0; }
+static inline const char *chars_in(const struct text *t)
+{
+    return t ? t->s : "";
+}
+
+/* Where that character begins, counted from 0. */
+int byte_of_char(const struct text *t, int n);
+int is_first_byte(char c);
+
+/* ---- the steps ---------------------------------------------------------- */
+
+/*
+ * What a step does. a, b and c say where its numbers are: a place in the list
+ * `numbers`, which has the variables, the constants and what is in between in
+ * an expression. The result goes to c. Texts are on a stack, where a step
+ * takes them from and puts its result. If three aren't enough, MORE has
+ * others. Whatever jumps has its goal in c.
+ */
+enum op {
+    DO_COPY,
+    DO_ADD, DO_SUBTRACT, DO_MULTIPLY, DO_DIVIDE, DO_WHOLE_DIVIDE, DO_MOD,
+    DO_POWER, DO_NEGATE, DO_NOT, DO_AND, DO_OR, DO_XOR,
+    /* Each second one is the opposite of that before it. */
+    DO_EQUAL, DO_NOT_EQUAL, DO_LESS, DO_NOT_LESS, DO_MORE_THAN,
+    DO_NOT_MORE,
+    /* Jump unless a and b are so, in the same order. */
+    DO_UNLESS_EQUAL, DO_UNLESS_NOT_EQUAL, DO_UNLESS_LESS, DO_UNLESS_NOT_LESS,
+    DO_UNLESS_MORE_THAN, DO_UNLESS_NOT_MORE,
+    DO_JUMP, DO_JUMP_IF, DO_JUMP_UNLESS,
+    DO_FOR, DO_NEXT,            /* variable, limit, step; MORE: the goal */
+    DO_MORE,
+
+    DO_LOAD, DO_STORE,          /* array, index, number; MORE: indexes */
+    DO_LOAD_TEXT, DO_STORE_TEXT,
+    DO_PUSH, DO_SET,            /* text variable */
+    DO_JOIN, DO_COMPARE,        /* x: which of the six from DO_EQUAL on */
+    DO_DROP,
+
+    DO_GOSUB, DO_RETURN, DO_ON, DO_CALL, DO_LEAVE, DO_END,
+
+    /* From here on, functions.c does it. */
+    DO_DIM, DO_READ_NUMBER, DO_READ_TEXT, DO_RESTORE,
+    DO_PRINT_NUMBER, DO_PRINT_TEXT, DO_PRINT_LINE, DO_PRINT_COMMA,
+    DO_PRINT_TAB, DO_INPUT, DO_INPUT_NUMBER, DO_INPUT_TEXT,
+    DO_ABS, DO_INT, DO_FIX, DO_SGN, DO_SQR, DO_SIN, DO_COS, DO_TAN, DO_ATN,
+    DO_ATN2, DO_EXP, DO_LOG, DO_MIN, DO_MAX, DO_ROUND, DO_RND, DO_TIMER,
+    DO_LEN, DO_LEFT, DO_RIGHT, DO_MID, DO_CHR, DO_ASC, DO_STR, DO_VAL,
+    DO_UPPER, DO_LOWER, DO_INSTR, DO_STRING, DO_SPACE, DO_TIME, DO_DATE,
+    DO_INKEY,
+    DO_RANDOMIZE, DO_PAUSE, DO_CLS, DO_LOCATE,
+    DO_SOUND, DO_BEEP, DO_PLAY,
+    /* And from here on, picture.c. */
+    DO_WINDOW, DO_COLOR, DO_PEN, DO_PLOT, DO_LINE, DO_BOX, DO_FILLBOX,
+    DO_CIRCLE, DO_FILLCIRCLE, DO_OVAL, DO_FILLOVAL, DO_PAINT, DO_TEXT,
+    DO_PICTURE, DO_POINT, DO_WIDTH, DO_HEIGHT, DO_MOUSEX, DO_MOUSEY,
+    DO_MOUSEB,
+    OPS
+};
+
+struct step {
+    unsigned char op, x;
+    unsigned short a, b, c;
+};
+
+/* ---- a program ---------------------------------------------------------- */
+
+struct array {
+    void *data;                 /* null until its DIM */
+    unsigned size[3];           /* one more than the largest index */
+    int count;                  /* of all that is in it */
+    int name;                   /* in `names` */
+    unsigned char dimensions, is_text;
+};
+
+struct routine {                /* a SUB or FUNCTION */
+    int start;
+    /* All that is its own, so that it can call itself: these places in
+     * `slots`, beginning with its parameters. */
+    int numbers, number_count, number_args;
+    int texts, text_count, text_args;
+    int text_need;              /* room on the stack for texts */
+    unsigned types;             /* of its parameters: 1 for each text */
+    int name;
+    int line;                   /* where it begins */
+    unsigned char gives;        /* NUMBERS or TEXTS, or 0: a SUB */
+};
+enum { NUMBERS = 1, TEXTS };    /* the two types */
+#define MOST_ARGS 16
+
+struct call {                   /* or a GOSUB: then routine is less than 0 */
+    int back;
+    short routine;
+    unsigned short result;
+};
+#define MOST_CALLS 10000
+
+struct line {                   /* that begins with this step */
+    int start, line;
+    int number;                 /* its own, or -1 */
+};
+
+struct basic {
+    struct basic_host host;
+    int state;
+    int line;                   /* of the mistake */
+    char message[200];
+    char sentence[240];
+
+    /* What it was compiled to. */
+    struct step *code;
+    union number *numbers;
+    struct text **texts;        /* variables and constants; 0 is "" */
+    struct array *arrays;
+    struct routine *routines;
+    unsigned short *slots;
+    struct line *lines;
+    int line_count;
+    char *names;                /* one after another, each with its NUL */
+    char *data;                 /* what is in DATA, in the same way */
+    int *items;                 /* where they begin */
+    int item_count, item;       /* the next one for READ */
+
+    /* Where it is. */
+    int step;
+    int again;                  /* it isn't done yet */
+    int text_need;
+    struct text **stack;
+    int top, stack_room;
+    union number *saved;        /* what a call has put away */
+    int saved_top, saved_room;
+    struct call *calls;
+    int depth, call_room;
+    int column;                 /* of what PRINT writes, from 0 on */
+    int asks;                   /* this INPUT waits for a line, */
+    char *answer;               /* which is this, */
+    int answer_at;              /* and used up to here */
+    int search_at;              /* INSTR goes on here */
+    unsigned long long chance;
+
+    /* Time and sound. */
+    unsigned wake;
+    int sounding;
+    int quiet_then;             /* at that time */
+    struct text *tune;          /* that PLAY is playing */
+    int tune_at;
+    int resting;                /* the pause behind a note has come */
+    unsigned tune_start;
+    double tune_time;           /* the next note, in ticks since then */
+    int tempo, octave, length;
+
+    /* The picture. */
+    int width, height, color, pen;
+
+    /* Memory. */
+    struct block *first, *last;
+    struct page *pages[8];      /* with room for texts of each size */
+    struct text *letters[128];  /* the texts of one character */
+    size_t used;
+};
+
+/* Something is wrong: say what, and stop. Only the first counts. Always
+ * returns 0. */
+#define stop(b, ...)                                                        \
+    ((b)->state == BASIC_MISTAKE ? 0 :                                      \
+     (snprintf((b)->message, sizeof((b)->message), __VA_ARGS__), stopped(b)))
+int stopped(struct basic *b);
+int no_memory(struct basic *b);
+
+/* The program from the text; b->state tells whether that went well. */
+void compile(struct basic *b, const char *text, int size);
+
+/*
+ * These do one step. They return what it has cost, in the time of a simple
+ * one, or less than 0 if the program can't go on now, as b->state tells.
+ */
+#define PAUSED -1
+int do_function(struct basic *b, const struct step *s);
+int do_picture(struct basic *b, const struct step *s);
+int do_sound(struct basic *b, const struct step *s);
+
+/* The next note of a tune, or the pause behind one. */
+void play_on(struct basic *b);
+void silence(struct basic *b);
+/* The next step comes after so many seconds. Returns PAUSED. */
+int wait_seconds(struct basic *b, const union number *seconds);
+/* From now on the numbers of RND can't be known. */
+void shuffle(struct basic *b);
+
+#endif
