@@ -16,7 +16,7 @@ static int out_len;
 static void fail(const char *why)
 {
     fdprintf(2, "sort: %s\n", why);
-    exit(1);
+    exit(end_output(0));
 }
 
 static void flush(void)
@@ -59,7 +59,7 @@ static char *read_all(int fd, unsigned *len)
         }
         n = read(fd, text + *len, (int)(size - *len));
         if (n < 0)
-            exit(1);            /* the kernel has said why */
+            exit(end_output(0));
         if (n > 0)
             *len += (unsigned)n;
         else if (*len && text[*len - 1] != '\n')
@@ -188,7 +188,7 @@ int main(const char *args)
 
     int fd = *path ? open(path, O_RDONLY) : 0;
     if (fd < 0)
-        return 1;
+        return end_output(0);
 
     unsigned len, n = 0;
     const char *text = read_all(fd, &len);
@@ -211,5 +211,5 @@ int main(const char *args)
         put(lines[i], (unsigned)(end - lines[i]));
     }
     flush();
-    return close(1) < 0;        /* the kernel has said why */
+    return end_output(1);
 }

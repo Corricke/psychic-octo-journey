@@ -38,8 +38,10 @@ int file_pipe(struct file **rd, struct file **wr);      /* 0 on success */
 
 struct file *file_ref(struct file *f);
 int file_close(struct file *f);         /* -1 if the data was not saved */
-/* Closing f won't save it, and will say why, unless why is "". */
+/* Closing f won't save it, and will say why, unless why is "". If it is a
+ * pipe, its reader gets an error in the place of the end. */
 void file_discard(struct file *f, const char *why);
+#define INCOMPLETE "it would not be complete"   /* the reason, mostly */
 
 /* These may sleep, or let others run. They return the byte count, 0 at the
  * end of the data, or -1 on error or when the calling task has been killed.

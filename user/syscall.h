@@ -51,8 +51,9 @@ static inline int open(const char *path, int mode)
  * has gone wrong, now or in a write() before: the kernel has said what, and
  * the file is as it was. */
 static inline int close(int fd) { return _sys(8, fd, 0, 0); }
-/* The same without saving it: the file stays as it was, and nobody says
- * anything. */
+/* The same without saving it: the file stays as it was. Nobody says anything,
+ * unless it's the one that the shell has sent the output to. If it's a pipe,
+ * who reads from it gets an error after all that has been written. */
 static inline int discard(int fd) { return _sys(44, fd, 0, 0); }
 /* The next n bytes of the file as it was when it was opened, whatever others do
  * to it. Less than n means that it ends there, and 0 that there is no more. But

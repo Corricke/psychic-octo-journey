@@ -73,8 +73,8 @@ static int sys_close(uint32_t fd, int discard)
     if (!f)
         return -1;
     struct task *t = task_current();
-    if (discard)
-        file_discard(f, "");
+    if (discard)                /* the user knows of only one */
+        file_discard(f, f == t->out ? INCOMPLETE : "");
     t->fds[fd] = 0;
     if (f == t->out)
         t->out = 0;             /* another file may get its address */

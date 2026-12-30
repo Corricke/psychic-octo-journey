@@ -147,7 +147,7 @@ int main(const char *args)
 
     int fd = *path ? open(path, O_RDONLY) : 0;
     if (fd < 0)
-        return 1;
+        return end_output(0);
     reader_init(&in, fd);
 
     /* Only the console can be read as well as written. Into a file or a
@@ -183,5 +183,5 @@ int main(const char *args)
         }
     }
     flush();
-    return close(1) < 0 || in.failed;   /* the kernel has said why */
+    return end_output(!in.failed);
 }

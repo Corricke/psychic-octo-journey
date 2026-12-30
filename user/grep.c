@@ -22,7 +22,7 @@ static int at_end, failed;
 static void fail(const char *why)
 {
     fdprintf(2, "grep: %s\n", why);
-    exit(1);
+    exit(end_output(0));
 }
 
 static int usage(void)
@@ -212,7 +212,7 @@ int main(const char *args)
         if (write(0, "", 0) < 0)
             fdprintf(2, "grep: if %s belongs to the pattern, put that in "
                         "quotes\n", path);
-        return 1;
+        return end_output(0);
     }
 
     unsigned number = 0, found = 0;
@@ -237,5 +237,5 @@ int main(const char *args)
         put("\n", 1);
     }
     flush();
-    return close(1) < 0 || failed;      /* the kernel has said why */
+    return end_output(!failed);
 }

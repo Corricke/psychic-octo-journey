@@ -378,6 +378,14 @@ int parse_count(const char *s)
     return n;
 }
 
+int end_output(int complete)
+{
+    if (complete)
+        return close(1) < 0;
+    discard(1);
+    return 1;
+}
+
 void reader_init(struct reader *r, int fd)
 {
     r->fd = fd;

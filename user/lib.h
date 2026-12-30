@@ -57,6 +57,12 @@ double strtod(const char *s, const char **end);
  * result is null if the word doesn't fit. */
 const char *next_word(const char *args, char *word, size_t max);
 
+/* Close the standard output, and return the end code for that. If the input
+ * couldn't be read to its end, the output isn't complete either: then it is not
+ * saved, and the next program in a pipe gets an error, too. The kernel has said
+ * what was wrong. */
+int end_output(int complete);
+
 /* A whole number, or -1 if the word is anything else. One that is too big
  * loses digits at its end, but is still a hundred million or more. */
 int parse_count(const char *word);

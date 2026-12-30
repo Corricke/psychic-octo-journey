@@ -39,9 +39,8 @@ static void end_progress(void)
 static void fail(const char *what, const char *why)
 {
     end_progress();
-    if (out != 1)
-        discard(out);
     fdprintf(2, "fetch: %s%s%s\n", what, *what && *why ? ": " : "", why);
+    discard(out);
     exit(1);
 }
 

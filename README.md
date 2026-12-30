@@ -134,7 +134,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   being moved or renamed when the power failed may have both its names, and
   the same `mv` again puts that right, or only its short one. What was being
   written then can leave some room on the disk marked as used that belongs
-  to no file: `fsck.fat` on another system gives it back.
+  to no file, or behind the end of the file that it was to be added to:
+  `fsck.fat` on another system gives it back.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
   write and read them. Their case is kept but makes no difference, for `Ä`, `Σ`
   or `Ж` as little as for ASCII. (Linux may see two files there. Then each is
@@ -195,10 +196,11 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
   ticks?), tone, one to list a directory, those for the network (20 to 28),
-  and those for the screen as a picture, for removing, renaming and making
-  files and directories, and for what there is to know about the machine and
-  to set on it (30 to 43). User wrappers live in `user/syscall.h`,
-  `user/inet.h` and `user/screen.h`.
+  those for the screen as a picture, for removing, renaming and making files
+  and directories, and for what there is to know about the machine and to
+  set on it (30 to 43), and discard (44), which closes a file without saving
+  it. User wrappers live in `user/syscall.h`, `user/inet.h` and
+  `user/screen.h`.
   Pointers from user programs are checked against the process's page
   tables before use; a bad one makes the call return -1.
 - **Shell**: line editor with history and Tab completion, a parser for
@@ -219,6 +221,10 @@ ASCII take two or three.
 | `'a \| b'`, `"a > b"` | quotes at the start of a word keep it as it is, for example a file name with spaces |
 | `a &` | run a program in the background (a built-in at the front of a pipeline still finishes first) |
 | `# text` | a comment, if the line begins with it |
+
+A file gets what is written to it when the command ends. If that couldn't read
+all of its input, nothing is saved, and the file stays as it was. In a pipe the
+next command learns of such an error, too.
 
 | key | |
 |---|---|
@@ -364,9 +370,9 @@ folder, the size of all that is in it.
 Moving never replaces anything: if there is something of that name already, it
 stays where it is, and a dialog says so. If something can't be copied
 completely, nothing of the copy is left; but if the power fails while a folder
-is copied, a part of it may be there. If the disk hasn't enough room for a
-copy, a dialog says so before it begins. Before you move or rename `/bin`,
-where OctoOS looks for its programs, it asks.
+is copied, a part of it may be there. If it is clear that the disk hasn't
+enough room for a copy, a dialog says so before it begins. Before you move or
+rename `/bin`, where OctoOS looks for its programs, it asks.
 
 Hundreds of files take their time, and so does a large one: in QEMU, moving
 1000 of them took half a minute, and copying one of 100 MB too. What isn't done

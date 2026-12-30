@@ -1073,45 +1073,85 @@ def fail_to_read(v, name83, at):
                 f'"{2048 + (data + (cluster - 2) * size) // 512}"\n')
 
 
-def test_an_error_in_the_middle_of_a_file(image):
-    """The second piece can't be read. Nobody takes that for the end."""
+def test_an_error_while_a_file_is_read(image):
+    """In the first piece or in the second. Nobody takes that for the end,
+    and what isn't complete is never saved."""
     data = b"%s\n" * 9000 % tuple(b"line %d" % i for i in range(9000))
     assert len(data) > PIECE + 9000
 
-    def setup(v):
-        v.put("/DATA", data)
-        v.put("/KEEP", b"precious\n")
-        fail_to_read(v, b"DATA       ", PIECE + 5000)
+    failed, code = "read error\n", "exit code 1\n"
+    kept = failed + "/keep not saved: it would not be complete\n"
+    for at in 0, 5000, PIECE + 5000:
+        def setup(v):
+            v.put("/DATA", data)
+            v.put("/KEEP", b"precious\n")
+            fail_to_read(v, b"DATA       ", at)
 
-    failed = "read error\n"
-    with VM(image, setup=setup, drive=FAULTY) as v:
-        before = v.cmd("heap")
-        for line, said in (
-                ("cp data keep", failed + "cp: cannot read all of data\n"
-                                          "exit code 1\n"),
-                ("cat data > keep", failed + "/keep not saved: not all of it "
-                                             "could be read\n"),
-                ("cat data >> keep", failed + "/keep not saved: not all of "
-                                              "it could be read\n"),
-                ("wc data", failed + "exit code 1\n"),
-                ("sort data", failed + "exit code 1\n"),
-                ("grep -c line data", failed + "exit code 1\n"),
-                ("grep xyz data", failed + "exit code 1\n"),
-                ("head -n 9000 data > part", failed + "exit code 1\n"),
-                ("more data > part", failed + "exit code 1\n"),
-                ("more < data > part", failed + "exit code 1\n"),
-                ("edit data", failed + "edit: data: read error\n"
-                                       "exit code 1\n")):
-            assert v.cmd(line) == said, line
+        with VM(image, setup=setup, drive=FAULTY) as v:
+            before = v.cmd("heap")
+            for line, said in (
+                    ("cp data keep", failed + "cp: cannot read " +
+                     "all of " * (at > PIECE) + "data\n" + code),
+                    ("cat data > keep", kept),
+                    ("cat data >> keep", kept),
+                    ("wc data", failed + code),
+                    ("sort data", failed + code),
+                    ("grep -c line data", failed + code),
+                    ("grep xyz data", failed + code),
+                    ("wc data > keep", kept + code),
+                    ("sort data > keep", kept + code),
+                    ("grep line data > keep", kept + code),
+                    ("head -n 9000 data >> keep", kept + code),
+                    ("more data > keep", kept + code),
+                    # An error comes to the end of a pipe, too.
+                    ("cat data | wc", failed + code),
+                    ("cat data | sort > keep", kept + code),
+                    ("grep line data | sort | head -n 9000 > keep",
+                     kept + code),
+                    ("edit data", failed + "edit: data: read error\n" *
+                     (at > PIECE) + code)):
+                assert v.cmd(line) == said, (line, at)
+                assert v.cmd("cat keep") == "precious\n", (line, at)
+            if at > PIECE:
+                assert v.cmd("more < data > keep") == kept + code
+                # What is left of a line isn't taken for one.
+                said = v.cmd("calc < data", 60)
+                *_, last, _, _ = said.removesuffix(
+                    "read error\nexit code 1\n").split("\n")
+                assert last.encode() + b"\n" in data, said[-200:]
+                assert v.cmd("head -n 2 data") == "line 0\nline 1\n"
+                assert v.cmd("cat data | head -n 1") == "line 0\n"
+            assert v.cmd("heap") == before
+            check(v)
+
+
+def test_what_is_not_there_changes_nothing(image):
+    """A mistake in a name costs nobody the file that he wanted to fill."""
+    with VM(image) as v:
+        for line in ("cat nothing", "ls nothing", "sort nothing",
+                     "grep x nothing", "cat nothing | sort"):
+            v.cmd("echo precious > keep")
+            assert "/keep not saved: " in v.cmd(line + " > keep"), line
             assert v.cmd("cat keep") == "precious\n", line
-        # What is left of a line isn't taken for one.
-        said = v.cmd("calc < data", 60)
-        *_, last, _, _ = said.removesuffix(
-            "read error\nexit code 1\n").split("\n")
-        assert last.encode() + b"\n" in data, said[-200:]
-        assert v.cmd("head -n 2 data") == "line 0\nline 1\n"
-        assert v.cmd("heap") == before
+            assert "/new not saved: " in v.cmd(line + " >> new"), line
+        assert "new" not in v.cmd("ls")
         check(v)
+
+
+def test_the_end_of_the_old_file_cannot_be_read(image):
+    """What is added needs it. The disk isn't full then."""
+    old = random_bytes(10_000)
+
+    def setup(v):
+        v.put("/KEEP", old)
+        v.put("/BIG", bytes(PIECE + 1))
+        fail_to_read(v, b"KEEP       ", 9000)
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        for line in "echo x >> keep", "cat big >> keep":
+            assert v.cmd(line) == "read error: /keep not saved\n", line
+        check(v)
+        assert v.disk_file("/KEEP") == old
 
 
 def test_a_disk_that_gets_full_at_any_piece(image):

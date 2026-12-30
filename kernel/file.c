@@ -15,6 +15,8 @@ enum file_type { F_CONSOLE, F_READ, F_WRITE, F_PIPE_RD, F_PIPE_WR,
 struct pipe {
     uint32_t head, tail;                /* running totals; head - tail used */
     int readers, writers;               /* ends still open */
+    int broken;                         /* what came in isn't all: see
+                                         * file_discard */
     uint8_t data[PIPE_SIZE];
 };
 
@@ -151,6 +153,7 @@ int file_pipe(struct file **rd, struct file **wr)
     }
     p->head = p->tail = 0;
     p->readers = p->writers = 1;
+    p->broken = 0;
     (*rd)->pipe = (*wr)->pipe = p;
     return 0;
 }
@@ -248,7 +251,7 @@ static void lay_out_again(struct file *f, int tail)
         f->no_save = "out of memory";
     while (in.pos < in.size && !f->no_save) {
         if (fat_read(&in, part, FAT_PIECE) < 0)
-            f->no_save = "read error";
+            f->no_save = INCOMPLETE;
         else
             collect(f, part + skip, FAT_PIECE - skip);
         skip = 0;
@@ -310,10 +313,12 @@ int file_close(struct file *f)
         f->ops->close(f->socket, f->no_save != 0);
     fat_release(&f->hold);
     if (p) {
-        if (f->type == F_PIPE_RD)
+        if (f->type == F_PIPE_RD) {
             p->readers--;
-        else
+        } else {
             p->writers--;
+            p->broken |= f->no_save != 0;
+        }
         task_wakeup(p);         /* the other side sees EOF or no reader */
         if (!p->readers && !p->writers)
             kfree(p);
@@ -325,14 +330,15 @@ int file_close(struct file *f)
 
 void file_discard(struct file *f, const char *why)
 {
-    f->no_save = why;
+    if (!f->no_save)
+        f->no_save = why;
 }
 
 static int pipe_read(struct pipe *p, uint8_t *dst, uint32_t n)
 {
     while (p->head == p->tail) {
         if (!p->writers || !n)
-            return 0;
+            return n && p->broken ? -1 : 0;
         if (task_sleep(p) < 0)
             return -1;
     }
