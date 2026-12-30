@@ -7,7 +7,8 @@
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
-# the kernel and the programs in /bin are brought up to date.
+# the kernel and the programs in /bin are brought up to date, and /examples
+# is added if there is none.
 
 KERNEL_SECTORS := 256
 FAT_SECTORS    := 30720
@@ -42,11 +43,16 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
 USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
               inet)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
-              snake blocks net ping fetch serve
+              snake blocks net ping fetch serve basic
+# The interpreter for BASIC.
+BASIC      := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/basic/*.c))
 # The desktop is one program made of several files.
 DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
-              $(BUILD)/user/settings.o
+              $(BUILD)/user/settings.o $(BASIC)
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
+
+# Programs in BASIC, for people to read and change.
+EXAMPLES   := $(wildcard examples/*.bas)
 
 # Programs that misbehave on purpose; only the test image gets them.
 TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
@@ -55,7 +61,8 @@ TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 .PHONY: all disk run run-vga run-web test clean
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
-.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP)
+.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP) \
+            $(BASIC)
 
 all: os.img
 
@@ -90,15 +97,16 @@ $(BUILD)/fat-test.img: $(BUILD)/fat.img $(TEST_BINS)
 	mv $@.tmp $@
 
 # FAT16 filesystem populated with starter files and user programs.
-$(BUILD)/fat.img: README.md $(USER_BINS) Makefile | $(BUILD)
+$(BUILD)/fat.img: README.md $(USER_BINS) $(EXAMPLES) Makefile | $(BUILD)
 	truncate -s $$(( $(FAT_SECTORS) * 512 )) $@.tmp
 	mkfs.fat -F 16 -n OCTOOS $@.tmp > /dev/null
 	echo "Hello from the OctoOS filesystem!" > $(BUILD)/hello.txt
 	seq -f "line %.0f of a file big enough to span several clusters" 1 700 \
 	    > $(BUILD)/lorem.txt
 	mcopy -i $@.tmp README.md $(BUILD)/hello.txt $(BUILD)/lorem.txt ::
-	mmd -i $@.tmp ::bin
+	mmd -i $@.tmp ::bin ::examples
 	mcopy -i $@.tmp $(USER_BINS) ::bin/
+	mcopy -i $@.tmp $(EXAMPLES) ::examples/
 	mv $@.tmp $@
 
 # User programs: static ELF executables linked at USER_BASE.
@@ -118,6 +126,8 @@ LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
 $(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
 
+$(BUILD)/user/basic.elf: $(BASIC)
+
 $(BUILD)/user/desktop.elf: $(DESKTOP) $(USER_RT) user/user.ld
 	$(LINK_USER)
 
@@ -130,6 +140,9 @@ $(BUILD)/test/%.elf: $(BUILD)/test/%.o $(USER_RT) user/user.ld
 
 # This one is a window in the desktop, in the place of the files' windows.
 $(BUILD)/test/form.elf: $(filter-out %/files.o,$(DESKTOP))
+
+# And this one runs programs in BASIC.
+$(BUILD)/test/shapes.elf: $(BASIC)
 
 # A boot sector for test_usb.py.
 $(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
@@ -180,6 +193,12 @@ disk: os.img
 	           "and one may be missing now. If the disk is full, remove" \
 	           "something in OctoOS, shut down and use 'make run'" \
 	           "again." ; } ; \
+	    if ! mdir -i disk.img@@1M ::examples > /dev/null 2>&1; then \
+	        { mmd -i disk.img@@1M ::examples && \
+	          mcopy -i disk.img@@1M $(EXAMPLES) ::examples/ ; } || \
+	        { mdeltree -i disk.img@@1M ::examples 2> /dev/null ; \
+	          echo "There is no room for /examples on disk.img." ; } ; \
+	    fi ; \
 	else \
 	    cp os.img disk.img ; \
 	fi
@@ -215,4 +234,4 @@ clean:
 	rm -rf $(BUILD) os.img
 
 -include $(BUILD)/*.d $(BUILD)/user/*.d $(BUILD)/user/desktop/*.d \
-         $(BUILD)/test/*.d
+         $(BUILD)/user/basic/*.d $(BUILD)/test/*.d

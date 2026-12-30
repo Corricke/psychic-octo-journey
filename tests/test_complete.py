@@ -707,7 +707,7 @@ def test_the_tab_key_of_the_keyboard(image):
         v.keys(*"cd", "spc", "tab")
         v.run_for(QUIET)
         v.keys("tab")
-        shows("octo:/> cd", "bin/   test/", "octo:/> cd")
+        shows("octo:/> cd", "bin/       examples/  test/", "octo:/> cd")
         v.keys("t", "tab")
         shows("octo:/> cd test/")
         v.keys("ret")

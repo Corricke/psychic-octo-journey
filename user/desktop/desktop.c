@@ -7,13 +7,14 @@
  * a window, and the start. desktop.h tells how the rest works.
  */
 
-/* What the first menu offers, besides Notes and Paint. */
+/* What the first menu offers, besides Notes, BASIC and Paint. */
 void open_calculator(void);
 void open_clock(void);
 void open_puzzle(void);
 void open_terminal(void);
 
 const struct application applications[] = {
+    { "BASIC", open_basic },
     { "Calculator", open_calculator },
     { "Clock", open_clock },
     { "Notes", open_notes },
@@ -151,7 +152,11 @@ static int can(struct window *w, int command)
         return new_folder != 0;
     case DO_EMPTY_TRASH:
         return places[1].icon == FULL_BIN && empty_trash;
+    case DO_NEXT_WINDOW:
+        return window_count > 1;
     }
+    if (command == DO_WINDOW + active->place)
+        return CHECKED;
     return command >= DO_APPLICATION;
 }
 
@@ -205,8 +210,14 @@ static void command(struct window *w, int command)
             complain("The computer goes on running.");
         }
         break;
+    case DO_NEXT_WINDOW:
+        next_window();
+        break;
     default:
-        applications[command - DO_APPLICATION].open();
+        if (command >= DO_WINDOW)
+            activate(window_in_menu(command - DO_WINDOW));
+        else
+            applications[command - DO_APPLICATION].open();
     }
 }
 

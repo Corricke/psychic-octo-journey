@@ -22,6 +22,7 @@ class Project:
         self.disk = v.img
         os.mkdir(self.dir)
         shutil.copy(ROOT / "Makefile", self.dir)
+        shutil.copytree(ROOT / "examples", self.dir + "/examples")
         programs = self.dir + "/build/user"
         os.makedirs(programs)
         v.mtools("mcopy", "::bin/*", programs)
@@ -82,6 +83,36 @@ def test_a_new_disk(image):
         with open(p.dir + "/disk.img", "rb") as f, \
                 open(p.dir + "/os.img", "rb") as g:
             assert f.read() == g.read()
+
+
+def test_the_examples_are_added_once(image):
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        guess = (ROOT / "examples/guess.bas").read_bytes()
+        v.put("/examples/guess.bas", b"PRINT 1\n")
+        v.mtools("mdel", "::/examples/life.bas")
+        assert p.make_disk() == (True, "")      # what is there stays so
+        assert v.disk_file("/examples/guess.bas") == b"PRINT 1\n"
+        assert v.disk_file("/examples/life.bas") is None
+        v.mtools("mdeltree", "::/examples")
+        assert p.make_disk() == (True, "")
+        assert v.disk_file("/examples/guess.bas") == guess
+        assert v.disk_file("/examples/life.bas")
+        # A file of that name is none of ours.
+        v.mtools("mdeltree", "::/examples")
+        v.put("/examples", b"my list")
+        assert p.make_disk() == (True, "")
+        assert v.disk_file("/examples") == b"my list"
+
+        # Without room for all of them there are none, and it says so.
+        v.mtools("mdel", "::/examples")
+        free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
+        v.put("/BIG", bytes(int(free[1].replace(b" ", b"")) - 9000))
+        ok, said = p.make_disk()
+        assert ok and "There is no room for /examples" in said, said
+        assert b"examples" not in v.mtools("mdir", "::")
+        assert v.fsck()[0], v.fsck()[1]
 
 
 def test_updating_programs_on_a_full_disk(image):

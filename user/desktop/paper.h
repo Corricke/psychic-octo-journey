@@ -14,6 +14,8 @@
 /* The first thing in the data of such a window. */
 struct paper {
     const struct paper_kind *kind;
+    /* As in its kind, but for one of these it can be something else. */
+    const char *what, *ending;
     struct window *w;
     struct paper *next;
     char path[PATH_SIZE];       /* empty if it isn't on the disk */
@@ -30,6 +32,7 @@ struct paper_kind {
     /* Now it is saved, or with 0 it isn't any more. */
     void (*set_saved)(struct window *w, int saved);
     int (*write)(struct window *w, int fd);     /* 1 if that has worked */
+    void (*renamed)(struct window *w);          /* may be missing */
 };
 
 /* With a file, or as something new if path is empty. */

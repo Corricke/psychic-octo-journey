@@ -7,11 +7,13 @@
 #define TICK         50         /* from one call of tick to the next */
 
 struct window *windows, *active;
+int window_count;
 struct machine machine;
 
 static int mouse_x = SCREEN_W / 2, mouse_y = SCREEN_H / 2, mouse_down;
 static unsigned next_tick;
-static int ticking;             /* a function for tick or console is called */
+static int ticking;             /* a function for tick, console or run is
+                                 * called */
 static int caret_is_new;        /* it stays for one tick more */
 
 /* What is pressed now. */
@@ -171,8 +173,8 @@ static void draw_title(const struct window *w, const struct rect *r)
     draw_text_in(SYSTEM, x, r->y + 2, width, w->title, BLACK, CENTER);
 }
 
-/* An arrow for one of the ends of a scroll bar. */
-static void draw_arrow(int x, int y, int down)
+/* For the ends of a scroll bar. */
+void draw_arrow(int x, int y, int down)
 {
     for (int i = 0; i < 5; i++)
         fill(x + 8 - i, y + (down ? 10 - i : 6 + i), 2 * i + 1, 1, BLACK);
@@ -343,6 +345,7 @@ void show_outlines(const struct rect *r, int n)
 /* For a dialog, which may have to say that there is no more memory. Only if
  * that happens in another dialog, both need one. */
 static struct window for_dialog;
+struct rect keep_in_sight;
 
 /* A title bar must not get out of reach. */
 static void place_window(struct window *w, int x, int y)
@@ -407,11 +410,18 @@ struct window *open_window(const struct window_kind *kind, const char *title,
     if (kind->flags & GROUND) {
         new->y = SCREEN_H - h;
     } else if (kind->flags & DIALOG) {
+        const struct rect *r = &keep_in_sight;
         new->x = (SCREEN_W - w) / 2;
         new->y = MENU_HEIGHT + (SCREEN_H - MENU_HEIGHT - h) / 3;
+        if (r->h)
+            new->y = limit(r->y < SCREEN_H / 2 ? r->y + r->h + 16
+                                               : r->y - 16 - h,
+                           MENU_HEIGHT + 8, SCREEN_H - 8 - h);
     } else {
         find_place(new);
     }
+    if (!(kind->flags & (GROUND | DIALOG)))
+        new->place = ++window_count;
     new->below = windows;
     windows = new;
     if (active)
@@ -453,6 +463,27 @@ int raise_window(const struct window_kind *kind)
     return w != 0;
 }
 
+struct window *window_in_menu(int place)
+{
+    struct window *w = windows;
+    while (w && w->place != place)
+        w = w->below;
+    return w;
+}
+
+/* The one in front goes behind all others. So going on like this shows one
+ * after the other. */
+void next_window(void)
+{
+    struct window *front = windows, *last = front;
+    while (last->below->below)          /* the ground stays below it */
+        last = last->below;
+    activate(front->below);
+    take_out(front);
+    front->below = last->below;
+    last->below = front;
+}
+
 static int may_close(struct window *w)
 {
     return !w->kind->may_close || w->kind->may_close(w);
@@ -467,6 +498,12 @@ static void remove_window(struct window *w)
     if (active == w)
         active = windows;
     redraw_all_of(active);
+    if (w->place) {
+        window_count--;
+        for (struct window *other = windows; other; other = other->below)
+            if (other->place > w->place)
+                other->place--;
+    }
     if (w == &for_dialog)
         w->kind = 0;
     else
@@ -501,7 +538,20 @@ int close_all(void)
 
 void set_title(struct window *w, const char *title)
 {
+    redraw_menu();              /* before and after: its width may change */
     snprintf(w->title, sizeof(w->title), "%s", title);
+    redraw_menu();
+    redraw_all_of(w);
+}
+
+void set_size(struct window *w, int width, int height)
+{
+    int above = MENU_HEIGHT + TITLE_HEIGHT + w->kind->header;
+    redraw_all_of(w);
+    w->w = width;
+    w->h = w->total = height;
+    place_window(w, limit(w->x, 1, SCREEN_W - 2 - width),
+                 limit(w->y, above, SCREEN_H - 2 - height));
     redraw_all_of(w);
 }
 
@@ -629,14 +679,19 @@ static void resize_window(struct window *w, int x, int y)
 
 /* ---- the mouse ---------------------------------------------------------- */
 
+int mouse_in(const struct window *w, int *x, int *y)
+{
+    *x = mouse_x - w->x;
+    *y = mouse_y - w->y + w->scroll;
+    return mouse_down;
+}
+
 int mouse_held(struct window *w, int *x, int *y)
 {
     struct event e;
     if (mouse_down)
         wait_event(&e, 5);
-    *x = mouse_x - w->x;
-    *y = mouse_y - w->y + w->scroll;
-    return mouse_down;
+    return mouse_in(w, x, y);
 }
 
 static void show_pressed(struct window *w, const struct rect *r, int radius)
@@ -672,8 +727,7 @@ int press(struct window *w, const struct rect *r, int radius)
 void flash(struct window *w, const struct rect *r, int radius)
 {
     show_pressed(w, r, radius);
-    refresh();
-    sleep(6);
+    hold_on(6);
     show_pressed(0, 0, 0);
 }
 
@@ -822,24 +876,53 @@ void caret_now(void)
     caret = caret_is_new = 1;
 }
 
+/* Each window that has something to do gets its turn. Returns in how many
+ * ticks the first of them wants the next one. */
+static unsigned run_windows(void)
+{
+    unsigned soonest = FOREVER;
+    ticking = 1;
+    for (struct window *w = windows; w; w = w->below) {
+        unsigned next = w->kind->run ? w->kind->run(w) : FOREVER;
+        soonest = next < soonest ? next : soonest;
+    }
+    ticking = 0;
+    return soonest;
+}
+
+void hold_on(unsigned n)
+{
+    unsigned until = ticks() + n, pause;
+    int left;
+    do {
+        pause = run_windows();
+        refresh();
+        left = (int)(until - ticks());
+        if (left > 0 && pause)
+            sleep(pause < (unsigned)left ? pause : (unsigned)left);
+    } while (left > 0);
+}
+
 int wait_event(struct event *e, unsigned n)
 {
     unsigned start = ticks();
     for (;;) {
+        int left = (int)(next_tick - ticks());
+        if (left <= 0 || left > TICK) {     /* next_tick begins with 0 */
+            next_tick = ticks() + (left = TICK);
+            tick();
+        }
+        /* The turns are short, so nobody notices them. */
+        unsigned pause = run_windows(), gone = ticks() - start;
         refresh();
         show_pointer(pointer_here());
 
-        int left = (int)(next_tick - ticks());
-        if (left <= 0 || left > TICK) {     /* next_tick begins with 0 */
-            next_tick = ticks() + TICK;
-            tick();
-            continue;
-        }
-        unsigned gone = ticks() - start;
         if (n != FOREVER && gone > n)
             gone = n;
         if (n != FOREVER && n - gone < (unsigned)left)
             left = (int)(n - gone);
+        if (pause < (unsigned)left)
+            left = (int)pause;
         int got = next_event(e, (unsigned)left);
         if (got < 0)
             exit(1);

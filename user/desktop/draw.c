@@ -137,12 +137,18 @@ void fill(int x, int y, int w, int h, int color)
     }
 }
 
+void draw_box(int x, int y, int w, int h, int pen, int color)
+{
+    int across = min(pen, w), down = min(pen, h);
+    fill(x, y, w, down, color);
+    fill(x, y + h - down, w, down, color);
+    fill(x, y, across, h, color);
+    fill(x + w - across, y, across, h, color);
+}
+
 void frame(int x, int y, int w, int h)
 {
-    fill(x, y, w, 1, BLACK);
-    fill(x, y + h - 1, w, 1, BLACK);
-    fill(x, y, 1, h, BLACK);
-    fill(x + w - 1, y, 1, h, BLACK);
+    draw_box(x, y, w, h, 1, BLACK);
 }
 
 /* ---- what is round ------------------------------------------------------ */
@@ -172,7 +178,7 @@ void fill_oval(int x, int y, int w, int h, int color)
     }
 }
 
-void draw_oval(int x, int y, int w, int h, int pen)
+void draw_oval(int x, int y, int w, int h, int pen, int color)
 {
     for (int i = 0; i < h; i++) {
         int in = oval_inset(w, h, i), k = i - pen, thick = w - 2 * in;
@@ -183,8 +189,8 @@ void draw_oval(int x, int y, int w, int h, int pen)
             int out = oval_inset(w, h, i < h / 2 ? i - 1 : i + 1);
             thick = max(max(inner, out), in + 1) - in;
         }
-        fill(x + in, y + i, thick, 1, BLACK);
-        fill(x + w - in - thick, y + i, thick, 1, BLACK);
+        fill(x + in, y + i, thick, 1, color);
+        fill(x + w - in - thick, y + i, thick, 1, color);
     }
 }
 

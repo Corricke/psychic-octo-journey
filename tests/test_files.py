@@ -100,8 +100,14 @@ def files(v, path=""):
 
 # ---- looking at them --------------------------------------------------------
 
+def no_examples(v):
+    """These tests know the place of everything else at the top."""
+    v.mtools("mdeltree", "::/examples")
+
+
 def test_windows(image):
     def setup(v):
+        no_examples(v)
         v.mtools("mmd", "::/docs", "::/docs/inside", "::/Zoo", "::/Trash")
         for name, size in (("some", 10), ("more.md", 5000), ("b.dat", 70)):
             v.put("/docs/" + name, b"text\n" * size)
@@ -249,6 +255,7 @@ def test_they_follow_the_shell(image):
 
 def test_opening(image):
     def setup(v):
+        no_examples(v)
         v.put("/letter.txt", b"Dear reader\n")
         v.put("/notes", "Gr\u00fc\u00dfe\n".encode())
         v.put("/photo.jpg", bytes(range(256)))
@@ -478,7 +485,7 @@ def test_renaming(image):
 
         # Its folder gets a new name, and the window with it. Then only the
         # case of the letters is another one.
-        for name, keys in ("Do", ("shift-d", "o")), ("do", "do"):
+        for name, keys in ("Dot", ("shift-d", "o", "t")), ("dot", "dot"):
             v.press("d", "ctrl-r", *keys, "ret")
             assert selected(v, name) == [name]
             v.click(400, 228)
@@ -502,7 +509,7 @@ def test_renaming(image):
             v.settle()
             assert SMALL.find(v.picture(), keys + "x"), keys
             v.press("esc")
-        assert selected(v, "do") == ["do"]
+        assert selected(v, "dot") == ["dot"]
 
         # Another system may begin a name with a space. Without a new one that
         # stays.
@@ -535,7 +542,7 @@ def test_renaming(image):
         check(v)
         there = files(v)
         assert there["/text.txt"] == b"text"
-        assert there["/do/b.txt"] == b"other"
+        assert there["/dot/b.txt"] == b"other"
         assert there["/ space.txt"] == b"space"
         assert {"/one/", "/two/", "/untitled folder/",
                 "/untitled folder 2/"} <= set(there)
@@ -1031,6 +1038,7 @@ def watch_a_copy(v):
 
 def test_stopping_a_copy(image):
     def setup(v):
+        no_examples(v)
         v.mtools("mmd", "::/few", "::/letters", "::/letters/old",
                  "::/letters/old/older")
         v.put("/few/words", b"few")

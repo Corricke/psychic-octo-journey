@@ -94,8 +94,9 @@ static inline void sleep(unsigned n) { _sys(14, (int)n, 0, 0); }
 static inline int waitkey(unsigned n) { return _sys(15, (int)n, 0, 0); }
 
 /* A tone on the PC speaker, from 20 to 20000 Hz, that lasts until the next
- * one. 0 is silence, and so is the end of the program. Returns -1 if the
- * program runs in the background, where it can't make any. */
+ * one, whoever makes that. 0 ends it, and so does the end of the program.
+ * Returns -1 if the program runs in the background, where it can't make any,
+ * unless it has the screen (see screen.h). */
 static inline int tone(unsigned hz) { return _sys(16, (int)hz, 0, 0); }
 
 /* What is in a directory. */

@@ -111,9 +111,14 @@ int doc_word_before(struct document *d, int pos)
  * end of the text: both stay right when something changes between them.
  */
 
-#define TAB      32             /* dots from one tab stop to the next */
 #define ROW_MOST 1024           /* bytes in a row: only blanks, which take no
                                  * room at its end, can be that many */
+
+/* So many dots are from one tab stop to the next. */
+static int tab_of(const struct document *d)
+{
+    return d->font == TERMINAL ? 4 * TERMINAL_WIDTH : 32;
+}
 
 static int is_blank(unsigned c)
 {
@@ -156,9 +161,10 @@ int doc_row_end(struct document *d, int row)
     return end - (n == 2 && s[0] == '\r' ? 2 : 1);
 }
 
-int doc_advance(int x, unsigned c)
+int doc_advance(const struct document *d, int x, unsigned c)
 {
-    return c == '\t' ? (x / TAB + 1) * TAB : x + char_width(SMALL, c);
+    int tab = tab_of(d);
+    return c == '\t' ? (x / tab + 1) * tab : x + char_width(d->font, c);
 }
 
 /* Where the row after this one begins, or -1 if the text ends first. A word
@@ -173,7 +179,7 @@ static int next_row(struct document *d, int start)
             return start + i + 1;
         if (c == '\r' && i + 1 < n && s[i + 1] == '\n')
             return start + i + 2;
-        x = doc_advance(x, c);
+        x = doc_advance(d, x, c);
         /* The last dot of a character is free. */
         if (!is_blank(c) && x > d->width + 1)
             return start + (word ? word : max(i, length));
@@ -249,7 +255,7 @@ int doc_x(struct document *d, int row, int pos)
     int start = doc_row_start(d, row), n = pos - start, x = 0, length;
     const char *s = doc_bytes(d, start, n);
     for (int i = 0; i < n; i += length)
-        x = doc_advance(x, get(s + i, n - i, &length));
+        x = doc_advance(d, x, get(s + i, n - i, &length));
     return x;
 }
 
@@ -264,7 +270,7 @@ int doc_place(struct document *d, int row, int x, int *at_end)
     int n = end - start, i = 0, left = 0, length;
     const char *s = doc_bytes(d, start, n);
     while (i < n) {
-        int right = doc_advance(left, get(s + i, n - i, &length));
+        int right = doc_advance(d, left, get(s + i, n - i, &length));
         if (x < left + (right - left) / 2 + 1)
             break;
         left = right;
@@ -407,7 +413,7 @@ static int rows_for(const struct document *d, const char *s, int n)
     for (int i = 0; i < n; i += length) {
         unsigned c = get(s + i, n - i, &length);
         lines += c == '\n';
-        x += c == '\t' ? TAB : char_width(SMALL, c);
+        x += c == '\t' ? tab_of(d) : char_width(d->font, c);
     }
     return lines + 2 * (x / d->width) + 8;
 }

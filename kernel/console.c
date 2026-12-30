@@ -417,9 +417,12 @@ void console_set_fg(int job)
     uint32_t flags = irq_save();
     if (job != fg_job) {
         fg_job = job;
-        if (sounding)           /* its job isn't in front any more */
+        /* Its job isn't in front any more. But whoever has the screen may
+         * always be heard. */
+        if (sounding && !screen_has(sounding)) {
             timer_tone(0);
-        sounding = 0;
+            sounding = 0;
+        }
         line_reset();
         task_wakeup(&fg_job);
         full_own = timer_own(); /* it hasn't had its second yet */
@@ -537,10 +540,13 @@ int console_set_raw(int on)
 int console_tone(uint32_t hz)
 {
     struct task *t = task_current();
-    if (t->job != fg_job || (hz && (hz < TONE_MIN || hz > TONE_MAX)))
+    if ((t->job != fg_job && !screen_has(t)) ||
+        (hz && (hz < TONE_MIN || hz > TONE_MAX)))
         return -1;
-    timer_tone(silent ? 0 : hz);
-    sounding = hz ? t : 0;
+    if (hz || t == sounding) {  /* the tones of others go on */
+        timer_tone(silent ? 0 : hz);
+        sounding = hz ? t : 0;
+    }
     return 0;
 }
 
@@ -557,8 +563,10 @@ void console_release(struct task *t)
 {
     int raw = t->raw;
     screen_release(t);
-    if (t == sounding)
-        console_tone(0);
+    if (t == sounding) {
+        timer_tone(0);
+        sounding = 0;
+    }
     t->raw = 0;
     /* The screen was its own. If another one still has it, too, then this
      * is held back, and nothing is left of it. */

@@ -106,8 +106,9 @@ int console_ready(uint32_t ticks);
 /* Raw mode for the calling task, which must be in the foreground: for
  * full-screen programs. Returns 0 on success. */
 int console_set_raw(int on);
-/* A tone for the calling task, which must be in the foreground, until it
- * asks for another one or for silence (0 Hz). Returns 0 on success. */
+/* A tone for the calling task, which must be in the foreground or have the
+ * screen, until somebody asks for another one. Silence (0 Hz) only ends its
+ * own. Returns 0 on success. */
 int console_tone(uint32_t hz);
 /* Without the sound, all tones are silent, and no program notices. Less than
  * 0 changes nothing. Is it on now? */

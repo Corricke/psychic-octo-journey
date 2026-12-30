@@ -32,8 +32,9 @@ octo:/> kill 4
 ```
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
-mouse: files with a trash, Notes for writing, Paint for drawing, the command
-line in a window, a calculator, a clock and a puzzle.
+mouse: files with a trash, Notes for writing, Paint for drawing, BASIC for
+programs of one's own, the command line in a window, a calculator, a clock and a
+puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
@@ -146,8 +147,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
 - **Clock**: files get the date and time of the mainboard's clock. With
   `make run` that is your local time; a QEMU started by hand needs
   `-rtc base=localtime` for it.
-- **Sound**: a program in the foreground can sound the PC speaker, one tone
-  at a time. It falls silent when the program ends.
+- **Sound**: a program in the foreground, or the desktop, can sound the PC
+  speaker, one tone at a time. It falls silent when the program ends.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
   for the kernel (4 MiB PSE pages, supervisor-only). Each process gets
   its own page directory with a 4 MiB user window at `0x40000000`: image
@@ -322,6 +323,13 @@ a bar that scrolls. In a dialog, Enter is the button with the thick ring, and
 Esc is *Cancel*. Without a mouse, Ctrl with an arrow moves the pointer, and
 Ctrl with the space bar clicks.
 
+*Windows* lists all windows in the order in which they were opened, with a tick
+at the active one. Choose one to bring it to the front, also from below others.
+*Next Window* (Ctrl-E) puts the one in front behind all others, so pressing it
+again and again shows one after the other. If there are more windows than fit
+on the screen, the list has an arrow at its end, and goes on for as long as the
+pointer is on that.
+
 The menu at the left end has the small applications:
 
 - **Calculator**: like one on a desk: every key works at once, so that
@@ -331,7 +339,8 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
-- **Notes**, **Paint** and **Terminal** have their own sections below.
+- **BASIC**, **Notes**, **Paint** and **Terminal** have their own sections
+  below.
 
 ### Files and the trash
 
@@ -346,7 +355,7 @@ again, the line at its top says so until there is.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | copy | *Duplicate* puts "text copy.txt" beside "text.txt", and copies a folder with all that is in it |
@@ -381,9 +390,9 @@ If the power fails while something is moved, it may be in both places
 afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
-What a file is goes by the end of its name, such as `.txt`, `.bmp` or `.elf`,
-and for all others by its first bytes; the icons of unknown files above 64 KiB
-don't tell. While the shell or a program works in a folder, that can't be
+What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp` or
+`.elf`, and for all others by its first bytes; the icons of unknown files above
+64 KiB don't tell. While the shell or a program works in a folder, that can't be
 moved. Names have the characters that the shell knows, and Greek or Cyrillic
 ones are shown as boxes, as the fonts of the windows don't have them.
 
@@ -417,11 +426,12 @@ was opened, Notes asks before it writes over it. If it was deleted meanwhile,
 its text counts as not saved, and if it is in the trash, *Save* asks for
 another place.
 
-A text can have up to 1 MB. All texts and pictures that are open, what *Undo*
-needs and the clipboard share less than 4 MB, however much memory the computer
-has. Tabs, line endings, a missing newline at the end and bytes that aren't
-UTF-8 are kept as they are. Characters without a drawing, such as Greek letters,
-are shown as boxes and kept as well. A file with NUL bytes isn't a text.
+A text can have up to 1 MB. All texts, pictures and programs that are open, what
+*Undo* needs and the clipboard share less than 4 MB, however much memory the
+computer has. Tabs, line endings, a missing newline at the end and bytes that
+aren't UTF-8 are kept as they are. Characters without a drawing, such as Greek
+letters, are shown as boxes and kept as well. A file with NUL bytes isn't a
+text.
 
 ### Paint
 
@@ -471,6 +481,183 @@ them where it is darker. That is a new picture without a name, so the file stays
 as it is. Paint can't change the size of a picture, and other kinds of files,
 such as `.png` and `.jpg`, can't be read.
 
+### BASIC
+
+BASIC is a language for programs of one's own, in the style of the 1980s: old
+listings with line numbers and `GOTO` mostly run, and tidy ones do without
+these. *BASIC* in the menu at the left end opens an empty window. Type this:
+
+```
+' Balls
+FOR i = 1 TO 60
+  x = RND(384): y = RND(256): r = RND(30)
+  COLOR RND(15)
+  FILLCIRCLE x, y, r
+  COLOR 1
+  CIRCLE x, y, r
+  PAUSE 0.05
+NEXT i
+PRINT "That was all."
+```
+
+and choose *File → Run*, or press Ctrl-G. The program gets a window of its own,
+and draws. The folder `/examples` has six more, to be read, changed and run:
+
+| | |
+|---|---|
+| `guess.bas` | find out a number: `PRINT` and `INPUT` |
+| `curves.bas` | what a pen in a rolling wheel draws |
+| `mirror.bas` | draw with the mouse, and see it eight times |
+| `tune.bas` | plays music and writes down the notes |
+| `bricks.bas` | a game with a ball, for the mouse |
+| `life.bas` | a world of cells that live, die and are born |
+
+**Writing.** A program is a text whose name ends in `.bas`, and all of
+[Notes](#notes) is there for it: *Save* adds that ending, and what is saved with
+another one is no program any more. All letters have the same width, 64 fit into
+a line, and a new line begins with as many spaces as the one before.
+
+**Running.** *Run* takes the text as it is in the window, saved or not. If
+something in it is wrong, a dialog says what, and the line is selected. What
+goes wrong only while it runs is written into its picture, white on black, and
+the line is selected in the text as well, unless that has been changed since,
+and not while you are writing there. A program goes on while you do something
+else, and several can run at once, even if one never comes to an end. In its own
+window, the menu has *Stop* in the place of *Run*. When it is over, the title
+says "ended", and *Run* begins again with the newest text. Closing the window
+stops the program without a question, and so do *Text Screen*, *Restart* and
+*Shut Down*.
+
+**Its window** is a picture of 384x256 dots at first. `PRINT` writes into it, 25
+lines of 63 letters, black on white; below the last line, all of the picture
+moves up. What has been drawn is seen at the next `PAUSE` or `INPUT`, or after a
+tenth of a second. So a game can draw everything again and again without
+flicker, with a `PAUSE 0.02` after each picture. Keys go to the program while
+its window is the active one, Esc as well, but not those of the menus. A key
+that is held down comes again only after a moment, as in a text, so a game is
+smoother with the mouse. An `INPUT` takes up to 250 letters, or as many as fit
+into a small window. The speaker belongs to all: the last tone is heard. *Copy*
+puts the picture on the clipboard, for Paint. Letters that the
+[Terminal](#the-terminal-window) doesn't have, such as `€` and `ő`, are little
+squares in programs and for `PRINT`, but `TEXT` knows them.
+
+**On the command line**, `basic file.bas` runs a program with text only:
+
+```
+' Guess a number
+secret = RND(100)
+DO
+  INPUT "Your guess? "; g
+  n = n + 1
+  IF g < secret THEN PRINT "More!"
+  IF g > secret THEN PRINT "Less!"
+LOOP UNTIL g = secret
+PRINT "That took you "; n; " guesses."
+```
+
+Capital and small letters are the same, except in texts. Spaces separate words:
+`FOR i`, not `FORi`. `:` stands between statements in one line. A comment
+begins with `REM` or `'`. A line can begin with a number, or with a label such
+as `again:`, which `GOTO` and others can name.
+
+Names have letters from a to z, digits and `_`, up to 40. A name that ends in
+`$` is that of a text, all others are numbers. A variable is 0 or empty until it
+gets a value, and belongs to the whole program. Words such as `PI` or `width`
+can be names, too: if a program gives a value to one, that is what it means
+there. Numbers are doubles. `PRINT` shows 9 digits of them, and all of a whole
+number up to 15.
+
+| statement | |
+|---|---|
+| `a = 1`, `LET a$ = "x"` | give a value to a variable. A `"` in a text is written twice |
+| `DIM a(10)`, `DIM b$(3, 4)` | make an array of numbers or texts, for the indexes from 0 to that, one to three of them. A second `DIM` empties it |
+| `SWAP a, b` | exchange two values |
+| `PRINT a; b$, c` | show values, also as `?`. Between them, `;` leaves no space, and `,` goes to the next column of 16. At the end, both stay in the line. `TAB(n)` goes on in column n |
+| `INPUT a`, `INPUT "Your name? "; n$, x` | ask for one or more values, with commas between them. If the question doesn't end with a space, a `?` follows, but not with a `,` behind it. Spaces in front of an answer don't count |
+| `IF a = 1 THEN PRINT "one" ELSE PRINT "more"` | in one line. `THEN 100` goes to that line |
+| `IF a = 1 THEN` … `ELSEIF a = 2 THEN` … `ELSE` … `END IF` | in several lines, with `ENDIF` as well |
+| `FOR i = 1 TO 10 STEP 2` … `NEXT i` | count. Without `STEP` by 1. The name behind `NEXT` may be missing |
+| `WHILE a < 5` … `WEND` | as long as that is so |
+| `DO` … `LOOP` | again and again. One of the two can have `WHILE` or `UNTIL` and a condition behind it |
+| `EXIT FOR`, `WHILE`, `DO`, `SUB` or `FUNCTION` | leave the innermost one |
+| `GOTO 100`, `GOTO again` | go on somewhere else. `GO TO` is the same |
+| `GOSUB 100` … `RETURN` | the same, and come back |
+| `ON n GOTO 100, 200`, `ON n GOSUB a, b` | to the first of them if n is 1, and so on |
+| `SUB draw(a, b$)` … `END SUB` | a statement of one's own, used as `draw 1, "x"` or `CALL draw(1, "x")` |
+| `FUNCTION twice(a)` … `RETURN a * 2` … `END FUNCTION` | a function of one's own, used as `twice(5)`. If it gives a text, its name ends in `$` |
+| `LOCAL i, t$` | variables that belong only to this `SUB` or `FUNCTION`, as its parameters do |
+| `DATA 1, two, "a, b"` … `READ a, b$, c$` | values in the program, read one after another |
+| `RESTORE`, `RESTORE more` | read them again from the first one, or from that label |
+| `RANDOMIZE 5` | `RND` gives the same numbers in every run. Without a number, or without `RANDOMIZE`, they are always others |
+| `PAUSE 0.5` | wait so many seconds |
+| `CLS`, `LOCATE row, column` | clear the screen; go to a place, from 1, 1 on |
+| `SOUND 440, 0.5`, `BEEP` | a tone of 440 Hz, and the program waits until it is over after half a second. Without the time, both go on, the tone until `SOUND 0` |
+| `PLAY "T120 O4 L4 C D# E- A2 P4 > C. < B"` | a tune: notes with `#` or `-`, and a length: 2 is a half note, and a dot makes it longer. `L` is the length for notes without one, `T` the tempo, `O` the octave from 1 to 8, `<` and `>` go down and up, `P` or `R` is a rest |
+| `END`, `STOP` | end the program |
+
+From the strongest to the weakest, the operators are `^`, the sign `-`, `*` and
+`/`, `\` (a division without the part behind the point), `MOD` (what is left by
+it), `+` and `-`, then `=` `<>` `<` `>` `<=` `>=`, which give `TRUE`, that is -1,
+or `FALSE`, that is 0, then `NOT`, `AND`, `OR` and `XOR`, which work on the bits
+of whole numbers. `+` also joins texts. Behind `IF` and the like, everything but
+0 is true: `IF MOUSEB THEN` asks for the button, and not `IF MOUSEB = TRUE`, as
+that is 1.
+
+| function | |
+|---|---|
+| `ABS(x)`, `SGN(x)` | without its sign; only that, as -1, 0 or 1 |
+| `INT(x)`, `FIX(x)`, `ROUND(x, 2)` | a whole number: the next lower one, the next one towards 0; the nearest with two digits behind the point, or none if the 2 is missing |
+| `MIN(a, b)`, `MAX(a, b)` | the smallest and the largest one, also of more than two |
+| `SQR(x)`, `EXP(x)`, `LOG(x)` | square root, e to the power of x, logarithm to the base e |
+| `SIN(x)`, `COS(x)`, `TAN(x)`, `ATN(x)`, `ATN2(y, x)`, `PI` | angles are in radians. `ATN2` gives that of the point (x, y) |
+| `RND`, `RND(6)` | a random number from 0 up to 1; a whole one from 1 to 6. `RND(1)` is the same as `RND`, for old listings, but `RND(n)` is 1 if n is |
+| `TIMER`, `TIME$`, `DATE$` | seconds since the start of the computer; `14:05:09`; `2026-12-30` |
+| `LEN(a$)` | how many letters |
+| `LEFT$(a$, 2)`, `RIGHT$(a$, 2)`, `MID$(a$, 3, 2)` | the first two, the last two, and two from the third one on; without the last 2, all from there on |
+| `INSTR(a$, b$)`, `INSTR(5, a$, b$)` | where in a$ is b$, beginning to look at the first or the fifth letter? 0 if it isn't there |
+| `UPPER$(a$)`, `LOWER$(a$)` | in capital or small letters |
+| `STRING$(5, "ab")`, `SPACE$(5)` | the same text or a space, five times |
+| `STR$(x)`, `VAL(a$)` | a number as a text, and the other way round |
+| `CHR$(65)`, `ASC(a$)` | the letter with this number in Unicode; the number of the first letter |
+| `INKEY$` | the key that was pressed, or an empty text. It doesn't wait. Keys without a letter are `UP`, `DOWN`, `LEFT`, `RIGHT`, `ENTER`, `ESC`, `TAB`, `BACKSPACE`, `DELETE`, `HOME`, `END`, `PAGEUP` and `PAGEDOWN` |
+
+These need a picture, and so they work only in a window. The dot (0, 0) is at
+the top left, places are rounded to the nearest dot, and what lies outside of
+the picture isn't seen:
+
+| | |
+|---|---|
+| `WINDOW 480, 300` | an empty picture of another size, from 64 x 64 to that. It has 384 x 256 dots without it |
+| `WIDTH`, `HEIGHT` | its size |
+| `COLOR n` | how all is drawn from now on: 0 is white, 1 black, and 2 to 15 are the patterns of Paint. The letters of `TEXT` are white or black |
+| `PEN n` | how wide lines are, from 1 to 16 dots |
+| `PLOT x, y`, `LINE x1, y1, x2, y2` | a dot, a line |
+| `BOX x, y, w, h`, `FILLBOX x, y, w, h` | a rectangle; `w` dots wide and `h` high |
+| `CIRCLE x, y, r`, `FILLCIRCLE x, y, r` | a circle around that dot |
+| `OVAL x, y, w, h`, `FILLOVAL x, y, w, h` | what fits into that rectangle |
+| `PAINT x, y` | fill all around that dot that has its colour |
+| `TEXT x, y, a$`, `TEXT x, y, a$, 1` | letters at any place, in a small or a large font |
+| `PICTURE "tree.bmp", x, y` | a picture that was drawn in Paint, from the folder of the program (`/` if it isn't saved yet) or with a whole path. It is read once, and is quick after that |
+| `POINT(x, y)` | 1 if that dot is black, 0 if not |
+| `MOUSEX`, `MOUSEY`, `MOUSEB` | where the mouse is in the picture, or at its edge if it is outside, and 1 if its button is down in there or was pressed since the last time. So an earlier click counts as well: `DO: PAUSE 0.02: LOOP WHILE MOUSEB` lets go of it before the program waits for a new one |
+
+A mistake is told with its line, counted from the top of the text as an editor
+does it: `Line 12: there is no FOR for this NEXT.` In an old program the
+line's own number follows in brackets. Many are found before the program
+begins.
+
+A text can have up to 32767 bytes (a letter such as `é` takes two), calls of
+`SUB` and `FUNCTION` can go 10000 deep, and otherwise only the memory counts. In
+a window, a program can use 1 MB: an array of 100,000 numbers fits. Reading and
+writing files, `PEEK` and `POKE`, `DEF FN` and variables such as `n%` are not
+there, on purpose. Where a whole number is needed, as for an index, it is
+rounded down.
+
+On the command line, what is printed can go into a file or a pipe, and `INPUT`
+and `INKEY$` can read from one. `INKEY$` gets keys only if what is printed is
+seen on the screen. Ctrl-C ends a program. BASIC needs a computer with a
+floating-point unit.
+
 ### The terminal window
 
 This is the text screen in a window. The shell, the editor, the games and all
@@ -483,8 +670,9 @@ most of the screen is white on black, and bright letters are bold. Otherwise
 colours make no difference.
 
 Every key goes to the program in the window, with Ctrl as well: Ctrl-C stops
-it, and Ctrl-W doesn't close the window. So the menus show no keys while this
-is the active window, but they work with the mouse.
+it, and Ctrl-W doesn't close the window, nor does Ctrl-E go on to the next one.
+So the menus show no keys while this is the active window, but they work with
+the mouse.
 
 Drag over the text to select it, line by line, or click twice on a word or a
 path. *Copy* takes that without the spaces at the ends of the lines. A line
@@ -570,7 +758,8 @@ press Ctrl-] and then x. The editor, `more` and the games need a terminal of
 at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
-OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it.
+OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it,
+and adds the folder `/examples` if there is none.
 Delete it to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
@@ -711,6 +900,7 @@ filesystem image:
 | `fetch.elf` | `fetch <url> [file]`: get something from a web server and print or save it |
 | `desktop.elf` | the [desktop](#the-desktop); the shell's `desktop` starts it |
 | `serve.elf` | `serve [port]`: a web server that shows the files on the disk (port 80) |
+| `basic.elf` | `basic <file>`: run a program in [BASIC](#basic) |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
 
@@ -780,6 +970,7 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 
 ```
 Makefile           builds the disk image, runs it and the tests
+examples/          programs in BASIC, for the folder /examples
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   entry stub: stack, .bss zeroing, call kmain
 kernel/kmain.c     init order and banner
@@ -839,6 +1030,17 @@ user/inet.c        starting the network, names to addresses (DNS), messages
 user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
+user/basic.c       `basic`: BASIC on the console
+user/basic/        the interpreter for it, which knows nothing of the console:
+  basic.h          what it needs from its host, and how to run a program
+  words.c          takes the text apart
+  compile.c        makes steps of the statements; expression.c: of what has a
+                   value
+  run.c            takes these steps
+  functions.c      the slower ones: functions, PRINT, INPUT, arrays
+  picture.c        drawing and the mouse; sound.c: PLAY and all that takes time
+  number.c         numbers and how they are written
+  memory.c         the memory of a program, and its texts
 user/desktop/      the desktop and its applications:
   desktop.h        what the others offer to an application
   window.c         windows, the mouse, and the loop with all events
@@ -849,6 +1051,7 @@ user/desktop/      the desktop and its applications:
   notes.c          Notes; document.c: a text with its lines and Undo
   paint.c          Paint; canvas.c: a picture with Undo; bmp.c: its files
   paper.c          what both know about their file: saving, and the questions
+  program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones

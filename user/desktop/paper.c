@@ -111,6 +111,13 @@ void complain_about(const char *name, const char *what)
 
 /* ---- saving ------------------------------------------------------------- */
 
+static void set_name(struct paper *p, const char *path)
+{
+    snprintf(p->name, sizeof(p->name), "%s", name_of(path));
+    if (p->kind->renamed)
+        p->kind->renamed(p->w);
+}
+
 /* Returns 1 if all of it is safely on the disk. If not, a file that was there
  * is as it was. */
 static int write_file(struct paper *p, const char *path)
@@ -134,7 +141,7 @@ static int write_file(struct paper *p, const char *path)
     if (path != p->path)
         snprintf(p->path, sizeof(p->path), "%s", path);
     look_up(path, &p->entry);
-    snprintf(p->name, sizeof(p->name), "%s", name_of(path));
+    set_name(p, path);
     p->kind->set_saved(p->w, 1);
     paper_title(p);
     return 1;
@@ -179,7 +186,7 @@ static int is_free(const char *path)
 static const char *missing_ending(const struct paper *p, const char *name)
 {
     const char *now = ending_of(p->name);
-    return *ending_of(name) ? "" : *p->path || *now ? now : p->kind->ending;
+    return *ending_of(name) ? "" : *p->path || *now ? now : p->ending;
 }
 
 /* The path for a name that was typed. 0 if it is too long. */
@@ -200,7 +207,6 @@ static int new_place(const struct paper *p, char path[PATH_SIZE],
 int paper_save_as(struct paper *p)
 {
     char folder[PATH_SIZE], path[PATH_SIZE], name[256], text[700];
-    const char *what = p->kind->what;
     folder_around(folder, p->path);
     if (!has_file(p) || folder_exists(folder) == 0) {
         snprintf(folder, sizeof(folder), "%s",
@@ -213,9 +219,10 @@ int paper_save_as(struct paper *p)
     const char *where = name_of(folder);
     if (*p->path && !has_file(p))
         snprintf(text, sizeof(text), "“%s” is in the trash. Save this %s "
-                 "in “%s” as:", p->name, what, where);
+                 "in “%s” as:", p->name, p->what, where);
     else
-        snprintf(text, sizeof(text), "Save this %s in “%s” as:", what, where);
+        snprintf(text, sizeof(text), "Save this %s in “%s” as:", p->what,
+                 where);
     for (;;) {
         if (ask_text(NOTE, text, name, sizeof(name), "Save|Cancel") != 0)
             return 0;
@@ -262,6 +269,8 @@ void paper_init(struct paper *p, const struct paper_kind *kind,
 {
     memset(p, 0, sizeof(*p));
     p->kind = kind;
+    p->what = kind->what;
+    p->ending = kind->ending;
     snprintf(p->path, sizeof(p->path), "%s", path);
     snprintf(p->name, sizeof(p->name), "%s",
              *path ? name_of(path) : "Untitled");
@@ -325,7 +334,7 @@ void path_changed(const char *from, const char *to)
         if (to && strlen(to) + strlen(rest) < PATH_SIZE) {
             snprintf(path, sizeof(path), "%s%s", to, rest);
             snprintf(p->path, sizeof(p->path), "%s", path);
-            snprintf(p->name, sizeof(p->name), "%s", name_of(path));
+            set_name(p, path);
         } else {                /* now it is only here */
             *p->path = '\0';
             p->kind->set_saved(p->w, 0);

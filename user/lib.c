@@ -5,12 +5,14 @@
 
 /*
  * First fit over blocks that lie back to back from the first sbrk on, so
- * the next block is always found by adding the size. Free neighbours are
- * merged while searching.
+ * the next block is always found by adding the size. As each knows how large
+ * the one before it is, free() finds that as well, and merges free neighbours
+ * at once, however many blocks there are.
  */
 struct block {
     size_t size;                /* of the payload, a multiple of 8 */
-    size_t used;
+    unsigned used : 1;
+    unsigned before : 31;       /* the size of the block before this one */
 };
 
 #define GROW 16384              /* ask the kernel for at least this much */
@@ -23,23 +25,29 @@ static struct block *next(struct block *b)
     return (struct block *)((char *)(b + 1) + b->size);
 }
 
+static void set_size(struct block *b, size_t size)
+{
+    b->size = size;
+    if ((char *)next(b) < heap_end)
+        next(b)->before = (unsigned)size & 0x7FFFFFFF;
+}
+
 /* Cut b down to size, if the rest is worth keeping as its own block. */
 static void split(struct block *b, size_t size)
 {
     if (b->size < size + sizeof(struct block) + 8)
         return;
-    struct block *rest;
     size_t left = b->size - size - sizeof(struct block);
-    b->size = size;
-    rest = next(b);
-    rest->size = left;
-    rest->used = 0;
+    set_size(b, size);
+    next(b)->used = 0;
+    set_size(next(b), left);
 }
 
+/* With the next one, if that is free. */
 static void merge(struct block *b)
 {
-    while ((char *)next(b) < heap_end && !next(b)->used)
-        b->size += sizeof(struct block) + next(b)->size;
+    if ((char *)next(b) < heap_end && !next(b)->used)
+        set_size(b, b->size + sizeof(struct block) + next(b)->size);
 }
 
 void *malloc(size_t size)
@@ -49,13 +57,9 @@ void *malloc(size_t size)
     size = (size + 7) & ~(size_t)7;
 
     struct block *b = (struct block *)heap, *last = 0;
-    for (; (char *)b < heap_end; last = b, b = next(b)) {
-        if (b->used)
-            continue;
-        merge(b);
-        if (b->size >= size)
+    for (; (char *)b < heap_end; last = b, b = next(b))
+        if (!b->used && b->size >= size)
             goto found;
-    }
 
     /* Just enough to extend a free block at the end, or for a new one;
      * rounded up if there is plenty. */
@@ -71,8 +75,9 @@ void *malloc(size_t size)
     if (!heap)
         heap = (char *)b;
     heap_end = (char *)b + more;
-    b->size = more - sizeof(struct block);
     b->used = 0;
+    b->before = last ? (unsigned)last->size & 0x7FFFFFFF : 0;
+    b->size = more - sizeof(struct block);
     if (last && !last->used) {  /* continue the free block at the end */
         merge(last);
         b = last;
@@ -89,21 +94,17 @@ void free(void *ptr)
 {
     if (!ptr)
         return;
-    struct block *b = (struct block *)ptr - 1, *last = b;
+    struct block *b = (struct block *)ptr - 1, *before;
     b->used = 0;
     merge(b);
-    if ((char *)next(b) < heap_end)
-        return;
-
-    /* What is before b may be unused as well. */
-    for (b = (struct block *)heap; (char *)b < heap_end; b = next(b)) {
-        if (!b->used)
-            merge(b);
-        last = b;
+    if ((char *)b > heap) {
+        before = (struct block *)((char *)b - b->before) - 1;
+        if (!before->used)
+            merge(b = before);
     }
-    if (last->size >= KEEP) {
-        sbrk((char *)last - heap_end);
-        heap_end = (char *)last;
+    if ((char *)next(b) == heap_end && b->size >= KEEP) {
+        sbrk((char *)b - heap_end);
+        heap_end = (char *)b;
     }
 }
 

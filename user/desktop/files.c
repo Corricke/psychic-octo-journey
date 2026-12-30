@@ -392,6 +392,7 @@ static void draw_row_of(struct window *w, int i, int inverted)
     int icon = icon_of(f, i), end, size, y = r.y + 1;
     char text[24];
     icon = icon == TEXT_FILE ? SMALL_TEXT_FILE :
+           icon == BASIC_FILE ? SMALL_BASIC_FILE :
            icon == PICTURE_FILE ? SMALL_PICTURE_FILE :
            icon == PROGRAM ? SMALL_PROGRAM :
            icon == OTHER_FILE ? SMALL_OTHER_FILE : SMALL_FOLDER;
@@ -884,7 +885,7 @@ static void open_selected(struct window *w)
         int what = *p == OTHER_FILE ? kind_by_look(p + 1) : *p;
         if (what == FOLDER)
             open_folder(p + 1, in_rows);
-        else if (what == TEXT_FILE)
+        else if (what == TEXT_FILE || what == BASIC_FILE)
             open_document(p + 1);
         else if (what == PICTURE_FILE)
             open_picture(p + 1);
@@ -925,6 +926,7 @@ static void get_info(struct window *w)
     snprintf(text, sizeof(text), "%s\n\nKind: %s\nSize: %s %s\n"
              "Changed: %s %s %s%s %s\nWhere: %s%s", name,
              item->is_folder ? "folder" : icon == TEXT_FILE ? "text" :
+             icon == BASIC_FILE ? "program in BASIC" :
              icon == PICTURE_FILE ? "picture" :
              icon == PROGRAM ? "program" : "document", size, more,
              *d.day ? d.day : "nobody knows when", d.month, d.year,
