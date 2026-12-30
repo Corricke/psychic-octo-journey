@@ -1270,6 +1270,38 @@ def test_everything_at_once_on_a_bad_disk(image):
             assert look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
 
 
+def test_everything_at_once_in_any_order(image):
+    """What a drive was told since the last flush, it may have done or not when
+    the power fails. Each of the programs' files is whole nevertheless."""
+    def setup(v):
+        v.mtools("mmd", "::/mess")
+        shutil.copyfile(v.img, v.dir + "/before")
+        with open(v.dir + "/log", "w") as f:
+            f.truncate(1 << 24)
+
+    rng = random.Random(6)
+    with VM(image, setup=setup, drive=LOGGED) as v:
+        mess(v, 21, 25)
+        v.wait_for(lambda: v.out.count(b"mess ends, 0 bad") == 4, 100)
+        v.prompt_until(lambda: "mess" not in v.cmd("ps"))
+        v.poweroff()
+        steps = writes_between_flushes(v.dir + "/log")
+        with open(v.dir + "/before", "rb") as f:
+            disk = bytearray(f.read())
+        cuts = rng.sample(range(len(steps)), 40)
+        for n, step in enumerate(steps):
+            if n in cuts:
+                state, done = disk[:], rng.random()
+                for offset, sector in step:
+                    if rng.random() < done:
+                        state[offset:offset + len(sector)] = sector
+                with open(v.img, "wb") as f:
+                    f.write(state)
+                look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
+            for offset, sector in step:
+                disk[offset:offset + len(sector)] = sector
+
+
 def test_everything_at_once_and_a_power_cut(image):
     """Again and again on the same disk. What fsck would repair stays, so the
     kernel has to live with it as well."""
