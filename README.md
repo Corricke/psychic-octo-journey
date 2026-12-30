@@ -128,13 +128,13 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   driver that parses the MBR partition table and the BPB. Full path and
   subdirectory support with a current working directory, plus write
   operations: create/overwrite files, delete, move and mkdir (both FAT
-  copies kept in sync). A file can be as large as the disk has room for.
-  New contents are written before the old ones are
-  given up, so a save that fails, or is cut off by a power loss, leaves the
-  old file. A file that was being moved or renamed when the power failed may
-  have both its names, and the same `mv` again puts that right, or only its
-  short one. What was being written then can leave some room on the disk marked
-  as used that belongs to no file: `fsck.fat` on another system gives it back.
+  copies kept in sync). A file can be as large as the disk has room for. New
+  contents are written before the old ones are given up, so a save that
+  fails, or is cut off by a power loss, leaves the old file. A file that was
+  being moved or renamed when the power failed may have both its names, and
+  the same `mv` again puts that right, or only its short one. What was being
+  written then can leave some room on the disk marked as used that belongs
+  to no file: `fsck.fat` on another system gives it back.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
   write and read them. Their case is kept but makes no difference, for `Ä`, `Σ`
   or `Ж` as little as for ASCII. (Linux may see two files there. Then each is
@@ -172,14 +172,14 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   input, 1 output, 2 the console. Behind one is the console, a file, a pipe
   or a network connection. Files are read and written in pieces of 64 KiB,
   and no more of them is in memory. Who reads one gets what it held when he
-  opened it, even if it is replaced or deleted meanwhile. Who writes one gives
-  it its new contents only by closing it, all at once: until then
-  they are on the disk without a name. A program that is stopped or
-  crashes doesn't save the files it was still writing, but its redirected
-  output is kept. It works in the directory where it was started, even if
-  the shell has left that in the meantime. Until it ends, that directory
-  can't be moved or removed, and neither can one with a file that is still
-  being written.
+  opened it, even if it is replaced or deleted meanwhile. Who writes one
+  gives it its new contents only by closing it, all at once: until then they
+  are on the disk without a name. A program that is stopped or crashes
+  doesn't save the files it was still writing, but its redirected output is
+  kept. It works in the directory where it was started, even if the shell
+  has left that in the meantime. Until it ends, that directory can't be
+  moved or removed, and neither can one with a file that is still being
+  written.
 - **Network**: drivers for Intel's 8254x cards, which QEMU, VirtualBox and
   VMware offer, and for the Realtek RTL8139 (both tried only in QEMU so far).
   On top of them Ethernet, ARP, IPv4, ICMP, UDP, a DHCP client, and TCP with
@@ -361,21 +361,20 @@ again, the line at its top says so until there is.
 none. *Get Info* tells the kind, the size, the date and the place; for a
 folder, the size of all that is in it.
 
-Moving never replaces anything: if there is something of that name already,
-it stays where it is, and a dialog says so. If something can't be copied
+Moving never replaces anything: if there is something of that name already, it
+stays where it is, and a dialog says so. If something can't be copied
 completely, nothing of the copy is left; but if the power fails while a folder
 is copied, a part of it may be there. If the disk hasn't enough room for a
-copy, a dialog says so before it begins. Before you move or rename `/bin`, where
-OctoOS looks for its programs, it asks.
+copy, a dialog says so before it begins. Before you move or rename `/bin`,
+where OctoOS looks for its programs, it asks.
 
-Hundreds of files take their time, and so does a large one: in QEMU, moving 1000
-of them took half a minute, and copying one of 100 MB too. What isn't done after
-a second shows how far it is, and *Stop* or Esc
-ends it. The Terminal and the clock go on meanwhile, but the other windows wait.
-What has been moved, copied or deleted by then stays so. Only the copy of a file
-or a folder that isn't complete yet goes away again. Something else that the
-shell or a program has put into the folder meanwhile stays there, and a dialog
-says so.
+Hundreds of files take their time, and so does a large one: in QEMU, moving
+1000 of them took half a minute, and copying one of 100 MB too. What isn't done
+after a second shows how far it is, and *Stop* or Esc ends it. The Terminal and
+the clock go on meanwhile, but the other windows wait. What has been moved,
+copied or deleted by then stays so. Only the copy of a file or a folder that
+isn't complete yet goes away again. Something else that the shell or a program
+has put into the folder meanwhile stays there, and a dialog says so.
 
 *Move to Trash* and the trash at the bottom right put things into the directory
 `/Trash`, where they get another name if there is one like it. Open the trash to
@@ -730,20 +729,20 @@ names (`x = 3`), and numbers such as `1e-3` and `0x1f`. Results have 15
 significant digits, and whole numbers up to 2^53 all of them.
 
 `fetch http://example.com/` prints a page, and with a name behind it, such as
-`page.html`, saves it there; if that fails, a file that was there before
-stays. `fetch http://example.com/ | grep title` looks for something in it. What
-is saved can be as large as there is room on the disk. There is no
-encryption, so addresses with `https://` don't work, and that includes most
-sites today. Only IPv4 is known, and only addresses given out by DHCP. In the
-background `fetch` doesn't show how far it is.
+`page.html`, saves it there; if that fails, a file that was there before stays.
+`fetch http://example.com/ | grep title` looks for something in it. What is
+saved can be as large as there is room on the disk. There is no encryption, so
+addresses with `https://` don't work, and that includes most sites today. Only
+IPv4 is known, and only addresses given out by DHCP. In the background `fetch`
+doesn't show how far it is.
 
-`serve` can't change any file, but shows all of them to everybody who can
-reach the machine. Ctrl-C stops it, or `kill` with its number if it was
-started with `serve &`. It takes care of five visitors at a time, and others
-wait for their turn. The files can be of any size. A visitor has 5 minutes to
-take his, and more for a large one, but who takes nothing for 20 seconds has to go
-if others need the place. A file whose name doesn't tell
-its type, such as `/startup`, is shown as text if it begins like one.
+`serve` can't change any file, but shows all of them to everybody who can reach
+the machine. Ctrl-C stops it, or `kill` with its number if it was started with
+`serve &`. It takes care of five visitors at a time, and others wait for their
+turn. The files can be of any size. A visitor has 5 minutes to take his, and
+more for a large one, but who takes nothing for 20 seconds has to go if others
+need the place. A file whose name doesn't tell its type, such as `/startup`, is
+shown as text if it begins like one.
 
 In QEMU, `ping` may only get answers from 10.0.2.2, which is the computer that
 QEMU runs on.
@@ -753,8 +752,8 @@ under another name, Ctrl-Q quits, Ctrl-F finds (Ctrl-G again), Ctrl-K cuts
 lines and Ctrl-U pastes them. Tabs, line endings, bytes that aren't UTF-8 and
 characters it can't display are kept as they are; the latter two are shown as
 a `?` in reverse. It edits files up to 1 MiB, as it has all of the text in
-memory. Ctrl-L draws the screen again,
-and what was there before is back when the editor ends.
+memory. Ctrl-L draws the screen again, and what was there before is back when
+the editor ends.
 
 Ctrl-Z undoes and Ctrl-Y redoes, one action at a time: a run of typed
 characters, an Enter, a run of Backspaces, Deletes or Ctrl-Ks, one Ctrl-U,
