@@ -159,12 +159,18 @@ static struct rect really_changed(const struct canvas *c)
     return r;
 }
 
+/* The memory for a step of so many words. */
+static int size_of(int words)
+{
+    return (int)sizeof(struct step) + words * (int)sizeof(unsigned);
+}
+
 /* Forget the oldest ones until all others take no more than this. */
 static void forget(struct canvas *c, int most)
 {
     struct step **s = &c->undo;
     for (; *s; s = &(*s)->older) {
-        most -= (*s)->w * (*s)->h * (int)sizeof(unsigned);
+        most -= size_of((*s)->w * (*s)->h);
         if (most < 0) {
             c->bottom = (*s)->id;
             free_steps(s);
@@ -177,23 +183,23 @@ static int kept(const struct canvas *c)
 {
     int bytes = 0;
     for (const struct step *s = c->undo; s; s = s->older)
-        bytes += s->w * s->h * (int)sizeof(unsigned);
+        bytes += size_of(s->w * s->h);
     return bytes;
 }
 
 int canvas_done(struct canvas *c)
 {
     struct rect r = really_changed(c);
-    int size = r.w * r.h * (int)sizeof(unsigned);
-    int all = WORDS(c->dots.w) * c->dots.h * (int)sizeof(unsigned);
+    int size = size_of(r.w * r.h);
+    int all = size_of(WORDS(c->dots.w) * c->dots.h);
     struct step *s;
-    if (!size) {
+    if (!r.w) {
         c->changed = nothing;
         return 1;
     }
     free_steps(&c->redo);
     forget(c, max(KEPT_MOST, KEPT_LEAST * all) - size);
-    while (!(s = malloc(sizeof(*s) + (size_t)size))) {
+    while (!(s = malloc((size_t)size))) {
         if (!c->undo)
             return 0;
         forget(c, kept(c) - 1);         /* one after another */
@@ -218,15 +224,22 @@ void canvas_keep(struct canvas *c)
     c->changed = nothing;
 }
 
-/* Undo the first step of one list, and put it into the other. */
+/* Undo the first step of one list, and put it into the other. Returns where
+ * the dots are that have changed, to the dot. */
 static struct rect turn(struct canvas *c, struct step **list,
                         struct step **other)
 {
     struct step *s = *list;
     unsigned *kept = s->words;
+    unsigned first = 0, last = 0;       /* what changes in these columns */
+    int right = s->x + s->w;
     for (int y = s->y; y < s->y + s->h; y++) {
-        for (int x = s->x; x < s->x + s->w; x++) {
+        for (int x = s->x; x < right; x++) {
             unsigned now = *place(&c->dots, x, y);
+            if (x == s->x)
+                first |= now ^ *kept;
+            if (x == right - 1)
+                last |= now ^ *kept;
             *place(&c->dots, x, y) = *place(&c->before, x, y) = *kept;
             *kept++ = now;
         }
@@ -234,7 +247,9 @@ static struct rect turn(struct canvas *c, struct step **list,
     *list = s->older;
     s->older = *other;
     *other = s;
-    return (struct rect){ 32 * s->x, s->y, 32 * s->w, s->h };
+    int left = 32 * s->x + __builtin_clz(__builtin_bswap32(first));
+    right = 32 * right - __builtin_ctz(__builtin_bswap32(last));
+    return (struct rect){ left, s->y, right - left, s->h };
 }
 
 struct rect canvas_undo(struct canvas *c)
@@ -250,15 +265,15 @@ struct rect canvas_redo(struct canvas *c)
 /* ---- filling ------------------------------------------------------------ */
 
 /*
- * The area to be filled grows in a picture of its own, row by row: down, up
- * again, and so on until that brings nothing more. So it doesn't matter what
- * the pattern is, and it takes the same memory for every maze.
+ * The area to be filled grows in a picture of its own, row by row. So it
+ * doesn't matter what the pattern is, and it takes the same memory for every
+ * maze.
  *
- * This lets it go on in one row: from the dots that it has there already, or
- * in the row that it comes from. 1 if there are more now.
+ * This lets it go on in one row: from the dots that it has there already, and
+ * from the rows above and below. 1 if there are more now.
  */
 static int spread(const struct canvas *c, const struct bitmap *area, int y,
-                  int from, int color)
+                  int color)
 {
     int n = WORDS(area->w), more = 0;
     unsigned next_to = 0;               /* a dot of the word before */
@@ -272,8 +287,10 @@ static int spread(const struct canvas *c, const struct bitmap *area, int y,
             open &= ~(0xFFFFFFFF >> area->w % 32);
         if (turn != n)
             now |= next_to;
-        if (from >= 0 && from < area->h)
-            now |= __builtin_bswap32(*place(area, i, from));
+        if (!back && y > 0)
+            now |= __builtin_bswap32(*place(area, i, y - 1));
+        if (!back && y < area->h - 1)
+            now |= __builtin_bswap32(*place(area, i, y + 1));
         now &= open;
         for (unsigned last = 0; now != last; ) {
             last = now;
@@ -290,21 +307,27 @@ static int spread(const struct canvas *c, const struct bitmap *area, int y,
 
 int canvas_fill(struct canvas *c, int x, int y, const unsigned char *pattern)
 {
+    static unsigned char waiting[CANVAS_MOST + 2];      /* row y is y + 1 */
     struct bitmap area;
     int color = dot(&c->dots, x, y), top = y, bottom = y;
     if (!new_bitmap(&area, c->dots.w, c->dots.h))
         return 0;
     *place(&area, x / 32, y) = __builtin_bswap32(0x80000000 >> x % 32);
-    for (int step = 1, still = 0; still < 2; step = -step) {
-        still++;
-        for (int row = step > 0 ? top : bottom; row >= 0 && row < area.h;
-             row += step) {
-            if (spread(c, &area, row, row - step, color))
-                still = 0;
-            else if (row < top || row > bottom)
-                break;
-            top = min(top, row);
-            bottom = max(bottom, row);
+    memset(waiting, 0, sizeof(waiting));
+    memset(waiting + y, 1, 3);          /* this one and its neighbours */
+
+    /* Down, up again, and so on, but only where a neighbour has grown. */
+    for (int step = 1, more = 1; more; step = -step) {
+        more = 0;
+        for (y = step > 0 ? 0 : area.h - 1; y >= 0 && y < area.h; y += step) {
+            if (!waiting[y + 1])
+                continue;
+            waiting[y + 1] = 0;
+            if (spread(c, &area, y, color)) {
+                waiting[y] = waiting[y + 2] = more = 1;
+                top = min(top, y);
+                bottom = max(bottom, y);
+            }
         }
     }
 
