@@ -2,22 +2,25 @@
 """Does OctoOS come up in its container? This isn't one of the tests that
 run.py runs, as it needs Docker: it builds the container, looks at the screen
 as the page would and, if there is a Chrome, at the page itself, shuts down
-with the mouse, and starts it again. It has a disk and a port of its own, and
-leaves yours alone."""
+with the mouse, starts it again, and listens to a tone in the same two ways. It
+has a disk and a port of its own, and leaves yours alone."""
 
 import base64
+import json
 import os
 import shutil
 import socket
 import struct
 import subprocess
+import tempfile
 import time
 
-from desktop import ROOT, SYSTEM
+from desktop import OCTOPUS, ROOT, SYSTEM
 
 PORT = os.environ.get("WEB_PORT", "18080")
 HERE = f"127.0.0.1:{PORT}"
 W, H = 512, 342
+RATE = 32000                    # samples in a second
 
 
 def compose(*command, **options):
@@ -98,6 +101,118 @@ class Screen:
         self.send(struct.pack(">BBHH", 5, down, x, y))
         time.sleep(0.2)
 
+    def key(self, code, down):
+        """The code is that of X11. For a letter, that is the letter."""
+        self.send(struct.pack(">BBxxI", 4, down, code))
+        time.sleep(0.05)
+
+    def choose(self, x, y, item):
+        """From the menu that is there in the bar. The first click may only
+        end the welcome."""
+        def menu():
+            self.mouse(x, y, 1)
+            found = SYSTEM.find(self.picture(), item)
+            if not found:
+                self.mouse(x, y, 0)
+            return found
+
+        self.mouse(x, y, 0)
+        (x, y), = wait_for(menu)
+        self.mouse(x, y, 1)
+        self.mouse(x, y, 0)
+
+
+class Speaker(Screen):
+    """The other connection of the page, which has the sound."""
+
+    def __init__(self):
+        super().__init__()
+        self.send(struct.pack(">BxHi", 2, 1, -259))
+        self.send(struct.pack(">BBHBBI", 255, 1, 2, 0, 1, RATE))
+        self.send(struct.pack(">BBH", 255, 1, 0))
+
+    def listen(self, n):
+        """What it plays next, in so many samples: is it up or down?"""
+        heard = b""
+        while len(heard) < n:
+            kind, what = struct.unpack(">BxH", self.read(4))
+            if kind == 0:
+                self.read(12)           # yes, there will be sound
+            elif what == 2:
+                heard += self.read(*struct.unpack(">I", self.read(4)))
+        return [sample >= 128 for sample in heard]
+
+
+class Chrome:
+    """With the page in it, as somebody has it. What it shall do comes through
+    a pipe. EAR is where the page's sound ends."""
+
+    EAR = """
+        const connect = AudioNode.prototype.connect;
+        AudioNode.prototype.connect = function (to, ...more) {
+            if (to === this.context.destination) {
+                window.ear = new AnalyserNode(this.context,
+                                              { fftSize: 16384 });
+                connect.call(this, ear);
+            }
+            return connect.call(this, to, ...more);
+        };"""
+
+    def __init__(self):
+        (to, self.to), (self.answers, answers) = os.pipe(), os.pipe()
+        self.profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.process = subprocess.Popen(
+            ["sh", "-c", f'exec google-chrome "$@" 3<&{to} 4>&{answers}', "sh",
+             "--headless", "--remote-debugging-pipe", "--no-first-run",
+             f"--user-data-dir={self.profile.name}"],
+            pass_fds=(to, answers), stderr=subprocess.DEVNULL)
+        os.close(to)
+        os.close(answers)
+        self.count, self.said, self.session = 0, b"", {}
+        page = self.ask("Target.createTarget", url="about:blank")
+        self.session = self.ask("Target.attachToTarget", flatten=True, **page)
+        self.ask("Runtime.enable")
+        self.ask("Page.enable")
+        self.ask("Page.addScriptToEvaluateOnNewDocument", source=self.EAR)
+
+    def ask(self, method, **params):
+        self.count += 1
+        os.write(self.to, json.dumps({"id": self.count, "method": method,
+                                      "params": params, **self.session}
+                                     ).encode() + b"\0")
+        while True:
+            while b"\0" not in self.said:
+                more = os.read(self.answers, 65536)
+                assert more, "Chrome has ended"
+                self.said += more
+            said, self.said = self.said.split(b"\0", 1)
+            said = json.loads(said)
+            assert said.get("method") != "Runtime.exceptionThrown", said
+            if said.get("id") == self.count:
+                return said["result"]
+
+    def click(self, x, y):
+        for what in "mousePressed", "mouseReleased":
+            self.ask("Input.dispatchMouseEvent", type=what, x=x, y=y,
+                     button="left", clickCount=1)
+
+    def listen(self):
+        """The last half second: is it up or down?"""
+        return self.ask("Runtime.evaluate", returnByValue=True, expression="""
+            (() => {
+                const heard = new Float32Array(16384);
+                window.ear?.getFloatTimeDomainData(heard);
+                return Array.from(heard, sample => sample > 0);
+            })()""")["result"]["value"]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.process.terminate()
+        self.process.wait()
+        self.profile.cleanup()
+
 
 def desktop():
     """Its picture, when it is there."""
@@ -120,20 +235,32 @@ def page():
 
 
 def shut_down():
-    def menu():
-        """Press on System. The first click may only end the welcome."""
-        s.mouse(x, y, 1)
-        found = SYSTEM.find(s.picture(), "Shut Down")
-        if not found:
-            s.mouse(x, y, 0)
-        return found
-
     with Screen() as s:
         (x, y), = SYSTEM.find(s.picture(), "System")
-        s.mouse(x, y, 0)
-        (x, y), = wait_for(menu)
-        s.mouse(x, y, 1)
-        s.mouse(x, y, 0)
+        s.choose(x, y, "Shut Down")
+
+
+def play():
+    """A program in BASIC, written and started in the page."""
+    def window():
+        return SYSTEM.find(s.picture(), "Untitled")
+
+    with Screen() as s:
+        s.choose(*OCTOPUS, "BASIC")
+        wait_for(window)
+        for c in b"sound 440, 999":
+            s.key(c, 1)
+            s.key(c, 0)
+        control, g = 0xFFE3, b"g"[0]
+        for code, down in (control, 1), (g, 1), (g, 0), (control, 0):
+            s.key(code, down)
+
+
+def is_the_tone(heard):
+    """The steps up are as far from each other as those of 440 Hz."""
+    up = [i for i in range(1, len(heard)) if heard[i] and not heard[i - 1]]
+    return len(up) > 1 and \
+        abs(RATE * (len(up) - 1) / (up[-1] - up[0]) - 440) < 2
 
 
 def ended():
@@ -172,6 +299,21 @@ def main():
                    capture_output=True).stdout
     assert mine == b"mine\n", mine
     print("ok   an old disk is brought up to date, and keeps its files")
+
+    play()
+    with Speaker() as s:
+        assert is_the_tone(s.listen(RATE)), "another tone"
+    print("ok   the speaker is heard")
+
+    if shutil.which("google-chrome"):
+        def page_plays_it():
+            chrome.click(5, 5)          # before that it may not
+            return is_the_tone(chrome.listen())
+
+        with Chrome() as chrome:
+            chrome.ask("Page.navigate", url=f"http://{HERE}/")
+            wait_for(page_plays_it)
+        print("ok   the page plays it")
 
 
 if __name__ == "__main__":
