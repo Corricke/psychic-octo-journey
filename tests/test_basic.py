@@ -1528,6 +1528,7 @@ MISTAKES = [
      "this BASIC has no FREEFILE: a number from 1 to 8 does it."),
     ("PRINT LOF(1)", "this BASIC has no LOF: EOF does it."),
     ("MKDIR \"x\"", "this BASIC has no MKDIR."),
+    ("NAME \"a\" AS \"b\"", "this BASIC has no NAME."),
     ("ON ERROR GOTO 10", "this BASIC has no ERROR."),
     ("DEF FNA(x) = 2", "this BASIC has no DEF: FUNCTION does it."),
     ("PRINT USING \"##\"; 5", "this BASIC has no USING: ROUND does it."),

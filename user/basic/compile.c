@@ -1231,7 +1231,8 @@ static void named(struct compiler *c)
                 w->name);
     } else if (!is_variable(c, &c->now) &&
                (absent(c, &c->now) ||
-                (behind == '#' && is_called(c, "FIELD")))) {
+                (behind == '#' && is_called(c, "FIELD")) ||
+                (behind == '"' && is_called(c, "NAME")))) {
         not_here(c, &c->now);
     } else if (behind == '(') {
         not_known(c, &c->now, "SUB");
