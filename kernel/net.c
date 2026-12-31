@@ -466,7 +466,7 @@ static void icmp_input(uint32_t src, const uint8_t *p, uint32_t len)
 /* ---- UDP --------------------------------------------------------------- */
 
 #define PORT_DHCP  68           /* ours */
-#define UDP_PORTS  8
+#define UDP_PORTS  16           /* Web may look for nine names at once */
 #define UDP_QUEUE  8192u
 
 /* A port of ours that talks to one other. What has arrived waits in data,

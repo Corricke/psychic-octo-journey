@@ -99,6 +99,7 @@ int main(const char *args)
             int n = http_read(all[i], buf, size);
             if (n == HTTP_LATER) {
                 want |= http_wants(all[i]);
+                busy |= http_wants(all[i]) == HTTP_BUSY;
                 continue;
             }
             busy = 1;

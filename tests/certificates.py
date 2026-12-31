@@ -3,6 +3,7 @@ when somebody needs the first one, in a directory of this run: nothing of them
 is in the repository, and they fit to the day that CLOCK says."""
 
 import atexit
+import re
 import shutil
 import socket
 import ssl
@@ -185,8 +186,11 @@ def context(name="good", sends=None, versions=("TLSv1_2", "TLSv1_3"),
 
 class Site:
     """A server on this computer. It answers each request, up to an empty line,
-    with `answer`: bytes, or what a function makes of the connection. Without a
-    context there is no encryption, and `answer` gets the bare socket."""
+    with `answer`: bytes, or what a function makes of the connection, or a dict
+    has one of these for "host/path". Without a context there is no encryption,
+    and `answer` gets the bare socket."""
+
+    NOTHING = b"HTTP/1.1 404 No\r\nContent-Length: 0\r\n\r\n"
 
     def __init__(self, answer=b"hello\n", context=None):
         self.answer, self.context = answer, context
@@ -225,10 +229,15 @@ class Site:
                         return
                     head += got
                 self.asked.append(head.decode("latin1"))
-                if callable(self.answer):
-                    self.answer(s)
+                answer = self.answer
+                if isinstance(answer, dict):
+                    path, host = re.match(r"GET (\S+) .*\r\nHost: (\S+)",
+                                          self.asked[-1]).groups()
+                    answer = answer.get(host + path, self.NOTHING)
+                if callable(answer):
+                    answer(s)
                 else:
-                    s.sendall(self.answer)
+                    s.sendall(answer)
                     s.unwrap()
             except OSError as error:        # what the guest does to it
                 self.errors.append(error)
