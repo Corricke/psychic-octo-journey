@@ -49,6 +49,8 @@ BASIC      := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/basic/*.c))
 # The desktop is one program made of several files.
 DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
               $(BUILD)/user/settings.o $(BASIC)
+# What reads GIF, PNG, JPEG and BMP.
+PICTURE    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/picture/*.c))
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 
 # Programs in BASIC, for people to read and change.
@@ -64,7 +66,7 @@ TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
 .SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP) \
-            $(BASIC)
+            $(BASIC) $(PICTURE)
 
 all: os.img
 
@@ -153,6 +155,8 @@ $(BUILD)/test/form.elf: $(filter-out %/desktop/files.o,$(DESKTOP))
 
 # And this one runs programs in BASIC.
 $(BUILD)/test/shapes.elf: $(BASIC)
+
+$(BUILD)/test/picture.elf: $(PICTURE)
 
 # A boot sector for test_usb.py.
 $(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
@@ -256,4 +260,4 @@ clean:
 	rm -rf $(BUILD) os.img
 
 -include $(BUILD)/*.d $(BUILD)/user/*.d $(BUILD)/user/desktop/*.d \
-         $(BUILD)/user/basic/*.d $(BUILD)/test/*.d
+         $(BUILD)/user/basic/*.d $(BUILD)/user/picture/*.d $(BUILD)/test/*.d
