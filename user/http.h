@@ -70,10 +70,10 @@ struct http *http_open(const char *url);
  * work is done in here: finding the host, connecting, following the server to up
  * to five other addresses, taking the head of the answer apart.
  *
- * It gives up when the server has said nothing for 30 seconds, or when there is
- * no whole head after a minute. How long the data takes, and how much there is
- * of it, is only the caller's business. He may also take his time: then the
- * server has to wait.
+ * It gives up when the server has said nothing for 30 seconds, or when it has
+ * sent no whole head a minute after the question. How long the data takes, and
+ * how much there is of it, is only the caller's business. He may also take his
+ * time: then the server has to wait.
  */
 #define HTTP_LATER (-2)
 int http_read(struct http *h, void *buf, int n);
@@ -84,7 +84,9 @@ const char *http_error(const struct http *h);
 
 /* After HTTP_LATER: what to wait for with net_wait, together with other things
  * perhaps. 0 if only time helps, as while the network comes up: try it again
- * a few ticks later. */
+ * a few ticks later. A program that can't use net_wait, because it sleeps until
+ * something else happens, can just look at every tick or two: an http_read that
+ * finds nothing takes a few microseconds. */
 unsigned http_wants(const struct http *h);
 
 /* The end of it, at any moment. h can be null. */

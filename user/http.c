@@ -6,7 +6,7 @@
  * is all that looks at it. */
 
 #define PATIENCE  (30 * SECOND) /* without a single byte */
-#define HEAD_TIME (60 * SECOND) /* for all that comes before the data */
+#define HEAD_TIME (60 * SECOND) /* from the request to the data */
 #define HEAD_MAX  65536         /* bytes of that, from one server */
 #define REDIRECTS 5
 
@@ -205,7 +205,8 @@ struct http {
     struct net_lookup name;
     unsigned port;
     int sock;                   /* or -1 */
-    unsigned began, heard;      /* when: all of it, and the last byte */
+    unsigned began;             /* when: all of it, */
+    unsigned asked, heard;      /* the request, and the last byte */
     int hops;                   /* how often we have been sent elsewhere */
 
     int pos, end;               /* what is still to be read of in[] */
@@ -320,12 +321,14 @@ static int ask(struct http *h)
              "User-Agent: OctoOS\r\nAccept: */*\r\n"
              "Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
              strchr(h->info.url + 7, '/'), h->info.host, port);
-    h->heard = ticks();
+    h->asked = h->heard = ticks();
     h->state = HEAD;
     return write(h->sock, h->in, (int)strlen(h->in));
 }
 
-/* A step on the way to the server. 0 if there is nothing to do now. */
+/* A step on the way to the server. 0 if there is nothing to do now. None of
+ * these can last for more than a few seconds: the kernel and net_lookup see to
+ * that. */
 static int reach(struct http *h)
 {
     unsigned ip;
@@ -350,10 +353,8 @@ static int reach(struct http *h)
         rc = rc > 0 ? ask(h) : rc ? rc : NET_NOT_YET;
     }
 
-    if (rc == NET_NOT_YET && ticks() - h->began <= HEAD_TIME)
-        return 0;
     if (rc == NET_NOT_YET)
-        rc = NET_NO_ANSWER;
+        return 0;
     if (rc < 0 && h->state == NETWORK)
         fail(h, net_error(rc)); /* that isn't the server's fault */
     else if (rc < 0)
@@ -365,7 +366,7 @@ static int reach(struct http *h)
 static int fill(struct http *h)
 {
     int silent = ticks() - h->heard > PATIENCE;
-    int late = h->state == HEAD && ticks() - h->began > HEAD_TIME;
+    int late = h->state == HEAD && ticks() - h->asked > HEAD_TIME;
     /* If this program itself had no time to look, there may be something that
      * the kernel only sees when somebody waits for it. */
     int n = net_wait(CAN_READ(h->sock), silent || late);
