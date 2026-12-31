@@ -72,7 +72,7 @@ struct picture_reader *picture_begin(const void *bytes, int n, int w, int h);
 /*
  * Go on for 1 to 2 ms in QEMU without KVM. The next call can be at any time.
  *
- * A photo of 3000 x 2000 dots takes 0.1 to 0.2 s as a JPEG, and 0.6 to 0.9 s as
+ * A photo of 3000 x 2000 dots takes 0.1 to 0.3 s as a JPEG, and 0.6 to 0.9 s as
  * GIF or PNG. What has more than 40 million dots fails at once, so a file that
  * only wants to be a nuisance can take some seconds, but not more.
  */
@@ -96,8 +96,8 @@ void picture_end(struct picture_reader *r);
  * first calls, and none of it is given back before picture_end. When there
  * isn't enough, the picture has failed, and that is all.
  *
- * It is 50 to 110 KB, whatever the size of the picture, and more for those that
- * don't come from the top to the bottom:
+ * It is about 100 KB at most, with the dots themselves (W * H / 8 bytes), and
+ * more for those that don't come from the top to the bottom:
  *   - interlaced GIF and PNG: 2 bytes for each dot on the screen
  *   - progressive JPEG: 2 bytes for each dot of the file, or 0.6 if it becomes
  *     at least 2 times smaller, 0.12 for 4 times and 0.03 for 8 times. For 480
