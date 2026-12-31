@@ -21,18 +21,36 @@
 #define GROUP_P384   0x0018
 #define GROUP_X25519 0x001D
 
-/* What is kept from one step to the next; only curve.c looks inside. */
-struct multiply {               /* a point, so many times */
-    int left;
-    uint32_t times[2][WORDS_CURVE];
-    uint32_t table[4][3][WORDS_CURVE];
-    uint32_t sum[3][WORDS_CURVE];
-    uint32_t r[WORDS_CURVE];
+/* What is kept from one step to the next. Only curve.c looks inside. */
+
+struct point {                  /* (x / z, y / z), or z = 0: at infinity */
+    uint32_t x[WORDS_CURVE], y[WORDS_CURVE], z[WORDS_CURVE];
 };
-struct power {
-    int size, left;
-    uint32_t modulus[WORDS_RSA], x[WORDS_RSA], sum[WORDS_RSA];
+
+struct multiply {               /* one point so many times, and another */
+    int left;                   /* bits */
+    uint32_t times[2][WORDS_CURVE];
+    struct point table[4];      /* none of them, one, the other, both */
+    struct point sum;
+};
+
+struct ladder {                 /* X25519: the names are those of RFC 7748 */
+    int left;
+    uint32_t swap;
+    uint32_t k[8], x1[8], x2[8], z2[8], x3[8], z3[8];
+};
+
+struct invert {
+    int left;
+    uint32_t x[WORDS_CURVE], r[WORDS_CURVE];
+};
+
+struct power {                  /* RSA */
+    struct modulus modulus;     /* with m and square from here */
+    int bits, squares, left;    /* of the modulus; to do; of the exponent */
     uint32_t exponent;
+    uint32_t m[WORDS_RSA], square[WORDS_RSA];
+    uint32_t x[WORDS_RSA], r[WORDS_RSA], t[WORDS_RSA];
 };
 
 /* ---- a key for two ------------------------------------------------------ */
@@ -46,8 +64,15 @@ struct exchange {
     int secret_size;            /* 32, 32 or 48 */
     unsigned char ours[PUBLIC_MAX];     /* our public value, as TLS sends it */
     unsigned char secret[SECRET_MAX];   /* what both of us know at the end */
+
+    int state;
+    int with_theirs;            /* now it's for the secret, not for ours */
     unsigned char key[SECRET_MAX];      /* what only we know */
-    struct multiply work;
+    union {
+        struct multiply multiply;
+        struct ladder ladder;
+    } work;
+    struct invert invert;
 };
 
 /* Make a key of our own from random numbers. When exchange_step has returned 1,
@@ -79,17 +104,21 @@ void random_bytes(void *out, size_t n);
 #define RSA_MAX  512            /* and 4096 */
 
 #define PADDING_PKCS1 1         /* RSASSA-PKCS1-v1_5 */
-#define PADDING_PSS   2         /* RSASSA-PSS: the same hash for MGF1, and a salt
-                                 * as long as the hash */
+#define PADDING_PSS   2         /* RSASSA-PSS: the same hash for MGF1, and a
+                                 * salt as long as the hash */
 
-struct check {
+struct check {                  /* it can't be copied or moved */
     int state;
-    int kind;                   /* of the hash */
-    int padding;
+    int group;
+    int digest_kind, padding;
     unsigned char digest[HASH_MAX];
     union {
-        struct multiply points; /* ECDSA */
-        struct power power;     /* RSA */
+        struct {
+            uint32_t r[WORDS_CURVE];
+            struct multiply multiply;
+            struct invert invert;
+        } ecdsa;
+        struct power rsa;
     } work;
 };
 
@@ -104,10 +133,10 @@ void check_ecdsa(struct check *k, int group,
                  const unsigned char *digest, size_t digest_size,
                  const unsigned char *signature, size_t size);
 
-/* modulus: its bytes, the highest first, and a zero in front as in a certificate
- * doesn't matter. From 2048 to 4096 bits. The exponent is odd and at least 3 (one
- * of more than 32 bits is for the caller to refuse). digest_kind: HASH_256 and
- * so on, which is also its size. */
+/* modulus: from 2048 to 4096 bits, the highest byte first; zeros in front of it,
+ * as in a certificate, don't matter. The exponent is odd and at least 3. (One of
+ * more than 32 bits is for the caller to refuse.) digest_kind: HASH_256 and so
+ * on, which is also its size. */
 void check_rsa(struct check *k, const unsigned char *modulus,
                size_t modulus_size, uint32_t exponent, int digest_kind,
                const unsigned char *digest, int padding,
