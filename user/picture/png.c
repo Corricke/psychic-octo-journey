@@ -77,10 +77,10 @@ static void png_begin(struct picture_reader *r)
 
 /* ---- chunks ------------------------------------------------------------- */
 
-/* The bytes of the next chunk, as far as they are there, if it has this name:
- * then it is over. */
-static const unsigned char *is_next(const struct picture_reader *r,
-                                    struct png *p, const char *name, int *n)
+/* Take the next chunk, if it has this name: where its bytes are, and how many
+ * of them are there. */
+static const unsigned char *take_chunk(const struct picture_reader *r,
+                                       struct png *p, const char *name, int *n)
 {
     const unsigned char *b = p->chunk;
     if (r->end - b < 8 || memcmp(b + 4, name, 4) != 0)
@@ -97,7 +97,7 @@ static int more(struct inflate *z)
     struct picture_reader *r = z->data;
     int n = 0;
     while (!n) {
-        const unsigned char *b = is_next(r, r->own, "IDAT", &n);
+        const unsigned char *b = take_chunk(r, r->own, "IDAT", &n);
         if (!b)
             return 0;
         z->at = b;
@@ -157,11 +157,11 @@ static int read_chunk(struct picture_reader *r, struct png *p)
 {
     const unsigned char *b;
     int n;
-    if ((b = is_next(r, p, "PLTE", &n))) {
+    if ((b = take_chunk(r, p, "PLTE", &n))) {
         for (int i = 0; i < 256 && i * 3 + 2 < n; i++, b += 3)
             if (p->kind & PALETTE)
                 p->bright[i] = brightness(b[0], b[1], b[2]);
-    } else if ((b = is_next(r, p, "tRNS", &n))) {
+    } else if ((b = take_chunk(r, p, "tRNS", &n))) {
         read_alpha(p, b, n);
     } else if (r->end - p->chunk >= 8 &&
                memcmp(p->chunk + 4, "IDAT", 4) == 0) {
@@ -180,7 +180,7 @@ static int read_chunk(struct picture_reader *r, struct png *p)
     } else if (r->end - p->chunk < 8) {
         picture_give_up(r, is_cut_off);
     } else {
-        is_next(r, p, (const char *)p->chunk + 4, &n);
+        take_chunk(r, p, (const char *)p->chunk + 4, &n);
     }
     return 500;
 }

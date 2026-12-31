@@ -1,9 +1,10 @@
 #include "inside.h"
 
 /*
- * GIF. The dots of a picture are packed with a table of strings of them: each
- * code stands for one, and each time a new string gets the next free code: the
- * last one with one dot more. Codes grow from 9 bits or less to 12 bits.
+ * GIF. The dots of a picture are packed with a table of strings of them. Each
+ * code stands for one, and brings a new one into the table: the string before
+ * it with one dot more. The more there are, the longer the codes get, up to 12
+ * bits.
  */
 
 #define HEAD   13               /* with the size of all */
@@ -26,12 +27,15 @@ struct gif {
     unsigned hold;
     int bits, block;
 
-    int clear, min_size;        /* the code that empties the table */
-    int size, next, last;       /* the codes have so many bits now */
+    int min_size, size;         /* so many bits have dots, and codes now */
+    int clear;                  /* this code empties the table, and the one
+                                 * after it is the end */
+    int next, last;             /* the first code that is free, and the one that
+                                 * came last, or -1 */
     unsigned short before[CODES];       /* the string without its last dot */
     unsigned char dot[CODES];   /* and that one, or rather how bright it is */
 
-    /* The string that goes to the rows now: it is made from its end. */
+    /* The string that goes to the rows now, from here to the end. */
     int put;
     unsigned char string[CODES + 1];
 };
