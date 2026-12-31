@@ -235,11 +235,15 @@ static int typed_address(char to[LINK_SIZE], char *text)
 
 /* ---- typing ---------------------------------------------------------------- */
 
-/* The address of what comes, or of what is shown. */
+static const char *address_shown(const struct web *web)
+{
+    return web->here >= 0 ? web->visits[web->here].address : "";
+}
+
+/* What comes has the address in the header already. */
 static const char *address_now(const struct web *web)
 {
-    return web->next.address ? web->next.address :
-           web->here >= 0 ? web->visits[web->here].address : "";
+    return web->next.address ? web->next.address : address_shown(web);
 }
 
 static struct rect address_place(const struct window *w)
@@ -413,6 +417,7 @@ static void problem(struct window *w, const char *title, const char *about,
 static void open_file(struct window *w)
 {
     static char path[PATH_SIZE];
+    static struct dir_entry e;
     struct web *web = w->data;
     int known = path_of(path, web->next.address);
     if (known && folder_exists(path) == 1) {
@@ -444,8 +449,45 @@ static void open_file(struct window *w)
         return;
     }
     web->next.page = html_new(!html);
-    if (web->next.page)
+    if (web->next.page) {
         html_width(web->next.page, w->w);
+        if (look_up(path, &e))
+            html_size(web->next.page, e.size);
+    }
+}
+
+static void open_next(struct window *w)
+{
+    struct web *web = w->data;
+    const char *address = web->next.address;
+    web->next.got = web->next.is_problem = 0;
+    if (address[0] == '/')
+        open_file(w);
+    else if (starts(address, "https:"))
+        problem(w, "This page is encrypted", address, "begins with https. "
+                "Such pages are encrypted on their way, and OctoOS can't read "
+                "them.");
+    else
+        problem(w, "This page is on another computer", address, "can't be "
+                "loaded: Web only shows pages that are on the disk.");
+}
+
+/* There may be enough memory for the new page without the one that is
+ * shown. */
+static void open_again(struct window *w)
+{
+    struct web *web = w->data;
+    web->visits[web->here].goal = goal_now(w);
+    if (web->typing >= 0)
+        web->typing = NOWHERE;
+    html_free(web->page);
+    html_free(web->next.page);
+    web->page = web->next.page = 0;
+    web->goal.place = web->held = web->over.link = -1;
+    stop_reading(web);
+    open_next(w);
+    set_total(w, w->h);
+    redraw(w);
 }
 
 /* Begin to load a page. */
@@ -464,17 +506,8 @@ static void load(struct window *w, const char *address, int visit,
     web->next.address = copy;
     web->next.visit = visit;
     web->next.goal = goal;
-    web->next.got = web->next.is_problem = 0;
     web->next.since = ticks();
-    if (copy[0] == '/')
-        open_file(w);
-    else if (starts(copy, "https:"))
-        problem(w, "This page is encrypted", copy, "begins with https. Such "
-                "pages are encrypted on their way, and OctoOS can't read "
-                "them.");
-    else
-        problem(w, "This page is on another computer", copy, "can't be "
-                "loaded: Web only shows pages that are on the disk.");
+    open_next(w);
     redraw(w);
 }
 
@@ -504,7 +537,7 @@ static void add_visit(struct web *web, char *address)
 static void arrive(struct window *w, int all)
 {
     struct web *web = w->data;
-    if (web->here >= 0 && web->next.visit != web->here)
+    if (web->page && web->next.visit != web->here)
         web->visits[web->here].goal = goal_now(w);
     if (web->typing >= 0)               /* that was in the old one */
         web->typing = NOWHERE;
@@ -556,8 +589,11 @@ static void come(struct window *w)
     }
     enum page_state state = p ? html_work(p) : HTML_FAILED;
     if (state == HTML_FAILED && !web->next.is_problem) {
-        problem(w, "This page is too large", address_now(web),
-                "needs more memory than there is.");
+        if (web->page)
+            open_again(w);
+        else
+            problem(w, "This page is too large", address_now(web),
+                    "needs more memory than there is.");
         return;
     }
     if (state == HTML_FAILED) {
@@ -611,8 +647,8 @@ static const struct goal anywhere = { -1, 0 };
 /* Is this only another place in the page that is shown? */
 static int is_here(const struct web *web, const char *address)
 {
-    return web->page && !web->next.address && web->here >= 0 &&
-           same_page(address, web->visits[web->here].address);
+    return web->page && !web->next.address &&
+           same_page(address, address_shown(web));
 }
 
 static void go(struct window *w, const char *address)
@@ -627,8 +663,7 @@ static void go(struct window *w, const char *address)
         redraw(w);
         return;
     }
-    int same = web->here >= 0 &&
-               strcmp(address, web->visits[web->here].address) == 0;
+    int same = web->here >= 0 && strcmp(address, address_shown(web)) == 0;
     load(w, address, same ? web->here : NEW, anywhere);
 }
 
@@ -647,11 +682,12 @@ static void go_to_visit(struct window *w, int i)
     redraw(w);
 }
 
-static void follow(struct window *w, const char *link)
+/* From a page with the address `from`. */
+static void follow(struct window *w, const char *from, const char *link)
 {
     static char to[LINK_SIZE];
     char text[300];
-    if (join_address(to, address_now(w->data), link)) {
+    if (join_address(to, from, link)) {
         go(w, to);
         return;
     }
@@ -671,9 +707,9 @@ static void send_form(struct window *w, int control)
     stop_typing(w);
     int ready = html_query(web->page, control, to);
     if (ready > 0)
-        follow(w, to);
+        follow(w, address_shown(web), to);
     else
-        ask(NOTE, ready ? "This form can't be sent. Web only knows those that "
+        ask(NOTE, ready ? "This form can't be sent. Web only knows forms that "
                           "look for something."
                         : "This is too long to be sent.", "OK");
 }
@@ -720,7 +756,7 @@ static void draw(struct window *w)
         return;
     if (web->page)
         html_draw(web->page, w->scroll, w->scroll + w->h, &m);
-    else if (web->here >= 0)
+    else if (web->here >= 0 && !web->next.address)
         draw_paragraph(SMALL, 10, 8, w->w - 20, "There isn't enough memory to "
                        "show this page.", 0);
     if (web->typing >= 0)
@@ -769,9 +805,9 @@ static void draw_header(struct window *w, int width)
     const char *text = address_now(web);
     if (web->page && web->over.link >= 0) {
         const char *link = html_link(web->page, web->over.link);
-        text = join_address(to, web->visits[web->here].address, link)
+        text = join_address(to, address_shown(web), link)
                ? to : link;
-        r.x = draw_text(SMALL, r.x + 1, y, "→ ", BLACK);
+        r.x = draw_text(SMALL, r.x + 1, y, "→ ", BLACK) - 1;
         r.w -= text_width(SMALL, "→ ");
     }
     draw_text_in(SMALL, r.x + 1, y, r.w - 1, text, BLACK, LEFT);
@@ -830,7 +866,6 @@ static void select_text(struct window *w, int x, int y, int clicks, int mods)
  * there. */
 static void press_link(struct window *w, int link)
 {
-    static char to[LINK_SIZE];
     struct web *web = w->data;
     unsigned arrived = web->arrived;
     int x, y, down, on = 1;
@@ -848,8 +883,7 @@ static void press_link(struct window *w, int link)
     redraw(w);
     if (!on)
         return;
-    snprintf(to, sizeof(to), "%s", html_link(web->page, link));
-    follow(w, to);
+    follow(w, address_shown(web), html_link(web->page, link));
 }
 
 static void use_control(struct window *w, int i, int x, int clicks, int mods)
@@ -975,7 +1009,7 @@ static void enter(struct window *w)
         int ready = typed_address(to, web->field.text);
         stop_typing(w);
         if (ready)
-            go(w, to);
+            follow(w, "/", to);
     } else if (web->typing >= 0) {
         send_form(w, web->typing);
     }

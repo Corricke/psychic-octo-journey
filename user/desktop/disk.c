@@ -446,7 +446,7 @@ int kind_by_name(const char *name)
 int kind_by_look(const char *path)
 {
     static const char unknown[] =
-        "OctoOS only knows texts, pictures (.bmp), pages and programs.";
+        "OctoOS only knows texts, pictures (.bmp) and programs.";
     char text[512];
     if (kind_by_name(last_name(path)) == OTHER_FILE) {
         reason = unknown;

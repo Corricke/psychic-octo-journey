@@ -103,7 +103,7 @@ def files(v, path=""):
 
 def no_examples(v):
     """These tests know the place of everything else at the top."""
-    v.mtools("mdeltree", "::/examples")
+    v.mtools("mdeltree", "::/examples", "::/web")
 
 
 def test_windows(image):
@@ -472,6 +472,7 @@ def test_opening_many(image):
 
 def test_renaming(image):
     def setup(v):
+        v.mtools("mdeltree", "::/web")      # there is no room for more icons
         v.mtools("mmd", "::/docs")
         v.put("/text.txt", b"text")
         v.put("/docs/other.txt", b"other")

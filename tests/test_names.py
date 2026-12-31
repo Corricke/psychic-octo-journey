@@ -392,7 +392,7 @@ def random_names(image, seed):
         shown = {(where, name) for where in ("", "\u017dluv\u00e1/") for name in
                  listing(v, utf8(where)) if name not in
                  (".", "..", "README.md", "hello.txt", "lorem.txt", "bin", "test",
-                  "examples", utf8("\u017dluv\u00e1"))}
+                  "examples", "web", utf8("\u017dluv\u00e1"))}
         assert shown == {(where, utf8(name))
                          for (where, _), (name, _) in files.items()}
         names = short_names(v)

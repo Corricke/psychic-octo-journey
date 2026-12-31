@@ -84,7 +84,7 @@ static int cell_x(const struct page *p, const unsigned char *data, int x,
  * who makes the lines. */
 void next_piece(const struct page *p, struct cursor *c, struct piece *got)
 {
-    const unsigned char *s = p->contents + c->at;
+    const unsigned char *s = contents_at(p, c->at);
     got->code = *s < ' ' ? *s : 0;
     got->data = s + 1;
     got->w = 0;
@@ -267,8 +267,6 @@ static void add_piece(struct page *p, const struct cursor *before,
     }
     if (!before->begun)
         p->first_x = got->x;
-    if (space)
-        may_bend(p, got->x);
     if (got->code == C_RULE) {
         above = below = 1;
     } else if (got->code) {
@@ -283,8 +281,8 @@ static void add_piece(struct page *p, const struct cursor *before,
     }
     p->above = max(p->above, above);
     p->below = max(p->below, below);
-    if (got->code)
-        may_bend(p, p->cursor.x);
+    if (space || got->code)
+        may_bend(p, space ? got->x : p->cursor.x);
 }
 
 /* A gap above the next line, but only the largest of all that come together,
@@ -710,7 +708,7 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
     struct part selected = { 0, 0 }, held = { 0, 0 };
     int end = end_of(p, i), foot = l->y + l->above;
     while (c.at < end) {
-        const char *s = (const char *)p->contents + c.at;
+        const char *s = (const char *)contents_at(p, c.at);
         int at = c.at;
         next_piece(p, &c, &got);
         if (r.n && (got.code || s != r.s + r.n)) {

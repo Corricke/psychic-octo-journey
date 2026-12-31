@@ -11,7 +11,14 @@
  * after it as many as code_length says. Nobody ever has to go backwards in it.
  * Everything that doesn't depend on the width is decided when it is written:
  * for example it has no space where one would only be seen by its absence.
+ *
+ * They are in pieces of the same size, so that no long ones have to be copied
+ * when there are more. No letter and no code lies across the end of a piece.
  */
+#define PIECE_BITS 13
+#define PIECE_SIZE (1 << PIECE_BITS)
+#define PIECES     256          /* together 2 MB */
+
 enum code {
     C_STYLE = 1,                /* the style from here on */
     C_LINK,                     /* 3: the number of the link, + 1 */
@@ -28,6 +35,7 @@ enum code {
     C_TABLE,                    /* 2: its number; and how far it is indented */
     C_CELL,                     /* 2: the table; its column; TALL */
     C_END_TABLE,                /* 2: the table */
+    C_NOTHING,                  /* at the end of a piece */
     CODES
 };
 extern const unsigned char code_length[CODES];
@@ -161,8 +169,8 @@ struct page {
     int width_now;              /* of what is in this line */
     int form;                   /* that is open, or -1 */
 
-    unsigned char *contents;
-    int length, contents_room;
+    unsigned char *contents[PIECES];
+    int length;
     char *strings;
     int strings_size, strings_room;
     int title, base;            /* in strings */
@@ -198,6 +206,34 @@ struct page {
     int bend_above, bend_below;
     int has_control;
 };
+
+static inline unsigned char *contents_at(const struct page *p, int place)
+{
+    return p->contents[place >> PIECE_BITS] + (place & (PIECE_SIZE - 1));
+}
+
+static inline int is_blank(int c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+}
+
+static inline int is_letter(int c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+static inline int is_digit(int c)
+{
+    return c >= '0' && c <= '9';
+}
+
+/* The next letter in the source, or in an attribute, with "&eacute;" for one.
+ * Returns how many bytes it takes. ENTITY bytes are always enough to know. */
+#define ENTITY 16
+int next_letter(const char *s, int n, int windows, unsigned *c);
+/* What the fonts can show of it, or 0 for nothing. All spaces where a line can
+ * be bent are the same, but for tabs and line ends. */
+unsigned plain_letter(unsigned c);
 
 /* One more in a list, which is all 0. Returns its number, or -1 if there isn't
  * enough memory, or if there are `most` already. */

@@ -32,6 +32,9 @@ void html_free(struct page *p);
 /* What the server says about the letters: "iso-8859-1". That counts more than
  * what is in the page. */
 void html_charset(struct page *p, const char *name);
+/* How large the source is said to be. That saves memory, and is all that is
+ * done with it. */
+void html_size(struct page *p, unsigned size);
 /* The next piece of the source, and that there are no more of them. */
 void html_add(struct page *p, const char *bytes, int n);
 void html_end(struct page *p);

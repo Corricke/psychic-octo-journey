@@ -16,7 +16,6 @@ const unsigned char code_length[CODES] = {
 };
 
 /* A page of 1 MB can ask for much more than that. */
-#define CONTENTS_MOST (2 * 1024 * 1024)
 #define BLOCKS_MOST   100000
 #define TABLES_MOST   8000
 #define OBJECTS_MOST  60000
@@ -25,7 +24,6 @@ const unsigned char code_length[CODES] = {
 
 #define STEP       4096         /* so many bytes of the source at a time */
 #define TAG_MOST   16384        /* nothing is looked for further on in a tag */
-#define ENTITY     16           /* and "&thetasym;" is one of the longest */
 
 #define PARAGRAPH_GAP 7         /* dots */
 #define TABLE_GAP     6
@@ -93,21 +91,6 @@ static const unsigned char heading_gaps[7][2] = {
     { 0, 0 }, { 14, 8 }, { 16, 6 }, { 14, 4 }, { 12, 3 }, { 12, 3 }, { 12, 3 }
 };
 
-static int is_blank(int c)
-{
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
-}
-
-static int is_letter(int c)
-{
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-}
-
-static int is_digit(int c)
-{
-    return c >= '0' && c <= '9';
-}
-
 /* The element whose name begins there, or -1; and what is behind the name. */
 static int tag_at(const char *s, const char *end, const char **behind)
 {
@@ -172,158 +155,6 @@ static int keep(struct page *p, const char *text)
     return at;
 }
 
-/* ---- letters ------------------------------------------------------------- */
-
-/* Between 0x80 and 0x9F, where Unicode has none. */
-static const unsigned short windows_letters[32] = {
-    0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
-    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
-    0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
-};
-
-/* The names of the letters from 160 on, */
-static const char latin_names[] =
-    "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy "
-    "reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm "
-    "raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring "
-    "AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH "
-    "Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc "
-    "Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig "
-    "ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde "
-    "ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml "
-    "yacute thorn yuml ";
-/* and others that are used. */
-static const struct {
-    char name[8];
-    unsigned short c;
-} other_names[] = {
-    { "amp", '&' }, { "lt", '<' }, { "gt", '>' }, { "quot", '"' },
-    { "apos", '\'' }, { "AMP", '&' }, { "LT", '<' }, { "GT", '>' },
-    { "QUOT", '"' }, { "COPY", 0xA9 }, { "REG", 0xAE },
-    { "ndash", 0x2013 }, { "mdash", 0x2014 }, { "lsquo", 0x2018 },
-    { "rsquo", 0x2019 }, { "sbquo", 0x201A }, { "ldquo", 0x201C },
-    { "rdquo", 0x201D }, { "bdquo", 0x201E }, { "hellip", 0x2026 },
-    { "bull", 0x2022 }, { "dagger", 0x2020 }, { "Dagger", 0x2021 },
-    { "lsaquo", 0x2039 }, { "rsaquo", 0x203A }, { "permil", 0x2030 },
-    { "prime", 0x2032 }, { "Prime", 0x2033 }, { "euro", 0x20AC },
-    { "trade", 0x2122 }, { "larr", 0x2190 }, { "uarr", 0x2191 },
-    { "rarr", 0x2192 }, { "darr", 0x2193 }, { "harr", 0x2194 },
-    { "minus", 0x2212 }, { "le", 0x2264 }, { "ge", 0x2265 },
-    { "ne", 0x2260 }, { "asymp", 0x2248 }, { "infin", 0x221E },
-    { "radic", 0x221A }, { "check", 0x2713 }, { "hearts", 0x2665 },
-    { "spades", 0x2660 }, { "clubs", 0x2663 }, { "diams", 0x2666 },
-    { "OElig", 0x152 }, { "oelig", 0x153 }, { "Scaron", 0x160 },
-    { "scaron", 0x161 }, { "Yuml", 0x178 }, { "fnof", 0x192 },
-    { "circ", 0x2C6 }, { "tilde", 0x2DC }, { "ensp", ' ' }, { "emsp", ' ' },
-    { "thinsp", ' ' }, { "zwnj", 0x200C }, { "zwj", 0x200D },
-    { "lrm", 0x200E }, { "rlm", 0x200F }, { "nbsp", 0xA0 },
-};
-
-static unsigned named_letter(const char *name, int n)
-{
-    unsigned c = 160;
-    for (const char *s = latin_names; *s; s++, c++) {
-        int i = 0;
-        while (i < n && s[i] == name[i])
-            i++;
-        if (i == n && s[i] == ' ')
-            return c;
-        while (*s != ' ')
-            s++;
-    }
-    for (unsigned i = 0; i < sizeof(other_names) / sizeof(other_names[0]); i++)
-        if ((int)strlen(other_names[i].name) == n &&
-            memcmp(name, other_names[i].name, (size_t)n) == 0)
-            return other_names[i].c;
-    return 0;
-}
-
-static unsigned letter_numbered(unsigned c)
-{
-    if (c >= 0x80 && c < 0xA0)
-        c = windows_letters[c - 0x80];
-    return c == 0 || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) ? 0xFFFD : c;
-}
-
-/* What begins with & there. Returns how long it is, or 0 if that is only an
- * &, as in "bread & butter", or a name that nobody knows. */
-static int entity(const char *s, int n, unsigned *c)
-{
-    int i = 1;
-    n = min(n, ENTITY);
-    if (n > 2 && s[1] == '#') {
-        int hex = lower(s[2]) == 'x', start = i = 2 + hex;
-        unsigned v = 0;
-        for (; i < n; i++) {
-            int digit = is_digit(s[i]) ? s[i] - '0' :
-                        hex && lower(s[i]) >= 'a' && lower(s[i]) <= 'f'
-                        ? lower(s[i]) - 'a' + 10 : -1;
-            if (digit < 0)
-                break;
-            v = v > 0x10FFFF ? v : v * (hex ? 16 : 10) + (unsigned)digit;
-        }
-        if (i == start)
-            return 0;
-        *c = letter_numbered(v);
-        return i < n && s[i] == ';' ? i + 1 : i;
-    }
-    while (i < n && (is_letter(s[i]) || is_digit(s[i])))
-        i++;
-    if (i == 1 || !(*c = named_letter(s + 1, i - 1)))
-        return 0;
-    if (i < n && s[i] == ';')
-        return i + 1;
-    return i < n && s[i] == '=' ? 0 : i;        /* "?a=1&copy=2" */
-}
-
-/* The next letter in the source, or in an attribute. Returns how many bytes it
- * takes. What isn't UTF-8 is taken for windows-1252, which nearly always is
- * what the author had. */
-static int next_letter(const struct page *p, const char *s, int n, unsigned *c)
-{
-    uint32_t u;
-    int length = p->windows ? 0 : utf8_get(s, (unsigned)n, &u);
-    if (*s == '&' && (length = entity(s, n, c)))
-        return length;
-    if (length) {
-        *c = u;
-        return length;
-    }
-    *c = (unsigned char)*s;
-    if (*c >= 0x80 && *c < 0xA0)
-        *c = windows_letters[*c - 0x80];
-    return 1;
-}
-
-/* What the fonts can show of it: 0 for nothing. All spaces that may be broken
- * are the same, but for tabs and line ends. */
-static unsigned plain_letter(unsigned c)
-{
-    if (c < 0x7F)
-        return c >= ' ' || is_blank((int)c) ? c : 0;
-    if (c < 0xA0 || c == 0xAD)
-        return 0;
-    if (c < 0x300)
-        return c;
-    if (c < 0x370)                      /* accents for the letter before */
-        return 0;
-    if (c >= 0x2000 && c < 0x2070) {
-        if (c <= 0x200A || c == 0x2028 || c == 0x2029 || c == 0x205F)
-            return ' ';
-        if (c < 0x2010 || (c >= 0x202A && c <= 0x202E) || c >= 0x2060)
-            return 0;
-        return c <= 0x2011 ? '-' : c == 0x2015 ? 0x2014 :
-               c == 0x202F ? 0xA0 : c == 0x2032 ? '\'' :
-               c == 0x2033 ? '"' : c;
-    }
-    if (c == 0x3000)
-        return ' ';
-    if (c == 0xFEFF || (c >= 0xFE00 && c < 0xFE10))
-        return 0;
-    return c < 0x10000 ? c : 0xFFFD;
-}
-
 /* ---- attributes ---------------------------------------------------------- */
 
 /* The text between two places of the source, without spaces around it and only
@@ -340,7 +171,7 @@ static void text_of(const struct page *p, const char *s, const char *end,
             s += s < end;
             continue;
         }
-        s += next_letter(p, s, (int)(end - s), &c);
+        s += next_letter(s, (int)(end - s), p->windows, &c);
         c = plain_letter(c);
         if (is_blank((int)c)) {
             space = n > 0;
@@ -443,10 +274,17 @@ static int align_of(const struct page *p, const struct attributes *a)
 /* Is there room for so many bytes more? */
 static int more(struct page *p, int n)
 {
-    if (p->length + n > CONTENTS_MOST)
-        p->full = 1;
-    p->contents = room_for(p, p->contents, &p->contents_room, p->length + n,
-                           1);
+    int used = p->length & (PIECE_SIZE - 1), i = p->length >> PIECE_BITS;
+    if (p->contents[i] && used + n <= PIECE_SIZE)
+        return 1;
+    if (p->contents[i]) {
+        memset(p->contents[i] + used, C_NOTHING, (size_t)(PIECE_SIZE - used));
+        p->length += PIECE_SIZE - used;
+        i++;
+    }
+    p->full |= i >= PIECES - 1;         /* the last one is for a last line */
+    if (i >= PIECES || !(p->contents[i] = malloc(PIECE_SIZE)))
+        p->failed = 1;
     return !p->failed;
 }
 
@@ -455,7 +293,7 @@ static void put_code(struct page *p, enum code code, const int data[])
     int n = code_length[code];
     if (!more(p, 1 + n))
         return;
-    unsigned char *to = p->contents + p->length;
+    unsigned char *to = contents_at(p, p->length);
     *to++ = (unsigned char)code;
     for (int i = 0; i < n; i++)
         *to++ = (unsigned char)data[i];
@@ -467,7 +305,7 @@ static void put_letter(struct page *p, unsigned c)
 {
     if (!more(p, 4))
         return;
-    p->length += utf8_put(c, (char *)p->contents + p->length);
+    p->length += utf8_put(c, (char *)contents_at(p, p->length));
     p->width_now += letter_width(p->now_style, c);
 }
 
@@ -703,7 +541,7 @@ static void end_cell(struct page *p)
         else if (t->column < COLUMNS && t->span == 1)
             t->wide[t->column] = (short)max(t->wide[t->column], wide);
         if (t->cell >= 0 && (tall || wide > LONG))
-            p->contents[t->cell] = TALL;
+            *contents_at(p, t->cell) = TALL;
         nothing_waits(p);
     }
     t->column = NO_COLUMN;
@@ -1495,11 +1333,11 @@ static int read_some(struct page *p)
             if (!p->ended && ((*s & 0x80 && n < 4) ||
                               (*s == '&' && n < ENTITY + 1)))
                 return 0;
-            if (p->plain && *s == '&') {
-                c = '&';
+            if (!(*s & 0x80) && (*s != '&' || p->plain)) {
+                c = (unsigned char)*s;
                 n = 1;
             } else {
-                n = next_letter(p, s, n, &c);
+                n = next_letter(s, n, p->windows, &c);
             }
             add_letter(p, c);
             p->read += n;
@@ -1536,7 +1374,8 @@ void html_free(struct page *p)
     for (int i = 0; i < p->control_list.count; i++)
         free(p->controls[i].value);
     free(p->source);
-    free(p->contents);
+    for (int i = 0; i < PIECES; i++)
+        free(p->contents[i]);
     free(p->strings);
     free(p->links);
     free(p->places);
@@ -1563,6 +1402,13 @@ void html_charset(struct page *p, const char *name)
             p->windows |= !s[n];
         }
     }
+}
+
+void html_size(struct page *p, unsigned size)
+{
+    int most = (int)(size < SOURCE_MOST ? size : SOURCE_MOST);
+    if (!p->source && most && (p->source = malloc((size_t)most)))
+        p->room = most;
 }
 
 void html_add(struct page *p, const char *bytes, int n)
