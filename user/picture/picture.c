@@ -50,10 +50,12 @@ int picture_size(const void *bytes, int n, int *w, int *h)
     return known > 0 && (*w <= 0 || *h <= 0) ? -1 : known;
 }
 
-/* a * b / c, to the nearest one. */
+/* a * b / c, to the nearest one, but at most WIDEST: a file can say that it has
+ * any size. */
 static int part(int a, int b, int c)
 {
-    return (int)((double)a * b / c + 0.5);
+    double v = (double)a * b / c + 0.5;
+    return v < WIDEST ? (int)v : WIDEST;
 }
 
 void picture_fit(int *w, int *h, int want_w, int want_h, int widest)
@@ -64,11 +66,11 @@ void picture_fit(int *w, int *h, int want_w, int want_h, int widest)
     if (want_w > 0)
         *w = want_w;
     else if (want_h > 0)
-        *w = min(part(own_w, want_h, own_h), WIDEST);
+        *w = part(own_w, want_h, own_h);
     if (want_h > 0)
         *h = want_h;
     else if (want_w > 0)
-        *h = min(part(own_h, want_w, own_w), WIDEST);
+        *h = part(own_h, want_w, own_w);
     if (*w > widest) {
         *h = part(*h, widest, *w);
         *w = widest;
