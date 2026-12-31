@@ -14,8 +14,8 @@ static void copy(uint32_t *r, const uint32_t *a, int n)
 
 /* ---- the curves y^2 = x^3 - 3x + b -------------------------------------- */
 
-/* From SP 800-186. What is multiplied (all but the two orders, and the prime
- * numbers) stands here as mod_mul wants it: times R modulo p. */
+/* From SP 800-186: the prime number p, the order n, and b, x and y in the form
+ * for mod_mul, that is times R modulo p. So is 1; and there is R * R. */
 
 static const uint32_t p_256[] = {
     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x00000000,
@@ -129,9 +129,10 @@ static void three_times(uint32_t *r, const uint32_t *a,
     mod_add(r, twice, a, p);
 }
 
-/* r = a + b, for all points: also twice the same, a point and its opposite, and
- * the one at infinity, which is (0 : 1 : 0). These are the complete formulas of
- * Renes, Costello and Batina (2015/1060, section 3), for a = -3:
+/* r = a + b, where r may be one of them. This is right for all points: also for
+ * twice the same, a point and its opposite, and the one at infinity, which is
+ * (0 : 1 : 0). These are the complete formulas of Renes, Costello and Batina
+ * (eprint 2015/1060), for a = -3:
  *
  *   u = 3 (b z1z2 - x1z2 - x2z1)
  *   v = 3 (x1x2 - z1z2)
@@ -342,12 +343,8 @@ static int ladder_step(struct ladder *l)
         mod_add(a, a, aa, m);
         mod_mul(l->z2, a, e, m);
     }
-    if (l->left)
-        return 1;
-    uint32_t mask = mask_if(l->swap);   /* it is 0, as that bit of the key */
-    number_swap(l->x2, l->x3, mask, 8);
-    number_swap(l->z2, l->z3, mask, 8);
-    return 0;
+    /* The lowest bit of a key is 0, so nothing is left to be swapped back. */
+    return l->left != 0;
 }
 
 /* ---- a key for two ------------------------------------------------------ */
@@ -624,9 +621,9 @@ void check_rsa(struct check *k, const unsigned char *modulus,
     k->state = PREPARE;
 }
 
-/* The way to R * R modulo m, where n is the size. Doubling leads from the highest
- * bit of m to R, and on to 2^n * R. The product of 2^i * R with itself is
- * 2^2i * R, as mod_mul takes one R away: 5 of those lead to 2^32n * R. */
+/* The way to R * R modulo m, where n is the size. Doubling leads from the
+ * highest bit of m to R, and on to 2^n * R. The product of 2^i * R with itself
+ * is 2^2i * R, as mod_mul takes one R away: 5 of those lead to 2^32n * R. */
 static void prepare(struct power *w)
 {
     const struct modulus *m = &w->modulus;

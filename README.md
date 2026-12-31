@@ -1295,6 +1295,11 @@ user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/inet.c        starting the network, names to addresses (DNS), messages
 user/http.c        addresses of web pages, and requests that never wait
+user/tls/          what https needs:
+  hash.c           SHA-256, 384 and 512, and the keys made with them
+  cipher.c         AES-GCM and ChaCha20-Poly1305
+  curve.c          X25519, P-256 and P-384, and checking signatures (ECDSA,
+                   RSA); number.c: large numbers; random.c: random ones
 user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores

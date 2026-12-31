@@ -1,5 +1,6 @@
 #include "cipher.h"
 #include "hash.h"
+#include "number.h"
 #include "../lib.h"
 
 /* The bytes of a word on the network, the lowest first, wherever they are. */
@@ -52,8 +53,8 @@ static void turn(uint32_t w[8])
 }
 
 /*
- * Every byte becomes 1 / byte (0 stays 0), and then its bits are mixed. 1 / x is
- * found by calculating, with nothing but AND, OR and XOR, for 32 bytes at once.
+ * Every byte x becomes 1 / x (0 stays 0), and then its bits are mixed. That is
+ * calculated with nothing but AND, OR and XOR, for 32 bytes at once.
  *
  * The field of 256 elements is one over a smaller field of 16, as the complex
  * numbers are over the real ones: x is two halves, a and b. With them,
@@ -293,7 +294,7 @@ static void gcm_begin(struct cipher *c)
     uint32_t w[8] = { 0 };
 
     aes(c, w);
-    uint32_t mask = 0 - (swap(w[0]) >> 31);
+    uint32_t mask = mask_if(swap(w[0]) >> 31);
     for (int i = 0; i < 4; i++)
         c->hash_key[i] = swap(w[2 * (3 - i)]) << 1 |
                          (i ? swap(w[2 * (4 - i)]) >> 31 : 0);
@@ -395,7 +396,7 @@ static void poly_end(struct cipher *c, uint32_t tag[4])
         less[i] = (uint32_t)x;
         x >>= 32;
     }
-    uint32_t mask = 0 - ((h[4] + (uint32_t)x) >> 2 & 1);
+    uint32_t mask = mask_if((h[4] + (uint32_t)x) >> 2 & 1);
     x = 0;
     for (int i = 0; i < 4; i++) {
         x += (uint64_t)(h[i] ^ ((h[i] ^ less[i]) & mask)) + c->last[i];

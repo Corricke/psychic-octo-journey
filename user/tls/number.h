@@ -6,9 +6,8 @@
 
 /*
  * Large numbers, for curve.c: arrays of 32-bit words, the lowest first, all of
- * the same size. How long something takes depends on that size only, never on
- * the numbers, and there are no branches or places in memory that depend on
- * them: they may be secret.
+ * the same size. They may be secret: how long something takes depends on that
+ * size only, and no number decides a branch or a place in memory.
  */
 
 #define WORDS_CURVE 12          /* the largest curve has 384 bits, */
@@ -70,8 +69,8 @@ void mod_mul(uint32_t *r, const uint32_t *a, const uint32_t *b,
              const struct modulus *m);
 
 /* One step on the way to r = x^e, from the highest bit of e to the lowest: r is
- * x for the first of them, and this is for each of the others. t is any place of
- * that size. The exponent is no secret. */
+ * x for the first of them, and this is for each of the others. t is a place to
+ * work in. The exponent is no secret. */
 void mod_power(uint32_t *r, const uint32_t *x, uint32_t *t, uint32_t bit,
                const struct modulus *m);
 

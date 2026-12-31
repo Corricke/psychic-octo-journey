@@ -51,9 +51,9 @@ static void chacha(const uint32_t k[8], const uint32_t other[4],
         s[i] += in[i];
 }
 
-/* With interrupts off: the samples go into the key. The first half of what comes out is the next
- * key: nobody who learns that finds out the one before, nor what it was used
- * for. The other half can be handed out. */
+/* With interrupts off: the samples go into the key. The first half of what
+ * comes out is the next key: nobody who learns that finds out the one before,
+ * nor what it was used for. The other half can be handed out. */
 static void mix(uint32_t out[16], const uint32_t other[4])
 {
     for (int i = 0; i < SAMPLES; i++)
