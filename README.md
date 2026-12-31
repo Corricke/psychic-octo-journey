@@ -961,9 +961,11 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 `more` and the games need a terminal of at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
-OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it,
-and adds the folders `/examples` and `/web` if there are none.
-Delete it to start afresh. Only one OctoOS at a time can run from it.
+OctoOS. Rebuilding updates only the kernel, the programs in `/bin` and this text
+on it, and adds the files that are missing in `/examples` and `/web`. Those that
+are there stay as they are, because you may have changed them: for the newest
+`bricks.bas`, delete the old one, shut OctoOS down and start it again.
+Delete `disk.img` to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
@@ -1006,6 +1008,10 @@ browser says about changes: open it again, and all is as it was.
 - The PC speaker is heard in the page, but browsers keep it silent until you
   have clicked there or typed something. *System → Settings* switches it off.
 - Text can't be copied between OctoOS and your computer.
+- 10.0.2.2 is the container here, and not your computer. For Web and `fetch`, a
+  server on your computer is at 172.17.0.1 with Docker on Linux, if it is
+  started like this: `python3 -m http.server --bind 172.17.0.1 8000`. With
+  Docker Desktop, your computer is called `host.docker.internal`.
 - The clock shows UTC, unless a file `.env` in this directory says where you
   are: `TZ=Europe/Berlin`. The line `WEB_PORT=9000` there takes another port.
 - Only this computer can reach the page, as there is no password: whoever sees
@@ -1015,8 +1021,8 @@ browser says about changes: open it again, and all is as it was.
 
 The files you save are on a disk of their own, in the volume `octoos_disk`.
 `docker compose down --volumes` deletes them. After fetching a newer version,
-shut OctoOS down and start it with `docker compose up --build`: as with
-`make run`, only the kernel and `/bin` change on that disk.
+shut OctoOS down and start it with `docker compose up --build`: what is new gets
+onto that disk as with `make run`, and your files stay as they are.
 
 To get a file from there, or to put one there, shut OctoOS down first. It
 wouldn't notice a new file, and ruin the disk:

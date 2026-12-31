@@ -7,8 +7,8 @@
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
-# the kernel and the programs in /bin are brought up to date, and /examples
-# and /web are added if there are none.
+# the kernel, the programs in /bin and README.md are brought up to date, and
+# what is missing in /examples and /web is added.
 
 KERNEL_SECTORS := 256
 FAT_SECTORS    := 30720
@@ -182,13 +182,18 @@ $(BUILD):
 TRY_DISK = echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
 	       -drive format=raw,file=disk.img 2>&1
 
-# A folder ($1) with files ($2), if disk.img has none of that name.
-define add_folder
-if ! mdir -i disk.img@@1M ::$1 > /dev/null 2>&1; then \
-	        { mmd -i disk.img@@1M ::$1 && \
-	          mcopy -i disk.img@@1M $2 ::$1/ ; } || \
-	        { mdeltree -i disk.img@@1M ::$1 2> /dev/null ; \
-	          echo "There is no room for /$1 on disk.img." ; } ; \
+is_there = mdir -i disk.img@@1M ::$1 > /dev/null 2>&1
+
+# Those of the files ($2) that the folder $1 of disk.img doesn't have. What is
+# there may be somebody's own by now, even if it isn't a folder.
+define add_files
+mmd -D s -i disk.img@@1M ::$1 > /dev/null 2>&1 ; \
+	    if $(call is_there,$1/.) || ! $(call is_there,$1) ; then \
+	        for file in $2 ; do \
+	            $(call is_there,$1/$${file##*/}) || \
+	            mcopy -i disk.img@@1M $$file ::$1/ || \
+	            echo "There is no room for /$1/$${file##*/} on disk.img." ; \
+	        done ; \
 	    fi
 endef
 
@@ -207,13 +212,14 @@ disk: os.img
 	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
 	        status=none && \
 	    { mmd -D s -i disk.img@@1M ::bin 2>/dev/null || true; } && \
-	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::bin/ || \
-	      echo "Not all programs in /bin of disk.img could be updated," \
+	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::bin/ && \
+	      mcopy -D o -i disk.img@@1M README.md :: || \
+	      echo "Not all of /bin and README.md on disk.img could be updated," \
 	           "and one may be missing now. If the disk is full, remove" \
 	           "something in OctoOS, shut down and start it again." ; \
 	    } ; \
-	    $(call add_folder,examples,$(EXAMPLES)) ; \
-	    $(call add_folder,web,$(PAGES)) ; \
+	    $(call add_files,examples,$(EXAMPLES)) ; \
+	    $(call add_files,web,$(PAGES)) ; \
 	else \
 	    cp os.img disk.img ; \
 	fi

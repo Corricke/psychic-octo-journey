@@ -23,7 +23,7 @@ RUN apt-get update -q && \
     rm -rf /var/lib/apt/lists/*
 # What "make disk" needs to bring an older disk up to date, and the page.
 WORKDIR /octoos
-COPY --from=build /octoos/os.img /octoos/Makefile ./
+COPY --from=build /octoos/os.img /octoos/Makefile /octoos/README.md ./
 COPY --from=build /octoos/build/user/*.elf build/user/
 COPY --from=build /novnc/usr/share/novnc/core container/web/core/
 COPY --from=build /novnc/usr/share/novnc/vendor container/web/vendor/
@@ -32,7 +32,7 @@ COPY examples examples
 COPY web web
 COPY container container
 # Whoever fetched OctoOS may have a umask that lets nobody else read it.
-RUN chmod -R a+rX Makefile examples web container && \
+RUN chmod -R a+rX Makefile README.md examples web container && \
     ln -s /data/disk.img disk.img && install -d -o www-data /data
 USER www-data
 CMD ["container/start"]

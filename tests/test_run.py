@@ -1,6 +1,7 @@
 """The program that runs the tests."""
 
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -15,12 +16,12 @@ def test_ctrl_c(image):
     """After it no test starts another machine, even if the signal came
     when it had none that could die from it. (Only run.py gets it here.)"""
     with tempfile.TemporaryDirectory(prefix="octo-") as d:
-        log, qemu, sent = Path(d, "log"), Path(d, "qemu"), Path(d, "sent")
+        log, qemu, seen = Path(d, "log"), Path(d, "qemu"), Path(d, "seen")
         log.touch()
-        # The first machine waits for the signal, so that a slow computer
-        # doesn't come to the second one before.
+        # The first machine waits until run.py says that it is stopping, so
+        # that a slow computer doesn't come to the second one before.
         qemu.write_text(f'#!/bin/sh\necho >> "{log}"\n'
-                        f'until [ -e "{sent}" ]; do sleep 0.01; done\n'
+                        f'until [ -e "{seen}" ]; do sleep 0.01; done\n'
                         f'exec {QEMU} "$@"\n')
         qemu.chmod(0o755)
         p = subprocess.Popen(
@@ -33,7 +34,10 @@ def test_ctrl_c(image):
             assert p.poll() is None, p.stdout.read()
             time.sleep(0.01)
         p.send_signal(signal.SIGINT)
-        sent.touch()
+        try:
+            assert select.select([p.stdout], [], [], 20)[0], "it goes on"
+        finally:
+            seen.touch()
         said = p.communicate(timeout=60)[0]
         assert p.returncode == 130 and "stopping" in said, said
         assert log.read_text() == "\n"

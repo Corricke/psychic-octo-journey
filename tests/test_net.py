@@ -624,6 +624,33 @@ def test_connecting_without_waiting(image):
         nothing_leaked(v, before)
 
 
+def test_as_many_connections_as_a_program_can_have(image):
+    """It can wait for each of them, and one more is refused."""
+    with machine(image) as (p, v):
+        assert v.cmd("net", 30)
+        before = used(v)
+        p.listen(9)
+        v.mark = len(v.out)
+        v.send("test/tcp.elf begin 10.9.0.1 9" + 12 * " b" + " o3000 w10 k\r")
+        v.expect(12 * "begun\r\n" + "out of memory, or too many connections")
+        streams = [p.accept(9, skip=i).handshake() for i in range(12)]
+        v.expect("open\r\nwrote 10")
+
+        # It has written to the one it began last. That isn't always the last to
+        # call: the first packets can be lost, as it doesn't know our MAC yet.
+        def writers():
+            return [t for t in streams if any(s.data for s in t.all)]
+        v.wait_for(writers)
+        t, = writers()
+        assert t.data(10) == pattern(10)
+        v.send(" ")
+        for t in streams:
+            t.expect(ACK | FIN)
+            t.send(ACK | FIN)
+        v.expect(PROMPT)
+        nothing_leaked(v, before)
+
+
 def test_numbers_are_hard_to_guess(image):
     with machine(image) as (p, v):
         p.listen(9)

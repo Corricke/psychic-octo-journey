@@ -21,7 +21,8 @@ class Project:
         self.dir = v.dir + "/project"
         self.disk = v.img
         os.mkdir(self.dir)
-        shutil.copy(ROOT / "Makefile", self.dir)
+        for file in "Makefile", "README.md":
+            shutil.copy(ROOT / file, self.dir)
         for folder in "examples", "web":
             shutil.copytree(ROOT / folder, f"{self.dir}/{folder}")
         programs = self.dir + "/build/user"
@@ -86,43 +87,59 @@ def test_a_new_disk(image):
             assert f.read() == g.read()
 
 
-def test_the_examples_are_added_once(image):
+def test_what_a_disk_of_an_older_version_gets(image):
+    """Its own programs and texts stay as they are, but this one is ours."""
     with VM(image) as v:
         v.poweroff()
         p = Project(v)
-        guess = (ROOT / "examples/guess.bas").read_bytes()
+        guess, shopping = ((ROOT / "examples" / name).read_bytes()
+                           for name in ("guess.bas", "shopping.bas"))
         v.put("/examples/guess.bas", b"PRINT 1\n")
-        v.mtools("mdel", "::/examples/life.bas")
-        assert p.make_disk() == (True, "")      # what is there stays so
+        v.put("/examples/mine.bas", b"PRINT 2\n")
+        v.mtools("mdel", "::/examples/shopping.bas", "::/web/page.html")
+        v.put("/web/start.html", b"mine")
+        v.put("/README.md", b"OctoOS 0.7\n")
+        assert p.make_disk() == (True, "")
         assert v.disk_file("/examples/guess.bas") == b"PRINT 1\n"
-        assert v.disk_file("/examples/life.bas") is None
+        assert v.disk_file("/examples/mine.bas") == b"PRINT 2\n"
+        assert v.disk_file("/examples/shopping.bas") == shopping
+        assert v.disk_file("/web/start.html") == b"mine"
+        assert v.disk_file("/web/page.html") == \
+            (ROOT / "web/page.html").read_bytes()
+        assert v.disk_file("/README.md") == (ROOT / "README.md").read_bytes()
+        assert v.fsck()[0], v.fsck()[1]
+
+        # A folder that isn't there at all.
         v.mtools("mdeltree", "::/examples")
         assert p.make_disk() == (True, "")
         assert v.disk_file("/examples/guess.bas") == guess
-        assert v.disk_file("/examples/life.bas")
+        assert v.disk_file("/examples/shopping.bas") == shopping
         # A file of that name is none of ours.
         v.mtools("mdeltree", "::/examples")
         v.put("/examples", b"my list")
         assert p.make_disk() == (True, "")
         assert v.disk_file("/examples") == b"my list"
 
-        # And the same for the pages.
-        v.put("/web/start.html", b"mine")
-        assert p.make_disk() == (True, "")
-        assert v.disk_file("/web/start.html") == b"mine"
         v.mtools("mdeltree", "::/web")
         assert p.make_disk() == (True, "")
         for name in "start.html", "page.html":
             assert v.disk_file("/web/" + name) == \
                 (ROOT / "web" / name).read_bytes()
 
-        # Without room for all of them there are none, and it says so.
+        # Without room for all of them it says which are missing, and next
+        # time there may be some.
         v.mtools("mdel", "::/examples")
         free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
         v.put("/BIG", bytes(int(free[1].replace(b" ", b"")) - 9000))
         ok, said = p.make_disk()
         assert ok and "There is no room for /examples" in said, said
-        assert b"examples" not in v.mtools("mdir", "::")
+        for f in (ROOT / "examples").iterdir():
+            there = v.disk_file("/examples/" + f.name)
+            assert there == (None if f"/{f.name} on disk.img" in said
+                             else f.read_bytes()), f.name
+        v.mtools("mdel", "::/BIG")
+        assert p.make_disk() == (True, "")
+        assert v.disk_file("/examples/guess.bas") == guess
         assert v.fsck()[0], v.fsck()[1]
 
 
