@@ -185,23 +185,29 @@ TRY_DISK = echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
 
 is_there = mdir -i disk.img@@1M ::$1 > /dev/null 2>&1
 
-# Is the file $1 of disk.img an older version of $2?
-is_older = sum=$$(mcopy -i disk.img@@1M ::$1 - 2>/dev/null | md5sum) && \
+# Is the file $1 of disk.img an older version of $2? $$old is its text, with a
+# point behind it, as the shell drops empty lines at the end.
+is_older = old=$$(mcopy -i disk.img@@1M ::$1 - 2>/dev/null ; echo .) ; \
+	   sum=$$(printf %s "$${old%.}" | md5sum) && \
 	   grep -q "^$${sum%% *}  $1$$" versions.md5 && \
 	   ! md5sum $2 | grep -q "^$${sum%% *} "
 
 # Those of the files ($2) that the folder $1 of disk.img doesn't have, or only
-# as an earlier OctoOS has brought them. All else that is there may be somebody's
-# own by now, even if it isn't a folder.
+# as an earlier OctoOS has brought them: such a one comes back if there is no
+# room for the newest. All else that is there may be somebody's own by now, even
+# if it isn't a folder.
 define add_files
 mmd -D s -i disk.img@@1M ::$1 > /dev/null 2>&1 ; \
 	    if $(call is_there,$1/.) || ! $(call is_there,$1) ; then \
 	        for file in $2 ; do \
-	            name=$1/$${file##*/} ; \
+	            name=$1/$${file##*/} ; old= ; \
 	            if ! $(call is_there,$$name) || \
 	               { $(call is_older,$$name,$$file) ; } ; then \
-	                mcopy -D o -i disk.img@@1M $$file ::$1/ || \
-	                echo "There is no room for /$$name on disk.img." ; \
+	                mcopy -D o -i disk.img@@1M $$file ::$1/ || { \
+	                    echo "There is no room for /$$name on disk.img." ; \
+	                    [ ! "$$old" ] || printf %s "$${old%.}" | \
+	                        mcopy -D o -i disk.img@@1M - ::$$name ; \
+	                } ; \
 	            fi ; \
 	        done ; \
 	    fi
