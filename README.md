@@ -416,10 +416,11 @@ afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
 What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp`,
-`.html` or `.elf`, and for all others by its first bytes; the icons of unknown files above
-64 KiB don't tell. While the shell or a program works in a folder, that can't be
-moved. Names have the characters that the shell knows, and Greek or Cyrillic
-ones are shown as boxes, as the fonts of the windows don't have them.
+`.html` or `.elf`, and for all others by its first bytes; the icons of unknown
+files above 64 KiB don't tell. While the shell or a program works in a folder,
+that can't be moved. Names have the characters that the shell knows, and Greek
+or Cyrillic ones are shown as boxes, as the fonts of the windows don't have
+them.
 
 ### Notes
 
@@ -775,8 +776,8 @@ It isn't a browser for today's web. These things are missing:
 - Pictures: there is the text that describes one, in a frame.
 - Scripts, styles, sounds, and all that moves. A site that is made by scripts
   is empty here.
-- Forms that send something with POST, such as those for a password or an
-  order, and cookies. So nobody can sign in anywhere.
+- Forms that send something with POST or have a password, and cookies. So
+  nobody can sign in anywhere.
 - Compressed pages. OctoOS says to each server that it can't read them, but
   some send them all the same.
 
@@ -788,11 +789,12 @@ one loads this page once more, or stops one that is coming. What has nothing to
 do has only half of its dots. Beside them is the address: click on it, type
 another one, and press Enter. `example.com` is short for `http://example.com/`,
 and what begins with a slash, such as `/web/page.html`, is a file on the disk.
-While the mouse is over a link, the address of that is there. While a page
-comes, the old one can still be used, and the header says how much of the next
-one there is. If it can't be loaded, a page says why, and the address stays for
-a correction. If only its end is missing, the page has a line at the end that
-says so.
+While the mouse is over a link, the address of that is there. A page is shown
+when all of it has come. Until then, the old one can still be used, and the
+header says how much of the next one there is; if that is stopped, the old one
+stays. If a page can't be loaded, another one says why, and the address stays
+for a correction. If the connection breaks before its end, the page is shown,
+and its last line says so.
 
 | | |
 |---|---|
@@ -802,13 +804,14 @@ says so.
 | stop | the last button, or Esc |
 | copy | drag over the text, or click twice on a word, or *Select All*; then *Copy* |
 | keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. That is an ordinary page: *Edit* there to take one out again |
-| save a page | *File → Save As*. It gets a first line with its address, so that its links go on leading to where they did |
+| save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did |
 
-What isn't a page, such as a `.zip` file, can be saved: that goes into the folder
-`/Downloads`, with a number behind its name if there is one like it already. It
-can be as large as there is room on the disk. If it is stopped, or the
-connection breaks, nothing of it is left. Texts and the like (`.txt`, `.json`)
-are shown as they are.
+What isn't a page, such as a `.zip` file, can be saved: that goes into the
+folder `/Downloads`, with a number behind its name if there is one like it
+already. Letters that OctoOS doesn't have in names, such as Japanese ones,
+become `_`. It can be as large as there is room on the disk. If it is stopped,
+or the connection breaks, nothing of it is left. Texts and the like (`.txt`,
+`.json`) are shown as they are.
 
 In a window of another width, the lines are broken anew, and the same text stays
 at the top. A text with lines of 80 characters fits into the widest one.
@@ -816,23 +819,24 @@ at the top. A text with lines of 80 characters fits into the widest one.
 **Pages of your own**: `/web/page.html` tells how to write one. *File → Edit*, or
 Ctrl-G, shows the text of a page from the disk in Notes, and for a text with a
 name that ends in `.html`, Notes has *Show* in the same place, which leads back
-to Web. [`serve`](#user-programs) lets others read them. (OctoOS can't call itself, so
-the way to your own pages is their path, not `http://127.0.0.1/`.)
+to Web. [`serve`](#user-programs) lets others read them. (OctoOS can't call
+itself, so the way to your own pages is their path, not `http://127.0.0.1/`.)
 
 Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,
 lists with dots, numbers and terms, `pre` and `code`, bold, raised, lowered and
 struck out text, links, also to places in a page (`#name`), and tables: their
 columns are below each other as long as all cells but the last ones are short,
-and otherwise the cells follow each other. Forms have fields, boxes to tick and
-buttons; lists to choose from send what is chosen in them already, without being
-shown. The parts of a page with frames are links. Tags that nobody knows, or that
-are in the wrong place, do no harm. The letters can be UTF-8 or those of Western
-Europe before it (ISO 8859-1, windows-1252); what the fonts don't have is a box.
+and otherwise the cells follow each other. Forms have fields, with one line
+each, boxes to tick and buttons; of a list to choose from there is only what is
+chosen in it already. The parts of a page with frames are links. Tags that
+nobody knows, or that are in the wrong place, do no harm. The letters can be
+UTF-8 or those of Western Europe before it (ISO 8859-1, windows-1252); what the
+fonts don't have is a box.
 
-Of a page, 1 MB is read at most, and its end says so if there was more. As
-all windows together have less than 4 MB, a second one of that size may not
-fit: then a page says that instead. On a computer with 4 MB of memory, about
-300 KB are the most.
+Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
+part is shown: its end says so then. As all windows together have less than
+4 MB, a second one of that size may not fit: then a page says that instead. On a
+computer with 4 MB of memory, about 300 KB are the most.
 
 ### Settings
 

@@ -565,7 +565,8 @@ void html_word(const struct page *p, int place, int *from, int *to)
     }
 }
 
-/* This knows nothing of widths, which would take long for a whole page. */
+/* This knows nothing of widths, which would take long for a whole page, and
+ * takes as many letters at a time as follow each other. */
 int html_copy(const struct page *p, int from, int to, char *text)
 {
     int n = 0, lines = 0, new_cell = 0;
@@ -574,14 +575,19 @@ int html_copy(const struct page *p, int from, int to, char *text)
         const unsigned char *at = contents_at(p, from), *data = at + 1;
         const char *s = (const char *)at;
         int code = *at < ' ' ? *at : 0, length = 0;
-        from += code ? 1 + code_length[code] : 1 + utf8_rest(*at);
+        int most = min(to - from, PIECE_SIZE - (from & (PIECE_SIZE - 1)));
         switch (code) {
         case 0:
-            length = 1 + utf8_rest(*at);
             if (at[0] == 0xC2 && at[1] == 0xA0) {       /* it can't be bent */
+                from += 2;
                 s = " ";
                 length = 1;
+                break;
             }
+            do
+                length++;
+            while (length < most && at[length] >= ' ' && at[length] != 0xC2);
+            from += length;
             break;
         case C_OBJECT:
             if (p->objects[number(data)].control < 0) {
@@ -604,6 +610,8 @@ int html_copy(const struct page *p, int from, int to, char *text)
             new_cell = 1;
             break;
         }
+        if (code)
+            from += 1 + code_length[code];
         if (!length)
             continue;
         /* What is between two cells or lines comes only before something. */

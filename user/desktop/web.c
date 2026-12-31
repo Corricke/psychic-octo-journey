@@ -7,9 +7,10 @@
  * that pages come from, and the way back.
  *
  * A page comes in pieces, in `run`, while everything else goes on. The one that
- * is shown stays until there is enough of the new one to fill the window. If
- * something is wrong, a page says so, and it has the address that was asked
- * for. A file that isn't a page can be saved, which goes the same way.
+ * is shown stays until all of the source of the new one is there, and enough
+ * lines of it to fill the window. If something is wrong, a page says so, and it
+ * has the address that was asked for. A file that isn't a page can be saved,
+ * which goes the same way.
  */
 
 #define WIDTH    400            /* of a new window */
@@ -496,6 +497,10 @@ static void lose(struct window *w)
         why[host] = '\0';
         problem(w, "There is no such site", "There is no computer called “%”. "
                 "Is its name spelled right? It can be changed above.", why, 0);
+    } else if (why[host] && starts(why + host + 2, net_error(NET_REFUSED))) {
+        why[host] = '\0';
+        problem(w, "There is no web server", "The computer “%” is there, but "
+                "it has no web server at this address.", why, 0);
     } else if (!is_site(address)) {
         problem(w, "There is no such site", "“%” can't be the name of a site. "
                 "Such names look like example.com, without spaces. It can be "
@@ -1255,7 +1260,8 @@ static void next_field(struct window *w)
         stop_typing(w);
         return;
     }
-    while (web->page && (c = html_control(web->page, i)) && c->kind != FIELD)
+    while (web->page && (c = html_control(web->page, i)) &&
+           (c->kind != FIELD || !c->r.w))       /* or it has no place yet */
         i++;
     start_typing(w, c ? i : ADDRESS);
     if (c)

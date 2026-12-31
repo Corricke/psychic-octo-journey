@@ -193,8 +193,8 @@ static char *shown(char *text)
     const char *s = text;
     char *to = text;
     uint32_t c;
-    for (; *s; s += utf8_get(s, 4, &c)) {
-        utf8_get(s, 4, &c);
+    while (*s) {
+        s += utf8_get(s, 4, &c);
         if ((c = plain_letter(c)))
             to += utf8_put(c, to);
     }

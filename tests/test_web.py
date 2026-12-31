@@ -1007,8 +1007,9 @@ def test_what_servers_send(image):
                 comes(v, text, SMALL)
             comes(v, title)
         go(v, "10.0.2.2:1/x")
-        comes(v, "10.0.2.2: connection refused.", SMALL)
-        assert shows(v, "“http://10.0.2.2:1/x” can't be loaded.")
+        comes(v, "There is no web server")
+        assert shows(v, "The computer “10.0.2.2” is there, but it has no web "
+                     "server at this address.")
         # A page from there never leads to the disk.
         go(v, v.url[7:] + "/slash")
         comes(v, "Slash")
