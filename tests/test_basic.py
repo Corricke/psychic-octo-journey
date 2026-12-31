@@ -1940,13 +1940,21 @@ def test_reading_once_more(image):
         (lines + "ON ERROR GOTO oops: LINE INPUT #1, a$: INPUT #1, a(1)\n"
          "PRINT a(1): END\noops: LINE INPUT #1, a$: PRINT \"(\"; a$; \")\"\n"
          "DIM a(1): RESUME", "(3)\n4\n"),
-        (lines + "ON ERROR GOTO oops: INPUT #1, a$, a(1): PRINT a$; a(1): END\n"
-         "oops: CLOSE: OPEN \"t2\" FOR OUTPUT AS #1: PRINT #1, \"new, 5\"\n"
-         "CLOSE: DIM a(1): OPEN \"t2\" FOR INPUT AS #1: RESUME", "new5\n"),
+        # The place where its text begins is the one where the old one was left.
+        ("OPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"a,1\";: CLOSE: OPEN \"t2\" "
+         "FOR OUTPUT AS #1\nPRINT #1, CHR$(65279); \"new, 5\": CLOSE: ON ERROR "
+         "GOTO oops\nOPEN \"t\" FOR INPUT AS #1: INPUT #1, a$, a(1): PRINT a$; "
+         "a(1): END\noops: CLOSE: DIM a(1): OPEN \"t2\" FOR INPUT AS #1: "
+         "RESUME", "new5\n"),
         # A FUNCTION has read as well, and the number of the file changes.
         (lines + "ON ERROR GOTO oops: LINE INPUT #1, a$: INPUT #1, a, b(f(a))\n"
          "PRINT a; b(0): END\noops: DIM b(3): n = 1: RESUME\n"
          "FUNCTION f(x): IF n = 0 THEN INPUT #1, x\nEND FUNCTION", "23\n"),
+        # And so has the handler, while the statement was waiting.
+        (lines + "ON ERROR GOTO oops: LINE INPUT #1, a$: INPUT #1, a, b(f(a))\n"
+         "PRINT a; b(0): END\noops: PRINT ERR\n"
+         "IF ERR = 11 THEN READ y: RESUME NEXT\nDIM b(3): RESUME\nDATA 5\n"
+         "FUNCTION f(x): x = 1 / n: n = 1: END FUNCTION", "11\n9\n23\n"),
         (lines + "LINE INPUT #1, a$: n = 1: INPUT #n, n, a, b: PRINT n; a; b",
          "234\n"),
     ])
