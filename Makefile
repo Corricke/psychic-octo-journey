@@ -8,7 +8,7 @@
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
 # the kernel and the programs in /bin are brought up to date, and /examples
-# is added if there is none.
+# and /web are added if there are none.
 
 KERNEL_SECTORS := 256
 FAT_SECTORS    := 30720
@@ -53,6 +53,8 @@ USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 
 # Programs in BASIC, for people to read and change.
 EXAMPLES   := $(wildcard examples/*.bas)
+# The first page of Web, and one about writing pages.
+PAGES      := $(wildcard web/*.html)
 
 # Programs that misbehave on purpose; only the test image gets them.
 TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
@@ -97,16 +99,18 @@ $(BUILD)/fat-test.img: $(BUILD)/fat.img $(TEST_BINS)
 	mv $@.tmp $@
 
 # FAT16 filesystem populated with starter files and user programs.
-$(BUILD)/fat.img: README.md $(USER_BINS) $(EXAMPLES) Makefile | $(BUILD)
+$(BUILD)/fat.img: README.md $(USER_BINS) $(EXAMPLES) $(PAGES) Makefile \
+                  | $(BUILD)
 	truncate -s $$(( $(FAT_SECTORS) * 512 )) $@.tmp
 	mkfs.fat -F 16 -n OCTOOS $@.tmp > /dev/null
 	echo "Hello from the OctoOS filesystem!" > $(BUILD)/hello.txt
 	seq -f "line %.0f of a file big enough to span several clusters" 1 700 \
 	    > $(BUILD)/lorem.txt
 	mcopy -i $@.tmp README.md $(BUILD)/hello.txt $(BUILD)/lorem.txt ::
-	mmd -i $@.tmp ::bin ::examples
+	mmd -i $@.tmp ::bin ::examples ::web
 	mcopy -i $@.tmp $(USER_BINS) ::bin/
 	mcopy -i $@.tmp $(EXAMPLES) ::examples/
+	mcopy -i $@.tmp $(PAGES) ::web/
 	mv $@.tmp $@
 
 # User programs: static ELF executables linked at USER_BASE.
@@ -173,6 +177,16 @@ $(BUILD):
 TRY_DISK = echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
 	       -drive format=raw,file=disk.img 2>&1
 
+# A folder ($1) with files ($2), if disk.img has none of that name.
+define add_folder
+if ! mdir -i disk.img@@1M ::$1 > /dev/null 2>&1; then \
+	        { mmd -i disk.img@@1M ::$1 && \
+	          mcopy -i disk.img@@1M $2 ::$1/ ; } || \
+	        { mdeltree -i disk.img@@1M ::$1 2> /dev/null ; \
+	          echo "There is no room for /$1 on disk.img." ; } ; \
+	    fi
+endef
+
 # mtools takes a FAT that uses the last cluster for damaged: SKIP_CHECK.
 disk: os.img
 	@if [ -e disk.img ]; then \
@@ -193,12 +207,8 @@ disk: os.img
 	           "and one may be missing now. If the disk is full, remove" \
 	           "something in OctoOS, shut down and start it again." ; \
 	    } ; \
-	    if ! mdir -i disk.img@@1M ::examples > /dev/null 2>&1; then \
-	        { mmd -i disk.img@@1M ::examples && \
-	          mcopy -i disk.img@@1M $(EXAMPLES) ::examples/ ; } || \
-	        { mdeltree -i disk.img@@1M ::examples 2> /dev/null ; \
-	          echo "There is no room for /examples on disk.img." ; } ; \
-	    fi ; \
+	    $(call add_folder,examples,$(EXAMPLES)) ; \
+	    $(call add_folder,web,$(PAGES)) ; \
 	else \
 	    cp os.img disk.img ; \
 	fi

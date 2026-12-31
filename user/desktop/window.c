@@ -20,7 +20,7 @@ static int caret_is_new;        /* it stays for one tick more */
 static struct {
     struct window *w;
     struct rect r;
-    int radius;
+    int radius, in_header;
 } pressed;
 static struct window *closing;          /* its close box is */
 
@@ -55,6 +55,13 @@ static struct rect outer(const struct window *w)
     if (has(w, SCROLLS))
         r.w += BAR;
     return r;
+}
+
+/* The part that doesn't scroll. */
+static struct rect header(const struct window *w)
+{
+    return (struct rect){ w->x, w->y - w->kind->header, outer(w).w - 2,
+                          w->kind->header };
 }
 
 static struct rect close_box(const struct window *w)
@@ -138,10 +145,17 @@ static void redraw_all_of(const struct window *w)
 
 void redraw(struct window *w)
 {
-    int header = w->kind->header;
+    struct rect r = header(w);
     redraw_screen(w->x, w->y, w->w, w->h);
-    if (header)
-        redraw_screen(w->x, w->y - header, outer(w).w - 2, header);
+    redraw_screen(r.x, r.y, r.w, r.h);
+}
+
+void redraw_header(struct window *w, const struct rect *r)
+{
+    struct rect all = header(w), part = { all.x + r->x, all.y + r->y, r->w,
+                                          r->h };
+    part = common(&part, &all);
+    redraw_screen(part.x, part.y, part.w, part.h);
 }
 
 void redraw_part(struct window *w, int x, int y, int width, int height)
@@ -225,6 +239,13 @@ static void draw_frame(const struct window *w)
     frame(r.x, r.y, r.w, r.h);
 }
 
+static void draw_pressed(const struct window *w, int in_header)
+{
+    const struct rect *r = &pressed.r;
+    if (pressed.w == w && pressed.in_header == in_header)
+        fill_round(r->x, r->y, r->w, r->h, pressed.radius, INVERTED);
+}
+
 /* What is in r of a window. */
 static void draw_window(struct window *w, const struct rect *r)
 {
@@ -238,20 +259,17 @@ static void draw_window(struct window *w, const struct rect *r)
         draw_frame(w);
     }
     if (w->kind->draw_header) {
-        struct rect top = { w->x, w->y - w->kind->header, around.w - 3,
-                            w->kind->header };
+        struct rect top = header(w);
         clip = common(&top, r);
         draw_on(top.x, top.y, &clip);
         w->kind->draw_header(w, top.w);
+        draw_pressed(w, 1);
     }
     clip = common(&in, r);
     if (clip.w > 0 && clip.h > 0) {
         draw_on(w->x, w->y - w->scroll, &clip);
         w->kind->draw(w);
-        if (pressed.w == w) {
-            fill_round(pressed.r.x, pressed.r.y, pressed.r.w, pressed.r.h,
-                       pressed.radius, INVERTED);
-        }
+        draw_pressed(w, 0);
     }
 }
 
@@ -694,41 +712,62 @@ int mouse_held(struct window *w, int *x, int *y)
     return mouse_in(w, x, y);
 }
 
-static void show_pressed(struct window *w, const struct rect *r, int radius)
+static void redraw_pressed(void)
 {
-    if (pressed.w)
-        redraw_part(pressed.w, pressed.r.x, pressed.r.y, pressed.r.w,
-                    pressed.r.h);
+    const struct rect *r = &pressed.r;
+    if (pressed.w && pressed.in_header)
+        redraw_header(pressed.w, r);
+    else if (pressed.w)
+        redraw_part(pressed.w, r->x, r->y, r->w, r->h);
+}
+
+static void show_pressed(struct window *w, const struct rect *r, int radius,
+                         int in_header)
+{
+    redraw_pressed();
     pressed.w = w;
     if (w) {
         pressed.r = *r;
         pressed.radius = radius;
-        redraw_part(w, r->x, r->y, r->w, r->h);
+        pressed.in_header = in_header;
+        redraw_pressed();
     }
 }
 
-int press(struct window *w, const struct rect *r, int radius)
+static int press_until(struct window *w, const struct rect *r, int radius,
+                       int in_header)
 {
     struct event e;
     int on, shown = 0;
     for (;;) {
-        on = inside(r, mouse_x - w->x, mouse_y - w->y + w->scroll);
+        int top = in_header ? header(w).y : w->y - w->scroll;
+        on = inside(r, mouse_x - w->x, mouse_y - top);
         if (on != shown)
-            show_pressed(on ? w : 0, r, radius);
+            show_pressed(on ? w : 0, r, radius, in_header);
         shown = on;
         if (!mouse_down)
             break;
         wait_event(&e, FOREVER);
     }
-    show_pressed(0, 0, 0);
+    show_pressed(0, 0, 0, 0);
     return on;
+}
+
+int press(struct window *w, const struct rect *r, int radius)
+{
+    return press_until(w, r, radius, 0);
+}
+
+int press_header(struct window *w, const struct rect *r)
+{
+    return press_until(w, r, 0, 1);
 }
 
 void flash(struct window *w, const struct rect *r, int radius)
 {
-    show_pressed(w, r, radius);
+    show_pressed(w, r, radius, 0);
     hold_on(6);
-    show_pressed(0, 0, 0);
+    show_pressed(0, 0, 0, 0);
 }
 
 static void use_close_box(struct window *w)
@@ -763,8 +802,8 @@ static void show_pointer(int which)
         p.mask[i] = (unsigned short)(art[which].mask[i] >> 16);
     }
     /* All others mean the dot in their middle. */
-    p.hot_x = which == ARROW ? 1 : art[which].w / 2;
-    p.hot_y = which == ARROW ? 1 : art[which].h / 2;
+    p.hot_x = which == ARROW ? 1 : which == FINGER ? 5 : art[which].w / 2;
+    p.hot_y = which == ARROW || which == FINGER ? 1 : art[which].h / 2;
     set_pointer(&p);
 }
 
@@ -773,10 +812,12 @@ static int pointer_here(void)
     struct window *w = window_at(mouse_x, mouse_y);
     if (has(active, WAITS) && w != active)
         return WAIT;
-    if (menu_is_open || w != active || !w->kind->pointer)
+    if (menu_is_open || w != active)
         return ARROW;
-    struct rect r = inner(w);
-    if (!inside(&r, mouse_x, mouse_y))
+    struct rect r = inner(w), top = header(w);
+    if (w->kind->pointer_header && inside(&top, mouse_x, mouse_y))
+        return w->kind->pointer_header(w, mouse_x - top.x, mouse_y - top.y);
+    if (!w->kind->pointer || !inside(&r, mouse_x, mouse_y))
         return ARROW;
     return w->kind->pointer(w, mouse_x - w->x, mouse_y - w->y + w->scroll);
 }
@@ -801,6 +842,7 @@ static void click(struct window *w, const struct event *e, int clicks)
             return;
     }
     struct rect close = close_box(w), size = size_box(w), bar = scroll_bar(w);
+    struct rect top = header(w);
     if (inside(&in, e->x, e->y)) {
         if (w->kind->click)
             w->kind->click(w, e->x - w->x, e->y - w->y + w->scroll, clicks,
@@ -811,6 +853,8 @@ static void click(struct window *w, const struct event *e, int clicks)
         use_close_box(w);
     } else if (title) {
         drag_window(w, e->x, e->y);
+    } else if (w->kind->click_header && inside(&top, e->x, e->y)) {
+        w->kind->click_header(w, e->x - top.x, e->y - top.y, clicks, e->mods);
     } else if (has(w, SCROLLS) && inside(&bar, e->x, e->y)) {
         use_scroll_bar(w, e->x, e->y);
     } else if (has(w, RESIZES) && inside(&size, e->x, e->y)) {

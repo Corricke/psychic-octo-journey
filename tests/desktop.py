@@ -16,7 +16,7 @@ KEYS = {" ": "spc", ".": "dot", ",": "comma", "/": "slash", "-": "minus",
         "\n": "ret", "\t": "tab", ":": "shift-semicolon", "?": "shift-slash",
         "'": "apostrophe", '"': "shift-apostrophe", ";": "semicolon",
         "=": "equal", "+": "shift-equal", "(": "shift-9", ")": "shift-0",
-        "*": "shift-8", "$": "shift-4"}
+        "*": "shift-8", "$": "shift-4", "&": "shift-7", "#": "shift-3"}
 
 
 class Font:

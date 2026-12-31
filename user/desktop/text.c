@@ -257,6 +257,46 @@ int draw_bytes(int font, int x, int y, const char *s, int n, int color)
     return x;
 }
 
+int draw_styled(int font, int x, int y, const char *s, int n, int style)
+{
+    const struct font *f = &fonts[font];
+    int rows = f->above + f->drawn, foot = f->above + f->capitals;
+    unsigned c;
+    while ((c = next(&s, &n)) != 0) {
+        const struct glyph *g = &f->glyphs[place(f, c)];
+        int width = g->width + (style & BOLD && font != TERMINAL);
+        int accent = 0;                 /* the row below it */
+        unsigned below = 0;
+        for (int i = 1; i < foot; i++)
+            if (!g->rows[i] && (g->rows[i - 1] || accent == i - 1))
+                accent = i;
+        for (int i = 0; i < rows; i++) {
+            unsigned bits = (unsigned)g->rows[i] << 16, more = bits >> 1;
+            /* Two dots above a letter stay two: see draw_cells. */
+            if (font == TERMINAL || i < accent)
+                more &= ~(bits << 1);
+            if (font == TERMINAL)
+                more &= 0xF8000000;
+            if (style & BOLD)
+                bits |= more;
+            if (i >= foot)
+                below |= bits;
+            if (bits)
+                draw_row(x, y + i, bits, BLACK);
+        }
+        /* One dot below the feet, and not where it would touch something: the
+         * free dot of the character before this one, too. */
+        if (style & UNDERLINED) {
+            if (below & 0x80000000)
+                draw_row(x - 1, y + foot + 1, 0x80000000, WHITE);
+            below |= below << 1 | below >> 1;
+            draw_row(x, y + foot + 1, ~below & ~(0xFFFFFFFF >> width), BLACK);
+        }
+        x += width;
+    }
+    return x;
+}
+
 int draw_text(int font, int x, int y, const char *s, int color)
 {
     return draw_bytes(font, x, y, s, (int)strlen(s), color);

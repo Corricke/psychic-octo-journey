@@ -377,6 +377,7 @@ ODD = {b"Q1      ": b"MY DIR  ", b"Q2      ": b"IT'S A  ",
 
 
 def odd_names(v):
+    v.mtools("mdeltree", "::/web")      # only one of these has a W
     v.mtools("mmd", "::/Q1")
     for name in ODD:
         name = name.decode().strip()
@@ -707,7 +708,8 @@ def test_the_tab_key_of_the_keyboard(image):
         v.keys(*"cd", "spc", "tab")
         v.run_for(QUIET)
         v.keys("tab")
-        shows("octo:/> cd", "bin/       examples/  test/", "octo:/> cd")
+        shows("octo:/> cd", "bin/       examples/  web/       test/",
+              "octo:/> cd")
         v.keys("t", "tab")
         shows("octo:/> cd test/")
         v.keys("ret")

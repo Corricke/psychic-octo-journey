@@ -287,7 +287,7 @@ def test_any_case_of_other_letters(image):
             assert v.cmd(utf8(f"mv '{one}' '{two}'")) == "", one
         assert v.cmd(utf8("mv '\u00e4rger \u00f1\u00f8\u00fe.txt' '\u00c4'")) == ""
         assert v.cmd(utf8("mv '\u00e4' 'bin'")) == ""
-        shown = list(listing(v))[6:]
+        shown = list(listing(v))[7:]
         assert sorted(shown) == \
             sorted(map(utf8, other + [two for _, two in same[1:]])), shown
         check(v)
@@ -392,7 +392,7 @@ def random_names(image, seed):
         shown = {(where, name) for where in ("", "\u017dluv\u00e1/") for name in
                  listing(v, utf8(where)) if name not in
                  (".", "..", "README.md", "hello.txt", "lorem.txt", "bin", "test",
-                  "examples", utf8("\u017dluv\u00e1"))}
+                  "examples", "web", utf8("\u017dluv\u00e1"))}
         assert shown == {(where, utf8(name))
                          for (where, _), (name, _) in files.items()}
         names = short_names(v)

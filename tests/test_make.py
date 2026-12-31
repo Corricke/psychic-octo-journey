@@ -22,7 +22,8 @@ class Project:
         self.disk = v.img
         os.mkdir(self.dir)
         shutil.copy(ROOT / "Makefile", self.dir)
-        shutil.copytree(ROOT / "examples", self.dir + "/examples")
+        for folder in "examples", "web":
+            shutil.copytree(ROOT / folder, f"{self.dir}/{folder}")
         programs = self.dir + "/build/user"
         os.makedirs(programs)
         v.mtools("mcopy", "::bin/*", programs)
@@ -104,6 +105,16 @@ def test_the_examples_are_added_once(image):
         v.put("/examples", b"my list")
         assert p.make_disk() == (True, "")
         assert v.disk_file("/examples") == b"my list"
+
+        # And the same for the pages.
+        v.put("/web/start.html", b"mine")
+        assert p.make_disk() == (True, "")
+        assert v.disk_file("/web/start.html") == b"mine"
+        v.mtools("mdeltree", "::/web")
+        assert p.make_disk() == (True, "")
+        for name in "start.html", "page.html":
+            assert v.disk_file("/web/" + name) == \
+                (ROOT / "web" / name).read_bytes()
 
         # Without room for all of them there are none, and it says so.
         v.mtools("mdel", "::/examples")
