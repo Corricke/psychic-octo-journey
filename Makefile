@@ -118,6 +118,11 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
+# The desktop is the largest of them, and has to leave room for others on a
+# computer with 4 MB. Only what draws is made for speed.
+$(filter-out %/draw.o %/text.o,$(filter $(BUILD)/user/desktop/%,$(DESKTOP))): \
+        USER_CFLAGS += -Os
+
 # The programs use these two files of the kernel, too.
 $(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \
         kernel/%.c Makefile | $(BUILD)

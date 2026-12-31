@@ -269,14 +269,6 @@ static void host_fails(struct http *h, const char *why)
     fail(h, h->text);
 }
 
-/* All of the data is there. */
-static void finish(struct http *h)
-{
-    close(h->sock);
-    h->sock = -1;
-    h->state = DONE;
-}
-
 /* Begin with the address in info.url. */
 static void start(struct http *h)
 {
@@ -392,7 +384,7 @@ static int fill(struct http *h)
                       ? "it hung up in the middle of its answer"
                       : "it hung up without an answer");
     } else if (h->state == DATA && h->left == ALL) {
-        finish(h);
+        h->state = DONE;
     } else {
         host_fails(h, too_early);
     }
@@ -504,7 +496,7 @@ static void size_line(struct http *h)
     else if (n)
         h->state = DATA;
     else
-        finish(h);              /* whatever they still say after that */
+        h->state = DONE;        /* whatever they still say after that */
     h->left = n;
     h->head = 0;
 }
@@ -547,8 +539,16 @@ int http_read(struct http *h, void *buf, int n)
 {
     int got = 0, looked = 0;
     for (;;) {
-        if (h->state == DONE || h->state == FAILED)
-            return got ? got : h->state == DONE ? 0 : -1;
+        if (h->state == DONE || h->state == FAILED) {
+            if (got)
+                return got;
+            /* Only now, when the caller has done his work with all of it: for
+             * the server, that is the end. */
+            if (h->sock >= 0)
+                close(h->sock);
+            h->sock = -1;
+            return h->state == DONE ? 0 : -1;
+        }
         if (h->state < HEAD) {
             if (!reach(h))
                 return HTTP_LATER;
@@ -556,7 +556,7 @@ int http_read(struct http *h, void *buf, int n)
             if (h->pieces)
                 h->state = PIECE_END;
             else
-                finish(h);
+                h->state = DONE;
         } else if (h->pos == h->end) {
             /* Only one look for each call, so that it doesn't take long. */
             if (got || looked++ || !fill(h))
