@@ -14,31 +14,37 @@ const HELLO = new Uint8Array([
     255, 1, 0, 0                        /* go on */
 ]);
 
-let context, speaker, rest;
+let context, speaker;
+let spare = 0;                  /* seconds: a piece may be late by that much */
 let end = 0;                    /* until then there is something to play */
-let spare = 0.03;               /* seconds: a piece may be late by that much */
-let first = true;               /* the next piece is the first of a tone */
+let first;                      /* the next piece is the first of a tone */
 
-/* Browsers let a page be heard once somebody has clicked there or typed. And
- * a sound card in use keeps many a laptop awake: not for a silent minute. */
+/* Browsers let a page be heard once somebody has clicked there or typed. */
 function wake() {
     context.resume();
-    clearTimeout(rest);
-    rest = setTimeout(() => context.suspend(), 60000);
+    end = Math.max(end, context.currentTime);
+}
+
+/* A sound card in use keeps many a laptop awake. So it rests after a minute
+ * without tones, keys and clicks. */
+function rest() {
+    if (context.currentTime > end + 60)
+        context.suspend();
 }
 
 /* A piece of a tone: bytes, with silence at 128. */
 function play(data) {
     const now = context.currentTime, ahead = end - now;
-    wake();
-    if (ahead > spare + 0.05)
+    /* Seconds that the sound card gets at once. Some browsers don't say it. */
+    const block = context.baseLatency || 0.01;
+    if (ahead > spare + block + 0.04)
         return;                 /* it was held up: better lose that than lag */
 
     let n = data.length;
     if (first || ahead <= 0) {
         /* If pieces come too late, more should be in hand; but not for ever. */
-        spare = first ? Math.max(spare - 0.0005, 0.03)
-                      : Math.min(spare + 0.01, 0.1);
+        spare = first ? Math.max(spare - 0.0005, block + 0.02)
+                      : Math.min(spare + 0.01, block + 0.09);
         end = Math.max(end + 0.01, now + spare);
     } else if (ahead < spare - 0.01) {
         /* The clocks of QEMU and of the sound card are never quite the same,
@@ -81,10 +87,12 @@ function connect() {
             const [kind, , , what] = await read(4);
             if (kind == 0)
                 await read(12);                 /* yes, there will be sound */
-            else if (what == 2)
+            if (what == 2) {
                 play(await read(await number()));
-            else
-                first = what == 1;              /* a tone begins, or ends */
+            } else {
+                first = true;                   /* a tone begins, or ends */
+                wake();
+            }
         }
     }
 
@@ -98,12 +106,13 @@ function connect() {
         more?.();
     };
     socket.onclose = () => setTimeout(connect, 2000);
-    listen().catch(() => socket.close());
+    listen().finally(() => socket.close());     /* only after a mistake */
 }
 
 function begin() {
     if (!context) {
         context = new AudioContext({ sampleRate: RATE });
+        setInterval(rest, 10000);
         /* A small speaker has no deep and no very high tones, and a square
          * wave is loud. */
         speaker = new BiquadFilterNode(context, {

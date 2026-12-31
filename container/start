@@ -20,10 +20,11 @@ nginx -c /octoos/container/nginx.conf
 # There is no sound card here, but who asks for it hears the speaker through
 # VNC. It has 32000 samples in a second, and they are sent as they are, in
 # pieces of 5 ms: the last one of each tone, which isn't complete, is lost.
+# A page needs two connections, one for the picture and one for the sound.
 # When OctoOS switches the computer off, QEMU ends, and so does the container.
 exec qemu-system-i386 -m 32 -accel tcg,tb-size=32 \
     -drive format=raw,file=disk.img -rtc base=localtime \
     -audiodev none,id=speaker,out.frequency=32000,timer-period=5000 \
     -machine pcspk-audiodev=speaker -display none \
-    -vnc 127.0.0.1:0,websocket=127.0.0.1:5700,audiodev=speaker \
+    -vnc 127.0.0.1:0,websocket=127.0.0.1:5700,audiodev=speaker,connections=64 \
     -serial null -parallel none -monitor none
