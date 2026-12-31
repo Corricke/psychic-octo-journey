@@ -415,60 +415,95 @@ static int inkey(struct basic *b)
     }
     push_text(b, text_of(b, name, (int)strlen(name)));
     /* If there is none, others can have their turn. */
-    return *name ? 10 : 1 << 20;
+    return *name ? 10 : OTHERS_TURN;
 }
 
 /* ---- PRINT -------------------------------------------------------------- */
 
+/* All of these write into the file f, or on the screen if that is null. */
+
 /* How many letters fit into a row. */
-static int cols_of(const struct basic *b)
+static int cols_of(const struct basic *b, const struct file *f)
 {
-    int cols = b->host.cols(b->host.data);
+    int cols = f ? 0 : b->host.cols(b->host.data);
     return cols ? cols : 0x7FFFFFFF;
 }
 
-static int print(struct basic *b, const char *s, int n)
+/* Where PRINT goes on. */
+static int *column_of(struct basic *b, struct file *f)
 {
-    int cols = cols_of(b);
+    return f ? &f->column : &b->column;
+}
+
+static int print(struct basic *b, struct file *f, const char *s, int n)
+{
+    int cols = cols_of(b, f), *column = column_of(b, f);
     for (int i = 0; i < n; i++) {
         int letter = (unsigned char)s[i] >= ' ' && s[i] != 0x7F &&
                      is_first_byte(s[i]);
-        if (s[i] == '\n' || (letter && b->column == cols))
-            b->column = 0;
-        b->column += letter;
+        if (s[i] == '\n' || (letter && *column == cols))
+            *column = 0;
+        *column += letter;
     }
-    if (n)
+    if (f)
+        add_to_file(b, f, s, n);
+    else if (n)
         b->host.print(b->host.data, s, n);
     return 10 + n / 4;
 }
 
 static void say(struct basic *b, const char *s)
 {
-    print(b, s, (int)strlen(s));
+    print(b, 0, s, (int)strlen(s));
 }
 
-static int print_spaces(struct basic *b, int count)
+static int print_spaces(struct basic *b, struct file *f, int count)
 {
     static const char spaces[] = "                                ";
     int cost = 0;
     for (count = min(count, TEXT_MOST); count > 0; count -= 32)
-        cost += print(b, spaces, min(count, 32));
+        cost += print(b, f, spaces, min(count, 32));
     return cost;
 }
 
 /* To the next column of 16. If that doesn't begin in this row, it is the first
  * one of the next. */
-static int next_column(struct basic *b)
+static int next_column(struct basic *b, struct file *f)
 {
-    int next = b->column / 16 * 16 + 16;
-    return print_spaces(b, min(next, cols_of(b)) - b->column);
+    int column = *column_of(b, f), next = column / 16 * 16 + 16;
+    return print_spaces(b, f, min(next, cols_of(b, f)) - column);
 }
 
 /* Whatever is there already stays. */
-static int go_to_column(struct basic *b, int column)
+static int go_to_column(struct basic *b, struct file *f, int column)
 {
-    int now = b->column == cols_of(b) ? 0 : b->column;
-    return print_spaces(b, max(column, 1) - 1 - now);
+    int now = *column_of(b, f);
+    if (now == cols_of(b, f))
+        now = 0;
+    return print_spaces(b, f, max(column, 1) - 1 - now);
+}
+
+static int do_print(struct basic *b, const struct step *s)
+{
+    struct file *f = s->b ? file_to_write(b, s->b) : 0;
+    const union number *n = &b->numbers[s->a];
+    char text[NUMBER_TEXT];
+    int cost;
+    if (s->b && !f)
+        return 0;
+    switch (s->op) {
+    case DO_PRINT_NUMBER:
+        number_text(text, n);
+        print(b, f, text, (int)strlen(text));
+        return 10 + text_cost(n);
+    case DO_PRINT_TEXT:
+        cost = print(b, f, chars_in(top_text(b)), bytes_of(top_text(b)));
+        drop_text(b);
+        return cost;
+    case DO_PRINT_COMMA: return next_column(b, f);
+    case DO_PRINT_TAB:   return go_to_column(b, f, whole_part(n));
+    }
+    return print(b, f, "\n", 1);
 }
 
 /* ---- INPUT -------------------------------------------------------------- */
@@ -480,7 +515,7 @@ static int ask(struct basic *b)
     const struct text *question = b->texts[s->a];
     const char *text = chars_in(question);
     char last = question ? text[question->bytes - 1] : '\0';
-    print(b, text, bytes_of(question));
+    print(b, 0, text, bytes_of(question));
     /* "Your name? " says all, but "YOUR NAME" doesn't. */
     if (s->x && last != ' ')
         say(b, last && strchr("?:!.>=", last) ? " " : "? ");
@@ -491,14 +526,15 @@ static int ask(struct basic *b)
     return PAUSED;
 }
 
-/* The next part of the line, up to a comma, or all that is left for a text
- * at the end. Returns where it is, its length, and whether there was one. */
+/* The next part of the line, up to a comma, or for a text at the end what `all`
+ * says: see DO_INPUT_TEXT. Returns where it is, its length, and whether there
+ * was a comma. */
 static const char *next_part(struct basic *b, int all, int *length,
                              int *comma)
 {
     const char *line = b->answer ? b->answer : "", *from, *to;
     from = line + b->answer_at;
-    while (*from == ' ' || *from == '\t')
+    while (all != WHOLE_LINE && (*from == ' ' || *from == '\t'))
         from++;
     if (all) {
         to = from + strlen(from);
@@ -515,17 +551,6 @@ static const char *next_part(struct basic *b, int all, int *length,
     *comma = *to == ',';
     b->answer_at = (int)(to - line) + *comma;
     return from;
-}
-
-/* Is this all of a number, with nothing but spaces around it? */
-static int is_number(const char *s, int length, union number *n)
-{
-    const char *end;
-    if (!length || !read_number(s, &end, n) || end == s)
-        return 0;
-    while (end < s + length && (*end == ' ' || *end == '\t'))
-        end++;
-    return end == s + length;
 }
 
 void basic_answer(struct basic *b, const char *line, int n)
@@ -658,13 +683,16 @@ static int read_data(struct basic *b, const struct step *s)
 int do_function(struct basic *b, const struct step *s)
 {
     const union number *n = &b->numbers[s->a];
-    char text[NUMBER_TEXT];
     const char *part;
-    int cost, count, comma;
+    int count, comma;
     switch (s->op) {
     case DO_JOIN:         return join(b);
     case DO_COMPARE:      return compare(b, s);
-    case DO_END:
+    case DO_END:                /* what is still open is saved first */
+        if (close_next(b)) {
+            b->again = 1;
+            return OTHERS_TURN;
+        }
         b->state = BASIC_ENDED;
         return PAUSED;
     case DO_DIM:          return dim(b, s);
@@ -675,16 +703,10 @@ int do_function(struct basic *b, const struct step *s)
         return 1;
 
     case DO_PRINT_NUMBER:
-        number_text(text, n);
-        say(b, text);
-        return 10 + text_cost(n);
     case DO_PRINT_TEXT:
-        cost = print(b, chars_in(top_text(b)), bytes_of(top_text(b)));
-        drop_text(b);
-        return cost;
-    case DO_PRINT_LINE:   return print(b, "\n", 1);
-    case DO_PRINT_COMMA:  return next_column(b);
-    case DO_PRINT_TAB:    return go_to_column(b, whole_part(n));
+    case DO_PRINT_LINE:
+    case DO_PRINT_COMMA:
+    case DO_PRINT_TAB:    return do_print(b, s);
     case DO_INPUT:
         b->asks = b->step;
         return ask(b);
@@ -736,7 +758,7 @@ int do_function(struct basic *b, const struct step *s)
         count = min(max(whole_part(&b->numbers[s->b]), 1), 10000);
         b->host.locate(b->host.data, min(max(whole_part(n), 1), 10000),
                        count);
-        b->column = min(count, cols_of(b)) - 1;
+        b->column = min(count, cols_of(b, 0)) - 1;
         return 10;
     }
     return calculate(b, s);

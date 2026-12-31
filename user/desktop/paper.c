@@ -1,4 +1,5 @@
 #include "paper.h"
+#include "program.h"
 
 /* Texts and pictures as files. */
 
@@ -326,20 +327,18 @@ void paper_closed(struct paper *p)
 
 void path_changed(const char *from, const char *to)
 {
-    char path[PATH_SIZE];
     for (struct paper *p = papers; p; p = p->next) {
         /* Is it the file itself, or a folder that it is in? */
-        const char *rest = rest_of_path(p->path, from);
-        if (!rest)
+        if (!rest_of_path(p->path, from))
             continue;
-        if (to && strlen(to) + strlen(rest) < PATH_SIZE) {
-            snprintf(path, sizeof(path), "%s%s", to, rest);
-            snprintf(p->path, sizeof(p->path), "%s", path);
-            set_name(p, path);
+        if (to && follow(p->path, from, to)) {
+            set_name(p, p->path);
         } else {                /* now it is only here */
             *p->path = '\0';
             p->kind->set_saved(p->w, 0);
         }
         paper_title(p);
     }
+    if (to)
+        programs_follow(from, to);
 }

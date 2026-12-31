@@ -73,6 +73,17 @@ void folder_around(char folder[PATH_SIZE], const char *path)
     folder[max((int)(last_name(path) - path) - 1, 1)] = '\0';
 }
 
+int follow(char path[PATH_SIZE], const char *from, const char *to)
+{
+    static char new[PATH_SIZE];
+    const char *rest = rest_of_path(path, from);
+    if (!rest || strlen(to) + strlen(rest) >= PATH_SIZE)
+        return 0;
+    snprintf(new, sizeof(new), "%s%s", to, rest);
+    memcpy(path, new, sizeof(new));
+    return 1;
+}
+
 const char *ending_of(const char *path)
 {
     const char *name = last_name(path), *end = name + strlen(name), *dot = end;

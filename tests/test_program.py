@@ -2,6 +2,7 @@
 which they run."""
 
 import re
+from textwrap import wrap
 
 from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
                      inverted, is_grey, open_menu, place, reads, see, start,
@@ -14,7 +15,7 @@ from test_games import heard
 from test_make import ROOT
 from test_notes import LINE, MARGIN, TOP
 from test_paint import in_pattern, make_bmp, read_bmp
-from test_storage import check
+from test_storage import check, fill
 from test_settings import text_screen
 from test_time import speaker
 from test_windows import FIRST, is_active, rows
@@ -1099,6 +1100,145 @@ def test_sound(image):
         assert any(abs(n - want) < want * 0.04 for n in notes), (want, notes)
 
 
+# ---- files ------------------------------------------------------------------
+
+SCORE = """IF EXISTS("best.txt") THEN
+  OPEN "best.txt" FOR INPUT AS #1: INPUT #1, best: CLOSE
+END IF
+PRINT "It was"; best
+OPEN "best.txt" FOR OUTPUT AS #1
+PRINT #1, best + 10
+INPUT a$
+"""
+WRONG = r"""INPUT c
+IF c = 1 THEN OPEN "no/x.txt" FOR OUTPUT AS #1
+IF c = 2 THEN OPEN "/games" FOR OUTPUT AS #1
+IF c = 3 THEN OPEN "/trash" FOR APPEND AS #1
+IF c = 4 THEN OPEN "C:\X.TXT" FOR OUTPUT AS #1
+IF c = 5 THEN OPEN "old" FOR OUTPUT AS #1
+IF c = 6 THEN KILL "old"
+IF c = 7 THEN KILL "../bin/hello.elf"
+IF c = 8 THEN OPEN "gone.txt" FOR INPUT AS #1
+IF c = 9 THEN OPEN "huge" FOR INPUT AS #1
+IF c = 10 THEN OPEN "../games/" FOR APPEND AS #1
+IF c = 11 THEN OPEN "old " FOR APPEND AS #1
+IF c = 12 THEN OPEN STRING$(60, "o") + "/x" FOR OUTPUT AS #1
+IF c = 13 THEN OPEN "a" + CHR$(10) + "b" FOR INPUT AS #1
+IF c = 14 THEN KILL STRING$(400, "a/") + "x"
+OPEN "full" FOR OUTPUT AS #1
+FOR i = 1 TO 4000: PRINT #1, "This needs its place on the disk.": NEXT
+"""
+
+
+def test_files(image):
+    """They are in the folder of the program, and a program that is stopped
+    changes nothing."""
+    def setup(v):
+        v.mtools("mmd", "::/games")
+        put(v, ("score", SCORE), folder="/games")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "games", 2)
+        open_program(v, "score")
+        program = run(v, "score")
+        program.says("It was0", "?")
+        assert v.disk_file("/games/best.txt") is None
+        v.press("ret")                          # the end saves it
+        ended(v, "score")
+        assert v.disk_file("/games/best.txt") == b"10\n"
+        for way in "Stop", "close":
+            v.press("ctrl-g")
+            program.says("It was10", "?")
+            if way == "close":
+                v.press("ctrl-w")
+            else:
+                choose(v, "File", "Stop")
+                ended(v, "score")
+            v.settle()
+            assert v.disk_file("/games/best.txt") == b"10\n"
+        # Its folder gets another name, and then the program itself, while
+        # it runs without its text.
+        run(v, "score").says("It was10", "?")
+        bring(v, "score.bas")
+        v.press("ctrl-w")
+        bring(v, "OctoOS")
+        click_icon(v, "games")
+        v.press("ctrl-r", "p", "l", "a", "y", "ret")
+        bring(v, "play")
+        click_icon(v, "score.bas")
+        v.press("ctrl-r", "ctrl-a")
+        type_text(v, "result.bas\n")
+        bring(v, "result")
+        v.press("ret")
+        ended(v, "result")
+        assert v.disk_file("/play/best.txt") == b"20\n"
+        # It isn't in the way of others.
+        v.press("ctrl-w")
+        v.settle()
+        click_icon(v, "best.txt", 2)
+        assert see(v, "20", SMALL)
+        v.press("ctrl-w")
+        # A program that isn't saved yet has its files beside all others.
+        choose(v, "OctoOS", "BASIC")
+        type_text(v, 'open "x.txt" for append as 1\nprint #1, "new"\n')
+        run(v, "Untitled")
+        ended(v, "Untitled")
+        assert v.disk_file("/x.txt") == b"new\n"
+
+
+def test_mistakes_with_files(image):
+    """They are told in the words of the desktop."""
+    def setup(v):
+        v.mtools("mmd", "::/games")
+        put(v, ("wrong", WRONG), folder="/games")
+        v.put("/games/old", b"old")
+        v.mtools("mattrib", "+r", "::/games/old")
+        v.put("/games/huge", 1200000 * b"x")
+        fill(v, 90000)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "games", 2)
+        open_program(v, "wrong")
+        locked = "It is protected against changes."
+        bad_name = 'a name can\'t contain " * : < > ? \\ | or end with a dot ' \
+            "or a space."
+        for i, sentence in enumerate([
+                "Line 2: there is no folder no.",
+                "Line 3: there is a folder games already.",
+                "Line 4: only the trash can be called trash.",
+                f"Line 5: {bad_name}",
+                "Line 6: old couldn't be saved. " + locked,
+                "Line 7: old couldn't be deleted. " + locked,
+                "Line 8: programs in BASIC can't change what is in /bin.",
+                "Line 9: there is no file gone.txt. EXISTS(\"gone.txt\") tells "
+                "whether there is one.",
+                "Line 10: huge is too large: there isn't enough memory for it.",
+                "Line 11: there is a folder games already.",
+                f"Line 12: {bad_name}",
+                f"Line 13: there is no folder ...{44 * 'o'}.",
+                "Line 14: there is no file a b. EXISTS(\"a b\") tells whether "
+                "there is one.",
+                "Line 15: there is no file ...{0}. EXISTS(\"...{0}\") tells "
+                "whether there is one.".format("/a" * 21 + "/x"),
+                "Line 17: full couldn't be saved. The disk is full, or "
+                "something is wrong with it."]):
+            program = run(v, "wrong")
+            program.says("?")
+            type_text(v, f"{i + 1}\n")
+            ended(v, "wrong")
+            for row, line in enumerate(wrap(sentence, 63)):
+                program.mistake(1 + row, line)
+        text_screen(v)
+        assert v.cmd("ls games") == \
+            f".  <DIR>\n..  <DIR>\nwrong.bas  {len(WRONG)} bytes\n" \
+            "old  3 bytes\nhuge  1200000 bytes\n"
+        check(v)
+
+
 # ---- limits -----------------------------------------------------------------
 
 def test_a_computer_with_little_memory(image):
@@ -1269,11 +1409,43 @@ def test_the_examples(image):
             if left:
                 waits(left)
         v.wait_for(lambda: says("Balls: 0", "Game over."), 60)
+        # The best result was written down after each ball.
+        best = v.disk_file("/examples/bricks.txt").decode().strip()
+        assert int(best) > 0
+        assert says(f"Points: {best}", f"Best: {best}", "Your best so far!")
         v.settle(10)                    # it has seen that the button is up
         v.button(1)                     # and doesn't throw while a hand holds
         waits(3)
-        assert says("Points: 0")
+        assert says("Points: 0", f"Best: {best}")
         v.button(0)
+        leave()
+        example("bricks")
+        v.wait_for(lambda: says("Points: 0", f"Best: {best}"))
+        leave()
+
+        program = example("shopping")
+        v.wait_for(lambda: says("Shopping list"))
+        type_text(v, "milj")
+        v.press("backspace")
+        type_text(v, "k\ntea, green\nsoap\nbr")
+        v.wait_for(lambda: says("milk", "tea, green", "soap", "br_"))
+        assert v.disk_file("/examples/shopping.txt") == \
+            b"milk\ntea, green\nsoap\n"
+        v.click(*program.at(200, 50))           # that is the second one
+        v.wait_for(lambda: v.disk_file("/examples/shopping.txt") ==
+                   b"milk\nsoap\n")
+        v.wait_for(lambda: says("milk", "soap", "br_") and not says("tea"))
+        leave()
+        program = example("shopping")
+        v.wait_for(lambda: says("milk", "soap", "_"))
+        assert not says("br") and not says("tea")
+        # There can be more than are to be seen.
+        type_text(v, "\n".join("abcdefghijklmn") + "\n")
+        v.wait_for(lambda: says("milk", "j", "and 4 more"))
+        v.click(*program.at(200, 34))
+        v.wait_for(lambda: v.disk_file("/examples/shopping.txt").decode()
+                   .split() == ["soap", *"abcdefghijklmn"])
+        v.wait_for(lambda: says("and 3 more"))
         leave()
 
         program = example("life")

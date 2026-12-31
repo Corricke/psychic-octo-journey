@@ -28,6 +28,9 @@ int same_path(const char *a, const char *b);
 const char *name_of(const char *path);
 /* The folder that it is in. */
 void folder_around(char folder[PATH_SIZE], const char *path);
+/* What was at `from` is at `to` now: change a path that leads there, or into
+ * it. 0 if this one doesn't, or would get too long. */
+int follow(char path[PATH_SIZE], const char *from, const char *to);
 /* folder/name. 0 if that is too long. */
 int join(char path[PATH_SIZE], const char *folder, const char *name);
 /* The same for something new, which gets `more` added to its name before the

@@ -1,7 +1,8 @@
 ' Bricks
 '
 ' Move the paddle with the mouse, and click to throw the ball.
-' A brick in a higher row gives more points.
+' A brick in a higher row gives more points. The best result is
+' kept in the file bricks.txt.
 
 rows = 5: columns = 12
 bw = WIDTH / columns: bh = 12       ' the size of a brick
@@ -10,8 +11,15 @@ paddle = 52                         ' how wide it is
 floor = HEIGHT - 12
 DIM brick(columns, rows)
 
+IF EXISTS("bricks.txt") THEN
+  OPEN "bricks.txt" FOR INPUT AS #1
+  INPUT #1, best
+  CLOSE #1
+END IF
+
 DO
   points = 0
+  record = 0
   balls = 3
   speed = 4
   wall
@@ -20,7 +28,11 @@ DO
     play
   LOOP
   picture
-  message "Game over. Click to play again."
+  IF record THEN
+    message "Game over. Your best so far! Click to play again."
+  ELSE
+    message "Game over. Click to play again."
+  END IF
   waitforclick
 LOOP
 
@@ -91,7 +103,18 @@ SUB play
     quiet
   LOOP UNTIL y > HEIGHT + 5
   balls = balls - 1
+  IF points > best THEN remember
   SOUND 150, 0.4
+END SUB
+
+' After each ball: so nothing is lost if somebody closes the
+' window in the middle of a game.
+SUB remember
+  record = 1
+  best = points
+  OPEN "bricks.txt" FOR OUTPUT AS #1
+  PRINT #1, best
+  CLOSE #1
 END SUB
 
 ' Where the middle of the paddle is.
@@ -103,6 +126,7 @@ SUB picture
   LOCAL c, r
   CLS
   TEXT 6, 2, "Points: " + STR$(points), 1
+  TEXT 160, 2, "Best: " + STR$(MAX(points, best)), 1
   TEXT WIDTH - 60, 2, "Balls: " + STR$(balls), 1
   LINE 0, 19, WIDTH, 19
   FOR r = 1 TO rows

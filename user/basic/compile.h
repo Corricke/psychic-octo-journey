@@ -143,6 +143,7 @@ struct compiler {
     const struct word *action;  /* its values are being compiled */
     char is_name[OPS];          /* a statement, by its step, that the program
                                  * also has as the name of a variable */
+    int close_is_label;         /* something jumps to it */
 
     struct block blocks[MOST_BLOCKS];
     int block_count;
@@ -178,6 +179,8 @@ const char *name_text(const struct compiler *c, int start, int length,
 void next_token(struct compiler *c);    /* the next one to c->now */
 char peek(const struct compiler *c);    /* what comes behind that */
 int is_word(const struct compiler *c, enum word_kind kind);
+/* Is it this name, in capitals, that means something only in its place? */
+int is_called(const struct compiler *c, const char *name);
 int accept(struct compiler *c, int kind);
 int accept_word(struct compiler *c, enum word_kind kind);
 /* Up to the end of the line. */
@@ -185,9 +188,6 @@ void skip_line(struct compiler *c);
 /* Behind DATA: the next item, or what is left of the line. Returns 0 if that
  * was the last. */
 int next_item(struct compiler *c, int *start, int *length);
-/* n bytes from between two quotation marks: two of these are one. Returns how
- * many it are then. */
-int unquote(char *to, const char *from, int n);
 /* What does this instead, if BASIC here doesn't have it: null if there is
  * nothing to say, "" if nothing does. */
 const char *absent(const struct compiler *c, const struct token *t);
@@ -236,10 +236,11 @@ int expression(struct compiler *c);
 int number_expression(struct compiler *c);
 int close_bracket(struct compiler *c);
 /* Mistakes, so these return 0: a name with a bracket behind it isn't known,
- * and a word or INPUT is used in a wrong way. */
+ * and a word is used in a wrong way. */
 int not_known(struct compiler *c, const struct token *t, const char *what);
 int show_form(struct compiler *c, const struct word *w);
-int show_input(struct compiler *c);
+int show_use(struct compiler *c, const char *name, const char *form);
+#define INPUT_FORM "INPUT \"Your name? \"; n$"
 /* The values from this one on are what the word needs. */
 void finish_word(struct compiler *c, const struct word *w, int base);
 /* An element of an array, with the indexes from this one on. For DO_LOAD the

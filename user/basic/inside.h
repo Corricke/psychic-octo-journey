@@ -8,7 +8,7 @@
 /*
  * What the files of the interpreter share. compile.c turns the text into
  * steps, with expression.c and words.c, and run.c takes one after another,
- * with functions.c, picture.c and sound.c for the slower ones.
+ * with functions.c, files.c, picture.c and sound.c for the slower ones.
  */
 
 static inline int min(int a, int b) { return a < b ? a : b; }
@@ -62,6 +62,8 @@ int whole_part(const union number *n);
 /* As PRINT writes it. */
 #define NUMBER_TEXT 32
 void number_text(char text[NUMBER_TEXT], const union number *n);
+/* With as many digits as read_number needs to get the very same number. */
+void exact_text(char text[NUMBER_TEXT], const union number *n);
 /* The number at the beginning of a text, and where that ends: at s if there is
  * none. 0 if it is too big. */
 int read_number(const char *s, const char **end, union number *n);
@@ -73,6 +75,8 @@ int reading_cost(const char *s, int n);
 /* How many bytes of a text are a number, if it begins with a digit or with a
  * point before one. */
 int number_length(const char *s);
+/* Is this all of a number, with nothing but spaces around it? */
+int is_number(const char *s, int length, union number *n);
 
 static inline int is_digit(char c) { return c >= '0' && c <= '9'; }
 
@@ -122,6 +126,9 @@ static inline const char *chars_in(const struct text *t)
 /* Where that character begins, counted from 0. */
 int byte_of_char(const struct text *t, int n);
 int is_first_byte(char c);
+/* n bytes from between two quotation marks: two of these are one. Returns how
+ * many it are then. */
+int unquote(char *to, const char *from, int n);
 
 /* ---- the steps ---------------------------------------------------------- */
 
@@ -157,6 +164,7 @@ enum op {
     DO_END,
     DO_JOIN, DO_COMPARE,        /* x: which of the six from DO_EQUAL on */
     DO_DIM, DO_READ_NUMBER, DO_READ_TEXT, DO_RESTORE,
+    /* PRINT writes into the file with the number b, or on the screen. */
     DO_PRINT_NUMBER, DO_PRINT_TEXT, DO_PRINT_LINE, DO_PRINT_COMMA,
     DO_PRINT_TAB, DO_INPUT, DO_INPUT_NUMBER, DO_INPUT_TEXT,
     DO_ABS, DO_INT, DO_FIX, DO_SGN, DO_SQR, DO_SIN, DO_COS, DO_TAN, DO_ATN,
@@ -165,6 +173,10 @@ enum op {
     DO_UPPER, DO_LOWER, DO_INSTR, DO_STRING, DO_SPACE, DO_TIME, DO_DATE,
     DO_INKEY,
     DO_RANDOMIZE, DO_PAUSE, DO_CLS, DO_LOCATE,
+    /* From here on, files.c. For WRITE # and INPUT #, x is 1 if this isn't the
+     * first value of the statement. */
+    DO_OPEN, DO_CLOSE, DO_KILL, DO_EXISTS, DO_EOF, DO_WRITE, DO_FILE_NUMBER,
+    DO_FILE_TEXT, DO_FILE_LINE,
     /* From here on, sound.c. */
     DO_SOUND, DO_BEEP, DO_PLAY,
     /* From here on, picture.c. */
@@ -179,6 +191,12 @@ struct step {
     unsigned char op, x;
     unsigned short a, b, c;
 };
+
+/* x of DO_INPUT_TEXT, if a text is the last value: up to the end of the line,
+ * and also the spaces in front of it. */
+enum { THE_REST = 1, WHOLE_LINE };
+/* x of DO_OPEN. */
+enum { FOR_INPUT = 1, FOR_OUTPUT, FOR_APPEND };
 
 /* ---- a program ---------------------------------------------------------- */
 
@@ -212,6 +230,18 @@ struct call {                   /* or a GOSUB: then routine is less than 0 */
     unsigned short result;
 };
 #define MOST_CALLS 10000
+
+/* All that is in a file, or is going to be, lies in the memory of the program
+ * while the file is open. */
+struct file {
+    int way;                    /* FOR_INPUT and so on, or 0: it isn't open */
+    struct text *name;
+    char *bytes;                /* and a NUL, or null if there are none */
+    int size, room;
+    int at;                     /* INPUT: the next one to be read */
+    int column;                 /* PRINT: see below */
+};
+#define FILES 8
 
 struct line {                   /* that begins with this step */
     int start, line;
@@ -258,6 +288,9 @@ struct basic {
     int answer_at;              /* and used up to here */
     unsigned long long chance;
 
+    struct file files[FILES];
+    struct file *taking;        /* what is in this one comes now */
+
     /* Time and sound. */
     unsigned wake;
     int sounding;
@@ -295,9 +328,20 @@ void compile(struct basic *b, const char *text, int size);
  * one, or less than 0 if the program can't go on now, as b->state tells.
  */
 #define PAUSED -1
+#define OTHERS_TURN (1 << 20)   /* it can go on, but the host has a look at
+                                 * its events first */
 int do_function(struct basic *b, const struct step *s);
+int do_file(struct basic *b, const struct step *s);
 int do_picture(struct basic *b, const struct step *s);
 int do_sound(struct basic *b, const struct step *s);
+
+/* The file whose number is at this place, if it is open to be written. Else
+ * null and a mistake. */
+struct file *file_to_write(struct basic *b, int place);
+/* At its end. 0 if there is no memory for that. */
+int add_to_file(struct basic *b, struct file *f, const char *s, int n);
+/* Close one of those that are still open. 0 if there is none any more. */
+int close_next(struct basic *b);
 
 /* The next note of a tune, or the pause behind one. */
 void play_on(struct basic *b);

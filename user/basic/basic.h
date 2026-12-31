@@ -100,9 +100,10 @@ enum {
 /*
  * The functions are called only inside of basic_run, basic_answer and
  * basic_free, and must not call any of these. None may wait, or take longer
- * than some milliseconds. Each gets `data`. Those that return a text can fail:
- * it is the sentence for the program's mistake, such as "there is no file
- * tree.bmp.", and null if all is well. It is copied at once.
+ * than some milliseconds, except for what the disk needs. Each gets `data`.
+ * Those that return a text can fail: it is the sentence for the program's
+ * mistake, such as "there is no file tree.bmp.", and null if all is well. It is
+ * copied at once.
  */
 struct basic_host {
     void *data;
@@ -134,6 +135,22 @@ struct basic_host {
      * it has begun itself, and does so when it ends. But if somebody else has
      * begun another tone meanwhile, the host has to leave that alone. */
     void (*tone)(void *data, unsigned hz);
+
+    /* Files. What a name means is up to the host. `read` and `remove` return
+     * "" if there is no such file, and `exists` returns 0. But they do so only
+     * then, and not if the disk has an error: a program that doesn't find its
+     * file writes a new one in its place. */
+    int (*exists)(void *data, const char *name);
+    /* Give all that is in a file to basic_take, piece by piece. If that
+     * returns 0 there is no room for more, which isn't a failure here. */
+    const char *(*read)(void *data, const char *name, struct basic *b);
+    /* A new file with these n bytes, in the place of an old one, or with `add`
+     * all of them behind what is there. If that fails, what was there is as
+     * before. With a null pointer nothing happens at all, but if it couldn't
+     * be done, that is said now. */
+    const char *(*write)(void *data, const char *name, const char *bytes,
+                         int n, int add);
+    const char *(*remove)(void *data, const char *name);
 
     /* The picture. All of these are null if there is none: then a program
      * that uses it is a mistake, which basic_new finds. */
@@ -210,8 +227,17 @@ void basic_answer(struct basic *b, const char *line, int n);
 const char *basic_mistake(struct basic *b);
 int basic_line(const struct basic *b);
 
+/* Only for `read` of the host. */
+int basic_take(struct basic *b, const char *bytes, int n);
+
+/* The name of a file, as it stands in a sentence: in one line, and if it is
+ * long, "..." and its end. Returns text. */
+#define BASIC_NAME 48
+const char *basic_name(char text[BASIC_NAME], const char *name);
+
 /* At any time between the other calls, however the program stands. It falls
- * silent, and all its memory is free. Null is all right. */
+ * silent, and all its memory is free. What is still open isn't saved: only a
+ * program that comes to its end does that. Null is all right. */
 void basic_free(struct basic *b);
 
 #endif

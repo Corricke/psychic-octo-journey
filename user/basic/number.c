@@ -67,9 +67,8 @@ int text_cost(const union number *n)
     return is_whole(n) ? 10 : 20 + max(e, -e);
 }
 
-/* Nine digits, so that 0.1 + 0.2 is 0.3, but all of a whole number, as far as
- * a double has them. */
-void number_text(char text[NUMBER_TEXT], const union number *n)
+static void write_number(char text[NUMBER_TEXT], const union number *n,
+                         int digits)
 {
     char all[DOUBLE_TEXT], *from, *to = text;
     if (is_whole(n)) {
@@ -83,7 +82,7 @@ void number_text(char text[NUMBER_TEXT], const union number *n)
     if (fabs(n->d) < 1e15 && floor(n->d) == n->d)
         double_text(all, n->d, 'f', 0);
     else
-        double_text(all, n->d, 'g', 9);
+        double_text(all, n->d, 'g', digits);
     /* 1e+20 and 1e-05 are written 1e20 and 1e-5. */
     for (from = all; *from; from++) {
         *to++ = *from;
@@ -95,6 +94,25 @@ void number_text(char text[NUMBER_TEXT], const union number *n)
             from++;
     }
     *to = '\0';
+}
+
+/* Nine digits, so that 0.1 + 0.2 is 0.3, but all of a whole number, as far as
+ * a double has them. */
+void number_text(char text[NUMBER_TEXT], const union number *n)
+{
+    write_number(text, n, 9);
+}
+
+void exact_text(char text[NUMBER_TEXT], const union number *n)
+{
+    union number same;
+    const char *end;
+    int digits = 15, found = 0;
+    while (!found && digits <= 17) {
+        write_number(text, n, digits++);
+        found = read_number(text, &end, &same) && same.w.i == n->w.i &&
+                same.w.tag == n->w.tag;
+    }
 }
 
 int number_length(const char *s)
@@ -135,4 +153,14 @@ int read_number(const char *s, const char **end, union number *n)
         return 1;
     }
     return set_number(n, strtod(s, end));
+}
+
+int is_number(const char *s, int length, union number *n)
+{
+    const char *end;
+    if (!length || !read_number(s, &end, n) || end == s)
+        return 0;
+    while (end < s + length && (*end == ' ' || *end == '\t'))
+        end++;
+    return end == s + length;
 }

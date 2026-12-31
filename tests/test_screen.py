@@ -7,7 +7,7 @@ import time
 from octo import LINE_END, PROMPT, VM, utf8
 from test_machine import elf
 from test_make import ROOT
-from test_storage import FAULTY, check, layout
+from test_storage import FAULTY, check, free_bytes, layout
 from test_usb import XHCI
 
 W, H = 512, 342
@@ -796,7 +796,8 @@ def test_files(image):
         first = now = info(v)
         assert now["time"][:5] == [2030, 5, 6, 7, 8]
         assert now["version"] == "0.7"
-        assert 14000 < now["free"] < now["total"] < 15 * 1024
+        assert now["free"] == free_bytes(v) // 1024
+        assert now["free"] < now["total"] < 15 * 1024
         assert 120_000 < now["memory"] < 131072 and \
             60_000 < now["memory_free"] < now["memory"]
 
