@@ -67,8 +67,8 @@ struct http *http_open(const char *url);
  * end of them, -1 if it has failed, also in the middle (see http_error), and
  * HTTP_LATER if there is nothing yet: call it again when http_wants says so,
  * but at least about once in a second, as it also looks at the time. All of the
- * work is done in here: finding the host, connecting, following the server to up
- * to five other addresses, taking the head of the answer apart.
+ * work is done in here: finding the host, connecting, following the server to
+ * up to five other addresses, taking the head of the answer apart.
  *
  * It gives up when the server has said nothing for 30 seconds, or when it has
  * sent no whole head a minute after the question. How long the data takes, and
