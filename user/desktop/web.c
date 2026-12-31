@@ -28,8 +28,10 @@
 #define LATER    2              /* ticks: then more may have come */
 #define MOST     9              /* files and connections of all windows, and one
                                  * more for a page from the disk, which soon
-                                 * gives it back. The desktop can have 13, and
-                                 * others need some */
+                                 * gives it back, as the first one with https
+                                 * does with the list of those whom we trust.
+                                 * The desktop can have 13, and others need
+                                 * some */
 #define SAVED_IN "/Downloads"
 #define SHOW_FOLDER "<p><form><button>Show the Folder</button></form>"
 
@@ -466,23 +468,10 @@ static void open_file(struct window *w)
 
 /* ---- from the network --------------------------------------------------- */
 
-/* Some sites have the same pages for those who can't do that. */
-static void open_without_https(struct window *w)
-{
-    const struct web *web = w->data;
-    url_join(whole, 0, web->next.address);
-    problem(w, "This page is encrypted", *whole
-            ? "“%” begins with https. Such pages are encrypted on their way, "
-              "and OctoOS can't read them.<p>Perhaps this works: "
-              "<a href=\"$\">$</a>"
-            : "“%” begins with https. Such pages are encrypted on their way, "
-              "and OctoOS can't read them.", web->next.address, whole);
-}
-
-/* What follows "http://", if all of that is there. */
+/* What follows "http://" or "https://", if all of that is there. */
 static const char *site_in(const char *address)
 {
-    address += sizeof("http:") - 1;
+    address += length_until(address, ":") + 1;
     while (*address == '/')
         address++;
     return address;
@@ -520,24 +509,39 @@ static void no_site(struct window *w, const char *title, const char *html,
     problem(w, title, text, percent, written);
 }
 
+/* A site may answer only to https, or only to http: is there the same address
+ * with the other one, to be tried in its place? Then it is in `whole`. Not if
+ * the site itself has sent us here, or if there is a port, which is only for
+ * one of the two. */
+static int has_other_way(const struct web *web)
+{
+    const char *address = web->next.address, *site = site_in(address);
+    snprintf(whole, sizeof(whole), "%s://%s",
+             starts(address, "https:") ? "http" : "https", site);
+    return same_page(http_url(web->next.http), address) &&
+           site[length_until(site, ":/")] == '/' &&
+           strlen(address) < sizeof(whole) - 2;
+}
+
 /* The request has failed. The reason can begin with the name of the computer,
  * which stays as it is; otherwise it is made a sentence. */
 static void lose(struct window *w)
 {
-    static char why[HOST_MAX + 140], text[HOST_MAX + 200];
+    static char why[HOST_MAX + 260], text[HOST_MAX + 400];
     struct web *web = w->data;
     const char *address = web->next.address;
-    int safe = url_is_https(http_error(web->next.http)), host = 0;
+    enum tls_trouble trouble = http_trouble(web->next.http);
+    int host = 0;
     snprintf(why, sizeof(why), "%s.", http_error(web->next.http));
     while (why[host] && !(why[host] == ':' && why[host + 1] == ' '))
         host++;
     if (!why[host] && why[0] >= 'a' && why[0] <= 'z')
         why[0] = (char)(why[0] - 'a' + 'A');
 
-    if (safe) {
-        problem(w, "This page is encrypted", "“%” leads on to an address that "
-                "begins with https. Such pages are encrypted on their way, and "
-                "OctoOS can't read them.", address, 0);
+    if (trouble == TLS_UNPROVEN) {
+        problem(w, "This site can't prove who it is", "%<p>Somebody could be "
+                "in between, and read or change what is sent. So Web doesn't "
+                "show “$”.", why, address);
     } else if (web->next.out >= 0) {
         problem(w, "The file isn't complete", "The rest of “%” hasn't come, so "
                 "nothing of it was saved.<p>$", name_of(web->next.path), why);
@@ -552,8 +556,21 @@ static void lose(struct window *w)
                 "Is its name spelled right? It can be changed above.", why);
     } else if (why[host] && starts(why + host + 2, net_error(NET_REFUSED))) {
         why[host] = '\0';
-        problem(w, "There is no web server", "The computer “%” is there, but "
-                "it has no web server at this address.", why, 0);
+        int other = !starts(address, "https:") && has_other_way(web);
+        problem(w, "There is no web server", other
+                ? "The computer “%” is there, but it has no web server at this "
+                  "address.<p>Perhaps it has one with encryption: "
+                  "<a href=\"$\">$</a>"
+                : "The computer “%” is there, but it has no web server at this "
+                  "address.", why, whole);
+    } else if ((trouble == TLS_FOREIGN ||
+                (!starts(address, "https:") && why[host] &&
+                 strcmp(why + host, ": no answer.") == 0)) &&
+               has_other_way(web)) {
+        snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s<p>Perhaps it "
+                 "%s encryption: <a href=\"$\">$</a>", why,
+                 trouble == TLS_FOREIGN ? "works without" : "answers with");
+        problem(w, "This page can't be loaded", text, address, whole);
     } else if (!is_site(address)) {
         no_site(w, "There is no such site", "“%” can't be the name of a site. "
                 "Such names look like example.com, without spaces. It can be "
@@ -667,21 +684,23 @@ static enum format format_of(const char *type, const char *s, int n)
     return n > 0 && *s == '<' ? HTML : TEXT;
 }
 
-/* The server may have sent us somewhere else. The place in the page stays. */
-static void set_address(struct window *w, const char *url)
+/* The server may have sent us somewhere else. The place in the page stays.
+ * Returns 0 if there is no memory for the address. */
+static int set_address(struct window *w, const char *url)
 {
     struct web *web = w->data;
     const char *address = web->next.address;
     int n = length_until(address, "#");
     if ((int)strlen(url) == n && memcmp(url, address, (size_t)n) == 0)
-        return;
+        return 1;
     snprintf(whole, sizeof(whole), "%s%s", url, address + n);
     char *copy = copy_of(whole);
     if (!copy)
-        return;
+        return 0;
     free(web->next.address);
     web->next.address = copy;
     redraw_address(w);
+    return 1;
 }
 
 /* The head of the answer has come, and the first bytes of the data. Returns 0
@@ -692,7 +711,10 @@ static int begin(struct window *w, const char *bytes, int n)
     const struct http_info *info = http_info(web->next.http);
     enum format format = format_of(info->type, bytes, n);
     char text[sizeof(info->reason)];
-    set_address(w, info->url);
+    if (!set_address(w, info->url)) {
+        stop_reading(web);
+        return 0;
+    }
     const char *address = web->next.address;
     web->next.size = info->length;
     int is_page = format != OTHER && !info->packed && n > 0;
@@ -758,12 +780,12 @@ static void open_next(struct window *w)
     web->next.begun = 1;
     if (address[0] == '/')
         open_file(w);
-    else if (starts(address, "https:"))
-        open_without_https(w);
-    else if (url_scheme(address) && !starts(address, "http:"))
+    else if (url_scheme(address) && !starts(address, "http:") &&
+             !starts(address, "https:"))
         problem(w, "This isn't for Web", "Web only knows addresses that begin "
-                "with http:// and files on the disk, such as /web/start.html. "
-                "“%” is neither. It can be changed above.", address, 0);
+                "with http:// or https:// and files on the disk, such as "
+                "/web/start.html. “%” is neither. It can be changed above.",
+                address, 0);
     else
         web->next.http = http_open(address);
 }
@@ -863,8 +885,8 @@ static int read_some(struct window *w)
     struct web *web = w->data;
     int n = web->next.http ? http_read(web->next.http, bytes, PIECE)
                            : read(web->next.fd, bytes, PIECE);
-    if (n == HTTP_LATER)
-        return 0;
+    if (n == HTTP_LATER)                /* or it is busy with encryption */
+        return http_wants(web->next.http) == HTTP_BUSY;
     if (n < 0 && web->next.http) {
         lose(w);
     } else if (n < 0) {
@@ -1142,6 +1164,14 @@ static void how_much(const struct web *web, char *text, int size)
         snprintf(text, (size_t)size, "%s", got);
 }
 
+/* Has the page that is shown come encrypted, from a site that has proved who it
+ * is? */
+static int is_safe(const struct web *web)
+{
+    return web->page && web->what == PAGE && !web->next.address &&
+           starts(address_shown(web), "https:");
+}
+
 /* While the mouse is over a link, the header says where it leads to. */
 static void draw_header(struct window *w, int width)
 {
@@ -1169,6 +1199,11 @@ static void draw_header(struct window *w, int width)
                ? whole : link;
         r.x = draw_text(SMALL, r.x + 1, y, "→ ", BLACK) - 1;
         r.w -= text_width(SMALL, "→ ");
+    } else if (is_safe(web)) {
+        const struct picture *lock = &art[LOCK_SIGN];
+        draw_picture(lock, r.x + 1, y + 2, 0);
+        r.x += lock->w + 4;
+        r.w -= lock->w + 4;
     }
     draw_text_in(SMALL, r.x + 1, y, r.w - 1, text, BLACK, LEFT);
 }

@@ -6,22 +6,20 @@
  * is all that looks at it. */
 
 #define PATIENCE  (30 * SECOND) /* without a single byte */
-#define HEAD_TIME (60 * SECOND) /* from the request to the data */
+#define HEAD_TIME (60 * SECOND) /* from the request to the data, and before
+                                 * that, for the greeting of the encryption */
 #define HEAD_MAX  65536         /* bytes of that, from one server */
 #define REDIRECTS 5
 
 /* ---- addresses ---------------------------------------------------------- */
 
-static const char wants_https[] =
-    "https: OctoOS can only do http, without encryption";
-static const char sent_to_https[] =
-    "the server wants https: OctoOS can only do http, without encryption";
-static const char not_http[] = "only addresses with http:// work";
+static const char not_http[] = "only addresses with http:// or https:// work";
 static const char too_long[] = "the address is too long";
 
-int url_is_https(const char *why)
+/* How long "http://" or "https://" is, or 0 if there is neither. */
+static int start_of(const char *url)
 {
-    return why == wants_https || why == sent_to_https;
+    return starts(url, "https://") ? 8 : starts(url, "http://") ? 7 : 0;
 }
 
 int url_scheme(const char *s)
@@ -81,8 +79,8 @@ void url_tidy(char *path)
 static const char *set_host(char *to, const char *s, const char *end,
                             int https)
 {
-    int n = 7, start = n;
-    memcpy(to, "http://", 7);
+    int n = https ? 8 : 7, start = n;
+    memcpy(to, https ? "https://" : "http://", 8);
     for (; s < end && !strchr("/?:", *s); s++) {
         char c = lower(*s);
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
@@ -99,7 +97,7 @@ static const char *set_host(char *to, const char *s, const char *end,
             port = port * 10 + (unsigned)(*s - '0');
         if (!port || port > 65535 || (s < end && !strchr("/?", *s)))
             return "bad port in the address";
-        if (port != 80 && !(https && port == 443)) {
+        if (port != (https ? 443 : 80)) {
             to[n++] = ':';
             for (const char *d = uint_text(digits + sizeof(digits), port, 10);
                  *d; d++)
@@ -118,7 +116,7 @@ static const char *set_host(char *to, const char *s, const char *end,
 static const char *set_link(char *to, const char *base, const char *s,
                             const char *end)
 {
-    size_t host = 7, n;         /* how much of base stays */
+    size_t host = (size_t)start_of(base), n;    /* how much of base stays */
     while (base[host] && base[host] != '/' && base[host] != '#')
         host++;
     if (s == end) {
@@ -163,16 +161,17 @@ const char *url_join(char to[URL_MAX], const char *base, const char *link)
     else if (n && (base || s[n + 1] < '0' || s[n + 1] > '9'))
         return not_http;        /* somebody may type localhost:80 */
     if (starts(s, "//"))
-        wrong = set_host(to, s + 2, end, https);
+        wrong = set_host(to, s + 2, end,
+                         https || (!rest && base && starts(base, "https:")));
     else if (rest)
         wrong = "no host name in the address";
     else if (base)
-        wrong = starts(base, "http://") ? set_link(to, base, s, end) : not_http;
+        wrong = start_of(base) ? set_link(to, base, s, end) : not_http;
     else
         wrong = set_host(to, s, end, 0);
     if (wrong)
         *to = '\0';
-    return https ? wants_https : wrong;
+    return wrong;
 }
 
 /* ---- requests ----------------------------------------------------------- */
@@ -187,6 +186,8 @@ struct http {
         NETWORK,                /* do we have an address? */
         NAME,                   /* and the server? */
         CALLING,                /* it doesn't answer the phone yet */
+        ASKING,                 /* the request isn't all sent: with https, they
+                                 * have to prove first who they are */
         HEAD,                   /* line by line */
         SIZE,                   /* of the next piece, in a line of its own */
         DATA,
@@ -197,11 +198,14 @@ struct http {
     struct net_lookup name;
     unsigned port;
     int sock;                   /* or -1 */
+    struct tls *tls;            /* what goes through that, or null */
+    enum tls_trouble trouble;
     unsigned began;             /* when: all of it, */
     unsigned asked, heard;      /* the request, and the last byte */
     int hops;                   /* how often we have been sent elsewhere */
 
-    int pos, end;               /* what is still to be read of in[] */
+    int pos, end;               /* what is still to be read of in[], and
+                                 * before that, to be sent */
     int len;                    /* of line[] */
     unsigned head;              /* bytes of all lines */
     int pieces;                 /* the data comes in pieces */
@@ -213,7 +217,7 @@ struct http {
     struct http_info info;
 
     /* This is only looked at when something has been put there. */
-    char text[HOST_MAX + 128];
+    char text[HOST_MAX + 256];
     char in[4096];              /* what has come */
     char line[URL_MAX];         /* the start of a line of the head */
     char next[URL_MAX];
@@ -237,10 +241,17 @@ static const char *value(const char *line, const char *name)
     return s;
 }
 
+static int is_encrypted(const struct http *h)
+{
+    return start_of(h->info.url) == 8;
+}
+
 static void hang_up(struct http *h)
 {
     if (h->state == NAME)
         net_lookup_end(&h->name);
+    tls_close(h->tls);
+    h->tls = 0;
     if (h->sock >= 0)
         discard(h->sock);       /* at once, whatever they still send */
     h->sock = -1;
@@ -259,15 +270,22 @@ static void host_fails(struct http *h, const char *why)
     fail(h, h->text);
 }
 
+/* The same for what the encryption has to say. */
+static void tls_fails(struct http *h)
+{
+    h->trouble = tls_trouble(h->tls);
+    host_fails(h, tls_error(h->tls));
+}
+
 /* Begin with the address in info.url. */
 static void start(struct http *h)
 {
-    const char *s = h->info.url + 7;
+    const char *s = h->info.url + start_of(h->info.url);
     int n = 0;
     for (; *s != ':' && *s != '/'; s++)
         h->info.host[n++] = *s;
     h->info.host[n] = '\0';
-    h->port = 80;
+    h->port = is_encrypted(h) ? 443 : 80;
     if (*s == ':')
         for (h->port = 0, s++; *s != '/'; s++)
             h->port = h->port * 10 + (unsigned)(*s - '0');
@@ -294,20 +312,59 @@ struct http *http_open(const char *url)
     return h;
 }
 
-/* Send the request. There is always room for it: it is the first thing. */
-static int ask(struct http *h)
+/* Somebody has answered the phone. */
+static void begin_to_ask(struct http *h)
 {
     char port[8] = "";
-    if (h->port != 80)
+    if (h->port != (is_encrypted(h) ? 443 : 80))
         snprintf(port, sizeof(port), ":%u", h->port);
     snprintf(h->in, sizeof(h->in),
              "GET %s HTTP/1.1\r\nHost: %s%s\r\n"
              "User-Agent: OctoOS\r\nAccept: */*\r\n"
              "Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
-             strchr(h->info.url + 7, '/'), h->info.host, port);
+             strchr(h->info.url + start_of(h->info.url), '/'), h->info.host,
+             port);
+    h->end = (int)strlen(h->in);
     h->asked = h->heard = ticks();
-    h->state = HEAD;
-    return write(h->sock, h->in, (int)strlen(h->in));
+    h->state = ASKING;
+    if (is_encrypted(h) && !(h->tls = tls_open(h->sock, h->info.host)))
+        fail(h, "there isn't enough memory for the encryption");
+}
+
+/* Has it gone on for too long? If this program itself had no time to look,
+ * there may be something that the kernel only sees when somebody waits for it.
+ * Returns 1 if that is the end. */
+static int is_late(struct http *h)
+{
+    if (h->tls && (int)(tls_heard(h->tls) - h->heard) > 0)
+        h->heard = tls_heard(h->tls);
+    int silent = ticks() - h->heard > PATIENCE;
+    int late = h->state <= HEAD && ticks() - h->asked > HEAD_TIME;
+    if ((!silent && !late) || net_wait(http_wants(h), 1))
+        return 0;
+    host_fails(h, silent ? "it has stopped answering"
+                         : "it takes too long to answer");
+    return 1;
+}
+
+/* Send the request, or what is left of it. 0 if that has to wait. */
+static int ask(struct http *h)
+{
+    int size = h->end - h->pos;
+    int n = h->tls ? tls_write(h->tls, h->in + h->pos, size)
+                   : write(h->sock, h->in + h->pos, size);
+    if (h->tls && n == TLS_LATER)
+        return is_late(h);
+    if (n < 0 && h->tls) {
+        tls_fails(h);
+    } else if (n < 0) {
+        host_fails(h, net_error(n));
+    } else if ((h->pos += n) == h->end) {
+        h->pos = h->end = 0;
+        h->asked = h->heard = ticks();
+        h->state = HEAD;
+    }
+    return 1;
 }
 
 /* A step on the way to the server. 0 if there is nothing to do now. None of
@@ -334,7 +391,10 @@ static int reach(struct http *h)
         }
     } else {
         rc = net_wait(CAN_WRITE(h->sock), 0);
-        rc = rc > 0 ? ask(h) : rc ? rc : NET_NOT_YET;
+        if (rc > 0)
+            begin_to_ask(h);
+        else if (!rc)
+            rc = NET_NOT_YET;
     }
 
     if (rc == NET_NOT_YET)
@@ -346,34 +406,37 @@ static int reach(struct http *h)
     return 1;
 }
 
+/* As read, but HTTP_LATER if there is nothing yet. */
+static int hear(struct http *h)
+{
+    if (h->tls)
+        return tls_read(h->tls, h->in, sizeof(h->in));
+    int n = net_wait(CAN_READ(h->sock), 0);
+    return n > 0 ? read(h->sock, h->in, sizeof(h->in)) : n ? n : HTTP_LATER;
+}
+
 /* Get more into the empty buffer. 0 if there is nothing to be had now. */
 static int fill(struct http *h)
 {
-    int silent = ticks() - h->heard > PATIENCE;
-    int late = h->state == HEAD && ticks() - h->asked > HEAD_TIME;
-    /* If this program itself had no time to look, there may be something that
-     * the kernel only sees when somebody waits for it. */
-    int n = net_wait(CAN_READ(h->sock), silent || late);
-    if (!n && !silent && !late)
-        return 0;
-    if (!n) {
-        host_fails(h, silent ? "it has stopped answering"
-                             : "it takes too long to answer");
-        return 1;
-    }
+    int n = hear(h);
+    if (n == HTTP_LATER)
+        return is_late(h);
+    /* Encryption tells a proper end from a connection that somebody has cut.
+     * That matters if nothing else says how much there should be. */
+    int cut = h->tls && n < 0 && tls_trouble(h->tls) == TLS_CUT;
     h->pos = h->end = 0;
-    if (n > 0)
-        n = read(h->sock, h->in, sizeof(h->in));
     if (n > 0) {
         h->end = n;
         h->heard = ticks();
-    } else if (n < 0) {
+    } else if (n < 0 && h->tls && !cut) {
+        tls_fails(h);
+    } else if (n < 0 && !cut) {
         host_fails(h, net_error(n));
     } else if (h->state == HEAD) {
         host_fails(h, h->info.status
                       ? "it hung up in the middle of its answer"
                       : "it hung up without an answer");
-    } else if (h->state == DATA && h->left == ALL) {
+    } else if (h->state == DATA && h->left == ALL && !cut) {
         h->state = DONE;
     } else {
         host_fails(h, too_early);
@@ -445,7 +508,7 @@ static void go_on(struct http *h)
     if (h->hops++ == REDIRECTS) {
         host_fails(h, "it only sends us from one place to the next");
     } else if (wrong) {
-        fail(h, url_is_https(wrong) ? sent_to_https : wrong);
+        fail(h, wrong);
     } else {
         hang_up(h);
         memcpy(h->info.url, h->line, URL_MAX);
@@ -534,13 +597,15 @@ int http_read(struct http *h, void *buf, int n)
                 return got;
             /* Only now, when the caller has done his work with all of it: for
              * the server, that is the end. */
+            tls_close(h->tls);
+            h->tls = 0;
             if (h->sock >= 0)
                 close(h->sock);
             h->sock = -1;
             return h->state == DONE ? 0 : -1;
         }
         if (h->state < HEAD) {
-            if (!reach(h))
+            if (!(h->state == ASKING ? ask(h) : reach(h)))
                 return HTTP_LATER;
         } else if (h->state == DATA && !h->left) {
             if (h->pieces)
@@ -575,8 +640,20 @@ const char *http_error(const struct http *h)
     return h->error;
 }
 
+enum tls_trouble http_trouble(const struct http *h)
+{
+    return h->trouble;
+}
+
+const char *http_url(const struct http *h)
+{
+    return h->info.url;
+}
+
 unsigned http_wants(const struct http *h)
 {
+    if (h->tls)
+        return tls_wants(h->tls);
     switch (h->state) {
     case NETWORK:
     case DONE:

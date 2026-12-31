@@ -119,7 +119,6 @@ def test_redirects(image):
         "/b/c/d?only=this": moved("//{}/end#there", "308 Permanent"),
         "/end": page(TEXT),
         "/loop": moved("/loop"),
-        "/safe": moved("https://10.0.2.2/safe"),
         "/ftp": moved("ftp://10.0.2.2/file"),
         "/bad": moved("http://\x1b[2J/"),
         "/nowhere": page(b"", status="302 Found"),
@@ -135,7 +134,6 @@ def test_redirects(image):
         n = len(v.asked)
         assert "from one place to the next" in v.cmd(f"fetch {v.url}/loop")
         assert len(v.asked) == n + 6
-        assert "https" in v.cmd(f"fetch {v.url}/safe")
         assert "only addresses with http://" in v.cmd(f"fetch {v.url}/ftp")
         assert "bad host name" in v.cmd(f"fetch {v.url}/bad")
         assert "302 Found" in v.cmd(f"fetch {v.url}/nowhere")
@@ -145,12 +143,12 @@ def test_redirects(image):
 def test_bad_addresses(image):
     """They are refused without any packet."""
     with web(image, {}) as v:
-        for url, why in (("https://10.0.2.2/", "without encryption"),
-                         ("HTTPS://10.0.2.2/", "without encryption"),
-                         ("ftp://10.0.2.2/", "only addresses with http://"),
+        for url, why in (("ftp://10.0.2.2/", "only addresses with http://"),
                          ("mailto:me@example.test", "only addresses"),
                          ("http://", "no host name"),
                          ("http:///x", "no host name"),
+                         ("https:///x", "no host name"),
+                         ("https://10.0.2.2:x/", "bad port"),
                          ("http://me@10.0.2.2/", "bad host name"),
                          ("http://10.0.2.2:0/", "bad port"),
                          ("http://10.0.2.2:99999/", "bad port"),

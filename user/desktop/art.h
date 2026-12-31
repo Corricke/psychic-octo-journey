@@ -22,6 +22,7 @@ enum {
     OVAL_TOOL, FULL_OVAL_TOOL,
     /* the buttons of Web */
     BACK_SIGN, FORWARD_SIGN, HOME_SIGN, RELOAD_SIGN, STOP_SIGN,
+    LOCK_SIGN,
     /* pointers, see show_pointer in window.c. The last one is there in four
      * sizes, for the eraser. */
     ARROW, BEAM, WAIT, CROSS, PALM, FINGER, SQUARE,

@@ -899,6 +899,18 @@ static const char *const stop_sign[] = {
     0
 };
 
+/* Before an address: as high as the small letters. */
+static const char *const lock_sign[] = {
+    "..###..",
+    ".#...#.",
+    ".#...#.",
+    "#######",
+    "### ###",
+    "### ###",
+    "#######",
+    0
+};
+
 /* ---- small icons, for lists --------------------------------------------- */
 
 static const char *const small_folder[] = {
@@ -1150,6 +1162,7 @@ static const char *const *const drawings[PICTURES] = {
     [HOME_SIGN] = home_sign,
     [RELOAD_SIGN] = reload_sign,
     [STOP_SIGN] = stop_sign,
+    [LOCK_SIGN] = lock_sign,
     [ARROW] = arrow,
     [BEAM] = beam,
     [WAIT] = wait,

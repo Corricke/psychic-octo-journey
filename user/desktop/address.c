@@ -39,7 +39,7 @@ static int join_urls(char to[LINK_SIZE], const char *base, const char *link)
     const char *why = url_join(to, base, link);
     const char *name = link + length_until(link, "#");
     int n = (int)strlen(to), whole = starts(link, "http") != 0;
-    if (why && !*to) {
+    if (why) {
         /* It is asked for as it is, to hear what is wrong. */
         if (!whole && !(link[0] == '/' && link[1] == '/'))
             return 0;
@@ -48,10 +48,6 @@ static int join_urls(char to[LINK_SIZE], const char *base, const char *link)
     }
     if (n + 1 + (int)strlen(name) >= LINK_SIZE)
         return 0;
-    if (why) {                          /* "http" is what could be tried */
-        memmove(to + 5, to + 4, (size_t)n++ - 3);
-        to[4] = 's';
-    }
     memcpy(to + n, name, strlen(name) + 1);
     return 1;
 }

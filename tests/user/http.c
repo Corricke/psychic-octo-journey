@@ -9,7 +9,7 @@
  *     is left of them all.
  * http -
  *     Each line of the input is a base, or - for none, a space and a link: show
- *     the address, or why there is none, with a ! if it's about https.
+ *     the address, or why there is none.
  */
 
 #define MANY 9
@@ -27,8 +27,7 @@ static int join_lines(void)
         char *link = strchr(line, ' ');
         *link++ = '\0';
         const char *why = url_join(to, strcmp(line, "-") ? line : 0, link);
-        printf("%s%s%s%s\n", to, why && *to ? " " : "", why ? why : "",
-               url_is_https(why) ? "!" : "");
+        printf("%s%s\n", to, why ? why : "");
         free(line);
     }
     return 0;
@@ -62,7 +61,8 @@ static void show(int i, int n)
     if (info)
         printf("%u bytes, sum %u, ", bytes[i], sum[i]);
     printf("%s%s\n", n ? http_error(h) : "end",
-           n && url_is_https(http_error(h)) ? "!" : "");
+           n && http_trouble(h) == TLS_UNPROVEN ? " (unproven)" :
+           n && http_trouble(h) == TLS_FOREIGN ? " (foreign)" : "");
 }
 
 int main(const char *args)
