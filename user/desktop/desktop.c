@@ -7,7 +7,7 @@
  * a window, and the start. desktop.h tells how the rest works.
  */
 
-/* What the first menu offers, besides Notes, BASIC and Paint. */
+/* What the first menu offers, besides Notes, BASIC, Paint and Web. */
 void open_calculator(void);
 void open_clock(void);
 void open_puzzle(void);

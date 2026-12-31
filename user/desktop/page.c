@@ -158,6 +158,9 @@ void start_lines(struct page *p)
     p->area = MARGIN;
     p->indent = p->centred = 0;
     p->edge = p->width - MARGIN;
+    /* If the page has been cut, only the end of it may be left. */
+    if (p->table_list.count)
+        p->tables[0].around = MARGIN;
 }
 
 void html_width(struct page *p, int width)
@@ -529,13 +532,14 @@ struct spot html_look(const struct page *p, int x, int y)
             s.place = x >= got.x + got.w / 2 ? c.at : at;
         found = 1;
         inside = in_line && x >= got.x && x < got.x + got.w;
-        if (inside)
+        if (!inside)
+            continue;
+        s.control = got.code == C_OBJECT
+                    ? p->objects[number(got.data)].control : -1;
+        if (s.control < 0)
+            s.control = box_of(p, c.link);
+        if (s.control < 0)
             s.link = c.link - 1;
-        if (inside && got.code == C_OBJECT) {
-            s.control = p->objects[number(got.data)].control;
-            if (s.control >= 0)
-                s.link = -1;
-        }
     }
     if (!found)
         s.place = l->at;
@@ -664,8 +668,7 @@ static void draw_run(const struct run *r, const struct line *l)
 
 /* What a picture shows, and a button or something else to use. */
 static void draw_object(const struct page *p, const struct piece *got,
-                        const struct cursor *c, const struct line *l,
-                        const struct marks *m)
+                        int link, const struct line *l, const struct marks *m)
 {
     const struct object *o = &p->objects[number(got->data)];
     const char *text = p->strings + o->text;
@@ -675,9 +678,9 @@ static void draw_object(const struct page *p, const struct piece *got,
         int h = picture.above + picture.below - 2;
         frame(got->x, y, w, h);
         draw_text_in(SMALL, got->x + 4, foot - 9, w - 7, text, BLACK, LEFT);
-        if (c->link)                    /* a shadow, as on a button */
+        if (link)                       /* a shadow, as on a button */
             fill(got->x + 1, y + h, w, 1, BLACK);
-        if (c->link)
+        if (link)
             fill(got->x + w, y + 1, 1, h, BLACK);
         return;
     }
@@ -755,16 +758,17 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
         const char *s = (const char *)contents_at(p, c.at);
         int at = c.at;
         next_piece(p, &c, &got);
+        int link = is_link(p, c.link) ? c.link : 0;
         if (r.n && (got.code || s != r.s + r.n)) {
             draw_run(&r, l);
             r.n = 0;
         }
         if (!got.code) {
             if (!r.n)
-                r = (struct run){ s, 0, got.x, c.style, c.link };
+                r = (struct run){ s, 0, got.x, c.style, link };
             r.n += c.at - at;
         } else if (got.code == C_OBJECT) {
-            draw_object(p, &got, &c, l, m);
+            draw_object(p, &got, link, l, m);
         } else if (got.code == C_RULE) {
             fill(got.x, l->y, got.w, 1, BLACK);
         }

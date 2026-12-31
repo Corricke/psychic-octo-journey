@@ -120,8 +120,9 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 
 # The desktop is the largest of them, and has to leave room for others on a
 # computer with 4 MB. Only what draws, and what runs programs in BASIC, is made
-# for speed.
-$(filter-out %/draw.o %/text.o %/run.o,$(DESKTOP)): USER_CFLAGS += -Os
+# for speed. What is for the network has to wait anyway.
+$(filter-out %/draw.o %/text.o %/run.o,$(DESKTOP)) $(BUILD)/user/http.o \
+$(BUILD)/user/inet.o: USER_CFLAGS += -Os
 
 # The programs use these two files of the kernel, too.
 $(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \
