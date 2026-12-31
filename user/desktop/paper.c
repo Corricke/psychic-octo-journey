@@ -339,6 +339,8 @@ void path_changed(const char *from, const char *to)
         }
         paper_title(p);
     }
-    if (to)
+    if (to) {
         programs_follow(from, to);
+        pages_follow(from, to);
+    }
 }

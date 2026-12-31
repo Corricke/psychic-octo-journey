@@ -272,6 +272,10 @@ extern struct machine machine;
 
 /* How a size is shown: "24 KB", "3.1 MB". */
 void size_text(char text[24], unsigned kib);
+static inline unsigned in_kib(unsigned bytes)
+{
+    return bytes / 1024 + (bytes % 1024 != 0);
+}
 
 /* The next key or button, within so many ticks: 0 if there was none. Draws
  * what has changed before it waits, and keeps the clocks going. */
@@ -322,6 +326,8 @@ void path_changed(const char *from, const char *to);
  * there already. */
 void open_web(void);
 void open_page(const char *path);
+/* What was at `from` is at `to` now, for path_changed. */
+void pages_follow(const char *from, const char *to);
 
 /* Terminal: bring its window to the front and type this command there, with
  * Enter, if the shell is waiting for one. */

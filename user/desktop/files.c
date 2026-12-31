@@ -379,11 +379,6 @@ static void split_date(struct date *d, unsigned when)
              minute % 10);
 }
 
-static unsigned in_kib(unsigned bytes)
-{
-    return bytes / 1024 + (bytes % 1024 != 0);
-}
-
 static void draw_row_of(struct window *w, int i, int inverted)
 {
     struct folder *f = w->data;

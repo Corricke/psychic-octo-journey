@@ -26,7 +26,12 @@
 #define SOON     5              /* ticks that nobody notices */
 #define NOT_SOON 30
 #define LATER    2              /* ticks: then more may have come */
+#define MOST     9              /* files and connections of all windows, and one
+                                 * more for a page from the disk, which soon
+                                 * gives it back. The desktop can have 13, and
+                                 * others need some */
 #define SAVED_IN "/Downloads"
+#define SHOW_FOLDER "<p><form><button>Show the Folder</button></form>"
 
 enum { BACK, FORWARD, HOME, RELOAD, BUTTONS };
 
@@ -46,7 +51,8 @@ enum what {
     PROBLEM,                    /* no page: one of ours that says why, */
     NO_PAGE,                    /* or that has a button to save the file, */
     SAVING,                     /* or says that this goes on, */
-    SAVED                       /* or has one to show it */
+    SAVED,                      /* or has one to show it, */
+    ELSEWHERE                   /* or something else that isn't for Web */
 };
 
 struct web {
@@ -63,6 +69,7 @@ struct web {
     /* What comes. */
     struct {
         char *address;          /* null: nothing */
+        int begun;              /* or it waits: others have too much open */
         struct page *page;      /* null as long as nobody knows what it is, and
                                  * for a file that is saved */
         enum what what;
@@ -93,9 +100,11 @@ struct web {
 #define NEW        -1
 #define LOOK_AGAIN -2           /* for x, which is -1 outside of the page */
 
-/* For a moment: they would be too much for the stack. What is drawn uses the
- * second one, so it is lost when a dialog opens. */
-static char written[LINK_SIZE], whole[LINK_SIZE];
+/* For a moment: they would be too much for the stack. What comes and what is
+ * drawn uses them, too, so they are lost when a dialog opens. The last one is
+ * the path of a file. */
+static char written[LINK_SIZE], whole[LINK_SIZE], on_disk[PATH_SIZE];
+static struct dir_entry entry;
 
 static char *copy_of(const char *s)
 {
@@ -331,13 +340,22 @@ static void problem(struct window *w, const char *title, const char *html,
     show_instead(w, PROBLEM, page_about(w, title, html, percent, dollar));
 }
 
+/* So many bytes. To http.c, all that is more than this is the same. */
+static void show_size(char text[24], unsigned bytes)
+{
+    if (bytes < 0xFFFFFFFE)
+        size_text(text, in_kib(bytes));
+    else
+        snprintf(text, 24, "more than 4 GB");
+}
+
 /* A file is coming that can be saved, or that is being saved. */
 static struct page *page_about_file(const struct window *w, int saving)
 {
     const struct web *web = w->data;
     char name[NAME_SIZE], size[24], more[30] = "";
     name_in(name, web->next.address);
-    size_text(size, (web->next.size + 1023) / 1024);
+    show_size(size, web->next.size);
     if (web->next.size)
         snprintf(more, sizeof(more), " (%s)", size);
     return saving
@@ -394,20 +412,20 @@ static void cannot_read(struct window *w)
 
 static void open_file(struct window *w)
 {
-    static char path[PATH_SIZE], folder[PATH_SIZE];
-    static struct dir_entry e;
+    static char folder[PATH_SIZE];
     struct web *web = w->data;
-    int known = path_of(path, web->next.address);
-    if (known && folder_exists(path) == 1) {
-        problem(w, "This is a folder", "“%” is a folder, not a page.", path,
-                0);
+    int known = path_of(on_disk, web->next.address);
+    if (known && folder_exists(on_disk) == 1) {
+        show_instead(w, ELSEWHERE, page_about(
+            w, "This is a folder", "“%” is a folder, not a page." SHOW_FOLDER,
+            on_disk, 0));
         return;
     }
-    folder_around(folder, path);
+    folder_around(folder, on_disk);
     known = known && folder_exists(folder) != 0;
     forget();
-    int fd = web->next.fd = known ? open(path, O_TRY) : E_MISSING;
-    if (fd == E_MISSING && same_path(path, START)) {
+    int fd = web->next.fd = known ? open(on_disk, O_TRY) : E_MISSING;
+    if (fd == E_MISSING && same_path(on_disk, START)) {
         problem(w, "There is no start page", "“%” isn't there. All other "
                 "pages can still be opened: click on the line above, type an "
                 "address, and press Enter.", START, 0);
@@ -423,11 +441,17 @@ static void open_file(struct window *w)
         cannot_read(w);
         return;
     }
-    int html = kind_by_name(path) == WEB_FILE;
-    int kind = html ? TEXT_FILE : kind_by_look(path);
+    int html = kind_by_name(on_disk) == WEB_FILE;
+    int kind = html ? TEXT_FILE : kind_by_look(on_disk);
+    if (kind == PICTURE_FILE) {
+        show_instead(w, ELSEWHERE, page_about(
+            w, "This is a picture", "“%” is a picture, not a page.<p><form>"
+            "<button>Open in Paint</button></form>", name_of(on_disk), 0));
+        return;
+    }
     if (kind != TEXT_FILE && kind != BASIC_FILE) {
         problem(w, "This isn't a page", "“%” is neither a page nor a text.",
-                name_of(path), 0);
+                name_of(on_disk), 0);
         return;
     }
     web->next.is_text = !html;
@@ -436,8 +460,8 @@ static void open_file(struct window *w)
         return;
     }
     html_width(web->next.page, w->w);
-    if (look_up(path, &e))
-        html_size(web->next.page, web->next.size = e.size);
+    if (look_up(on_disk, &entry))
+        html_size(web->next.page, web->next.size = entry.size);
 }
 
 /* ---- from the network --------------------------------------------------- */
@@ -455,16 +479,45 @@ static void open_without_https(struct window *w)
               "and OctoOS can't read them.", web->next.address, whole);
 }
 
+/* What follows "http://", if all of that is there. */
+static const char *site_in(const char *address)
+{
+    address += sizeof("http:") - 1;
+    while (*address == '/')
+        address++;
+    return address;
+}
+
 /* Can there be a computer with the name that is in this address? It is in
  * `whole` then, as somebody has written it. */
 static int is_site(const char *address)
 {
-    const char *s = address + sizeof("http:") - 1;
-    while (*s == '/')
-        s++;
-    snprintf(whole, sizeof(whole), "%s", s);
+    snprintf(whole, sizeof(whole), "%s", site_in(address));
     whole[length_until(whole, "/?#")] = '\0';
     return !url_join(written, 0, whole);
+}
+
+/* It has failed, and perhaps no site was meant: somebody may have forgotten the
+ * slash before the path of a file. */
+static void no_site(struct window *w, const char *title, const char *html,
+                    const char *percent)
+{
+    static char text[HOST_MAX + 400];
+    const struct web *web = w->data;
+    /* "/web/cats.html", or "/web/" where nobody has typed that slash. */
+    snprintf(written, sizeof(written), "/%s", site_in(web->next.address));
+    int host = 1 + length_until(written + 1, "/:");
+    if (written[host] && !written[host + 1])
+        written[host] = '\0';
+    int there = path_of(on_disk, written) && look_up(on_disk, &entry);
+    if (!there)
+        written[host] = '\0';
+    snprintf(text, sizeof(text), "%s%s", html,
+             there ? "<p>On this disk there is <a href=\"$\">$</a>." :
+             !strchr(written, '.') || kind_by_name(written) == WEB_FILE
+             ? "<p>A page on this disk begins with a slash, such as "
+               "/web/start.html." : "");
+    problem(w, title, text, percent, written);
 }
 
 /* The request has failed. The reason can begin with the name of the computer,
@@ -495,19 +548,19 @@ static void lose(struct window *w)
         html_end(web->next.page, text);
     } else if (why[host] && starts(why + host + 2, net_error(NET_NO_NAME))) {
         why[host] = '\0';
-        problem(w, "There is no such site", "There is no computer called “%”. "
-                "Is its name spelled right? It can be changed above.", why, 0);
+        no_site(w, "There is no such site", "There is no computer called “%”. "
+                "Is its name spelled right? It can be changed above.", why);
     } else if (why[host] && starts(why + host + 2, net_error(NET_REFUSED))) {
         why[host] = '\0';
         problem(w, "There is no web server", "The computer “%” is there, but "
                 "it has no web server at this address.", why, 0);
     } else if (!is_site(address)) {
-        problem(w, "There is no such site", "“%” can't be the name of a site. "
+        no_site(w, "There is no such site", "“%” can't be the name of a site. "
                 "Such names look like example.com, without spaces. It can be "
-                "changed above.", *whole ? whole : address, 0);
+                "changed above.", *whole ? whole : address);
     } else {
-        problem(w, "This page can't be loaded", "“%” can't be loaded.<p>$",
-                address, why);
+        snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s", why);
+        no_site(w, "This page can't be loaded", text, address);
     }
 }
 
@@ -539,7 +592,8 @@ static void begin_saving(struct window *w)
     name_in(name, web->next.address);
     snprintf(path, PATH_SIZE, "%s/%s", SAVED_IN, name);
     if (folder_exists(SAVED_IN) == 0 && !make_folder(SAVED_IN)) {
-        cannot_save(w, why());
+        problem(w, "The file can't be saved", "There can't be a folder "
+                "Downloads for it.<p>$", 0, why());
         return;
     }
     while ((ok = new_path(path, SAVED_IN, name, number, 0)) &&
@@ -582,13 +636,10 @@ static void save_piece(struct window *w, const char *bytes, int n)
         cannot_save(w, kernel_says());
         return;
     }
-    size_text(size, (web->next.got + 1023) / 1024);
+    show_size(size, web->next.got);
     show_instead(w, SAVED, page_about(
-        w, "The file is saved", open_directory
-        ? "“%” ($) is in the folder Downloads now."
-          "<p><form><button>Show the Folder</button></form>"
-        : "“%” ($) is in the folder Downloads now.",
-        name_of(web->next.path), size));
+        w, "The file is saved", "“%” ($) is in the folder Downloads now."
+        SHOW_FOLDER, name_of(web->next.path), size));
 }
 
 /* What is it, by its type, or if the server doesn't tell, by how it begins? */
@@ -679,14 +730,32 @@ static int begin(struct window *w, const char *bytes, int n)
 
 /* ---- loading ------------------------------------------------------------ */
 
+/* What all windows have open, now or soon. */
+static int in_use(const struct window *me)
+{
+    int n = 0;
+    for (const struct window *w = windows; w; w = w->below) {
+        const struct web *web = w->data;
+        if (w->kind == me->kind && is_reading(web))
+            n += 1 + web->next.save;
+    }
+    return n;
+}
+
+/* `come` begins with it, when it is its turn. */
+static void begin_later(struct web *web)
+{
+    web->next.begun = web->next.late = 0;
+    web->next.got = web->next.told = web->next.size = 0;
+    web->next.what = PAGE;
+    web->next.since = ticks();
+}
+
 static void open_next(struct window *w)
 {
     struct web *web = w->data;
     const char *address = web->next.address;
-    web->next.got = web->next.told = web->next.size = 0;
-    web->next.what = PAGE;
-    web->next.since = ticks();
-    web->next.late = 0;
+    web->next.begun = 1;
     if (address[0] == '/')
         open_file(w);
     else if (starts(address, "https:"))
@@ -709,7 +778,7 @@ static void open_again(struct window *w)
     html_free(web->next.page);
     web->next.page = 0;
     stop_reading(web);
-    open_next(w);
+    begin_later(web);
     set_total(w, w->h);
     redraw(w);
 }
@@ -735,7 +804,7 @@ static void load(struct window *w, const char *address, int visit,
     web->next.visit = visit;
     web->next.goal = goal;
     web->next.save = save;
-    open_next(w);
+    begin_later(web);
     redraw(w);
 }
 
@@ -816,6 +885,11 @@ static int read_some(struct window *w)
 static unsigned come(struct window *w)
 {
     struct web *web = w->data;
+    if (!web->next.begun && in_use(w) + web->next.save >=
+                            MOST + (web->next.address[0] == '/'))
+        return LATER;
+    if (!web->next.begun)
+        open_next(w);
     int more = !is_reading(web) || read_some(w);
     struct page *p = web->next.page;
     if (!p && is_reading(web))
@@ -828,14 +902,14 @@ static unsigned come(struct window *w)
         open_again(w);
         return 0;
     }
-    if (state == HTML_FAILED && web->next.what == PAGE) {
-        problem(w, "This page is too large", "“%” needs more memory than "
-                "there is.", address_now(web), 0);
-        return 0;
-    }
     if (state == HTML_FAILED) {
-        html_free(p);
+        html_free(p);                   /* to say so takes memory, too */
         web->next.page = 0;
+        if (web->next.what == PAGE) {
+            problem(w, "This page is too large", "“%” needs more memory than "
+                    "there is.", address_now(web), 0);
+            return 0;
+        }
     } else if (!html_height(p)) {       /* it hasn't been read yet */
         return 0;
     } else {
@@ -880,7 +954,7 @@ static const struct goal anywhere = { -1, 0 };
 /* Is this only another place in the page that is shown? */
 static int is_here(const struct web *web, const char *address)
 {
-    return web->page && !web->next.address &&
+    return web->page && web->what == PAGE && !web->next.address &&
            same_page(address, address_shown(web));
 }
 
@@ -920,6 +994,8 @@ static const char *base_of(const struct web *web)
 {
     static char base[LINK_SIZE];
     const char *own = html_base(web->page);
+    if (web->what != PAGE)      /* one of ours, about any address */
+        return START;
     return *own && join_address(base, address_shown(web), own)
            ? base : address_shown(web);
 }
@@ -946,6 +1022,20 @@ static void follow_link(struct window *w, const char *link)
         cannot_follow(link);
 }
 
+/* A folder, or a file in another window than this one. */
+static void open_elsewhere(const char *address, void open(const char *path))
+{
+    static char file[PATH_SIZE];        /* on_disk changes if there is a
+                                         * dialog */
+    path_of(file, address);
+    for (size_t n = strlen(file); n > 1 && file[n - 1] == '/'; )
+        file[--n] = '\0';
+    if (folder_exists(file) != 1)
+        open(file);
+    else if (open_directory)
+        open_directory(file);
+}
+
 /* A button of a form was pressed, or Enter in one of its fields. */
 static void send_form(struct window *w, int control)
 {
@@ -954,10 +1044,13 @@ static void send_form(struct window *w, int control)
         load(w, address_shown(web), web->here, anywhere, 1);
         return;
     }
-    if (web->what == SAVED) {
-        open_directory(SAVED_IN);
+    if (web->what != PAGE) {
+        open_elsewhere(web->what == SAVED ? SAVED_IN : address_shown(web),
+                       open_picture);
         return;
     }
+    if (html_control(web->page, control)->form < 0)
+        return;                 /* only a script would know what it is for */
     stop_typing(w);
     int ready = html_query(web->page, control, written);
     if (ready > 0)
@@ -1039,8 +1132,8 @@ static void draw_button_of(const struct web *web, int i)
 static void how_much(const struct web *web, char *text, int size)
 {
     char got[24], all[24];
-    size_text(got, (web->next.told + 1023) / 1024);
-    size_text(all, (web->next.size + 1023) / 1024);
+    show_size(got, web->next.told);
+    show_size(all, web->next.size);
     if (!web->next.told)
         snprintf(text, (size_t)size, "Waiting…");
     else if (web->next.told < web->next.size)
@@ -1418,14 +1511,6 @@ static void save_as(struct window *w)
     show_title(w);
 }
 
-/* The text of a page from the disk, in Notes. */
-static void edit(const struct web *web)
-{
-    static char path[PATH_SIZE];
-    if (path_of(path, address_shown(web)))
-        open_document(path);
-}
-
 /* ---- commands ----------------------------------------------------------- */
 
 static int can(struct window *w, int command)
@@ -1460,7 +1545,7 @@ static void command(struct window *w, int command)
         save_as(w);
         return;
     case DO_RUN:
-        edit(web);
+        open_elsewhere(address_shown(web), open_document);      /* in Notes */
         return;
     }
     if (web->typing != NOWHERE) {
@@ -1560,6 +1645,38 @@ static void open_address(const char *address)
 void open_web(void)
 {
     open_address(START);
+}
+
+/* This leads to a file that has another path now. */
+static void follow_file(char **address, const char *from, const char *to)
+{
+    const char *old = *address;
+    if (!old || *old != '/' || !path_of(on_disk, old) ||
+        !follow(on_disk, from, to))
+        return;
+    address_of(written, on_disk);
+    snprintf(whole, sizeof(whole), "%s%s", written,
+             old + length_until(old, "?#"));
+    char *new = copy_of(whole);
+    if (!new)
+        return;
+    free(*address);
+    *address = new;
+}
+
+void pages_follow(const char *from, const char *to)
+{
+    for (struct window *w = windows; w; w = w->below) {
+        struct web *web = w->data;
+        if (w->kind != &kind)
+            continue;
+        for (int i = 0; i < web->count; i++)
+            follow_file(&web->visits[i].address, from, to);
+        follow_file(&web->next.address, from, to);
+        if (web->here >= 0)
+            show_title(w);              /* it can be the name of the file */
+        redraw(w);
+    }
 }
 
 void open_page(const char *path)
