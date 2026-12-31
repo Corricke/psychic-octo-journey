@@ -74,7 +74,8 @@ struct web {
         char path[PATH_SIZE];   /* with this name */
         unsigned got, size;     /* bytes. The size is 0 if it isn't known */
         unsigned since;
-        int late;               /* so the header says how much there is */
+        int late;               /* so the header says how much there is, */
+        unsigned told;          /* or was when it was drawn */
     } next;
     int wait;                   /* nothing may come now */
 
@@ -577,7 +578,7 @@ static void open_next(struct window *w)
 {
     struct web *web = w->data;
     const char *address = web->next.address;
-    web->next.got = web->next.size = 0;
+    web->next.got = web->next.told = web->next.size = 0;
     web->next.what = PAGE;
     web->next.since = ticks();
     web->next.late = 0;
@@ -952,11 +953,11 @@ static void draw_button_of(const struct web *web, int i)
 static void how_much(const struct web *web, char *text, int size)
 {
     char got[24], all[24];
-    size_text(got, (web->next.got + 1023) / 1024);
+    size_text(got, (web->next.told + 1023) / 1024);
     size_text(all, (web->next.size + 1023) / 1024);
-    if (!web->next.got)
+    if (!web->next.told)
         snprintf(text, (size_t)size, "Waiting…");
-    else if (web->next.got < web->next.size)
+    else if (web->next.told < web->next.size)
         snprintf(text, (size_t)size, "%s of %s", got, all);
     else
         snprintf(text, (size_t)size, "%s", got);
@@ -995,13 +996,14 @@ static void draw_header(struct window *w, int width)
 
 /* ---- the mouse ---------------------------------------------------------- */
 
-/* Draw the lines between two places. */
+/* Draw the lines between two places, as far as they are there already. */
 static void redraw_between(struct window *w, int a, int b)
 {
     const struct web *web = w->data;
     int top = html_top_of(web->page, min(a, b));
-    int bottom = html_top_of(web->page, max(a, b)) + TALLEST;
-    if (a != b)
+    int last = html_top_of(web->page, max(a, b));
+    int bottom = last < 0 ? w->scroll + w->h : last + TALLEST;
+    if (a != b && top >= 0)
         redraw_part(w, 0, top, w->w, bottom - top);
 }
 
@@ -1409,6 +1411,7 @@ static void tick(struct window *w)
         redraw_field(w);
     if (web->next.address && ticks() - web->next.since > NOT_SOON) {
         web->next.late = 1;
+        web->next.told = web->next.got;
         redraw_address(w);
     }
 }
