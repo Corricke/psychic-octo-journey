@@ -6,7 +6,7 @@ GRUB, no libc, no dependencies beyond a compiler. It boots from a raw disk
 image, so far only tried in QEMU.
 
 ```
-  OctoOS 0.7 -- a tiny operating system for x86
+  OctoOS 0.8 -- a tiny operating system for x86
   Type 'desktop' for windows and a mouse, 'help' for a list of commands.
 
 octo:/> mkdir docs

@@ -795,7 +795,7 @@ def test_files(image):
         begin(v)
         first = now = info(v)
         assert now["time"][:5] == [2030, 5, 6, 7, 8]
-        assert now["version"] == "0.7"
+        assert now["version"] == "0.8"
         assert now["free"] == free_bytes(v) // 1024
         assert now["free"] < now["total"] < 15 * 1024
         assert 120_000 < now["memory"] < 131072 and \
