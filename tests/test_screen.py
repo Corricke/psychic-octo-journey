@@ -790,13 +790,20 @@ def info(v):
 
 
 def test_files(image):
+    def setup(v):
+        v.put("/EMPTY", b"")
+        said = v.mtools("mdir", "::").decode()      # 14 323 712 bytes free
+        v.free = int(re.search(r"([\d ]+) bytes free", said)[1]
+                     .replace(" ", ""))
+
     with VM(image, args=["-rtc", "base=2030-05-06T07:08:09"],
-            setup=lambda v: v.put("/EMPTY", b"")) as v:
+            setup=setup) as v:
         begin(v)
         first = now = info(v)
         assert now["time"][:5] == [2030, 5, 6, 7, 8]
         assert now["version"] == "0.7"
-        assert 14000 < now["free"] < now["total"] < 15 * 1024
+        assert now["free"] == v.free // 1024
+        assert now["free"] < now["total"] < 15 * 1024
         assert 120_000 < now["memory"] < 131072 and \
             60_000 < now["memory_free"] < now["memory"]
 
