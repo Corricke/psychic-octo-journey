@@ -784,20 +784,24 @@ END
 
 oops:
 PRINT ERROR$
+CLOSE #1
 RESUME again
 ```
 
 After `ON ERROR GOTO oops`, a mistake doesn't end the program, but leads to that
 label, to its *handler*. There, `ERROR$` is the sentence that you would have
 seen, and `RESUME again` says that the mistake is dealt with, and where it goes
-on. The `END` keeps the program out of the handler if all goes well. Often there
-is a shorter way: just go on, and look afterwards whether something was wrong.
+on. A file stays open after a mistake with it, so the handler closes it; if none
+is open, that does no harm. The `END` keeps the program out of the handler if
+all goes well.
+
+Often there is a shorter way: just go on, and look whether something was wrong.
+`ERR` is the number of the last mistake, or 0 if there was none:
 
 ```
 ON ERROR RESUME NEXT
 OPEN "best.txt" FOR OUTPUT AS #1
-PRINT #1, best
-CLOSE #1
+IF ERR = 0 THEN PRINT #1, best: CLOSE #1
 IF ERR THEN PRINT "This isn't saved: "; ERROR$
 ```
 
@@ -807,18 +811,26 @@ IF ERR THEN PRINT "This isn't saved: "; ERROR$
 | `ON ERROR RESUME NEXT` | after a mistake, go on with the next statement. `ERR` is 0 from here on until there is one |
 | `ON ERROR GOTO 0` | a mistake ends the program again. In a handler, so does the one that has led there |
 | `RESUME`, `RESUME NEXT`, `RESUME again` | the end of a handler: try the same statement once more; go on with the next one; go on at that label. Another mistake before that ends the program |
-| `ERR`, `ERL`, `ERROR$` | the last mistake: its number, its line (its own number, if it has one) and what was wrong |
+| `ERR`, `ERL`, `ERROR$` | the last mistake: its number, its line (its own number, if it has one) and what was wrong. This stays, even if all goes well after it, until `ERR = 0` or another `ON ERROR RESUME NEXT` |
 | `ERROR 200` | make a mistake with this number, from 1 to 255. In a handler, `ERROR ERR` is the same as `ON ERROR GOTO 0` |
 
 If the mistake is in the first line of a loop or an `IF`, the next statement is
 the one behind all of it. A statement that has gone wrong gives no variable a new
 value, except for those that it had read already, and leaves nothing in a file.
+`RESUME` reads these again, but if a value in `DATA` or in a file was wrong
+itself, it goes on with the one behind that.
+
 In a `SUB` or `FUNCTION`, `ON ERROR` holds until its end. Without one there, that
-of the caller does, and `RESUME` goes back into the `SUB`.
+of the caller does, and `RESUME` goes back into the `SUB`. If it has called
+itself, a handler in it sees the variables of the last call. `RESUME again` ends
+all calls that came from there, but a `GOSUB` still waits for its `RETURN`.
 
 If `CLOSE` can't save a file, because the disk is full, it stays open, and
-nothing is lost: `RESUME` or another `CLOSE` tries again. The next `OPEN` with
-the same number or name gives up on it, and so does the end of the program.
+nothing is lost: `RESUME` or another `CLOSE` tries again, and so does the end of
+the program. `KILL` makes room, and can also delete the old file of that name.
+Only the next `OPEN` with the same number or name gives up on it. If a file
+can't be saved at the end, and the program doesn't know of it yet, you are told
+even after `ON ERROR RESUME NEXT`: there is no next statement.
 
 The numbers are those of old BASICs, as far as they had one:
 
