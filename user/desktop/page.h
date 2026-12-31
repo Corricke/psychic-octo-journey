@@ -53,7 +53,7 @@ extern const unsigned char code_length[CODES];
 struct object {
     int control;                /* or -1 for a picture */
     int text;                   /* in strings */
-    short wide;
+    short wide;                 /* if the window is wide enough for that */
 };
 
 /*
@@ -109,13 +109,6 @@ struct cursor {
     unsigned char style;
     unsigned char begun;        /* there is something in this line, */
     unsigned char fresh;        /* but not in this cell */
-};
-/* What a cursor has come past. */
-struct piece {
-    int code;                   /* or 0 for a letter */
-    const unsigned char *data;  /* what is behind the code */
-    unsigned c;                 /* or the letter */
-    int x, w;
 };
 
 /* An element that is open in the source. */
@@ -199,7 +192,7 @@ struct page {
     struct line *lines[LINE_PIECES];
     int line_count;
     int laid_out;               /* all of them are there */
-    int stopped;                /* and some have been taken away again */
+    int stopped, is_short;      /* the rest isn't shown; for want of memory */
     struct cursor cursor, first, bend;  /* now; at the line's beginning; and
                                          * after its last space */
     int can_bend, bend_x;       /* the line ends here then */
@@ -248,13 +241,8 @@ int next_letter(const char *s, int n, int windows, unsigned *c);
  * be bent are the same, but for tabs and line ends. */
 unsigned plain_letter(unsigned c);
 
-/* How wide the letter is, or the object, and what a letter takes above and
- * below its foot. */
-int style_font(int style);
+/* With the free dot at its right. */
 int letter_width(int style, unsigned c);
-int object_width(const struct page *p, const struct object *o);
-/* Come past the next letter or code. */
-void next_piece(const struct page *p, struct cursor *c, struct piece *got);
 
 /* A few lines more. */
 void start_lines(struct page *p);

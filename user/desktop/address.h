@@ -10,6 +10,7 @@
  * same with https, or "/web/page.html#there" for a file on the disk. All of
  * them have less than LINK_SIZE bytes.
  */
+_Static_assert(LINK_SIZE == URL_MAX, "html.h doesn't know http.h");
 
 int length_until(const char *s, const char *marks);
 

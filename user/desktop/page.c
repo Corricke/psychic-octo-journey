@@ -40,7 +40,7 @@ static const struct {
 
 /* ---- letters and things ------------------------------------------------- */
 
-int style_font(int style)
+static int style_font(int style)
 {
     return style & CODE ? TERMINAL : style & BIG ? SYSTEM : SMALL;
 }
@@ -49,11 +49,6 @@ int letter_width(int style, unsigned c)
 {
     int font = style_font(style);
     return char_width(font, c) + (style & THICK && font != TERMINAL);
-}
-
-int object_width(const struct page *p, const struct object *o)
-{
-    return p->width ? min(o->wide, p->width - 2 * MARGIN) : o->wide;
 }
 
 static int number(const unsigned char *data)
@@ -82,9 +77,17 @@ static int cell_x(const struct page *p, const unsigned char *data, int x,
            ? max(x, t->left + column_x(t, data[2])) : x;
 }
 
-/* Where the first thing of a line is, the codes before it say: that is only for
- * who makes the lines. */
-void next_piece(const struct page *p, struct cursor *c, struct piece *got)
+/* What a cursor has come past. */
+struct piece {
+    int code;                   /* or 0 for a letter */
+    const unsigned char *data;  /* what is behind the code */
+    unsigned c;                 /* or the letter */
+    int x, w;
+};
+
+/* Come past the next letter or code. Where the first thing of a line is, the
+ * codes before it say: that is only for who makes the lines. */
+static void next_piece(const struct page *p, struct cursor *c, struct piece *got)
 {
     const unsigned char *s = contents_at(p, c->at);
     got->code = *s < ' ' ? *s : 0;
@@ -106,7 +109,7 @@ void next_piece(const struct page *p, struct cursor *c, struct piece *got)
         c->link = s[1] | s[2] << 8 | s[3] << 16;
         break;
     case C_OBJECT:
-        got->w = object_width(p, &p->objects[number(s + 1)]);
+        got->w = min(p->objects[number(s + 1)].wide, p->width - 2 * MARGIN);
         break;
     case C_RULE:
         got->w = max(p->width - MARGIN - c->x, 1);
@@ -143,7 +146,8 @@ void start_lines(struct page *p)
 {
     memset(&p->cursor, 0, sizeof(p->cursor));
     p->line_count = 0;
-    p->laid_out = p->stopped = p->can_bend = p->has_control = 0;
+    p->laid_out = p->stopped = p->is_short = 0;
+    p->can_bend = p->has_control = 0;
     p->cell_before = 0;
     p->aligned = 0;
     p->first = p->cursor;
@@ -374,6 +378,7 @@ static void stop_here(struct page *p)
 {
     int count = p->line_count / 4 * 3;
     const struct line *l = line_at(p, count);
+    p->is_short = !p->lines[LINE_PIECES - 1];
     for (int i = (count >> LINE_BITS) + 1; i < LINE_PIECES; i++) {
         free(p->lines[i]);
         p->lines[i] = 0;
@@ -443,6 +448,11 @@ void make_lines(struct page *p)
 int html_height(const struct page *p)
 {
     return p->y;
+}
+
+int html_is_short(const struct page *p)
+{
+    return p->is_short;
 }
 
 int html_last(const struct page *p)

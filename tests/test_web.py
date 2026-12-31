@@ -688,8 +688,10 @@ def test_large_pages(image):
 def test_little_memory(image):
     big = "<title>Large</title>" + "<p>a few words</p>" * 60000
     lines = "<title>Lines</title>" + "a<br>" * 60000
+    short = "<title>Short</title>" + "a<br>" * 30000 + "The end."
     with VM(image, args=(*RTC, "-m", "4M"),
             setup=pages({"big.html": big, "small.html": "<p>Small.",
+                         "words.html": big[:200_000], "short.html": short,
                          "lines.html": lines})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
@@ -703,12 +705,21 @@ def test_little_memory(image):
         v.settle()
         assert see(v, "Start")
         v.press("ctrl-w")
+
+        # On the way back, a page has all its lines if the one that is shown
+        # makes room for it.
+        go(v, "/web/short.html")
+        v.press("end")
+        assert shows(v, "The end.")
+        go(v, "/web/words.html")
+        press(v, BACK)
+        assert see(v, "Short") and shows(v, "The end.")
         go(v, "/web/big.html")
         assert SYSTEM.find(v.picture(), "This page is too large")
         assert has_address(v, "/web/big.html")
         go(v, "/web/small.html")
         assert shows(v, "Small.")
-        for _ in range(3):
+        for _ in range(4):
             press(v, BACK)
         assert see(v, "Start")
 

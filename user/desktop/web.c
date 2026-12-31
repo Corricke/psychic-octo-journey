@@ -823,12 +823,14 @@ static unsigned come(struct window *w)
     enum page_state state = p ? html_work(p) : HTML_FAILED;
     if (state == HTML_WAITS)
         return more ? 0 : LATER;
+    if (web->page && web->next.what == PAGE &&
+        (state == HTML_FAILED || html_is_short(p))) {
+        open_again(w);
+        return 0;
+    }
     if (state == HTML_FAILED && web->next.what == PAGE) {
-        if (web->page)
-            open_again(w);
-        else
-            problem(w, "This page is too large", "“%” needs more memory than "
-                    "there is.", address_now(web), 0);
+        problem(w, "This page is too large", "“%” needs more memory than "
+                "there is.", address_now(web), 0);
         return 0;
     }
     if (state == HTML_FAILED) {

@@ -52,6 +52,9 @@ enum page_state {
     HTML_READY
 };
 enum page_state html_work(struct page *p);
+/* There wasn't enough memory for all of its lines: it ends before them, and says
+ * so. */
+int html_is_short(const struct page *p);
 
 /* All that has come so far, and at the end whether that is the whole page. */
 const char *html_source(const struct page *p, int *size);

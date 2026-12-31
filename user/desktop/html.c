@@ -506,7 +506,7 @@ static void add_object(struct page *p, int control, const char *text, int wide)
     p->objects[i].text = keep(p, text);
     p->objects[i].wide = (short)limit(wide, 0, 340);
     PUT(p, C_OBJECT, i, i >> 8);
-    p->width_now += object_width(p, &p->objects[i]);
+    p->width_now += p->objects[i].wide;
     keep_apart(p);
 }
 
