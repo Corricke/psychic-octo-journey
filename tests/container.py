@@ -317,7 +317,8 @@ def main():
 
     play(440)
     with Speaker() as s:
-        assert is_the_tone(s.listen(RATE), 440), "another tone"
+        # Long enough for the pieces to be small again if QEMU had to wait.
+        assert is_the_tone(s.listen(3 * RATE), 440), "another tone"
     print("ok   the speaker is heard")
 
     # A page has two connections, and QEMU by itself takes only 32.
