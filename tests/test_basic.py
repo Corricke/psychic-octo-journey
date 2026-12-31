@@ -525,6 +525,10 @@ def test_files(image):
          "1/3, 0.1, -2.5e-300, \"\"\nWRITE #n: PRINT \"x\", 1", None,
          "x               1\n",
          b'5,"a, ""b""",0.3333333333333333,0.1,-2.5e-300,""\n\n'),
+        # The columns of the file and those of the screen.
+        ("OPEN \"s\" FOR OUTPUT AS #1: PRINT \"abc\";: PRINT #1, \"x\", 1;: "
+         "PRINT \"d\", 2", None, "abcd            2\n",
+         b"x               1"),
         # More at the end, and a file that isn't there yet.
         ("OPEN \"s\" FOR APPEND AS #1: PRINT #1, \"b\": CLOSE\n"
          "OPEN \"s\" FOR APPEND AS #2: PRINT #2, \"c\"", b"a\n", "",
