@@ -5,8 +5,8 @@
 
 /*
  * Those whose signatures OctoOS believes: /bin/roots.pem. A program reads all
- * of it when it needs one for the first time, and remembers whose certificate is
- * where. Later it only reads the one that it needs.
+ * of it when it needs one for the first time, and remembers whose certificate
+ * is where. Later it only reads the one that it needs.
  */
 #define ROOTS_FILE "/bin/roots.pem"
 

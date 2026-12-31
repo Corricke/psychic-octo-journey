@@ -20,7 +20,7 @@
  *     close(sock);
  *
  * Both of them do all of the work, also that of the greeting before the first
- * byte goes anywhere: it takes some 30 KB of memory, and later 22. One call
+ * byte goes anywhere: it takes some 40 KB of memory, and later 23. One call
  * takes about a millisecond. That is why tls_wants can say TLS_BUSY: there is
  * something to compute, so call the same function again without waiting.
  * (net_wait returns at once then, which is just as good.)
@@ -39,14 +39,15 @@ struct tls;
  * Null if there is no memory for it. */
 struct tls *tls_open(int sock, const char *host);
 
-/* The next bytes, at most n of them. 0 at the end if the server has said that it
- * is the end, -1 if something has gone wrong, or TLS_LATER. */
+/* The next bytes, at most n of them. 0 at the end if the server has said that
+ * it is the end, -1 if something has gone wrong, or TLS_LATER. */
 int tls_read(struct tls *t, void *buf, int n);
 /* Returns how many of the n bytes have been taken, at least one of them; -1; or
  * TLS_LATER, as long as nobody knows who the server is. */
 int tls_write(struct tls *t, const void *buf, int n);
 
-unsigned tls_wants(const struct tls *t);        /* for net_wait */
+/* After TLS_LATER: what to wait for with net_wait, or TLS_BUSY. */
+unsigned tls_wants(const struct tls *t);
 unsigned tls_heard(const struct tls *t);        /* in ticks() */
 
 /* After -1: one plain line to put behind the server's name, such as "its

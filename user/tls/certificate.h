@@ -72,7 +72,7 @@ int certificate_check(struct check *k, const struct certificate *c,
 
 /* ---- the way to somebody whom we know ----------------------------------- */
 
-#define CHAIN_MOST  16          /* certificates of a server that are looked at */
+#define CHAIN_MOST  16          /* certificates of a server that count */
 #define CHAIN_DEEP  8           /* on the way from the first to a root */
 #define CHAIN_TRIES 24          /* signatures that are checked */
 
@@ -102,11 +102,11 @@ struct chain {
 };
 
 /*
- * The certificates that a server has sent, its own first, for this host: a name
- * in small letters, or an address. The bytes and the name have to stay. `now` is
- * what the clock says. It has the time of the place where the computer is, and
- * nobody has told us which place that is; so a certificate counts as valid if it
- * is that somewhere on Earth.
+ * The certificates that a server has sent, its own first, for this host: a
+ * name in small letters, or an address. The bytes and the name have to stay.
+ * `now` is what the clock says. It has the time of the place where the computer
+ * is, and nobody has told us which place that is; so a certificate counts as
+ * valid if it is that somewhere on Earth.
  */
 void chain_begin(struct chain *c, const char *host, const struct date *now);
 void chain_add(struct chain *c, const void *bytes, size_t n);

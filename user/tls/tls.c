@@ -239,7 +239,7 @@ static void no_memory(struct tls *t)
     fail(t, INTERNAL_ERROR, TLS_BROKEN, "there isn't enough memory");
 }
 
-/* ---- records that go ------------------------------------------------------- */
+/* ---- records that go ----------------------------------------------------- */
 
 static void put_16(unsigned char *p, unsigned v)
 {
@@ -343,7 +343,7 @@ static void send_message(struct tls *t, int kind, unsigned char *message, int n)
     send_record(t, HANDSHAKE, message, MESSAGE_HEAD + n);
 }
 
-/* ---- keys ------------------------------------------------------------------ */
+/* ---- keys ---------------------------------------------------------------- */
 
 /* What all messages until now are together. */
 static void digest(const struct tls *t, unsigned char out[HASH_MAX])
@@ -466,7 +466,7 @@ static void send_change(struct tls *t)
     t->setup->changed = 1;
 }
 
-/* ---- the first message ------------------------------------------------------ */
+/* ---- the first message --------------------------------------------------- */
 
 static unsigned char *add_16(unsigned char *p, unsigned v)
 {
@@ -551,13 +551,15 @@ static void send_hello(struct tls *t)
     }
     put_16(list, (unsigned)(p - list - 2));
     send_message(t, CLIENT_HELLO, message, (int)(p - message - MESSAGE_HEAD));
+    if (!t->version)            /* some old servers want to see 1.0 there */
+        message[-3] = 1;
     t->state = WAIT_HELLO;
 }
 
-/* ---- reading a message ------------------------------------------------------- */
+/* ---- reading a message --------------------------------------------------- */
 
-/* What is left of one. As soon as something doesn't fit, it is bad, and all that
- * is taken after that is nothing. */
+/* What is left of one. As soon as something doesn't fit, it is bad, and all
+ * that is taken after that is nothing. */
 struct part {
     const unsigned char *at;
     unsigned left;
@@ -672,7 +674,7 @@ static int common_is_right(struct tls *t, int there, struct part *found)
     return 1;
 }
 
-/* ---- the messages -------------------------------------------------------------- */
+/* ---- the messages -------------------------------------------------------- */
 
 /* HelloRetryRequest is a ServerHello with this in the place of the random
  * number: the SHA-256 of its name. */
@@ -1247,7 +1249,7 @@ static void take_handshake(struct tls *t)
     t->got = 0;
 }
 
-/* ---- other records --------------------------------------------------------------- */
+/* ---- other records ------------------------------------------------------- */
 
 static void take_change(struct tls *t)
 {
@@ -1304,7 +1306,7 @@ static void take_alert(struct tls *t)
     fail(t, NO_ALERT, TLS_BROKEN, why);
 }
 
-/* ---- records that come -------------------------------------------------------------- */
+/* ---- records that come --------------------------------------------------- */
 
 /* Get more bytes. 0 if there are none now. */
 static int fill(struct tls *t)
@@ -1452,7 +1454,7 @@ static void take_record(struct tls *t)
         broken(t, UNEXPECTED_MESSAGE, "a message out of turn");
 }
 
-/* ---- what has to be computed -------------------------------------------------------- */
+/* ---- what has to be computed --------------------------------------------- */
 
 /* 1.3: both of us know the secret. */
 static void use_secret_13(struct tls *t)
@@ -1599,7 +1601,7 @@ static int work(struct tls *t)
     }
 }
 
-/* ---- for the caller ------------------------------------------------------------------- */
+/* ---- for the caller ------------------------------------------------------ */
 
 struct tls *tls_open(int sock, const char *host)
 {
@@ -1643,6 +1645,8 @@ int tls_write(struct tls *t, const void *buf, int n)
     static const unsigned char update[] = { KEY_UPDATE, 0, 0, 1, 0 };
     if (t->state < OPEN)
         work(t);
+    else
+        t->busy = 0;
     if (t->state == ENDED)
         fail(t, NO_ALERT, TLS_CUT, "it has hung up");
     if (t->state == FAILED)

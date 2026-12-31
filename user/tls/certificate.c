@@ -96,6 +96,19 @@ static int take_small(struct bytes *from, unsigned *value)
     return 1;
 }
 
+/* Yes or no, if it is there. No should be left out, but some do say it. */
+static int take_flag(struct bytes *from, int *value)
+{
+    struct bytes in;
+    *value = 0;
+    if (!from->size || *from->at != BOOLEAN)
+        return 1;
+    if (!take(from, &in) || (!IS(in, 0xFF) && !IS(in, 0)))
+        return 0;
+    *value = *in.at != 0;
+    return 1;
+}
+
 /* A string of bits that ends with a whole byte, as all of the long ones do. */
 static int take_bits(struct bytes *from, struct bytes *in)
 {
@@ -147,7 +160,7 @@ static int take_date(struct bytes *from, struct date *d)
     return date_set(d, n[0] * 100 + n[1], n[2], n[3], n[4], n[5], n[6]);
 }
 
-/* ---- what is in a certificate --------------------------------------------- */
+/* ---- what is in a certificate -------------------------------------------- */
 
 /* One of SHA-2, with nothing or the element NULL behind it. */
 static int take_hash(struct bytes *from)
@@ -276,11 +289,8 @@ static int read_extension(struct certificate *c, int number, int critical,
     case 19:                    /* basicConstraints */
         if (!take_a(SEQUENCE, &in, &list) || in.size)
             return 0;
-        if (take_a(BOOLEAN, &list, &part)) {
-            if (!IS(part, 0xFF))
-                return 0;
-            c->is_ca = 1;
-        }
+        if (!take_flag(&list, &c->is_ca))
+            return 0;
         if (list.size) {
             if (!c->is_ca || !take_small(&list, &value) || list.size)
                 return 0;
@@ -305,7 +315,7 @@ static int read_extension(struct certificate *c, int number, int critical,
 
 static int read_extensions(struct certificate *c, struct bytes in)
 {
-    struct bytes list, one, name, flag, value;
+    struct bytes list, one, name, value;
     unsigned long long seen = 0;
     if (!take_a(SEQUENCE, &in, &list) || in.size || !list.size)
         return 0;
@@ -313,13 +323,8 @@ static int read_extensions(struct certificate *c, struct bytes in)
         int critical = 0, number = -1;
         if (!take_a(SEQUENCE, &list, &one) || !take_a(OBJECT, &one, &name))
             return 0;
-        if (take_a(BOOLEAN, &one, &flag)) {
-            /* That it isn't should be left out, but some do say it. */
-            if (!IS(flag, 0xFF) && !IS(flag, 0))
-                return 0;
-            critical = *flag.at;
-        }
-        if (!take_a(BYTE_STRING, &one, &value) || one.size)
+        if (!take_flag(&one, &critical) ||
+            !take_a(BYTE_STRING, &one, &value) || one.size)
             return 0;
         if (name.size == 3 && name.at[0] == 0x55 && name.at[1] == 0x1D &&
             name.at[2] < 64) {
@@ -370,7 +375,7 @@ int certificate_read(struct certificate *c, const void *bytes, size_t n)
     return 1;
 }
 
-/* ---- names ---------------------------------------------------------------- */
+/* ---- names --------------------------------------------------------------- */
 
 #define NAME_MAIL    1          /* the kinds in subjectAltName */
 #define NAME_DNS     2
@@ -474,7 +479,7 @@ int certificate_names(const struct certificate *c, const char *host)
     return 0;
 }
 
-/* ---- name constraints ----------------------------------------------------- */
+/* ---- name constraints ---------------------------------------------------- */
 
 /* A CA can be one for some names only. What can't be compared for certain is
  * refused: limits for mail, for example, if there is a mail address. */
@@ -607,7 +612,7 @@ static int names_allowed(const struct certificate *ca,
     return 1;
 }
 
-/* ---- signatures ------------------------------------------------------------ */
+/* ---- signatures ---------------------------------------------------------- */
 
 int certificate_check(struct check *k, const struct certificate *c,
                       const struct scheme *s, const unsigned char *digest,
@@ -626,7 +631,7 @@ int certificate_check(struct check *k, const struct certificate *c,
     return 1;
 }
 
-/* ---- the way to a root ------------------------------------------------------ */
+/* ---- the way to a root --------------------------------------------------- */
 
 /* The numbers of TLS for what is wrong. */
 #define BAD_CERTIFICATE 42
@@ -726,7 +731,8 @@ static int own_is_right(struct chain *c, const struct certificate *own)
         return wrong(c, UNSUPPORTED, "its certificate isn't one for a server");
     if (own->unknown)
         return wrong(c, UNSUPPORTED,
-                     "its certificate has a condition that OctoOS doesn't know");
+                     "its certificate has a condition that OctoOS doesn't "
+                     "know");
     if (own->key == KEY_OTHER)
         return wrong(c, UNSUPPORTED, "its certificate has a key that is too "
                      "short, or of a kind that OctoOS doesn't know");
@@ -744,8 +750,8 @@ static int may_sign(struct chain *c)
     const struct certificate *by = c->by;
     int between = 0, left = LIMITS_MOST;
     if (!c->way[c->deep].c->scheme.hash)
-        return wrong(c, UNSUPPORTED,
-                     "a certificate is signed in a way that OctoOS doesn't know");
+        return wrong(c, UNSUPPORTED, "a certificate is signed in a way that "
+                     "OctoOS doesn't know");
     if (!is_valid_now(c, by, "a certificate that vouches for it"))
         return 0;
     for (int i = 1; i <= c->deep; i++)

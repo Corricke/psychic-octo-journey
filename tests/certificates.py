@@ -191,7 +191,7 @@ class Site:
     def __init__(self, answer=b"hello\n", context=None):
         self.answer, self.context = answer, context
         self.asked, self.errors = [], []
-        self.said = []          # the version, the cipher, and what we both speak
+        self.said = []          # the version, the cipher, and the protocol
         self.socket = socket.create_server(("127.0.0.1", 0))
         self.port = self.socket.getsockname()[1]
         threading.Thread(target=self.run, daemon=True).start()

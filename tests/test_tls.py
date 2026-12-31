@@ -213,7 +213,8 @@ def test_versions_and_ciphers(image):
     old, new = ("TLSv1_2",) * 2, ("TLSv1_3",) * 2
     ways = {(name, versions, curve, cipher): None
             for versions, curve, choice in [
-                (old, None, "ECDHE+CHACHA20"), (old, None, "ECDHE+AES128+AESGCM"),
+                (old, None, "ECDHE+CHACHA20"),
+                (old, None, "ECDHE+AES128+AESGCM"),
                 (old, None, "ECDHE+AES256+AESGCM"),
                 (old, "secp384r1", "ECDHE+AESGCM"),
                 (old, "prime256v1", "ECDHE+AESGCM"), (new, None, None),
@@ -238,7 +239,7 @@ def test_versions_and_ciphers(image):
 
 @contextmanager
 def openssl_server(*options):
-    """openssl s_server, which can choose the ciphers of 1.3. Yields its port."""
+    """openssl s_server can choose the ciphers of 1.3. Yields its port."""
     folder = certificates()
     with open(folder / "sent.pem", "wb") as f:
         f.write(chain("good"))
@@ -325,7 +326,7 @@ def test_data(image):
         nothing_leaked(v, before)
 
 
-# ---- somebody in between ------------------------------------------------------
+# ---- somebody in between -----------------------------------------------------
 
 
 class Between:
@@ -479,7 +480,7 @@ def test_somebody_wants_older_encryption(image):
     site.close()
 
 
-# ---- servers that are no good ---------------------------------------------------
+# ---- servers that are no good ------------------------------------------------
 
 
 def hello_of(s):
