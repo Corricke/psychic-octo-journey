@@ -22,7 +22,8 @@ nginx -c /octoos/container/nginx.conf
 # pieces of 5 ms: the last one of each tone, which isn't complete, is lost.
 # A page needs two connections, one for the picture and one for the sound.
 # When OctoOS switches the computer off, QEMU ends, and so does the container.
-exec qemu-system-i386 -m 32 -accel tcg,tb-size=32 \
+# rdrand: the random numbers of this computer, for the keys of https.
+exec qemu-system-i386 -m 32 -accel tcg,tb-size=32 -cpu qemu32,+rdrand \
     -drive format=raw,file=disk.img -rtc base=localtime \
     -audiodev none,id=speaker,out.frequency=32000,timer-period=5000 \
     -machine pcspk-audiodev=speaker -display none \

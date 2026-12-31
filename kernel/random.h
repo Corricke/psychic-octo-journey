@@ -4,9 +4,10 @@
 #include <stdint.h>
 
 /*
- * Numbers that nobody can guess, for what others on the network must not
- * know in advance. They come from the moments at which interrupts arrive,
- * counted in CPU clocks: those of keys and packets are the good ones.
+ * Numbers that nobody can guess, for what others on the network must not know:
+ * the keys of an encrypted connection above all. They come from the moments at
+ * which interrupts arrive, counted in CPU clocks, from how long the hardware
+ * takes to answer, and from the CPU itself if it has some to give.
  */
 
 /* An interrupt has come; x is anything that differs. Safe in interrupts. */

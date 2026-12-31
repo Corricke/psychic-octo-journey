@@ -232,8 +232,10 @@ disk: os.img
 # listens to itself: Ctrl-] followed by x quits.
 STDIO := -serial mon:stdio -echr 0x1d
 
-# FAT has local time, and so do the files that mcopy puts on the disk.
-RUN = $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime $(STDIO)
+# FAT has local time, and so do the files that mcopy puts on the disk. rdrand:
+# with it, the random numbers of this computer reach OctoOS.
+RUN = $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime \
+      -cpu qemu32,+rdrand $(STDIO)
 
 run: disk
 	$(RUN) -display none

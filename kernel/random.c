@@ -1,25 +1,21 @@
 #include "random.h"
 #include "io.h"
+#include "rtc.h"
 #include "string.h"
 
-#define POOL 8
+#define SAMPLES 8
 
-static uint32_t pool[POOL];     /* what has been stirred in */
-static uint32_t stirred;
+/* What nobody knows. Everything that is stirred in changes all of it, and all
+ * numbers come from it. */
 static uint32_t key[8];
-static uint32_t ready[8];       /* numbers not handed out yet */
+static uint32_t sample[SAMPLES];        /* waiting to be mixed into it */
+static uint32_t samples;
+static uint32_t ready[8];               /* numbers not handed out yet */
 static uint32_t left;
 
 static uint32_t rotate(uint32_t x, int n)
 {
     return x << n | x >> (32 - n);
-}
-
-void random_stir(uint32_t x)
-{
-    uint64_t now = rdtsc();
-    uint32_t *p = &pool[stirred++ % POOL];
-    *p = rotate(*p, 7) + (x ^ (uint32_t)now ^ (uint32_t)(now >> 32));
 }
 
 static void quarter(uint32_t *s, int a, int b, int c, int d)
@@ -30,8 +26,8 @@ static void quarter(uint32_t *s, int a, int b, int c, int d)
     s[c] += s[d]; s[b] = rotate(s[b] ^ s[c], 7);
 }
 
-/* ChaCha20: makes a key of 8 numbers and 4 others into 16 that say nothing
- * about the key. */
+/* ChaCha20 (RFC 8439): makes a key of 8 numbers and 4 others into 16 that say
+ * nothing about the key. */
 static void chacha(const uint32_t k[8], const uint32_t other[4],
                    uint32_t out[16])
 {
@@ -55,31 +51,98 @@ static void chacha(const uint32_t k[8], const uint32_t other[4],
         s[i] += in[i];
 }
 
-/* Half of what comes out is the next key, so that the numbers handed out
- * can't be found out later. */
-static void refill(void)
+/* With interrupts off: the samples go into the key. The first half of what comes out is the next
+ * key: nobody who learns that finds out the one before, nor what it was used
+ * for. The other half can be handed out. */
+static void mix(uint32_t out[16], const uint32_t other[4])
 {
-    uint32_t k[8], other[4] = { 0 }, out[16];
+    for (int i = 0; i < SAMPLES; i++)
+        key[i] ^= sample[i];
+    chacha(key, other, out);
+    memcpy(key, out, sizeof(key));
+    samples = 0;
+}
+
+static void add(uint32_t x)
+{
+    static const uint32_t none[4];
+    uint32_t out[16];
 
     uint32_t flags = irq_save();
-    random_stir(left);
-    for (int i = 0; i < 8; i++) {
-        k[i] = key[i] ^ pool[i];
-        other[i % 4] += pool[i] ^ stirred;
-    }
+    sample[samples++] = x;
+    if (samples == SAMPLES)
+        mix(out, none);
     irq_restore(flags);
+}
 
-    chacha(k, other, out);
-    memcpy(key, out, sizeof(key));
-    memcpy(ready, out + 8, sizeof(ready));
-    left = 8;
+void random_stir(uint32_t x)
+{
+    add((uint32_t)rdtsc() ^ rotate(x, 16));
+}
+
+/*
+ * Before the first number. In QEMU there have been a hundred interrupts by
+ * then, and somebody who knows when each of them was due still has to guess
+ * more than ten bits of the clock at which it came. That is plenty. But another
+ * computer may be a quieter one, so here is a second reason: how long a port
+ * takes to answer is never quite the same. The CPU and what it waits for have
+ * clocks of their own, and in a virtual machine it is a program that answers.
+ * One such time was worth 2 bits usually, and 0.4 on the quietest of 20 starts,
+ * so this takes many of them.
+ */
+#define CHANGES 1024
+#define PATIENCE 8192
+
+static void gather(void)
+{
+    struct datetime t;
+    uint32_t last = 0, changes = 0;
+
+    rtc_read(&t);               /* the least of all: another key every time */
+    add((uint32_t)(t.second | t.minute << 6 | t.hour << 12 | t.day << 17));
+    for (int i = 0; i < PATIENCE && changes < CHANGES; i++) {
+        uint32_t before = (uint32_t)rdtsc();
+        inb(0x61);
+        uint32_t took = (uint32_t)rdtsc() - before;
+        changes += took != last;
+        last = took;
+        add(took);
+    }
+}
+
+/* The CPU's own random numbers, if it has some. Nobody can look into how they
+ * are made, so they are only added to all others. */
+static void ask_cpu(uint32_t x[4])
+{
+    uint32_t eax = 1, ecx;
+    __asm__ volatile ("cpuid" : "+a"(eax), "=c"(ecx) : : "ebx", "edx");
+    for (int i = 0; i < 4; i++) {
+        x[i] = 0;
+        if (ecx & 1u << 30)     /* rdrand eax; 0 if it has none just now */
+            __asm__ volatile (".byte 0x0F, 0xC7, 0xF0" : "=a"(x[i]) : : "cc");
+    }
 }
 
 uint32_t random_u32(void)
 {
-    if (!left)
-        refill();
-    return ready[--left];
+    static int gathered;
+
+    if (!left) {
+        uint32_t other[4], out[16];
+        if (!gathered)
+            gather();
+        gathered = 1;
+        random_stir(0);
+        ask_cpu(other);
+        uint32_t flags = irq_save();
+        mix(out, other);
+        irq_restore(flags);
+        memcpy(ready, out + 8, sizeof(ready));
+        left = 8;
+    }
+    uint32_t x = ready[--left];
+    ready[left] = 0;
+    return x;
 }
 
 uint32_t random_for(uint32_t a, uint32_t b)
