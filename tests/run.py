@@ -14,7 +14,7 @@ import os
 import sys
 import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 
@@ -81,20 +81,25 @@ def main():
     start, failed, times = time.time(), 0, []
     with ThreadPoolExecutor(int(os.environ.get("TEST_JOBS") or
                                 os.cpu_count() or 2)) as pool:
-        jobs = {pool.submit(run, fn): name for name, fn in tests}
         try:
-            for job in as_completed(jobs):
-                error, took = job.result()
-                times.append((took, jobs[job]))
-                print(f"{'FAIL' if error else 'ok  '} {jobs[job]} "
-                      f"({took:.1f}s)", flush=True)
-                if error:
-                    failed += 1
-                    print("    " + error.replace("\n", "\n    ").rstrip())
-                    annotate("error", jobs[job], error)
+            jobs = {pool.submit(run, fn): name for name, fn in tests}
+            waiting = jobs
+            while waiting:
+                # Never for long: a Ctrl-C that comes just when Python begins
+                # to wait is only noticed when that is over.
+                done, waiting = wait(waiting, 0.5, FIRST_COMPLETED)
+                for job in done:
+                    error, took = job.result()
+                    times.append((took, jobs[job]))
+                    print(f"{'FAIL' if error else 'ok  '} {jobs[job]} "
+                          f"({took:.1f}s)", flush=True)
+                    if error:
+                        failed += 1
+                        print("    " + error.replace("\n", "\n    ").rstrip())
+                        annotate("error", jobs[job], error)
         except KeyboardInterrupt:       # the QEMUs have been told as well
-            print("stopping", flush=True)
             sys.modules["octo"].stopping = True
+            print("stopping", flush=True)
             pool.shutdown(cancel_futures=True)
             sys.exit(130)
     print(f"{len(tests) - failed}/{len(tests)} passed "
