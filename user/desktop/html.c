@@ -246,20 +246,11 @@ static int attribute(const struct page *p, const struct attributes *a,
     return 0;
 }
 
-static int is_word(const char *text, const char *word)
-{
-    while (*word && lower(*text) == *word) {
-        text++;
-        word++;
-    }
-    return !*word && !*text;
-}
-
 static int is_attribute(const struct page *p, const struct attributes *a,
                         const char *name, const char *value)
 {
     char text[32];
-    return attribute(p, a, name, text, sizeof(text)) && is_word(text, value);
+    return attribute(p, a, name, text, sizeof(text)) && same_name(text, value);
 }
 
 /* A small number. */
@@ -282,7 +273,7 @@ static int align_of(const struct page *p, const struct attributes *a)
     char text[16];
     if (!attribute(p, a, "align", text, sizeof(text)))
         return NO_ALIGN;
-    return is_word(text, "center") || is_word(text, "middle") ? CENTRED
+    return same_name(text, "center") || same_name(text, "middle") ? CENTRED
                                                               : NOT_CENTRED;
 }
 
@@ -801,12 +792,12 @@ static void add_input(struct page *p, const struct attributes *a, char *value)
     int kind = FIELD, i;
     attribute(p, a, "type", type, sizeof(type));
     for (unsigned k = 0; k < sizeof(types) / sizeof(types[0]); k++)
-        if (is_word(type, types[k].type))
+        if (same_name(type, types[k].type))
             kind = types[k].kind;
     if (kind < 0)
         return;
     /* It would be in the address, for everybody to read. */
-    if (is_word(type, "password") && p->form >= 0)
+    if (same_name(type, "password") && p->form >= 0)
         p->forms[p->form].post = 1;
     int has_value = attribute(p, a, "value", value, LINK_SIZE);
     switch (kind) {
@@ -877,7 +868,6 @@ static char value[LINK_SIZE];
 
 static void begin_link(struct page *p, int tag, const struct attributes *a)
 {
-    static const char script[] = "javascript:";
     int i = nearest(p, LINKED, -1);
     if (attribute(p, a, "name", value, sizeof(value)))
         add_name(p, value);
@@ -885,9 +875,7 @@ static void begin_link(struct page *p, int tag, const struct attributes *a)
         return;
     if (i >= 0)                         /* one can't be in another */
         leave(p, i);
-    for (i = 0; script[i] && lower(value[i]) == script[i]; i++)
-        ;
-    if (!script[i])                     /* it would do nothing */
+    if (starts(value, "javascript:"))   /* it would do nothing */
         return;
     if (p->now_link)                    /* on the web, a style sheet does */
         keep_apart(p);
@@ -1239,7 +1227,7 @@ static void read_inside(struct page *p)
         break;
     case PRESSED:
         if (attribute(p, &a, "type", type, sizeof(type)) &&
-            !is_word(type, "submit"))
+            !same_name(type, "submit"))
             break;
         /* Its text needn't be what it sends. */
         text_of(p, from, to, 1, label, sizeof(label));
@@ -1468,15 +1456,9 @@ void html_charset(struct page *p, const char *name)
     static const char *const known[] = { "8859-1", "1252", "latin1" };
     p->looked = *name != 0;
     p->windows = 0;
-    for (; *name; name++) {
-        for (int i = 0; i < 3; i++) {
-            const char *s = known[i];
-            int n = 0;
-            while (s[n] && lower(name[n]) == s[n])
-                n++;
-            p->windows |= !s[n];
-        }
-    }
+    for (; *name; name++)
+        for (int i = 0; i < 3; i++)
+            p->windows |= starts(name, known[i]) != 0;
 }
 
 void html_size(struct page *p, unsigned size)
