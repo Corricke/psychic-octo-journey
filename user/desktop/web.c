@@ -72,6 +72,10 @@ struct web {
 #define NEW        -1
 #define LOOK_AGAIN -2           /* for x, which is -1 outside of the page */
 
+/* For a moment: they would be too much for the stack. What is drawn uses the
+ * second one, so it is lost when a dialog opens. */
+static char written[LINK_SIZE], whole[LINK_SIZE];
+
 /* ---- addresses ---------------------------------------------------------- */
 
 static char *copy_of(const char *s)
@@ -228,8 +232,8 @@ static int typed_address(char to[LINK_SIZE], char *text)
     if (strlen(s) + 9 >= LINK_SIZE)
         return 0;
     /* In "example.com:80" that isn't one. */
-    int whole = s[0] == '/' || (n && s[n + 1] == '/');
-    snprintf(to, LINK_SIZE, "%s%s", whole ? "" : "http://", s);
+    int has_one = s[0] == '/' || (n && s[n + 1] == '/');
+    snprintf(to, LINK_SIZE, "%s%s", has_one ? "" : "http://", s);
     const char *host = starts(to, "http://") ? to + 7 :
                        starts(to, "https://") ? to + 8 : 0;
     if (host && !strchr(host, '/'))
@@ -478,11 +482,10 @@ static void open_file(struct window *w)
 /* Some sites have the same pages for those who can't do that. */
 static void open_without_https(struct window *w, const char *address)
 {
-    static char other[LINK_SIZE];
-    snprintf(other, sizeof(other), "http%s", address + 5);
+    snprintf(whole, sizeof(whole), "http%s", address + 5);
     problem(w, "This page is encrypted", address, "begins with https. Such "
             "pages are encrypted on their way, and OctoOS can't read them.",
-            other);
+            whole);
 }
 
 static void open_next(struct window *w)
@@ -713,10 +716,9 @@ static void go_to_visit(struct window *w, int i)
 /* From a page with the address `from`. */
 static void follow(struct window *w, const char *from, const char *link)
 {
-    static char to[LINK_SIZE];
     char text[300];
-    if (join_address(to, from, link)) {
-        go(w, to);
+    if (join_address(whole, from, link)) {
+        go(w, whole);
         return;
     }
     if (starts(link, "mailto:"))
@@ -730,12 +732,11 @@ static void follow(struct window *w, const char *from, const char *link)
 /* A button of a form was pressed, or Enter in one of its fields. */
 static void send_form(struct window *w, int control)
 {
-    static char to[LINK_SIZE];
     struct web *web = w->data;
     stop_typing(w);
-    int ready = html_query(web->page, control, to);
+    int ready = html_query(web->page, control, written);
     if (ready > 0)
-        follow(w, address_shown(web), to);
+        follow(w, address_shown(web), written);
     else
         ask(NOTE, ready ? "This form can't be sent. Web only knows forms that "
                           "look for something."
@@ -812,7 +813,6 @@ static void draw_button_of(const struct web *web, int i)
 /* While the mouse is over a link, the header says where it leads to. */
 static void draw_header(struct window *w, int width)
 {
-    static char to[LINK_SIZE];
     const struct web *web = w->data;
     struct rect r = address_place(w);
     int y = r.y + (r.h - SMALL_HEIGHT) / 2;
@@ -832,8 +832,7 @@ static void draw_header(struct window *w, int width)
     const char *text = address_now(web);
     if (web->page && web->over.link >= 0) {
         const char *link = html_link(web->page, web->over.link);
-        text = join_address(to, address_shown(web), link)
-               ? to : link;
+        text = join_address(whole, address_shown(web), link) ? whole : link;
         r.x = draw_text(SMALL, r.x + 1, y, "→ ", BLACK) - 1;
         r.w -= text_width(SMALL, "→ ");
     }
@@ -1030,13 +1029,12 @@ static void next_field(struct window *w)
 
 static void enter(struct window *w)
 {
-    static char to[LINK_SIZE];
     struct web *web = w->data;
     if (web->typing == ADDRESS) {
-        int ready = typed_address(to, web->field.text);
+        int ready = typed_address(written, web->field.text);
         stop_typing(w);
         if (ready)
-            follow(w, "/", to);
+            follow(w, "/", written);
     } else if (web->typing >= 0) {
         send_form(w, web->typing);
     }
@@ -1224,16 +1222,15 @@ void open_web(void)
 
 void open_page(const char *path)
 {
-    static char address[LINK_SIZE];
     struct window *w = windows;
-    address_of(address, path);
-    while (w && (w->kind != &kind || !same_page(address, address_now(w->data))))
+    address_of(written, path);
+    while (w && (w->kind != &kind || !same_page(written, address_now(w->data))))
         w = w->below;
     if (!w) {
-        open_address(address);
+        open_address(written);
         return;
     }
     activate(w);
     struct web *web = w->data;
-    load(w, address, web->here < 0 ? NEW : web->here, goal_now(w));
+    load(w, written, web->here < 0 ? NEW : web->here, goal_now(w));
 }
