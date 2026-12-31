@@ -101,9 +101,15 @@ def files(v, path=""):
 
 # ---- looking at them --------------------------------------------------------
 
+def no_pages(v):
+    """Then there is room for one more icon at the top."""
+    v.mtools("mdeltree", "::/web")
+
+
 def no_examples(v):
     """These tests know the place of everything else at the top."""
-    v.mtools("mdeltree", "::/examples", "::/web")
+    no_pages(v)
+    v.mtools("mdeltree", "::/examples")
 
 
 def test_windows(image):
@@ -214,7 +220,7 @@ def test_windows(image):
 
 
 def test_they_follow_the_shell(image):
-    with VM(image, args=RTC) as v:
+    with VM(image, args=RTC, setup=no_pages) as v:
         v.cmd("mkdir docs")
         v.cmd("write docs/a.txt x")
         v.cmd("write docs/b.txt x")
@@ -472,7 +478,7 @@ def test_opening_many(image):
 
 def test_renaming(image):
     def setup(v):
-        v.mtools("mdeltree", "::/web")      # there is no room for more icons
+        no_pages(v)
         v.mtools("mmd", "::/docs")
         v.put("/text.txt", b"text")
         v.put("/docs/other.txt", b"other")

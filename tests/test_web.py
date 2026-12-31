@@ -1,13 +1,12 @@
 """Web: pages in a window of the desktop, with files from the disk."""
 
-import re
+import random
 
-from desktop import (AWAY, H, SMALL, SYSTEM, TERMINAL, W, answer, choose, drag,
-                     inverted, open_menu, place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, inverted,
+                     open_menu, place, see, start, type_text)
 from octo import VM, utf8
 from test_desktop import RTC
-from test_files import click as click_icon, find
-from test_make import ROOT
+from test_files import click as click_icon
 
 X, Y = 24, 73                   # where the page is in the first window, and
 WIDTH, HEIGHT = 400, 240        # how large
@@ -550,3 +549,101 @@ def test_forms(image):
         v.press("ret")
         v.settle()
         assert see(v, "Form")
+
+
+def test_large_pages(image):
+    words = "<p>" + "all these words are in a very large page " * 20
+    big = "<title>Large</title>" + words * 1300
+    links = "<title>Links</title><ul>" + "".join(
+        f'<li><a href="{i}.html">Page {i}</a>' for i in range(5000))
+    assert len(big) > 1024 * 1024
+    with VM(image, args=RTC, setup=pages({"big.html": big, "last.html": "x",
+                                          "links.html": links})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        for name, title, last, font in (
+                ("links", "Links", "Page 4999", LINK),
+                ("big", "Large", "The rest of this page isn't shown.",
+                 SMALL)):
+            go(v, f"/web/{name}.html")
+            v.wait_for(lambda: SYSTEM.find(v.picture(), title), 60)
+            v.settle(timeout=60)
+            v.press("end")
+            assert shows(v, last, font=font)
+        # With other lines, its end is still its end.
+        drag(v, X + WIDTH + 8, Y + HEIGHT - 8, X + 300, Y + 200)
+        v.settle(timeout=60)
+        v.press("end")
+        assert shows(v, "The rest of this page isn't shown.")
+
+
+def test_little_memory(image):
+    big = "<title>Large</title>" + "<p>a few words</p>" * 60000
+    with VM(image, args=(*RTC, "-m", "4M"),
+            setup=pages({"big.html": big, "small.html": "<p>Small."})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        assert see(v, "Start")
+        go(v, "/web/big.html")
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "This page is too large"),
+                   60)
+        assert has_address(v, "/web/big.html")
+        go(v, "/web/small.html")
+        assert shows(v, "Small.")
+        press(v, BACK)
+        press(v, BACK)
+        assert see(v, "Start")
+
+
+def test_without_a_start_page(image):
+    def setup(v):
+        v.mtools("mdeltree", "::/web")
+        v.put("/mine.html", b"<title>Mine</title><p>Still here.")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        assert see(v, "There is no start page")
+        assert has_address(v, "/web/start.html")
+        go(v, "/mine.html")
+        assert see(v, "Mine") and shows(v, "Still here.")
+        press(v, HOME)
+        assert see(v, "There is no start page")
+
+
+def test_pages_that_mean_harm(image):
+    rng = random.Random(8)
+    tags = """a b p br h1 h2 ul ol li dl dt dd table tr td th pre div center
+        font img form input select option textarea button blockquote hr title
+        script style frame meta base code sup""".split()
+    signs = ["<", ">", "&", '"', "'", "=", "&#", ";", "<!--", "-->", "\0",
+             "\xff", " ", "\n", "x" * 300, "href=", "name=a", "colspan=99"]
+    soup = "".join(rng.choice((
+        lambda: f"<{rng.choice(tags)}>", lambda: f"</{rng.choice(tags)}>",
+        lambda: rng.choice(signs), lambda: "word "))() for _ in range(40000))
+    harm = {
+        "deep": "<title>Deep</title>" +
+                "".join(f"<{tag}>" * 3000 + "x" for tag in tags[:-8]),
+        "tables": "<title>Tables</title>" + "<table><tr><td>" * 9000 + "in",
+        "tag": "<title>Tag</title>x<a " + "b=c " * 100000,
+        "lines": "<title>Lines</title><pre>" + "x\n" * 200000,
+        "tabs": "<title>Tabs</title><pre>" + "\t" * 400000,
+        "word": "<title>Word</title>" + "endless" * 60000,
+        "bytes": b"<title>Bytes</title>" + rng.randbytes(300000),
+        "soup": b"<title>Soup</title>" + soup.encode("latin1"),
+    }
+    with VM(image, args=RTC, setup=pages(
+            {name + ".html": text for name, text in harm.items()})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        for name in harm:
+            go(v, f"/web/{name}.html")
+            v.wait_for(lambda: SYSTEM.find(v.picture(), name.capitalize()),
+                       60)
+            v.settle(timeout=60)
+            v.press("end", "pgup")
+            drag(v, X + 20, Y + 30, X + 300, Y + 150)
+            v.press("ctrl-c")
+            v.settle(timeout=60)
+        press(v, HOME)
+        assert see(v, "Start")

@@ -188,6 +188,7 @@ static int hex_digit(char c)
 static int path_of(char path[PATH_SIZE], const char *address)
 {
     int n = 0;
+    path[0] = '\0';
     for (; *address && *address != '#' && *address != '?'; address++) {
         char c = *address;
         if (c == '%' && hex_digit(address[1]) >= 0 &&
@@ -198,8 +199,8 @@ static int path_of(char path[PATH_SIZE], const char *address)
         if (!c || n == PATH_SIZE - 1)
             return 0;
         path[n++] = c;
+        path[n] = '\0';
     }
-    path[n] = '\0';
     return 1;
 }
 
@@ -416,7 +417,7 @@ static void problem(struct window *w, const char *title, const char *about,
 
 static void open_file(struct window *w)
 {
-    static char path[PATH_SIZE];
+    static char path[PATH_SIZE], folder[PATH_SIZE];
     static struct dir_entry e;
     struct web *web = w->data;
     int known = path_of(path, web->next.address);
@@ -424,9 +425,11 @@ static void open_file(struct window *w)
         problem(w, "This is a folder", path, "is a folder, not a page.");
         return;
     }
+    folder_around(folder, path);
+    known = known && folder_exists(folder) != 0;
     forget();
     int fd = web->next.fd = known ? open(path, O_TRY) : E_MISSING;
-    if (fd == E_MISSING && known && same_path(path, START)) {
+    if (fd == E_MISSING && same_path(path, START)) {
         problem(w, "There is no start page", START, "isn't there. All other "
                 "pages can still be opened: click on the line above, type an "
                 "address, and press Enter.");
@@ -435,7 +438,7 @@ static void open_file(struct window *w)
     if (fd < 0) {
         problem(w, fd == E_MISSING ? "There is no such page"
                                    : "This page can't be read",
-                known ? path : web->next.address, fd == E_MISSING ?
+                web->next.address, fd == E_MISSING ?
                 "isn't on the disk. Is its name spelled right? It can be "
                 "changed above." : kernel_says());
         return;
