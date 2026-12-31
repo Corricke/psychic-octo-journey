@@ -245,7 +245,8 @@ static void to_goal(struct window *w)
 {
     struct web *web = w->data;
     int y = web->goal.place < 0 ? -1
-            : height_of(web->page, &web->goal, w->h, web->all);
+            : height_of(web->page, &web->goal, w->h,
+                        web->all || html_has_old(web->page));
     if (y < 0)
         return;
     web->goal.place = -1;
@@ -998,19 +999,20 @@ static unsigned come(struct window *w)
     return 0;
 }
 
-/* A few more lines of the page that is shown. Returns 0 if it has all of
- * them. */
-static int go_on(struct window *w)
+/* A few more lines of the page that is shown. Returns in how many ticks there is
+ * more to do: FOREVER if it has all of them. */
+static unsigned go_on(struct window *w)
 {
     struct web *web = w->data;
     struct page *p = web->page;
     struct goal here = { -1, 0 };
+    int x, y;
     if (p && web->all && html_is_changed(p)) {
         html_again(p);
         web->all = 0;
     }
     if (!p || (web->all && web->goal.place < 0))
-        return 0;
+        return FOREVER;
     /* As long as they are made again for the pictures, the old ones are there,
      * unless that needs too much memory. */
     int had_old = html_has_old(p);
@@ -1023,12 +1025,17 @@ static int go_on(struct window *w)
         drop_page(web);
         set_total(w, w->h);
         redraw(w);
-        return 0;
+        return FOREVER;
     }
     web->all = state == HTML_READY;
     if (had_old) {
         if (html_has_old(p) && !web->all)
-            return 1;
+            return 0;
+        if (html_has_old(p) && w == active && mouse_in(w, &x, &y)) {
+            web->all = 0;               /* nothing moves away from the mouse
+                                         * while its button is down */
+            return LATER;
+        }
         if (html_has_old(p))
             html_replace(p);
         web->goal = here;
@@ -1039,7 +1046,7 @@ static int go_on(struct window *w)
         web->told = ticks();            /* that draws all of it */
         set_total(w, html_height(p));
     }
-    return 1;
+    return 0;
 }
 
 /* Where the links of the page begin. */
@@ -1800,10 +1807,9 @@ static unsigned run(struct window *w)
     if (web->wait)
         return FOREVER;
     unsigned next = web->next.address ? come(w) : FOREVER;
-    if (go_on(w))
-        return 0;
-    unsigned more = bring_pictures(w);
-    return more < next ? more : next;
+    unsigned lines = go_on(w), pictures = lines ? bring_pictures(w) : 0;
+    lines = lines < pictures ? lines : pictures;
+    return lines < next ? lines : next;
 }
 
 static void tick(struct window *w)
@@ -1831,7 +1837,8 @@ static void resized(struct window *w)
     html_width(web->page, w->w);
     web->all = 0;
     web->x = LOOK_AGAIN;
-    while (web->goal.place >= 0 && ticks() - start < SOON && go_on(w))
+    while (web->goal.place >= 0 && ticks() - start < SOON &&
+           go_on(w) != FOREVER)
         ;
 }
 

@@ -3,10 +3,9 @@ computer. How a file becomes dots is tested in test_pictures.py: here most of
 them are black and white, and stay as they are."""
 
 import random
-import threading
 
-from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
-                     open_menu, place, see, start, trim, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
+                     place, see, start, type_text)
 from octo import VM
 from test_desktop import RTC
 from test_fetch import page, web
@@ -14,9 +13,9 @@ from test_files import click as click_icon
 from test_net import nothing_leaked, used
 from test_paint import make_bmp
 from test_pictures import make_gif, make_jpeg, make_png
-from test_web import (ADDRESS, BACK, HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD,
-                      WIDTH, X, Y, Slow, at, comes, follow, free_frames, go,
-                      has_address, is_grey, pages, press, shows)
+from test_web import (HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD, WIDTH, X, Y,
+                      Slow, at, comes, follow, free_frames, go, pages, press,
+                      shows)
 
 FOOT = 7                        # rows from the top of a text to its foot
 
@@ -282,6 +281,39 @@ def test_the_text_stays(image):
         all_there(v)
         assert at(v, "Words 39 to read.") == there
         assert spot(v, rows["/three.gif"][:20]) == (LEFT, there[1] + 17)
+
+
+def test_what_is_under_the_mouse_stays(image):
+    """While the button is down, nothing moves: whoever lets it go means what
+    was there."""
+    slow, rows = Slow(), noise(150, 90)
+    with web(image, {
+            "/page": page(b"<title>Page</title><p><img src=a.gif><p>"
+                          b"<a href=first>First of all links</a><p><a href=other>Other</a>"
+                          b"<p>" + b"More words. " * 300, HTML),
+            "/a.gif": slow, "/first": page(b"<title>First</title>", HTML)},
+             RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/page")
+        comes(v, "Page")
+        call = slow.call()
+        x, y = place(v, "links", LINK)
+        v.move_to(x, y)
+        v.button(1)
+        v.settle()
+        call.send(page(gif(rows)))
+        assert call.is_ended()          # Web has all of it
+        v.settle(ticks=5)
+        assert not places(v, rows)
+        assert len(LINK.find(inverted(v.picture()), "First of")) == 1
+        v.move_to(x + 100, y)
+        v.button(0)                     # not that link
+        v.wait_for(lambda: places(v, rows))
+        v.move_to(*AWAY)
+        assert place(v, "links", LINK) == (x, y + 90 - 16)
+        follow(v, "links")
+        comes(v, "First")
 
 
 def path_of(head):
