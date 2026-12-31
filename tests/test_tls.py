@@ -978,8 +978,8 @@ def test_without_enough_memory(image):
             said = ask(v, 443, options=f"-m {room}")[1]
             why = said.split(", ", 2)[2]
             assert why in ("end", "no memory",
-                           "broken: there isn't enough memory",
-                           "broken: there isn't enough memory to check its "
+                           "poor: there isn't enough memory",
+                           "poor: there isn't enough memory to check its "
                            "certificate"), (room, said)
             seen.add(why)
         assert why == "end" and len(seen) > 2, seen

@@ -16,12 +16,13 @@
  * for the next.
  *
  * CRYPTO_BUSY: call it again. 1: c is the certificate, and *bytes its memory,
- * to be freed. 0: there is none, or no more. -1: the file can't be read (see
- * roots_error).
+ * to be freed. 0: there is none, or no more. -1: the file can't be read, or
+ * ROOTS_NO_MEMORY (see roots_error for both).
  *
  * Only one can look at a time, `who`; others are told CRYPTO_BUSY until he has
  * his answer, or gives up with roots_leave.
  */
+#define ROOTS_NO_MEMORY (-2)
 int roots_find(const void *who, const struct bytes *name, int *from,
                struct certificate *c, unsigned char **bytes);
 void roots_leave(const void *who);

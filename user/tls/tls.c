@@ -249,7 +249,7 @@ static void nonsense(struct tls *t)
 
 static void no_memory(struct tls *t)
 {
-    fail(t, INTERNAL_ERROR, TLS_BROKEN, "there isn't enough memory");
+    fail(t, INTERNAL_ERROR, TLS_NO_MEMORY, "there isn't enough memory");
 }
 
 /* ---- records that go ----------------------------------------------------- */
@@ -1570,8 +1570,9 @@ static void compute(struct tls *t)
         if (done)
             t->state = WAIT_PROOF;
         else                    /* it can also be our own fault */
-            fail(t, s->chain.alert, s->chain.alert == INTERNAL_ERROR
-                                    ? TLS_BROKEN : TLS_UNPROVEN, s->chain.why);
+            fail(t, s->chain.alert, s->chain.no_memory ? TLS_NO_MEMORY :
+                 s->chain.alert == INTERNAL_ERROR ? TLS_BROKEN : TLS_UNPROVEN,
+                 s->chain.why);
         break;
     default:                    /* CHECK_PROOF */
         done = check_step(&s->proof);

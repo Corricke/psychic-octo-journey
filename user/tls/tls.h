@@ -63,6 +63,7 @@ enum tls_trouble {
     TLS_UNPROVEN,               /* the server can't prove who it is: somebody
                                  * could be in between */
     TLS_FOREIGN,                /* it has no encryption that OctoOS has */
+    TLS_NO_MEMORY,
 };
 enum tls_trouble tls_trouble(const struct tls *t);
 

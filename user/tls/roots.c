@@ -77,7 +77,7 @@ static int fail(const char *why)
     stop();
     count = known = last_size = 0;
     error = why;
-    return -1;
+    return why == no_memory ? ROOTS_NO_MEMORY : -1;
 }
 
 static int start(const void *who)
@@ -254,8 +254,10 @@ int roots_find(const void *who, const struct bytes *name, int *from,
     }
     if (reading && reading->who != who)
         return CRYPTO_BUSY;
-    if (!reading)
-        return start(who) < 0 ? -1 : CRYPTO_BUSY;
+    if (!reading) {
+        int rc = start(who);
+        return rc < 0 ? rc : CRYPTO_BUSY;
+    }
     if (!known)
         return index_step();
 

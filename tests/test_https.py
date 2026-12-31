@@ -502,6 +502,30 @@ def test_who_it_is(image):
         assert has_address(v, "http://good.test/")
 
 
+def test_a_page_gives_way_to_encryption(image):
+    """On a small computer there may not be enough memory for that and for the
+    old page, however large that is."""
+    sizes = range(300, 480, 20)
+    large = {f"good.test/{n}": page(
+        f"<title>Page {n}</title>".encode() + (b"<p>" + b"words " * 80) *
+        (n * 1024 // 483), HTML) for n in sizes}
+    site = Site({"good.test/": FRONT}, context())
+    with secure(image, {443: site}, args=(*RTC, "-m", "4M")) as v:
+        v.peer.servers[80] = plain(large)
+        start(v)
+        choose(v, "OctoOS", "Web")
+        shown = 0
+        for n in sizes:
+            go(v, f"http://good.test/{n}")
+            v.wait_for(lambda: see(v, f"Page {n}") or
+                       see(v, "This page is too large"), 60)
+            shown += see(v, f"Page {n}") is not None
+            go(v, GOOD)
+            comes(v, "Boats")
+            assert has_lock(v)
+        assert 0 < shown < len(sizes)
+
+
 def test_nine_windows(image):
     """All of them talk to their server at the same time, and the rest of the
     desktop goes on."""

@@ -89,8 +89,8 @@ int http_read(struct http *h, void *buf, int n);
 const char *http_error(const struct http *h);
 
 /* Did the encryption fail? TLS_UNPROVEN: it isn't certain who the server is.
- * TLS_FOREIGN: it has no encryption that we have. All others are nothing
- * special. */
+ * TLS_FOREIGN: it has no encryption that we have. TLS_NO_MEMORY: it needs some
+ * 50 KB. All others are nothing special. */
 enum tls_trouble http_trouble(const struct http *h);
 
 /* After HTTP_LATER: what to wait for with net_wait, together with other things

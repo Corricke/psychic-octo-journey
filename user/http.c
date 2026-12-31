@@ -327,8 +327,10 @@ static void begin_to_ask(struct http *h)
     h->end = (int)strlen(h->in);
     h->asked = h->heard = ticks();
     h->state = ASKING;
-    if (is_encrypted(h) && !(h->tls = tls_open(h->sock, h->info.host)))
+    if (is_encrypted(h) && !(h->tls = tls_open(h->sock, h->info.host))) {
+        h->trouble = TLS_NO_MEMORY;
         fail(h, "there isn't enough memory for the encryption");
+    }
 }
 
 /* Has it gone on for too long? If this program itself had no time to look,

@@ -538,7 +538,10 @@ static void lose(struct window *w)
     if (!why[host] && why[0] >= 'a' && why[0] <= 'z')
         why[0] = (char)(why[0] - 'a' + 'A');
 
-    if (trouble == TLS_UNPROVEN) {
+    if (trouble == TLS_NO_MEMORY && !web->next.page && web->next.out < 0) {
+        stop_reading(web);              /* `come` tries it without the old page,
+                                         * or says so */
+    } else if (trouble == TLS_UNPROVEN) {
         problem(w, "This site can't prove who it is", "%<p>Somebody could be "
                 "in between, and read or change what is sent. So Web doesn't "
                 "show “$”.", why, address);

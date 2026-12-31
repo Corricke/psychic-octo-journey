@@ -96,6 +96,7 @@ struct chain {
     struct hash hash;
     size_t hashed;
     struct check check;
+    int no_memory;              /* that was the reason why not */
     int alert;                  /* why not, as a number of TLS, */
     int how_deep;               /* found there, */
     char why[200];              /* and in words */

@@ -654,6 +654,7 @@ void chain_begin(struct chain *c, const char *host, const struct date *now)
     c->earliest = now->seconds - 14 * HOUR;
     c->latest = now->seconds + 12 * HOUR;
     c->count = c->read = c->deep = c->tries = c->how_deep = 0;
+    c->no_memory = 0;
     c->root_bytes = 0;
     c->by = 0;
     c->alert = UNKNOWN_CA;
@@ -824,6 +825,7 @@ static void next_root(struct chain *c)
         return;
     if (found < 0) {
         c->how_deep = c->deep;
+        c->no_memory = found == ROOTS_NO_MEMORY;
         wrong(c, OUR_FAULT, roots_error());
         c->state = BAD;
     } else if (found) {

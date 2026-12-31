@@ -90,7 +90,7 @@ static void end(int i, const char *why)
 static unsigned step(int i)
 {
     static const char *const kinds[] = { "", "broken", "cut", "unproven",
-                                         "foreign" };
+                                         "foreign", "poor" };
     struct one *o = &all[i];
     char why[300];
     if (!o->t) {
