@@ -1,0 +1,218 @@
+#ifndef DESKTOP_PAGE_H
+#define DESKTOP_PAGE_H
+
+#include "html.h"
+
+/*
+ * What html.c, which reads the source, and page.c, which lays it out and draws
+ * it, know of a page.
+ *
+ * The contents are text in UTF-8 with codes in it: a byte below a space, and
+ * after it as many as code_length says. Nobody ever has to go backwards in it.
+ * Everything that doesn't depend on the width is decided when it is written:
+ * for example it has no space where one would only be seen by its absence.
+ */
+enum code {
+    C_STYLE = 1,                /* the style from here on */
+    C_LINK,                     /* 3: the number of the link, + 1 */
+    C_BREAK,                    /* a new line in the same block */
+    C_BLOCK,                    /* and one in a new block: how many lines
+                                 * further down, the gap above it, how far it is
+                                 * indented at the left and the right, and
+                                 * whether it is centred */
+    C_MARK,                     /* the mark of a list's item, so wide, in front
+                                 * of the block */
+    C_SPACE,                    /* so many dots */
+    C_OBJECT,                   /* 2: its number */
+    C_RULE,                     /* a line across */
+    C_TABLE,                    /* 2: its number; and how far it is indented */
+    C_CELL,                     /* 2: the table; its column; TALL */
+    C_END_TABLE,                /* 2: the table */
+    CODES
+};
+extern const unsigned char code_length[CODES];
+
+/* A style. No bit means the small font. */
+#define THICK   1
+#define CODE    2               /* the terminal's font */
+#define BIG     4               /* the system font */
+#define RAISED  8
+#define LOWERED 16
+#define STRUCK  32
+#define EXACT   64              /* all spaces and line ends count */
+
+/* Of a picture there is only the text that describes it. */
+struct object {
+    int control;                /* or -1 for a picture */
+    int text;                   /* in strings */
+    short wide;
+};
+
+/*
+ * In a table whose cells are single lines, but for the last ones of the rows,
+ * and which isn't too wide, the columns are below each other. Any other one
+ * is there for the layout of the page, or has no room: then its cells follow
+ * each other, and one that is TALL begins a new line, as does the next one.
+ */
+#define COLUMNS   14
+#define NO_COLUMN 255           /* for what isn't in a cell */
+#define TALL      1
+struct table {
+    short wide[COLUMNS];        /* the widest cell of each */
+    unsigned char columns;
+    unsigned char tall;         /* the first column with a cell that has
+                                 * several lines */
+
+    /* While it is read: */
+    unsigned char next;         /* the column of the next cell */
+    unsigned char column, span; /* of the cell that is open */
+    unsigned char begun;        /* there is something in it */
+    unsigned char new_row, is_tall;
+    int cell;                   /* its code */
+
+    /* For the present width: */
+    unsigned char aligned, gap; /* and so much between two cells */
+    short left;                 /* where it begins */
+    short around;               /* and the area that it is in */
+    unsigned char around_aligned;
+};
+
+struct line {
+    int at;                     /* its first place */
+    int y;
+    unsigned link : 24, style : 8;      /* as they are at its beginning */
+    short x;
+    unsigned char above, height;        /* the foot of its letters is so far
+                                         * below y */
+};
+
+/* At one place in the contents. */
+struct cursor {
+    int at, x;
+    int link;                   /* + 1 */
+    int indent;                 /* of a block that begins within a line, */
+    unsigned char style;
+    unsigned char begun;        /* there is something in this line, */
+    unsigned char fresh;        /* but not in this cell */
+};
+/* What a cursor has come past. */
+struct piece {
+    int code;                   /* or 0 for a letter */
+    const unsigned char *data;  /* what is behind the code */
+    unsigned c;                 /* or the letter */
+    int x, w;
+};
+
+/* An element that is open in the source. */
+struct open {
+    unsigned char tag;          /* its place in the table of them */
+    unsigned char style;
+    unsigned char left, right;  /* indents what is in it */
+    unsigned char align;
+    int number;                 /* the link, the table, a list's next number */
+    int start;                  /* how long the contents were */
+};
+#define DEEPEST 100
+
+struct place {                  /* that has a name */
+    int name, at;
+};
+struct form {
+    int action;
+    int post;
+};
+/* An array that grows. */
+struct list {
+    int count, room;
+};
+
+struct page {
+    /* The source, read as far as `read`. */
+    char *source;
+    int size, room, ended, read;
+    int plain, windows;         /* its letters are those of windows-1252 */
+    int looked;                 /* for the letters that it says it has */
+    int seen;                   /* so much of what comes next is known not to
+                                 * have the end of a tag in it, */
+    char quote;                 /* and it ends in such a quote, or after = */
+    int inside;                 /* the element whose end is looked for: all up
+                                 * to there isn't HTML. Or -1 */
+    int tag, start;             /* its attributes, and what is in it */
+    int comment;                /* the end of one of these is looked for */
+    int cut, full;              /* there was more of it than there may be; and
+                                 * the contents are too long */
+    int failed, done;           /* no memory; and all is read */
+
+    struct open open[DEEPEST];
+    int depth;
+    /* What the open ones say together. */
+    int style, link, left, right, align, table;
+    /* What comes before the next letter, if there is one. */
+    int block, gap, breaks, space;
+    int line_align;             /* of a paragraph, which isn't in `open` */
+    char mark[12];
+    int column;                 /* for tabs */
+    int after_return;           /* the last character was a CR; or with 2, a
+                                 * line end now doesn't count */
+    int bare;                   /* the link had a picture without a text */
+    /* What the contents have now. */
+    int now_style, now_link, now_left, now_right, now_align;
+    int blocks;                 /* so many lines at least */
+    int width_now;              /* of what is in this line */
+    int form;                   /* that is open, or -1 */
+
+    unsigned char *contents;
+    int length, contents_room;
+    char *strings;
+    int strings_size, strings_room;
+    int title, base;            /* in strings */
+    int *links;                 /* in strings as well */
+    struct list link_list;
+    struct place *places;
+    struct list place_list;
+    struct object *objects;
+    struct list object_list;
+    struct table *tables;
+    struct list table_list;
+    struct control *controls;
+    struct list control_list;
+    struct form *forms;
+    struct list form_list;
+
+    /* The lines so far, and the one that is being made. */
+    int width;                  /* 0: nobody has asked yet */
+    struct line *lines;
+    struct list line_list;
+    int laid_out;               /* all of them are there */
+    struct cursor cursor, first, bend;  /* now; at the line's beginning; and
+                                         * after its last space */
+    int can_bend, bend_x;       /* the line ends here then */
+    int y, gap_done;            /* so much of the gaps above it is in y */
+    int area;                   /* where blocks begin: at the page's margin, or
+                                 * in a column of a table */
+    int indent, edge, centred;  /* of this block */
+    int aligned;                /* this cell is in a column */
+    int was_tall;               /* the cell before this one */
+    int first_x;                /* what is in the line begins here, */
+    int above, below;           /* and takes so much */
+    int bend_above, bend_below;
+    int has_control;
+};
+
+/* One more in a list, which is all 0. Returns its number, or -1 if there isn't
+ * enough memory, or if there are `most` already. */
+int add_one(struct page *p, void **things, struct list *l, int size, int most);
+
+/* How wide the letter is, or the object, and what a letter takes above and
+ * below its foot. */
+int style_font(int style);
+int letter_width(int style, unsigned c);
+int object_width(const struct page *p, const struct object *o);
+/* Come past the next letter or code. */
+void next_piece(const struct page *p, struct cursor *c, struct piece *got);
+
+/* A few lines more. */
+void start_lines(struct page *p);
+void make_lines(struct page *p);
+
+#endif

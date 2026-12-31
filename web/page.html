@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Writing a Page</title>
+</head>
+<body>
+
+<h1>Writing a Page</h1>
+
+<p>A page is a text with marks in it. Most of them come in pairs: one where
+something begins, and one with a slash where it ends. Write this in Notes, and
+save it as <code>/web/cats.html</code>:</p>
+
+<pre>
+&lt;title&gt;My Cats&lt;/title&gt;
+
+&lt;h1&gt;My Cats&lt;/h1&gt;
+
+&lt;p&gt;I have &lt;b&gt;two&lt;/b&gt; of them:&lt;/p&gt;
+
+&lt;ul&gt;
+&lt;li&gt;Mia
+&lt;li&gt;Tom, who &lt;a href="#fish"&gt;eats&lt;/a&gt; a lot
+&lt;/ul&gt;
+
+&lt;h2 id="fish"&gt;What they eat&lt;/h2&gt;
+
+&lt;p&gt;Fish. Read &lt;a href="start.html"&gt;more&lt;/a&gt;.&lt;/p&gt;
+</pre>
+
+<p>Then type its name in the line above this page.</p>
+
+<h2>The marks</h2>
+
+<table>
+<tr><th>Mark</th><th>What it is</th></tr>
+<tr><td><code>&lt;h1&gt;</code></td><td>a heading; <code>&lt;h2&gt;</code> and
+<code>&lt;h3&gt;</code> are smaller ones</td></tr>
+<tr><td><code>&lt;p&gt;</code></td><td>a paragraph</td></tr>
+<tr><td><code>&lt;br&gt;</code></td><td>a new line in it</td></tr>
+<tr><td><code>&lt;b&gt;</code></td><td>bold letters</td></tr>
+<tr><td><code>&lt;a href="..."&gt;</code></td><td>a link: to a page, or with a
+<code>#</code> to a place in this one, which has it as its
+<code>id</code></td></tr>
+<tr><td><code>&lt;ul&gt;</code></td><td>a list, whose items begin with
+<code>&lt;li&gt;</code>; <code>&lt;ol&gt;</code> has numbers</td></tr>
+<tr><td><code>&lt;table&gt;</code></td><td>a table, with rows
+(<code>&lt;tr&gt;</code>) made of cells (<code>&lt;td&gt;</code>)</td></tr>
+<tr><td><code>&lt;pre&gt;</code></td><td>lines that stay exactly as they
+are</td></tr>
+<tr><td><code>&lt;hr&gt;</code></td><td>a line across the page</td></tr>
+</table>
+
+<p>As <code>&lt;</code> begins a mark, the letter itself is written as
+<code>&amp;lt;</code>, and <code>&amp;</code> as <code>&amp;amp;</code>.</p>
+
+<h2>For others</h2>
+
+<p>The command <code>serve</code> in the Terminal lets other computers in the
+network read what is on this disk. A browser there finds the page at
+<code>/web/cats.html</code>.</p>
+
+<p><a href="start.html">Back to the start</a></p>
+
+</body>
+</html>

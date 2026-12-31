@@ -55,6 +55,9 @@ struct window_kind {
     /* It is as wide as the window, scroll bar and all. */
     void (*draw_header)(struct window *w, int width);
     void (*click)(struct window *w, int x, int y, int clicks, int mods);
+    /* The same in the header, whose upper left dot is at 0, 0. */
+    void (*click_header)(struct window *w, int x, int y, int clicks,
+                         int mods);
     void (*key)(struct window *w, int key, const struct event *e);
     void (*tick)(struct window *w);             /* twice in a second */
     void (*console)(struct window *w);          /* EV_CONSOLE has come */
@@ -73,6 +76,7 @@ struct window_kind {
     int (*can)(struct window *w, int command);
     void (*command)(struct window *w, int command);
     int (*pointer)(struct window *w, int x, int y);     /* ARROW, BEAM... */
+    int (*pointer_header)(struct window *w, int x, int y);
 };
 
 #define SCROLLS  1              /* has a scroll bar */
@@ -107,6 +111,7 @@ void set_size(struct window *w, int width, int height);
 
 void redraw(struct window *w);          /* with its header */
 void redraw_part(struct window *w, int x, int y, int width, int height);
+void redraw_header(struct window *w, const struct rect *r);
 void set_total(struct window *w, int total);
 void scroll_to(struct window *w, int y);
 void scroll_into_view(struct window *w, int y, int height);
@@ -127,6 +132,7 @@ int mouse_in(const struct window *w, int *x, int *y);
 /* The same for a thing to press, such as a button: it is inverted while the
  * mouse is on it. 1 if that is where the button was let go. */
 int press(struct window *w, const struct rect *r, int radius);
+int press_header(struct window *w, const struct rect *r);
 /* A key of the keyboard does the same as this button: show that. */
 void flash(struct window *w, const struct rect *r, int radius);
 
@@ -217,10 +223,12 @@ void draw_button(const struct rect *r, const char *name, int first);
 
 /* ---- a line to type in -------------------------------------------------- */
 
+#define FIELD_SIZE 2048         /* as long as an address can be */
 struct field {
     int font;
     struct rect r;              /* where its text is, in the window */
-    char text[256];
+    int in_header;              /* or there, for field_click */
+    char text[FIELD_SIZE];
     int size;                   /* at most, with the NUL */
     int from, to;               /* what is selected; the caret is at to */
     int hidden;                 /* so many dots are out at the left */
@@ -308,6 +316,10 @@ void open_picture(const char *path);
 /* A file or a directory with all that is in it has moved or has another name
  * now, or it is gone: then to is null. The open documents have to know. */
 void path_changed(const char *from, const char *to);
+
+/* The same for Web, with its first page or a file, which is read again. */
+void open_web(void);
+void open_page(const char *path);
 
 /* Terminal: bring its window to the front and type this command there, with
  * Enter, if the shell is waiting for one. */
