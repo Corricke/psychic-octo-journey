@@ -36,7 +36,8 @@ const unsigned char code_length[CODES] = {
 
 enum kind {
     STYLED,                     /* value: a style */
-    LINKED, FONT, QUOTED,
+    LINKED,                     /* value: 1 for a part of a picture */
+    LABEL, FONT, QUOTED,
     PARAGRAPH, BLOCK,           /* value: the gap around it */
     DIVISION, HEADING, LINE_BREAK, RULE,
     LIST,                       /* value: 1 with numbers */
@@ -44,14 +45,16 @@ enum kind {
     TABLE, ROW, CELL, CAPTION,
     PICTURE, FRAME, META, BASE, FORM, INPUT,
     /* What is in one of these isn't HTML. */
-    SKIPPED, TITLE, AREA, PRESSED, SELECT
+    SKIPPED,                    /* value: 1 for a script */
+    TITLE, AREA, PRESSED, SELECT
 };
 
 static const struct tag {
     char name[11];
     unsigned char kind, value;
 } tags[] = {
-    { "a", LINKED, 0 }, { "p", PARAGRAPH, 0 }, { "br", LINE_BREAK, 0 },
+    { "a", LINKED, 0 }, { "area", LINKED, 1 }, { "label", LABEL, 0 },
+    { "p", PARAGRAPH, 0 }, { "br", LINE_BREAK, 0 },
     { "b", STYLED, THICK }, { "strong", STYLED, THICK },
     { "code", STYLED, CODE }, { "tt", STYLED, CODE }, { "kbd", STYLED, CODE },
     { "samp", STYLED, CODE }, { "sup", STYLED, RAISED },
@@ -72,7 +75,7 @@ static const struct tag {
     { "img", PICTURE, 0 }, { "frame", FRAME, 0 }, { "iframe", FRAME, 0 },
     { "meta", META, 0 }, { "base", BASE, 0 },
     { "form", FORM, 0 }, { "input", INPUT, 0 },
-    { "script", SKIPPED, 0 }, { "style", SKIPPED, 0 }, { "svg", SKIPPED, 0 },
+    { "script", SKIPPED, 1 }, { "style", SKIPPED, 0 }, { "svg", SKIPPED, 0 },
     { "template", SKIPPED, 0 }, { "datalist", SKIPPED, 0 },
     { "dialog", SKIPPED, 0 }, { "title", TITLE, 0 }, { "textarea", AREA, 0 },
     { "button", PRESSED, 0 }, { "select", SELECT, 0 },
@@ -160,22 +163,27 @@ static int keep(struct page *p, const char *text)
 /* ---- attributes --------------------------------------------------------- */
 
 /* The text between two places of the source, without spaces around it and only
- * one between words. `tagged`: there may be tags in it, which don't count. All
- * letters stay as they are, since it can be an address. */
+ * one between words. All letters stay as they are, since it can be an
+ * address. */
+enum how {
+    AS_WORDS,
+    TAGGED,                     /* there may be tags in it, which don't count */
+    EXACTLY                     /* with all of its spaces */
+};
 static void text_of(const struct page *p, const char *s, const char *end,
-                    int tagged, char *to, int size)
+                    enum how how, char *to, int size)
 {
     int n = 0, space = 0;
     while (s < end && n < size - 5) {
         unsigned c;
-        if (tagged && *s == '<') {
+        if (how == TAGGED && *s == '<') {
             while (s < end && *s != '>')
                 s++;
             s += s < end;
             continue;
         }
         s += next_letter(s, (int)(end - s), p->windows, &c);
-        if (is_blank((int)c)) {
+        if (is_blank((int)c) && how != EXACTLY) {
             space = n > 0;
         } else if (c >= ' ') {
             if (space)
@@ -187,18 +195,21 @@ static void text_of(const struct page *p, const char *s, const char *end,
     to[n] = '\0';
 }
 
-/* The same text with what the fonts can show of it. That is never longer. */
+/* The same text with what the fonts can show of it, or "" if that is only
+ * spaces. It is never longer. */
 static char *shown(char *text)
 {
     const char *s = text;
     char *to = text;
     uint32_t c;
+    int any = 0;
     while (*s) {
         s += utf8_get(s, 4, &c);
         if ((c = plain_letter(c)))
             to += utf8_put(c, to);
+        any |= is_seen_letter(c);
     }
-    *to = '\0';
+    *(any ? to : text) = '\0';
     return text;
 }
 
@@ -207,14 +218,15 @@ struct attributes {
     const char *from, *to;
 };
 
-/* The value of one, which is "" if it has none. 0 if it isn't there. */
-static int attribute(const struct page *p, const struct attributes *a,
-                     const char *name, char *value, int size)
+/* Where the value of one is, or nothing if it has none. 0 if it isn't
+ * there. */
+static int find_attribute(const struct attributes *a, const char *name,
+                          struct attributes *v)
 {
     const char *s = a->from, *end = a->to;
-    value[0] = '\0';
+    v->from = v->to = s;
     while (s < end) {
-        const char *from = s, *to;
+        const char *from = s;
         int n = 0, same = 1;
         while (s < end && !is_blank(*s) && *s != '/' &&
                (*s != '=' || s == from)) {
@@ -233,10 +245,9 @@ static int attribute(const struct page *p, const struct attributes *a,
             for (from = s; s < end; s++)
                 if (quote ? *s == quote : is_blank(*s))
                     break;
-            to = s;
-            s += quote && s < end;
             if (same)
-                text_of(p, from, to, 0, value, size);
+                *v = (struct attributes){ from, s };
+            s += quote && s < end;
         } else if (s == behind && s < end) {
             s++;                                /* a / */
         }
@@ -244,6 +255,16 @@ static int attribute(const struct page *p, const struct attributes *a,
             return 1;
     }
     return 0;
+}
+
+/* The value, which is "" if there is none. 0 if the attribute isn't there. */
+static int attribute(const struct page *p, const struct attributes *a,
+                     const char *name, char *value, int size)
+{
+    struct attributes v;
+    int there = find_attribute(a, name, &v);
+    text_of(p, v.from, v.to, AS_WORDS, value, size);
+    return there;
 }
 
 static int is_attribute(const struct page *p, const struct attributes *a,
@@ -273,8 +294,8 @@ static int align_of(const struct page *p, const struct attributes *a)
     char text[16];
     if (!attribute(p, a, "align", text, sizeof(text)))
         return NO_ALIGN;
-    return same_name(text, "center") || same_name(text, "middle") ? CENTRED
-                                                              : NOT_CENTRED;
+    return same_name(text, "center") || same_name(text, "middle")
+           ? CENTRED : NOT_CENTRED;
 }
 
 /* ---- writing the contents ----------------------------------------------- */
@@ -314,6 +335,7 @@ static void put_letter(struct page *p, unsigned c)
     if (!more(p, 4))
         return;
     p->length += utf8_put(c, (char *)contents_at(p, p->length));
+    p->filled |= is_seen_letter(c);
     p->width_now += letter_width(p->now_style, c);
 }
 
@@ -498,13 +520,22 @@ static void add_object(struct page *p, int control, const char *text, int wide)
     p->objects[i].wide = (short)limit(wide, 0, 340);
     PUT(p, C_OBJECT, i, i >> 8);
     p->width_now += p->objects[i].wide;
+    p->filled = 1;
     keep_apart(p);
 }
 
-/* What there is to read of a picture. */
 static void add_framed(struct page *p, const char *text)
 {
     add_object(p, -1, text, text_width(SMALL, text) + 8);
+}
+
+/* What there is to read of a picture, or of a button that is a link. */
+static void add_description(struct page *p, char *text)
+{
+    if (*shown(text))
+        add_framed(p, text);
+    else
+        p->bare = 1;
 }
 
 /* ---- open elements ------------------------------------------------------ */
@@ -528,8 +559,8 @@ static void look_at_open(struct page *p)
         p->right += o->right;
         if (o->align)
             p->align = o->align;
-        if (kind_of(p, i) == LINKED) {
-            p->link = o->number;
+        if (kind_of(p, i) == LINKED || kind_of(p, i) == LABEL) {
+            p->link = o->number ? o->number : p->link;
         } else if (kind_of(p, i) == TABLE) {
             p->table = o->number;
             p->left = 0;                /* it is where the table is */
@@ -628,14 +659,14 @@ static void block_tag(struct page *p, int gap)
 
 /* ---- links and names ---------------------------------------------------- */
 
-/* The number of a new one, + 1, or 0. */
-static int new_link(struct page *p, const char *address)
+/* The number of a new one, + 1, or 0. `to` is as in `links`. */
+static int new_link(struct page *p, int to)
 {
     void *links = p->links;
     int i = add_one(p, &links, &p->link_list, sizeof(*p->links), 0xFFFFFF);
     p->links = links;
     if (i >= 0)
-        p->links[i] = keep(p, address);
+        p->links[i] = to;
     return i + 1;
 }
 
@@ -659,7 +690,7 @@ static void add_link(struct page *p, const char *before, const char *text,
     new_block(p, PARAGRAPH_GAP);
     add_text(p, before);
     p->style = 0;
-    p->link = new_link(p, address);
+    p->link = new_link(p, keep(p, address));
     add_text(p, text);
     p->style = style;
     p->link = link;
@@ -760,10 +791,11 @@ static int new_control(struct page *p, int kind, const struct attributes *a,
     return i;
 }
 
+/* Without a form, only a script would know what it is for. */
 static void add_button(struct page *p, const struct attributes *a,
                        const char *value, char *label)
 {
-    int i = new_control(p, BUTTON, a, value);
+    int i = p->form < 0 ? -1 : new_control(p, BUTTON, a, value);
     const char *text = *shown(label) ? label : "Submit";
     if (i >= 0)
         add_object(p, i, text, text_width(SYSTEM, text) + 20);
@@ -775,6 +807,14 @@ static void add_field(struct page *p, const struct attributes *a,
     int i = new_control(p, FIELD, a, value);
     if (i >= 0)
         add_object(p, i, "", 6 * limit(letters, 3, 38) + 10);
+}
+
+/* What comes now in this element are the words for the last box: a click on
+ * them ticks it, too. */
+static void begin_label(struct page *p, int i)
+{
+    p->open[i].number = new_link(p, ~p->box);
+    look_at_open(p);
 }
 
 static void add_input(struct page *p, const struct attributes *a, char *value)
@@ -789,7 +829,7 @@ static void add_input(struct page *p, const struct attributes *a, char *value)
         { "reset", -1 }, { "file", -1 },
     };
     char type[16], no[2];
-    int kind = FIELD, i;
+    int kind = FIELD, i, label;
     attribute(p, a, "type", type, sizeof(type));
     for (unsigned k = 0; k < sizeof(types) / sizeof(types[0]); k++)
         if (same_name(type, types[k].type))
@@ -817,6 +857,11 @@ static void add_input(struct page *p, const struct attributes *a, char *value)
         if (i < 0)
             break;
         p->controls[i].on = attribute(p, a, "checked", no, sizeof(no));
+        attribute(p, a, "id", value, LINK_SIZE);
+        p->box = i;
+        p->box_id = keep(p, value);
+        if ((label = nearest(p, LABEL, -1)) >= 0)
+            begin_label(p, label);
         add_object(p, i, "", 11);
     }
 }
@@ -850,9 +895,9 @@ static void read_select(struct page *p, const struct attributes *a,
         const char *to = s + 1;
         while (to < end && *to != '<')
             to++;
-        text_of(p, s + 1, to, 0, label, sizeof(label));
+        text_of(p, s + 1, to, AS_WORDS, label, sizeof(label));
         if (!attribute(p, &option, "value", value, LINK_SIZE))
-            text_of(p, s + 1, to, 0, value, LINK_SIZE);
+            text_of(p, s + 1, to, AS_WORDS, value, LINK_SIZE);
     }
     if (!found)
         return;
@@ -866,33 +911,55 @@ static void read_select(struct page *p, const struct attributes *a,
 /* Everything here that needs much room, for a moment. */
 static char value[LINK_SIZE];
 
-static void begin_link(struct page *p, int tag, const struct attributes *a)
+/* Returns 0 if it leads nowhere. */
+static int begin_link(struct page *p, int tag, const struct attributes *a)
 {
     int i = nearest(p, LINKED, -1);
     if (attribute(p, a, "name", value, sizeof(value)))
         add_name(p, value);
     if (!attribute(p, a, "href", value, sizeof(value)))
-        return;
+        return 0;
     if (i >= 0)                         /* one can't be in another */
         leave(p, i);
     if (starts(value, "javascript:"))   /* it would do nothing */
-        return;
-    if (p->now_link)                    /* on the web, a style sheet does */
-        keep_apart(p);
+        return 0;
+    if (is_link(p, p->now_link))
+        keep_apart(p);                  /* on the web, a style sheet does */
     struct open *o = enter(p, tag);
     if (o)
-        o->number = new_link(p, value);
+        o->number = new_link(p, keep(p, value));
     p->bare = 0;
     look_at_open(p);
+    return o != 0;
+}
+
+/* A part of a picture that leads somewhere. As that can't be seen, it is a link
+ * of its own. */
+static void add_area(struct page *p, int tag, const struct attributes *a)
+{
+    char name[80];
+    if (!attribute(p, a, "alt", name, sizeof(name)) || !*shown(name))
+        attribute(p, a, "href", name, sizeof(name));
+    keep_apart(p);
+    if (begin_link(p, tag, a)) {
+        add_text(p, name);
+        leave(p, p->depth - 1);
+    }
+    keep_apart(p);
 }
 
 static void add_picture(struct page *p, const struct attributes *a)
 {
-    attribute(p, a, "alt", value, sizeof(value));
-    if (*shown(value))
-        add_framed(p, value);
+    /* The lists that servers make of their files have columns behind it. */
+    int exact = p->style & EXACT && !p->link;
+    struct attributes v;
+    find_attribute(a, "alt", &v);
+    text_of(p, v.from, v.to, exact ? EXACTLY : AS_WORDS, value,
+            sizeof(value));
+    if (exact)
+        add_text(p, value);
     else
-        p->bare = 1;
+        add_description(p, value);
 }
 
 /* Another page takes the place of this one after some seconds, or its letters
@@ -999,8 +1066,19 @@ static void start_tag(struct page *p, int tag, const struct attributes *a)
             o->style = t->value;
         break;
     case LINKED:
-        begin_link(p, tag, a);
+        if (t->value)
+            add_area(p, tag, a);
+        else
+            begin_link(p, tag, a);
         return;
+    case LABEL:
+        if ((i = nearest(p, LABEL, -1)) >= 0)
+            leave(p, i);
+        if (enter(p, tag) && p->box_id &&
+            attribute(p, a, "for", value, sizeof(value)) &&
+            strcmp(value, p->strings + p->box_id) == 0)
+            begin_label(p, p->depth - 1);
+        break;
     case FONT:
         begin_font(p, tag, a);
         return;
@@ -1122,6 +1200,7 @@ static void end_tag(struct page *p, int tag)
         i = nearest(p, t->kind, tag);
         /* fall through */
     case LINKED:                        /* what is in it goes on */
+    case LABEL:
         if (i >= 0)
             leave(p, i);
         break;
@@ -1217,20 +1296,24 @@ static void read_inside(struct page *p)
     char type[16], label[64];
     switch (tags[p->inside].kind) {
     case TITLE:
-        text_of(p, from, to, 0, value, 256);
+        text_of(p, from, to, AS_WORDS, value, 256);
         if (!p->title)
             p->title = keep(p, shown(value));
         break;
     case AREA:
-        text_of(p, from, to, 0, value, sizeof(value));
+        text_of(p, from, to, AS_WORDS, value, sizeof(value));
         add_field(p, &a, value, number_of(p, &a, "cols", 38));
         break;
     case PRESSED:
+        text_of(p, from, to, TAGGED, label, sizeof(label));
+        if (is_link(p, p->link)) {
+            add_description(p, label);
+            break;
+        }
         if (attribute(p, &a, "type", type, sizeof(type)) &&
             !same_name(type, "submit"))
             break;
         /* Its text needn't be what it sends. */
-        text_of(p, from, to, 1, label, sizeof(label));
         attribute(p, &a, "value", value, sizeof(value));
         add_button(p, &a, value, label);
         break;
@@ -1264,6 +1347,24 @@ static int go_past_inside(struct page *p, int *left)
         }
     }
     return p->read < p->size;
+}
+
+/* The source has ended, but that element hasn't: somebody has forgotten it, as
+ * in "<title>My Cats". Then only the rest of its line is in it, up to the next
+ * tag, and what is behind that is read again. This is done only once, as
+ * there can be thousands of them. Returns 0 if there is nothing to do. */
+static int end_inside(struct page *p)
+{
+    if (p->inside < 0 || tags[p->inside].kind == SKIPPED || p->endless)
+        return 0;
+    p->endless = 1;
+    p->read = p->start;
+    while (p->read < min(p->size, p->start + TAG_MOST) &&
+           !strchr("<\r\n", p->source[p->read]))
+        p->read++;
+    read_inside(p);
+    p->inside = -1;
+    return 1;
 }
 
 static int go_past_comment(struct page *p, int *left)
@@ -1327,6 +1428,7 @@ static int read_tag(struct page *p, int *left)
     if (tags[tag].kind >= SKIPPED) {
         /* Its attributes will be needed when all of it is there. */
         p->inside = tag;
+        p->scripts |= tags[tag].value;
         p->tag = (int)(behind - p->source);
         p->start = p->read;
         return 1;
@@ -1335,14 +1437,19 @@ static int read_tag(struct page *p, int *left)
     return 1;
 }
 
-/* What isn't all there says so at its end. */
+/* What isn't all there says so at its end, and nothing at all isn't left
+ * white. */
 static void add_end(struct page *p)
 {
-    if (!p->cut && !p->full && !p->missing)
-        return;
+    const char *text =
+        p->missing ? p->strings + p->missing :
+        p->cut || p->full ? "The rest of this page isn't shown." :
+        p->filled ? "" :
+        p->scripts ? "There is no text in this page. It is made by scripts, "
+                     "which Web doesn't have."
+                   : "There is no text in this page.";
     new_block(p, 2 * PARAGRAPH_GAP);
-    add_text(p, p->missing ? p->strings + p->missing
-                           : "The rest of this page isn't shown.");
+    add_text(p, text);
 }
 
 /* All of it is read. */
@@ -1377,6 +1484,8 @@ static int read_some(struct page *p)
     int left = STEP, more = 1;
     while (left > 0 && more && !p->failed) {
         if (p->read == p->size || p->full) {
+            if (p->ended && !p->full && end_inside(p))
+                continue;
             if (p->ended || p->full)
                 finish(p);
             return p->done;

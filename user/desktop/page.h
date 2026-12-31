@@ -147,8 +147,11 @@ struct page {
                                  * to there isn't HTML. Or -1 */
     int tag, start;             /* its attributes, and what is in it */
     int comment;                /* the end of one of these is looked for */
+    int endless;                /* the end of one of them wasn't there */
     int cut, full;              /* there was more of it than there may be; and
                                  * the contents are too long */
+    int filled, scripts;        /* there is something to be seen; and what
+                                 * isn't shown has scripts */
     int missing;                /* in strings: what else isn't there, or 0 */
     int failed, done;           /* no memory; and all is read */
 
@@ -164,6 +167,8 @@ struct page {
     int after_return;           /* the last character was a CR; or with 2, a
                                  * line end now doesn't count */
     int bare;                   /* the link had a picture without a text */
+    int box, box_id;            /* the last BOX or CHOICE, and in strings what
+                                 * the words for it call it */
     /* What the contents have now. */
     int now_style, now_link, now_left, now_right, now_align;
     int width_now;              /* of what is in this line */
@@ -174,7 +179,8 @@ struct page {
     char *strings;
     int strings_size, strings_room;
     int title, base;            /* in strings */
-    int *links;                 /* in strings as well */
+    int *links;                 /* in strings as well; or less than 0: these
+                                 * are the words for a control, see box_of */
     struct list link_list;
     struct place *places;
     struct list place_list;
@@ -218,9 +224,27 @@ static inline struct line *line_at(const struct page *p, int i)
     return &p->lines[i >> LINE_BITS][i & ((1 << LINE_BITS) - 1)];
 }
 
+/* The words for a box are like a link (its number + 1) that doesn't lead
+ * anywhere: this is the control that a click there ticks, or -1. */
+static inline int box_of(const struct page *p, int link)
+{
+    return link && p->links[link - 1] < 0 ? ~p->links[link - 1] : -1;
+}
+
+static inline int is_link(const struct page *p, int link)
+{
+    return link && p->links[link - 1] >= 0;
+}
+
 static inline int is_blank(int c)
 {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+}
+
+/* Does this leave any dot on the screen? */
+static inline int is_seen_letter(unsigned c)
+{
+    return c > ' ' && c != 0xA0;
 }
 
 static inline int is_letter(int c)
