@@ -16,6 +16,9 @@ void run_program(struct window *note);
 void program_has_note(struct window *note);
 /* This window of Notes is going away. The program goes on. */
 void program_loses_note(struct window *note);
+/* What was at `from` is at `to` now. A program without a window of Notes looks
+ * for its files beside its own. */
+void programs_follow(const char *from, const char *to);
 
 /* The bytes of a text, until somebody changes it. */
 const char *note_text(struct window *note, int *size);

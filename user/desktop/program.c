@@ -697,10 +697,9 @@ static struct basic *compile(struct program *p)
 }
 
 /* That of its text, without the ending. */
-static void take_name(struct program *p)
+static void take_name(struct program *p, const char *name)
 {
-    const struct paper *paper = p->note->data;
-    snprintf(p->name, sizeof(p->name), "%s", paper->name);
+    snprintf(p->name, sizeof(p->name), "%s", name);
     p->name[strlen(p->name) - strlen(ending_of(p->name))] = '\0';
 }
 
@@ -720,7 +719,7 @@ static int get_text(struct program *p)
     free(p->text);
     p->text = copy;
     p->size = size;
-    take_name(p);
+    take_name(p, ((struct paper *)p->note->data)->name);
     return 1;
 }
 
@@ -918,7 +917,7 @@ void program_has_note(struct window *note)
     }
     if (p) {
         p->note = note;
-        take_name(p);
+        take_name(p, paper->name);
         tell(p);
     }
 }
@@ -930,5 +929,15 @@ void program_loses_note(struct window *note)
         snprintf(p->path, sizeof(p->path), "%s",
                  ((struct paper *)note->data)->path);
         p->note = 0;
+    }
+}
+
+void programs_follow(const char *from, const char *to)
+{
+    for (struct program *p = programs; p; p = p->next) {
+        if (!p->note && follow(p->path, from, to)) {
+            take_name(p, name_of(p->path));
+            tell(p);
+        }
     }
 }

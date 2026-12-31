@@ -599,16 +599,11 @@ static int end_work(void)
  * here. */
 static void moved(const char *from, const char *to)
 {
-    static char path[PATH_SIZE];
     path_changed(from, to);
     EACH_WINDOW(w) {
         struct folder *f = w->data;
-        const char *rest = rest_of_path(f->path, from);
-        if (rest && strlen(to) + strlen(rest) < sizeof(path)) {
-            snprintf(path, sizeof(path), "%s%s", to, rest);
-            memcpy(f->path, path, sizeof(path));
-            set_title(w, name_of(path));
-        }
+        if (follow(f->path, from, to))
+            set_title(w, name_of(f->path));
     }
 }
 

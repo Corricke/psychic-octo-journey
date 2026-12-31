@@ -1153,11 +1153,27 @@ def test_files(image):
                 ended(v, "score")
             v.settle()
             assert v.disk_file("/games/best.txt") == b"10\n"
+        # Its folder gets another name, and then the program itself, while
+        # it runs without its text.
+        run(v, "score").says("It was10", "?")
+        bring(v, "score.bas")
+        v.press("ctrl-w")
+        bring(v, "OctoOS")
+        click_icon(v, "games")
+        v.press("ctrl-r", "p", "l", "a", "y", "ret")
+        bring(v, "play")
+        click_icon(v, "score.bas")
+        v.press("ctrl-r", "ctrl-a")
+        type_text(v, "result.bas\n")
+        bring(v, "result")
+        v.press("ret")
+        ended(v, "result")
+        assert v.disk_file("/play/best.txt") == b"20\n"
         # It isn't in the way of others.
         v.press("ctrl-w")
         v.settle()
         click_icon(v, "best.txt", 2)
-        assert see(v, "10", SMALL)
+        assert see(v, "20", SMALL)
         v.press("ctrl-w")
         # A program that isn't saved yet has its files beside all others.
         choose(v, "OctoOS", "BASIC")
