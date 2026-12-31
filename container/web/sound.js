@@ -3,7 +3,6 @@
  * connection, which never asks for a picture. */
 
 const RATE = 32000;             /* that of QEMU, so it needn't convert it */
-const AHEAD = 0.03;             /* seconds: a piece may be late by that much */
 
 /* All that QEMU wants to know, at once. */
 const HELLO = new Uint8Array([
@@ -17,7 +16,8 @@ const HELLO = new Uint8Array([
 
 let context, speaker, rest;
 let end = 0;                    /* until then there is something to play */
-let first;                      /* the next piece is the first of a tone */
+let spare = 0.03;               /* seconds: a piece may be late by that much */
+let first = true;               /* the next piece is the first of a tone */
 
 /* Browsers let a page be heard once somebody has clicked there or typed. And
  * a sound card in use keeps many a laptop awake: not for a silent minute. */
@@ -31,18 +31,22 @@ function wake() {
 function play(data) {
     const now = context.currentTime, ahead = end - now;
     wake();
-    if (ahead > AHEAD + 0.05)
+    if (ahead > spare + 0.05)
         return;                 /* it was held up: better lose that than lag */
 
-    /* The clocks of QEMU and of the sound card are never quite the same, but
-     * nobody hears if a piece is longer or shorter by one sample. */
     let n = data.length;
-    if (first || ahead <= 0)
-        end = Math.max(end + 0.01, now + AHEAD);
-    else if (ahead < AHEAD - 0.01)
+    if (first || ahead <= 0) {
+        /* If pieces come too late, more should be in hand; but not for ever. */
+        spare = first ? Math.max(spare - 0.0005, 0.03)
+                      : Math.min(spare + 0.01, 0.1);
+        end = Math.max(end + 0.01, now + spare);
+    } else if (ahead < spare - 0.005) {
+        /* The clocks of QEMU and of the sound card are never quite the same,
+         * but nobody hears if a piece is longer or shorter by one sample. */
         n++;
-    else if (ahead > AHEAD + 0.01 && n > 1)
+    } else if (ahead > spare + 0.015 && n > 1) {
         n--;
+    }
     first = false;
 
     const buffer = context.createBuffer(1, n, RATE);
