@@ -1599,6 +1599,7 @@ def test_all_mistakes_have_been_made(image):
         for text in re.findall(r'"((?:[^"\\]|\\.)*)"', re.sub(
                 r'"\s*"', "", call)):
             text = text.replace('\\"', '"').replace("\\\\", "\\")
+            text = text.replace("\\n", " ")     # in front of advice
             if len(text) < 12 or any(e in text for e in elsewhere):
                 continue
             pattern = re.sub(r"%[sdc]", ".*", re.escape(text).replace(
@@ -1866,8 +1867,8 @@ def test_half_a_statement(image):
          "PRINT VAL(\"1e999\"); \"no\"\nPRINT ERR\nDATA 12x, 3, four",
          "113\n3\nfour34\n37\n77\n79\n6\n"),
         # Also if the handler leaves the statement, and writes itself.
-        ("ON ERROR GOTO oops\nOPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"begin\"\n"
-         "FOR i = 0 TO 2: PRINT #1, \"share \"; i; \" is \"; share(i)\nagain:\n"
+        ("ON ERROR GOTO oops\nOPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"begin\""
+         "\nFOR i = 0 TO 2: PRINT #1, \"share \"; i; \" is \"; share(i)\nagain:\n"
          "NEXT: CLOSE: OPEN \"t\" FOR INPUT AS #1\nDO UNTIL EOF(1): LINE INPUT "
          "#1, a$: PRINT a$: LOOP: END\n"
          "oops: PRINT #1, \"(no share: \"; ERROR$; \")\": RESUME again\n"
@@ -1889,11 +1890,11 @@ def test_half_a_statement(image):
         ("ON ERROR RESUME NEXT: a$ = \"abc\": OPEN \"t\" FOR OUTPUT AS #1\n"
          "PRINT #1, " + "a$; 7,; " * 60 + "LEN(a$)\nWRITE #1, " +
          "a$, 7, " * 60 + "8\nCLOSE: OPEN \"t\" FOR INPUT AS #1: LINE INPUT "
-         "#1, b$: PRINT LEN(b$); RIGHT$(b$, 17)\nDO UNTIL EOF(1): INPUT #1, a$: "
-         "n = n + 1: LOOP: PRINT n; a$", "961abc7            3\n1218\n"),
+         "#1, b$: PRINT LEN(b$); RIGHT$(b$, 17)\nDO UNTIL EOF(1): INPUT #1, a$"
+         ": n = n + 1: LOOP: PRINT n; a$", "961abc7            3\n1218\n"),
         ("OPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"1\": PRINT #1, \"two,2\"\n"
-         "PRINT #1, \"3\": CLOSE: ON ERROR RESUME NEXT\nOPEN \"t\" FOR INPUT AS "
-         "#1\nDO UNTIL EOF(1): a = 0: INPUT #1, a: PRINT a; ERR: LOOP\n"
+         "PRINT #1, \"3\": CLOSE: ON ERROR RESUME NEXT\nOPEN \"t\" FOR INPUT AS"
+         " #1\nDO UNTIL EOF(1): a = 0: INPUT #1, a: PRINT a; ERR: LOOP\n"
          "INPUT #1, a: PRINT ERR", "10\n013\n213\n313\n62\n"),
         # The file isn't open after an OPEN that didn't work, and the name is
         # free.
@@ -1911,14 +1912,14 @@ def test_half_a_statement(image):
 def test_reading_once_more(image):
     """RESUME goes back to what was read already, unless that was wrong, or
     the handler has been somewhere else itself."""
-    lines = "OPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"one\": PRINT #1, \"2\"\n" \
-        "PRINT #1, \"3\": PRINT #1, \"4\": CLOSE: OPEN \"t\" FOR INPUT AS #1\n"
+    lines = "OPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"one\": PRINT #1, \"2\"" \
+        "\nPRINT #1, \"3\": PRINT #1, \"4\": CLOSE: OPEN \"t\" FOR INPUT AS #1\n"
     more = "DO UNTIL EOF(1): LINE INPUT #1, a$: PRINT a$; \" \";: LOOP\n"
     prints(image, [
         ("ON ERROR GOTO oops\nFOR i = 1 TO 3: READ a(i): NEXT\n"
          "PRINT a(1); a(2); a(3): READ x, b(x): PRINT x; b(0): END\n"
-         "oops: IF ERL = 2 THEN DIM a(10): RESUME\nDIM b(0): RESTORE k: RESUME\n"
-         "DATA 1, 2, 3, 4, 5\nk: DATA 0, 6, 7", "123\n06\n"),
+         "oops: IF ERL = 2 THEN DIM a(10): RESUME\nDIM b(0): RESTORE k: RESUME"
+         "\nDATA 1, 2, 3, 4, 5\nk: DATA 0, 6, 7", "123\n06\n"),
         ("READ x, a$: ON ERROR GOTO oops\nREAD x, a$: PRINT x; a$: END\n"
          "oops: PRINT ERR: RESTORE: RESUME\nDATA 1, two", "4\n1two\n"),
         ("ON ERROR GOTO oops: READ a, b: PRINT a; b: END\n"
@@ -1971,7 +1972,7 @@ HANDLED = [
     ("PRINT #9, 1", 52, "a file has a number from 1 to 8, not 9."),
     ("PRINT EOF(1)", 52, "file #1 isn't open."),
     ("OPEN \"no\" FOR INPUT AS #1", 53,
-     "there is no file no. EXISTS(\"no\") tells whether there is one."),
+     "there is no file no."),
     ("OPEN \"hello.txt\" FOR INPUT AS #1: PRINT #1, 1", 54, "file #1 is open "
      "for INPUT, so nothing can be written to it."),
     ("OPEN \"no\" FOR INPUT AS #1", 55,
@@ -1979,7 +1980,7 @@ HANDLED = [
     ("INPUT #1, q", 13, "this INPUT needs a number, but hello.txt has "
      "\"Hello\" here."),
     ("LINE INPUT #1, q$: LINE INPUT #1, q$", 62,
-     "there is no more to read in hello.txt. EOF(1) tells when."),
+     "there is no more to read in hello.txt."),
     ("OPEN \"\" FOR INPUT AS #2", 64, "the name of this file is empty."),
     ("OPEN \"a?b\" FOR OUTPUT AS #2", 64, "a?b couldn't be saved."),
     ("OPEN \"/bin/ls\" FOR OUTPUT AS #2", 70,
@@ -1997,8 +1998,8 @@ HANDLED = [
 
 
 def test_the_numbers_of_mistakes(image):
-    """For each its old number, and the sentence that is shown otherwise. The
-    README has them all."""
+    """For each its old number, and the sentence that is shown otherwise, but
+    without advice for programmers. The README has them all."""
     text = "ON ERROR RESUME NEXT\n" + "".join(
         f"{line}\nPRINT ERR; \" \"; ERROR$\n" for line, _, _ in HANDLED) + \
         "x: DATA x\nnone: PRINT\n"
@@ -2165,7 +2166,8 @@ def test_words_for_mistakes_as_names(image):
          "SUB error(a$): PRINT \"error \"; a$: END SUB",
          "5\nresume\nerror x\nresume\nerror y\n0\n"),
         ("GOTO resume\nPRINT \"no\"\nresume: PRINT \"yes\": GOSUB error: GOTO "
-         "err\nerror: PRINT \"e\": RETURN\nerr: PRINT \"end\"", "yes\ne\nend\n"),
+         "err\nerror: PRINT \"e\": RETURN\nerr: PRINT \"end\"",
+         "yes\ne\nend\n"),
         ("s 1, 2, 3\nSUB s(err, resume, error): LOCAL erl: erl = err + resume "
          "* error: PRINT erl: END SUB", "7\n"),
         # But this is no label, as nothing leads there.
@@ -2323,13 +2325,14 @@ def test_handling_mistakes_as_in_the_readme(image):
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     show = re.search(r"```\n(' Show a file\n.*?)```", text, re.S)[1]
     save = re.search(r"```\n(ON ERROR RESUME NEXT\n.*?)```", text, re.S)[1]
-    programs = [show, "x" * 40000, save, save.replace("best.txt", "no/best.txt")]
+    programs = [show, "x" * 40000, save,
+                save.replace("best.txt", "no/best.txt")]
     with with_programs(image, programs) as v:
         v.send("basic 0.bas\r")
         v.expect("Which file? ")
         # The second one goes wrong in the middle, when it is open.
-        for name, wrong in ("gone.txt", "there is no file gone.txt. "), \
-                ("1.bas", "1.bas has a longer one here."):
+        for name, wrong in ("gone.txt", "\nthere is no file gone.txt.\n"), \
+                ("1.bas", "1.bas has a longer one here.\n"):
             v.send(name + "\r")
             assert wrong in v.expect("Which file? ")
         v.send("hello.txt\r")

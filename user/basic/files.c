@@ -92,7 +92,7 @@ static int failed(struct basic *b, const char *name, const char *wrong)
     if (wrong && *wrong)
         host_says(b, wrong);
     else if (wrong)
-        stop(b, NO_FILE, "there is no file %s. EXISTS(\"%s\") tells whether "
+        stop(b, NO_FILE, "there is no file %s.\nEXISTS(\"%s\") tells whether "
                          "there is one.", text, text);
     return wrong != 0;
 }
@@ -315,7 +315,7 @@ static int write_value(struct basic *b, const struct step *s)
  * of the statement: then the file was probably written with PRINT #. */
 static const char *advice(const struct step *s)
 {
-    return s->x ? " WRITE # writes values as INPUT # reads them." : "";
+    return s->x ? "\nWRITE # writes values as INPUT # reads them." : "";
 }
 
 /* What isn't a number, and can be anything. Nobody wants to see all of it. */
@@ -344,7 +344,7 @@ static int has_more(struct basic *b, const struct step *s,
     if (s->x)
         return stop(b, NO_MORE, "%s has too few values for this INPUT.%s",
                     text, advice(s));
-    return stop(b, NO_MORE, "there is no more to read in %s. EOF(%d) tells "
+    return stop(b, NO_MORE, "there is no more to read in %s.\nEOF(%d) tells "
                             "when.", text, number_of(b, f));
 }
 

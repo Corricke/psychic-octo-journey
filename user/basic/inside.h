@@ -366,8 +366,9 @@ struct basic {
 
 #define NEXT_ONE -1             /* the next statement */
 
-/* Something is wrong: say what, and stop. Only the first counts. Always
- * returns 0. */
+/* Something is wrong: say what, and stop. Only the first counts. Behind a '\n'
+ * can be some advice for who has written the program. If that handles its
+ * mistakes itself, others may read them, so it is left out. Returns 0. */
 #define stop(b, number, ...)                                                \
     ((b)->state == BASIC_MISTAKE ? 0 :                                      \
      (snprintf((b)->message, sizeof((b)->message), __VA_ARGS__),            \

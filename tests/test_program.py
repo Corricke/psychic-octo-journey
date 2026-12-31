@@ -1286,8 +1286,7 @@ def test_a_program_goes_on_after_mistakes(image):
             "space.",
             "70 there is a folder examples already.",
             "70 programs in BASIC can't change what is in /bin.",
-            "53 there is no file none. EXISTS(\"none\") tells whether there is "
-            "one.",
+            "53 there is no file none.",
             "61 x couldn't be saved. The disk is full, or something is wrong "
             "with it."]
         program.says(*(line[i:i + 63] for line in said

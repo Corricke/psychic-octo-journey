@@ -815,13 +815,13 @@ IF ERR THEN PRINT "This isn't saved: "; ERROR$
 | `ERROR 200` | make a mistake with this number, from 1 to 255. In a handler, `ERROR ERR` is the same as `ON ERROR GOTO 0` |
 
 If the mistake is in the first line of a loop or an `IF`, the next statement is
-the one behind all of it. A statement that has gone wrong gives no variable a new
-value, except for those that it had read already, and leaves nothing in a file.
-`RESUME` reads these again, but if a value in `DATA` or in a file was wrong
-itself, it goes on with the one behind that.
+the one behind all of it. A statement that has gone wrong gives no variable a
+new value, except for those that it had read already, and leaves nothing in a
+file. `RESUME` reads these again, but if a value in `DATA` or in a file was
+wrong itself, it goes on with the one behind that.
 
-In a `SUB` or `FUNCTION`, `ON ERROR` holds until its end. Without one there, that
-of the caller does, and `RESUME` goes back into the `SUB`. If it has called
+In a `SUB` or `FUNCTION`, `ON ERROR` holds until its end. Without one there,
+that of the caller does, and `RESUME` goes back into the `SUB`. If it has called
 itself, a handler in it sees the variables of the last call. `RESUME again` ends
 all calls that came from there, but a `GOSUB` still waits for its `RETURN`.
 
@@ -1049,8 +1049,8 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel, the programs in `/bin` and this text
-on it (so notes of your own don't belong in `/README.md`), and in `/examples` and
-`/web` those files that are missing, or still are as an earlier OctoOS has
+on it (so notes of your own don't belong in `/README.md`), and in `/examples`
+and `/web` those files that are missing, or still are as an earlier OctoOS has
 brought them: `versions.md5` has a list. What you have changed there stays as it
 is. For the newest `bricks.bas`, delete yours, shut OctoOS down and start it
 again. Delete `disk.img` to start afresh. Only one OctoOS at a time can run from

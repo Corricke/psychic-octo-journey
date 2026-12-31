@@ -30,6 +30,9 @@ static const struct line *line_of(const struct basic *b, int step)
 int stopped(struct basic *b, int number)
 {
     const struct line *line = line_of(b, b->step);
+    char *advice = strchr(b->message, '\n');
+    if (advice)
+        *advice = b->handler.w.i ? '\0' : ' ';
     b->state = BASIC_MISTAKE;
     b->number = number;
     b->line = line ? line->line : 0;
