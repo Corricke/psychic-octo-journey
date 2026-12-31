@@ -1,5 +1,5 @@
 #include "../lib.h"
-#include "../inet.h"
+#include "../http.h"             /* HOST_MAX */
 #include "../screen.h"
 #include "certificate.h"
 #include "cipher.h"

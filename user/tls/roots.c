@@ -6,14 +6,20 @@
 static const char begins[] = "-----BEGIN CERTIFICATE-----";
 static const char ends[] = "-----END CERTIFICATE-----";
 
-/* Where each is in the file. */
-struct place {
+/* Where each is in the file. Mozilla has 113. */
+#define PLACES 250
+static struct {
     unsigned name;              /* a sum of its owner's name */
     unsigned at;
-};
-static struct place *places;
+} places[PLACES];
 static int count;
 static int known;               /* all of them */
+
+/* The last one that was needed. Most connections of a program are to a few
+ * sites, and it takes 25 ms in QEMU to read the file again. */
+#define LAST_MAX 2048
+static unsigned char last[LAST_MAX];
+static int last_size, last_place;
 
 #define CERTIFICATE_MAX 8192    /* bytes; the largest root has 2007 */
 
@@ -67,9 +73,7 @@ void roots_leave(const void *who)
 static int fail(const char *why)
 {
     stop();
-    free(places);
-    places = 0;
-    count = known = 0;
+    count = known = last_size = 0;
     error = why;
     return -1;
 }
@@ -182,20 +186,13 @@ static int index_step(void)
     int got = read_on(r);
     if (got == CRYPTO_BUSY)
         return CRYPTO_BUSY;
-    if (got < 0 || (!got && !count) ||
+    if (got < 0 || (!got && !count) || (got && count == PLACES) ||
         (got && !certificate_read(&c, r->bytes, (size_t)r->size)))
         return fail(is_broken);
     if (!got) {
         stop();
         known = 1;
         return CRYPTO_BUSY;
-    }
-    if (count % 32 == 0) {
-        struct place *more = realloc(places, (size_t)(count + 32) *
-                                             sizeof(*places));
-        if (!more)
-            return fail(no_memory);
-        places = more;
     }
     places[count].name = sum_of(&c.subject);
     places[count++].at = r->from;
@@ -220,6 +217,22 @@ static int load_step(unsigned from)
     return !got || (got == 1 && r->from != from) ? -1 : got;
 }
 
+/* Give the certificate away, if it is the one with this name. */
+static int hand_over(const unsigned char *from, size_t size,
+                     const struct bytes *name, struct certificate *c,
+                     unsigned char **bytes)
+{
+    *bytes = malloc(size);
+    if (!*bytes)
+        return fail(no_memory);
+    memcpy(*bytes, from, size);
+    if (certificate_read(c, *bytes, size) && bytes_equal(&c->subject, name))
+        return 1;
+    free(*bytes);               /* only the same sum */
+    *bytes = 0;
+    return CRYPTO_BUSY;
+}
+
 int roots_find(const void *who, const struct bytes *name, int *from,
                struct certificate *c, unsigned char **bytes)
 {
@@ -229,6 +242,10 @@ int roots_find(const void *who, const struct bytes *name, int *from,
             ++*from;
         if (*from == count)
             return 0;
+        if (last_size && last_place == *from) {
+            ++*from;
+            return hand_over(last, (size_t)last_size, name, c, bytes);
+        }
     }
     if (reading && reading->who != who)
         return CRYPTO_BUSY;
@@ -242,21 +259,15 @@ int roots_find(const void *who, const struct bytes *name, int *from,
         return CRYPTO_BUSY;
     if (got < 0)
         return fail(is_broken);
-    size_t size = (size_t)reading->size;
-    *bytes = malloc(size);
-    if (!*bytes)
-        return fail(no_memory);
-    memcpy(*bytes, reading->bytes, size);
-    stop();
-    if (!certificate_read(c, *bytes, size)) {
-        free(*bytes);
-        *bytes = 0;
-        return fail(is_broken);
+    got = hand_over(reading->bytes, (size_t)reading->size, name, c, bytes);
+    if (got < 0)
+        return got;
+    if (reading->size <= LAST_MAX) {
+        last_size = reading->size;
+        last_place = *from;
+        memcpy(last, reading->bytes, (size_t)last_size);
     }
+    stop();
     ++*from;
-    if (bytes_equal(&c->subject, name))
-        return 1;
-    free(*bytes);               /* only the same sum */
-    *bytes = 0;
-    return CRYPTO_BUSY;
+    return got;
 }

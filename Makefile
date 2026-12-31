@@ -7,8 +7,8 @@
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
-# the kernel, the programs in /bin and README.md are brought up to date, and
-# what is missing in /examples and /web is added.
+# the kernel, what is in /bin and README.md are brought up to date, and what is
+# missing in /examples and /web is added.
 
 KERNEL_SECTORS := 256
 FAT_SECTORS    := 30720
@@ -56,6 +56,8 @@ USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 EXAMPLES   := $(wildcard examples/*.bas)
 # The first page of Web, and one about writing pages.
 PAGES      := $(wildcard web/*.html)
+# Whom programs trust to say who a site is.
+ROOTS      := certificates/roots.pem
 
 # Programs that misbehave on purpose; only the test image gets them.
 TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
@@ -100,8 +102,8 @@ $(BUILD)/fat-test.img: $(BUILD)/fat.img $(TEST_BINS)
 	mv $@.tmp $@
 
 # FAT16 filesystem populated with starter files and user programs.
-$(BUILD)/fat.img: README.md $(USER_BINS) $(EXAMPLES) $(PAGES) Makefile \
-                  | $(BUILD)
+$(BUILD)/fat.img: README.md $(USER_BINS) $(ROOTS) $(EXAMPLES) $(PAGES) \
+                  Makefile | $(BUILD)
 	truncate -s $$(( $(FAT_SECTORS) * 512 )) $@.tmp
 	mkfs.fat -F 16 -n OCTOOS $@.tmp > /dev/null
 	echo "Hello from the OctoOS filesystem!" > $(BUILD)/hello.txt
@@ -109,7 +111,7 @@ $(BUILD)/fat.img: README.md $(USER_BINS) $(EXAMPLES) $(PAGES) Makefile \
 	    > $(BUILD)/lorem.txt
 	mcopy -i $@.tmp README.md $(BUILD)/hello.txt $(BUILD)/lorem.txt ::
 	mmd -i $@.tmp ::bin ::examples ::web
-	mcopy -i $@.tmp $(USER_BINS) ::bin/
+	mcopy -i $@.tmp $(USER_BINS) $(ROOTS) ::bin/
 	mcopy -i $@.tmp $(EXAMPLES) ::examples/
 	mcopy -i $@.tmp $(PAGES) ::web/
 	mv $@.tmp $@
@@ -123,7 +125,8 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 # computer with 4 MB. Only what draws, and what runs programs in BASIC, is made
 # for speed. What is for the network has to wait anyway.
 $(filter-out %/draw.o %/text.o %/run.o,$(DESKTOP)) $(BUILD)/user/http.o \
-$(BUILD)/user/inet.o: USER_CFLAGS += -Os
+$(BUILD)/user/inet.o $(patsubst %,$(BUILD)/user/tls/%.o,certificate roots tls): \
+        USER_CFLAGS += -Os
 
 # The programs use these two files of the kernel, too.
 $(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \
@@ -214,7 +217,7 @@ disk: os.img
 	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
 	        status=none && \
 	    { mmd -D s -i disk.img@@1M ::bin 2>/dev/null || true; } && \
-	    { mcopy -D o -i disk.img@@1M $(USER_BINS) ::bin/ && \
+	    { mcopy -D o -i disk.img@@1M $(USER_BINS) $(ROOTS) ::bin/ && \
 	      mcopy -D o -i disk.img@@1M README.md :: || \
 	      echo "Not all of /bin and README.md on disk.img could be updated," \
 	           "and one may be missing now. If the disk is full, remove" \
