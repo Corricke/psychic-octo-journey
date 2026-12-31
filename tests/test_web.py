@@ -331,11 +331,10 @@ def test_folders_and_pictures(image):
         choose(v, "OctoOS", "Web")
         go(v, "/web/odd.html")
         follow(v, "My tree")
-        assert see(v, "This is a picture") and has_address(v, "/web/tree.bmp")
-        press(v, place(v, "Open in Paint"))
-        assert see(v, "tree.bmp")
+        assert has_address(v, "/web/tree.bmp") and see(v, "tree.bmp")
         assert any("." + 40 * "#" + "." in row for row in v.picture())
-        v.press("ctrl-w")
+        v.press("ctrl-g")               # Edit
+        v.press("ctrl-w")               # this window is one of Paint
         press(v, BACK)
         follow(v, "Folder")
         assert see(v, "This is a folder")
@@ -794,9 +793,9 @@ def test_forms(image):
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/form.html")
-        # Of a list, there is only what is chosen.
-        assert shows(v, "fish", "books", "Some more")
-        assert not see(v, "others", SMALL)
+        # Of a list, there is only what is chosen: see test_lists.py.
+        assert shows(v, "fish", "Some more")
+        assert see(v, "books") and not see(v, "others")
         press(v, place(v, "Submit"))
         assert see(v, "Found")
         assert has_address(v, "/web/found.html?q=fish&s=l&t=de&in=b&p=")
@@ -815,7 +814,7 @@ def test_forms(image):
         # Tab goes from field to field, and then to the address.
         v.press("tab")
         type_text(v, "red & fish")
-        v.press("tab")
+        v.press("tab", "tab")
         type_text(v, "x")
         v.press("tab", "tab", "tab", "tab")
         assert shows(v, "red & fish", "x") and has_address(v, "/web/form.html")

@@ -182,7 +182,7 @@ def test_what_cannot_be_had(image):
     with web(image, {
             "/bad": page(b"""<title>Bad</title>
 <p>One <img src=none.gif alt="Missing" width=200 height=100> thing,
-<img src=none.gif>and nothing. <a href=x><img src=none.gif></a>
+<img src=none.gif> and nothing. <a href=x><img src=none.gif></a>
 <p><img src=text.gif width=300 alt="A text"> <img src=new.webp alt="New">
 <img src=half.png alt="Half"> <img src=huge.png alt="Huge">
 <img src=empty.gif alt="Empty"> <img alt="No address">

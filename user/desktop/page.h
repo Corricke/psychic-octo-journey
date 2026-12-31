@@ -172,7 +172,7 @@ struct cursor {
     unsigned char style;
     unsigned char begun;        /* there is something in this line, */
     unsigned char fresh;        /* but not in this cell */
-    enum { NOTHING_THERE, A_LETTER, A_PICTURE, A_FRAME } touch;
+    enum { NOTHING_THERE, A_SPACE, A_LETTER, A_PICTURE, A_FRAME } touch;
                                 /* right before what comes next */
 };
 

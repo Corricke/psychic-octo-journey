@@ -403,7 +403,7 @@ static int follow_mouse(struct event e, int just_opened)
     while (!done) {
         int left = (int)(next - ticks());
         if (arrow && left <= 0) {
-            scroll_menu(top + arrow);
+            scroll_menu(top + arrow * (steps < 100 ? 1 : 4));
             choose(row_at(e.x, e.y));
             arrow = arrow_at(e.x, e.y);
             next = ticks() + (steps++ < 12 ? 7 : 2);

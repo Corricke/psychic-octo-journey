@@ -35,7 +35,7 @@ const unsigned char code_length[CODES] = {
 #define INDENT        20
 #define MARK_GAP      6
 #define FRAME_MOST    340       /* of a text in a frame */
-#define ARROW_ROOM    30        /* in a list to choose from: for all but the
+#define ARROW_ROOM    34        /* in a list to choose from: for all but the
                                  * text */
 
 /* ---- elements ----------------------------------------------------------- */
@@ -124,6 +124,12 @@ static char value[LINK_SIZE];
 
 /* ---- memory ------------------------------------------------------------- */
 
+/* So large the source can be. */
+static int most_of(const struct page *p)
+{
+    return p->is_picture ? PICTURE_MOST : SOURCE_MOST;
+}
+
 /* Room for so many things, of `size` bytes each. */
 static void *room_for(struct page *p, void *things, int *room, int count,
                       int size)
@@ -131,6 +137,10 @@ static void *room_for(struct page *p, void *things, int *room, int count,
     int wanted = max(count, *room + *room / 2 + 16);
     if (count <= *room || p->failed)
         return things;
+    /* A large source whose size nobody knows gets all that it can need: later,
+     * there may be no room for a copy of it any more. */
+    if (room == &p->room && *room > most_of(p) / 4)
+        wanted = most_of(p);
     void *new = realloc(things, (size_t)wanted * (size_t)size);
     if (!new)
         new = realloc(things, (size_t)(wanted = count) * (size_t)size);
@@ -1181,7 +1191,7 @@ static void end_select(struct page *p)
         chosen = first;
     if (chosen >= 0)
         p->items[chosen].state |= ITEM_ON;
-    if (c->many)
+    if (c->many || chosen < 0)
         p->pick_wide = max(p->pick_wide, text_width(SYSTEM, NONE_CHOSEN));
     add_control(p, control, "", min(p->pick_wide, 460) + ARROW_ROOM);
 }
@@ -1883,12 +1893,6 @@ void html_charset(struct page *p, const char *name)
     for (; *name; name++)
         for (int i = 0; i < 3; i++)
             p->windows |= starts(name, known[i]) != 0;
-}
-
-/* Of the source. */
-static int most_of(const struct page *p)
-{
-    return p->is_picture ? PICTURE_MOST : SOURCE_MOST;
 }
 
 void html_size(struct page *p, unsigned size)

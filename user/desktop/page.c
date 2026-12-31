@@ -169,7 +169,14 @@ static void next_piece(const struct page *p, int set, struct cursor *c,
         c->at += utf8_get((const char *)s, 4, &letter);
         got->c = letter;
         got->w = letter_width(c->style, letter);
-        touch = letter == ' ' ? NOTHING_THERE : A_LETTER;
+        touch = letter == ' ' ? A_SPACE : A_LETTER;
+        /* What is between two spaces, or before one, can be a picture that
+         * isn't to be seen. Then it isn't either. */
+        if (letter == ' ' && !(c->style & EXACT) &&
+            (!c->begun || c->touch == A_SPACE)) {
+            got->w = 0;
+            return;
+        }
     } else {
         c->at += 1 + code_length[got->code];
     }
@@ -212,7 +219,8 @@ static void next_piece(const struct page *p, int set, struct cursor *c,
     }
     /* A text in a frame would look like a part of what it touches. And a letter
      * has its free dot only at the right. */
-    if (touch && c->touch && (touch == A_FRAME || c->touch == A_FRAME))
+    if (touch > A_SPACE && c->touch > A_SPACE &&
+        (touch == A_FRAME || c->touch == A_FRAME))
         c->x += TOUCH_GAP;
     else if (touch == A_LETTER && c->touch == A_PICTURE)
         c->x++;
@@ -433,7 +441,7 @@ static void add_piece(struct page *p, const struct cursor *before,
             return;
         /* Beside a large picture there would only be a narrow strip. */
         alone = m && m->box[p->making].w * 2 > p->edge - block_x(p);
-        if (before->touch)              /* no space is in front of it */
+        if (before->touch > A_SPACE)    /* there is no space */
             may_bend(p, before, before->x);
     }
     /* The free dot at the right of a letter may be outside. */
@@ -1081,7 +1089,7 @@ static void draw_pick(const struct page *p, const struct control *k,
             count++;
         }
     }
-    if (k->many && count != 1) {
+    if (count != 1) {
         snprintf(text, sizeof(text), "%d chosen", count);
         chosen = count ? text : NONE_CHOSEN;
     }
@@ -1089,7 +1097,7 @@ static void draw_pick(const struct page *p, const struct control *k,
     fill(r->x + 2, r->y + r->h - 1, r->w - 2, 1, BLACK);
     fill(r->x + r->w - 1, r->y + 2, 1, r->h - 2, BLACK);
     frame(r->x, r->y, r->w - 1, r->h - 1);
-    draw_text_in(SYSTEM, r->x + 8, foot - 12, r->w - 28, chosen, color, LEFT);
+    draw_text_in(SYSTEM, r->x + 8, foot - 12, r->w - 32, chosen, color, LEFT);
     for (int i = 0; i < 4; i++)
         fill(x - 3 + i, r->y + r->h / 2 - 2 + i, 7 - 2 * i, 1, color);
     if (active)
@@ -1198,6 +1206,8 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
         int at = c.at;
         next_piece(p, p->shown, &c, &got);
         int link = is_link(p, c.link) ? c.link : 0;
+        if (!got.code && !got.w)
+            continue;
         if (r.n && (got.code || s != r.s + r.n)) {
             draw_run(&r, l);
             r.n = 0;
