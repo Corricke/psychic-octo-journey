@@ -42,7 +42,8 @@ static int split(char *line)
         size_t n = (size_t)(line - start);
         if (*line)
             *line++ = 0;
-        unsigned char *bytes = malloc(n / 2 + 1);
+        /* No more than that: who checks addresses sees who reads too far. */
+        unsigned char *bytes = malloc(n < 2 ? 1 : n / 2);
         if (!bytes)
             return 0;
         for (size_t i = 0; i < n / 2; i++)
