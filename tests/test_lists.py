@@ -80,8 +80,8 @@ def test_with_the_mouse(image):
         w = 8 + len(SYSTEM.draw("Nothing at all")[0]) + 1 + 26
         rows = [row[x - 8:x - 8 + w] for row in v.picture()]
         assert rows[y - 4] == "#" * (w - 1) + "."
-        assert rows[y + 12] == "#" * w
-        assert rows[y + 13] == ".." + "#" * (w - 2)     # its shadow
+        assert rows[y + 13] == "#" * w
+        assert rows[y + 14] == ".." + "#" * (w - 2)     # its shadow
 
         # A click opens the list. The one that is chosen has a tick, and lies
         # where it was.

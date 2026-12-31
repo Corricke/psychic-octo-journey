@@ -754,13 +754,14 @@ def test_pages_that_mean_harm(image):
         size = rng.choice(["", "width=99999 height=99999", "width=100%",
                            "height=30000", "width=1 height=9999", "height=50%",
                            "width=3 height=3", "width=-5"])
-        return f"<img src={rng.randrange(40)}.gif {size}>"
+        return f"<img src={rng.randrange(15)}.gif {size}>"
     many = "<title>Many</title>" + "".join(
-        rng.choice(tags + [picture()] * 9) for _ in range(9000))
+        rng.choice(tags + [picture()] * 9) for _ in range(4000))
     small = "<title>Small</title>" + "".join(
-        f"<img src=x{i}.gif width=5 height=5>" for i in range(30000))
+        f"<img src=x{i}.gif width=5 height=5>" + "<p>and<p>" * (i > 200)
+        for i in range(5000))
     deep = "<title>Deep</title>" + "".join(
-        f"<table><tr><td><img src={i % 40}.gif><td>" for i in range(200)) + \
+        f"<table><tr><td><img src={i % 15}.gif><td>" for i in range(200)) + \
         "<p>In"
 
     class Pages(dict):

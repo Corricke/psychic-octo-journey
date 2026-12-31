@@ -37,7 +37,7 @@ static const struct {
     unsigned char above, below;
 } controls[] = {
     [FIELD] = { 12, 6 }, [BUTTON] = { 14, 6 }, [BOX] = { 9, 3 },
-    [CHOICE] = { 9, 3 }, [PICK] = { 14, 6 }, [HIDDEN] = { 0, 0 },
+    [CHOICE] = { 9, 3 }, [PICK] = { 14, 7 }, [HIDDEN] = { 0, 0 },
 }, text_frame = { 11, 5 };
 #define APART  2                /* a picture begins so far below what hangs down
                                  * from the line above it */

@@ -452,16 +452,16 @@ unsigned images_work(struct images *m, const char *base, int top, int bottom,
     m->bottom = bottom;
     m->fitted = p->fitted;
 
-    /* Loading and reading take turns. */
-    m->turn = !m->turn;
-    for (int i = 0; i < AT_ONCE; i++) {
-        struct coming *c = &m->coming[i];
-        if (c->file >= 0 && (m->turn || reading.of != m))
-            next = smaller(next, collect(m, c) ? 0 : LATER);
-    }
-    if (reading.of == m && (!m->turn || next)) {
-        read_on(m);
-        next = 0;
+    /* One thing at a time, and all take turns: each file that comes, and
+     * reading the one that is here. */
+    for (int i = 0; i <= AT_ONCE && next; i++) {
+        m->turn = (m->turn + 1) % (AT_ONCE + 1);
+        if (m->turn == AT_ONCE && reading.of == m) {
+            read_on(m);
+            next = 0;
+        } else if (m->turn < AT_ONCE && m->coming[m->turn].file >= 0) {
+            next = collect(m, &m->coming[m->turn]) ? 0 : LATER;
+        }
     }
     if (m->look)
         next = look(m, base, most) ? 0 : m->look ? smaller(next, LATER) : next;
