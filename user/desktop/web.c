@@ -1314,10 +1314,6 @@ static void save_as(struct window *w)
     struct web *web = w->data;
     char title[NAME_SIZE];
     const char *address = address_shown(web), *ending;
-    if (!html_is_whole(web->page) &&
-        ask(CAUTION, "Only the beginning of this page is here. Save that?",
-            "Cancel|Save") != 1)
-        return;
     path[0] = '\0';
     if (address[0] == '/')
         path_of(path, address);
@@ -1334,7 +1330,10 @@ static void save_as(struct window *w)
         snprintf(p.name, sizeof(p.name), "%s%s", title, ending);
     }
     web->wait = 1;                      /* the page has to stay for that */
-    paper_save_as(&p);
+    if (html_is_whole(web->page) ||
+        ask(CAUTION, "Only the beginning of this page is here. Save that?",
+            "Cancel|Save") == 1)
+        paper_save_as(&p);
     web->wait = 0;
     page_title(web, title);
     set_title(w, title);

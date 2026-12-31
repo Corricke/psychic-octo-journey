@@ -1267,6 +1267,7 @@ def test_keeping_pages(image):
             b"<a href='more.html'>them</a>.", HTML),
         "/more.html": page(b"<title>More</title>x", HTML),
         "/notes": page("naïve\n".encode(), "Content-Type: text/plain"),
+        "/half": page(b"<title>Half</title>x", HTML)[:-1],
     }
     with web(image, there, RTC, setup=pages({
             "mine.html": "<title>Mine</title><p>My own."})) as v:
@@ -1334,6 +1335,11 @@ def test_keeping_pages(image):
         v.press("ret")
         v.settle()
         assert v.cmd("cat /notes.txt") == utf8("naïve\n")
+        go(v, v.url[7:] + "/half")
+        comes(v, "Half")
+        choose(v, "File", "Save As…")
+        says(v, "Only the beginning of this page is")
+        assert not see(v, "Save this page in “OctoOS” as:")
 
 
 def test_writing_a_page(image):
