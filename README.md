@@ -967,10 +967,11 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel, the programs in `/bin` and this text
-on it, and adds the files that are missing in `/examples` and `/web`. Those that
-are there stay as they are, because you may have changed them: for the newest
-`bricks.bas`, delete the old one, shut OctoOS down and start it again.
-Delete `disk.img` to start afresh. Only one OctoOS at a time can run from it.
+on it (so notes of your own don't belong in `/README.md`), and adds the files
+that are missing in `/examples` and `/web`. Those that are there stay as they
+are, because you may have changed them: for the newest `bricks.bas`, delete the
+old one, shut OctoOS down and start it again. Delete `disk.img` to start afresh.
+Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
