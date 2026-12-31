@@ -22,6 +22,7 @@
 #define TALLEST  24             /* no line in a page is higher */
 #define VISITS   30
 #define PIECE    4096           /* bytes that are read at a time */
+#define LONG     65536          /* bytes: this may take a moment */
 #define SOON     5              /* ticks that nobody notices */
 #define NOT_SOON 30
 
@@ -54,7 +55,7 @@ struct web {
         int visit;              /* its number, or NEW */
         struct goal goal;       /* -1: where its address leads to */
         int fd;                 /* or -1: all of it has been read */
-        int got;                /* bytes */
+        int got, told;          /* bytes; and what the header says */
         unsigned since;
         int is_problem;         /* it only says what is wrong */
     } next;
@@ -229,7 +230,9 @@ static int typed_address(char to[LINK_SIZE], char *text)
     /* In "example.com:80" that isn't one. */
     int whole = s[0] == '/' || (n && s[n + 1] == '/');
     snprintf(to, LINK_SIZE, "%s%s", whole ? "" : "http://", s);
-    if (starts(to, "http") && !strchr(strchr(to, '/') + 2, '/'))
+    const char *host = starts(to, "http://") ? to + 7 :
+                       starts(to, "https://") ? to + 8 : 0;
+    if (host && !strchr(host, '/'))
         snprintf(to + strlen(to), 2, "/");
     return *s != 0;
 }
@@ -463,7 +466,7 @@ static void open_next(struct window *w)
 {
     struct web *web = w->data;
     const char *address = web->next.address;
-    web->next.got = web->next.is_problem = 0;
+    web->next.got = web->next.told = web->next.is_problem = 0;
     if (address[0] == '/')
         open_file(w);
     else if (starts(address, "https:"))
@@ -798,10 +801,9 @@ static void draw_header(struct window *w, int width)
         field_draw(w, field_now(w));
         return;
     }
-    if (web->next.address && web->next.got &&
-        ticks() - web->next.since > NOT_SOON) {
+    if (web->next.address && web->next.told) {
         char size[24];
-        size_text(size, (unsigned)web->next.got / 1024 + 1);
+        size_text(size, (unsigned)web->next.told / 1024 + 1);
         draw_text_in(SMALL, r.x, y, r.w, size, BLACK, RIGHT);
         r.w -= text_width(SMALL, size) + 8;
     }
@@ -1073,6 +1075,8 @@ static void key(struct window *w, int key, const struct event *e)
 static void copy(const struct web *web)
 {
     int from = min(web->from, web->to), to = max(web->from, web->to);
+    if (to - from > LONG)
+        busy();
     int n = html_copy(web->page, from, to, 0);
     char *text = malloc((size_t)n + 1);
     if (!text) {
@@ -1125,11 +1129,13 @@ static unsigned run(struct window *w)
 
 static void tick(struct window *w)
 {
-    const struct web *web = w->data;
+    struct web *web = w->data;
     if (w == active)
         redraw_field(w);
-    if (web->next.address && web->typing != ADDRESS)
-        redraw_address(w);              /* how much there is */
+    if (web->next.address && ticks() - web->next.since > NOT_SOON) {
+        web->next.told = web->next.got;
+        redraw_address(w);
+    }
 }
 
 /* The same text stays at the top. */

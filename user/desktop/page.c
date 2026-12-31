@@ -503,7 +503,7 @@ struct spot html_look(const struct page *p, int x, int y)
     struct cursor c = line_start(l);
     struct piece got;
     int end = end_of(p, i), found = 0;
-    while (c.at < end) {
+    while (c.at < end && c.x < p->width) {
         int at = c.at, inside;
         next_piece(p, &c, &got);
         if (got.code && !got.w)
@@ -709,7 +709,8 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
     struct piece got;
     struct part selected = { 0, 0 }, held = { 0, 0 };
     int end = end_of(p, i), foot = l->y + l->above;
-    while (c.at < end) {
+    /* Any number of spaces can go on outside of the window. */
+    while (c.at < end && c.x < p->width) {
         const char *s = (const char *)contents_at(p, c.at);
         int at = c.at;
         next_piece(p, &c, &got);

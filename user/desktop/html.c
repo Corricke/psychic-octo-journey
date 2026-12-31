@@ -23,7 +23,8 @@ const unsigned char code_length[CODES] = {
 #define PLACES_MOST   50000
 
 #define STEP       4096         /* so many bytes of the source at a time */
-#define TAG_MOST   16384        /* nothing is looked for further on in a tag */
+#define TAG_MOST   16384        /* nothing is looked for further on in a tag,
+                                 * nor in what isn't HTML */
 
 #define PARAGRAPH_GAP 7         /* dots */
 #define TABLE_GAP     6
@@ -792,8 +793,6 @@ static void read_select(struct page *p, const struct attributes *a,
     const char *behind;
     char no[2];
     int found = 0, chosen = 0;
-    if (end - s > TAG_MOST)
-        end = s + TAG_MOST;
     value[0] = '\0';
     for (; s < end && !chosen; s++) {
         if (*s != '<')
@@ -1171,7 +1170,8 @@ static int find_tag_end(struct page *p, int *left)
 /* The element that isn't HTML inside has come to its end. */
 static void read_inside(struct page *p)
 {
-    const char *from = p->source + p->start, *to = p->source + p->read;
+    const char *from = p->source + p->start;
+    const char *to = p->source + min(p->read, p->start + TAG_MOST);
     const struct attributes a = {
         p->source + p->tag, p->source + min(p->start - 1, p->tag + TAG_MOST)
     };
@@ -1338,6 +1338,7 @@ static int read_some(struct page *p)
                 n = 1;
             } else {
                 n = next_letter(s, n, p->windows, &c);
+                left -= 16;             /* a name takes time */
             }
             add_letter(p, c);
             p->read += n;
