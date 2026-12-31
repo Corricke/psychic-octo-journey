@@ -14,7 +14,9 @@ from octo import VM, utf8
 from test_desktop import RTC
 from test_fetch import chunks, page, web
 from test_files import click as click_icon, on_icon, says
+from test_make import ROOT
 from test_net import machine, nothing_leaked, used
+from test_paint import make_bmp
 from test_program import EDGE, close, ended, open_program, run
 from test_storage import FAULTY, check, fail_to_read, fill
 
@@ -143,6 +145,20 @@ def is_grey(v, button):
                    for j in range(-8, 9) for i in range(-8, 6))
 
 
+def has_pointer(v, name):
+    """Does the mouse look like this now? It is drawn with # and spaces."""
+    v.settle()
+    source = (ROOT / "user/desktop/art.c").read_text()
+    rows = re.findall(r'"(.*)"', source.split(f"{name}[] = {{")[1]
+                      .split("}")[0])
+    x, y = v.pointer()
+    hot_x, hot_y = {"arrow": (1, 1), "finger": (5, 1), "beam": (3, 7)}[name]
+    picture = v.picture()
+    return all(dot == "." or (dot == "#") ==
+               (picture[y - hot_y + j][x - hot_x + i] == "#")
+               for j, row in enumerate(rows) for i, dot in enumerate(row))
+
+
 def test_the_window(image):
     with VM(image, args=OFFLINE, setup=pages({
             "more.html": "<title>More</title><p>More of it.",
@@ -156,6 +172,11 @@ def test_the_window(image):
         # A link says where it leads to, while the mouse is on it.
         v.move_to(*place(v, "info.cern.ch", LINK))
         assert has_address(v, "http://info.cern.ch/")
+        assert has_pointer(v, "finger")
+        v.move_to(*place(v, "Where to go"))
+        assert has_pointer(v, "arrow")
+        v.move_to(*ADDRESS)
+        assert has_pointer(v, "beam")
         v.move_to(*AWAY)
         assert has_address(v, "/web/start.html")
 
@@ -197,6 +218,19 @@ def test_the_window(image):
             go(v, name)
             assert see(v, title), name
         assert has_address(v, "/web/more.html")
+        # Somebody writes it, and Enter looks once more. Then one step leads
+        # back.
+        go(v, "/web/new.html#there")
+        assert see(v, "There is no such page")
+        v.cmd("write /web/new.html '<title>New</title><p id=there>Now.'")
+        v.click(*ADDRESS)
+        v.press("ret")
+        v.move_to(*AWAY)
+        assert shows(v, "Now.") and see(v, "New")
+        assert has_address(v, "/web/new.html#there")
+        press(v, BACK)
+        assert see(v, "More")
+
         # Perhaps it is there without encryption.
         go(v, "https://example.com/a?b")
         follow(v, "http://example.com/a?b")
@@ -239,6 +273,68 @@ def test_files(image):
             SYSTEM.find(v.picture(), "Cats")) == 2
 
 
+def test_a_file_with_another_name(image):
+    with VM(image, args=RTC, setup=pages({
+            "a#1.html": "<p>My page.<p><a href=start.html#x>Start</a>"})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/start.html")
+        go(v, "/web/a%231.html#top")
+        assert see(v, "a#1.html") and shows(v, "My page.")
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "web", 2)
+        click_icon(v, "a#1.html")
+        v.press("ctrl-r")
+        type_text(v, "home#2\n")
+        v.settle()
+        v.press("ctrl-w")
+        v.settle()
+        click_icon(v, "web")
+        v.press("ctrl-r")
+        type_text(v, "pages\n")
+        v.settle()
+        v.press("ctrl-w")
+
+        # The page isn't read again, but its address and its links lead to
+        # where they are now. So do the pages before it.
+        v.move_to(*AWAY)
+        assert see(v, "home#2.html")
+        assert has_address(v, "/pages/home%232.html#top")
+        v.move_to(*place(v, "Start", LINK))
+        assert has_address(v, "/pages/start.html#x")
+        v.press("ctrl-g")
+        v.settle()
+        assert SMALL.find(v.picture(), "<p>My page.")
+        v.press("ctrl-w")
+        v.move_to(*AWAY)
+        press(v, RELOAD)
+        assert shows(v, "My page.") and see(v, "home#2.html")
+        press(v, BACK)
+        assert see(v, "Start") and has_address(v, "/pages/start.html")
+
+
+def test_folders_and_pictures(image):
+    picture = make_bmp(60, 40, 1, lambda x, y: 9 < x < 50 and y == 20,
+                       palette=(0xFFFFFF, 0))
+    with VM(image, args=RTC, setup=pages({
+            "tree.bmp": picture, "odd.html": "<title>Odd</title>"
+            "<a href=tree.bmp>My tree</a> <a href=../web/>Folder</a>"})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/odd.html")
+        follow(v, "My tree")
+        assert see(v, "This is a picture") and has_address(v, "/web/tree.bmp")
+        press(v, place(v, "Open in Paint"))
+        assert see(v, "tree.bmp")
+        assert any("." + 40 * "#" + "." in row for row in v.picture())
+        v.press("ctrl-w")
+        press(v, BACK)
+        follow(v, "Folder")
+        assert see(v, "This is a folder")
+        press(v, place(v, "Show the Folder"))
+        assert see(v, "web") and see(v, "tree.bmp", SMALL)
+
+
 LOOK = """<title>Look</title>
 <h1>First</h1><h2>Second</h2><h3>Third</h3>
 <p>A paragraph that is too long for a line of this window, so that it goes on
@@ -255,7 +351,9 @@ in the <a href="x.html">next   one</a>.</p>
 
 
 def test_how_a_page_looks(image):
-    with VM(image, args=RTC, setup=pages({"look.html": LOOK})) as v:
+    with VM(image, args=RTC, setup=pages({
+            "look.html": LOOK, "low.html": "<title>Low</title><code>" +
+            "x<br>" * 8 + "</code>" + "a<sub>g</sub><br>" * 40})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/look.html")
@@ -299,6 +397,14 @@ def test_how_a_page_looks(image):
         assert at(v, "2") == (x + len(SMALL.draw("up")[0]) + 1, y - 3)
         x, y = X + x, Y + y
         assert "#" * 12 in picture[y + 4][x:x + 60]     # through "old"
+
+        # What is lowered reaches into the line below. So a little of it can
+        # be seen when its own line is just above the window.
+        go(v, "/web/low.html")
+        v.press(*["down"] * 5)
+        v.settle()
+        tail = [row[X:X + 50] for row in v.picture()[Y:Y + 3]]
+        assert ["#" in row for row in tail] == [True, False, False]
 
 
 TABLES = """<title>Tables</title>
@@ -424,6 +530,70 @@ document.write("<p>No script");</script><style>p { color: red }</style>
         go(v, "/web/plain.c")
         x, y = at(v, "a < b &amp; c", TERMINAL)
         assert at(v, "x = 1;", TERMINAL) == (x + 48, y + 25)
+
+
+def test_pages_as_people_write_them(image):
+    """With slips, or for what Web doesn't have."""
+    nothing = "There is no text in this page."
+    with VM(image, args=RTC, setup=pages({
+            "cats.html": "<title>My Cats\n<h1>Two cats</h1>\n<p>Mia, Tom",
+            "blank.html": "<title>&nbsp;</title><p>One",
+            "none.html": "<title>None</title><p>&nbsp;<ul><li></ul><hr>",
+            "made.html": "<title>Made</title><script src=a.js></script>"
+                         "<div id=root></div>",
+            "map.html": "<title>Map</title><img src=a.gif usemap=#m><map>"
+                        "<area href=north.html alt=North><area alt=Nowhere>"
+                        "<area href='south.html' alt=' '></map>of it",
+            "list.html": """<title>List</title><pre>
+<img src="a.gif" alt="Icon "> <a href="?N">Name</a>    Size
+<img src="b.gif" alt="[DIR]"> <a href="old/">old/</a>    none
+<img src="c.gif" alt="[   ]"> <a href="a.zip">a.zip</a>   48K
+<a href="b"><img alt="[PIC]"></a></pre>""",
+            "buttons.html": """<title>Buttons</title>
+<button aria-label="Menu"><span></span></button><button>Reject</button>
+<p>Text <a href="map.html"><button type="button">Go</button></a>
+<input type="submit" value="Send"> <input name="q" value="field">
+<form action="map.html"><button type="button">Try</button>
+<label><input type="checkbox"> Yes <button>Search</button></form>"""})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/cats.html")
+        assert see(v, "My Cats") and see(v, "Two cats", HEADING)
+        assert shows(v, "Mia, Tom")
+        go(v, "/web/blank.html")
+        assert see(v, "blank.html") and shows(v, "One")
+        go(v, "/web/none.html")
+        assert shows(v, nothing) and not see(v, "It is made", SMALL)
+        go(v, "/web/made.html")
+        assert shows(v, nothing + " It is made by scripts, which Web doesn't "
+                     "have.")
+
+        go(v, "/web/map.html")
+        assert at(v, "North", LINK)[0] == LEFT and shows(v, "of it")
+        assert see(v, "south.html", LINK) and not see(v, "Nowhere", SMALL)
+        follow(v, "North")
+        assert has_address(v, "/web/north.html")
+
+        # Columns stay below each other, and only a link has a frame.
+        go(v, "/web/list.html")
+        for i, line in enumerate(("Icon  ", "[DIR] ", "[   ] ")):
+            assert at(v, line, TERMINAL) == (LEFT, 9 + 12 * i), line
+        for text, column in ("Size", 14), ("none", 14), ("48K", 14):
+            assert at(v, text, TERMINAL)[0] == LEFT + 6 * column, text
+        assert see(v, "[PIC]", SMALL)
+
+        # Without a form, a button is good for nothing, unless it is a link.
+        go(v, "/web/buttons.html")
+        for text in "Submit", "Reject", "Send", "Try":
+            assert not see(v, text), text
+        v.click(*place(v, "field", SMALL))
+        v.press("ret")
+        v.move_to(*AWAY)
+        assert see(v, "Buttons") and see(v, "Search") and see(v, "Yes", SMALL)
+        v.click(*place(v, "Go", SMALL))
+        v.move_to(*AWAY)
+        v.settle()
+        assert see(v, "Map")
 
 
 def test_names_of_letters(image):
@@ -586,6 +756,8 @@ FORM = """<title>Form</title><form action="found.html">
 <p><input type="checkbox" name="old"> old
 <input type="radio" name="s" value="s"> small
 <input type="radio" name="s" value="l" checked> large
+<label><input type="checkbox" name="new"> new, <b>too</b></label>
+<input type=radio name=s value=m id=mid> <label for=mid>middle</label>
 <input type="hidden" name="t" value="de">
 <select name="in"><option>others<option value="b" selected>books</select>
 <p>Place: <input name="p" size="10"></form>
@@ -608,6 +780,15 @@ def test_forms(image):
         press(v, place(v, "Submit"))
         assert see(v, "Found")
         assert has_address(v, "/web/found.html?q=fish&s=l&t=de&in=b&p=")
+        v.press("backspace")
+        v.settle()
+
+        # The words behind a box are as good as the box.
+        for text, font in ("too", BOLD), ("middle", SMALL):
+            v.click(*place(v, text, font))
+            v.move_to(*AWAY)
+        press(v, place(v, "Submit"))
+        assert has_address(v, "/web/found.html?q=fish&new=on&s=m&t=de&in=b&p=")
         v.press("backspace")
         v.settle()
 
@@ -648,7 +829,8 @@ def test_large_pages(image):
     with VM(image, args=RTC, setup=pages({
             "big.html": big, "links.html": links,
             "w.html": "<title>Before</title>w",
-            "lines.html": "<title>Lines</title>" + "a<br>" * 150_000})) as v:
+            "lines.html": "<title>Lines</title>" + "a<br>" * 150_000 +
+                          "<table><tr><td>x</table>"})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         for name, title, last, font in (
@@ -659,6 +841,7 @@ def test_large_pages(image):
             assert see(v, title)
             v.press("end")
             assert shows(v, last, font=font)
+            assert last != not_all or at(v, last)[0] == LEFT
         # With other lines, its end is still its end.
         drag(v, X + WIDTH + 8, Y + HEIGHT - 8, X + 300, Y + 200)
         v.settle(timeout=60)
@@ -941,6 +1124,22 @@ def test_a_site(image):
         comes(v, "There is no such site")
         assert shows(v, "There is no computer called “baots.test”. Is its "
                      "name spelled right? It can")
+        assert not see(v, "On this disk", SMALL)
+        assert not see(v, "A page on this disk", SMALL)
+        # Perhaps it was meant to be a file.
+        go(v, "web/cats.html")
+        comes(v, "There is no computer called “web”.", SMALL)
+        slash = "A page on this disk begins with a slash, such as " \
+            "/web/start.html."
+        assert shows(v, slash)
+        go(v, "my cats.html")
+        comes(v, "“my cats.html” can't be the name of a site.", SMALL)
+        assert shows(v, slash)
+        go(v, "web/page.html")
+        comes(v, "On this disk there is", SMALL)
+        follow(v, "/web/page.html")
+        comes(v, "Writing a Page")
+        assert has_address(v, "/web/page.html")
         # What can't be an address stays there as well.
         for typed, name in ("red fish", "red fish"), ("me@boats.test", None), \
                 ("boats,test", None), ("boats.test:99999", None):
@@ -1150,7 +1349,7 @@ def test_while_a_page_comes(image):
         assert shows(v, "At last.")
         nothing_leaked(v, before)
 
-        # Once more, while a program runs in another window in front.
+        # Another one, while a program runs in another window in front.
         press(v, RELOAD)
         first = slow.call()
         click_icon(v, "OctoOS", 2)
@@ -1160,17 +1359,19 @@ def test_while_a_page_comes(image):
         def number():
             return trim(row[EDGE:100] for row in
                         program.dots(100, EDGE + 10)[EDGE:])
-        for part in whole[:9000], whole[9000:]:
+        later = whole.replace(b"Slow", b"Next").replace(b"At last", b"Behind")
+        for part in later[:9000], later[9000:]:
             last = number()
             v.wait_for(lambda: number() != last)
             first.send(part)
         first.hang_up()
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "Next"), 30)
         last = number()
         v.wait_for(lambda: number() != last)
         v.press("ctrl-g")
         ended(v, "count")
         close(v, 3)
-        assert see(v, "Slow") and shows(v, "At last.")
+        assert see(v, "Next") and shows(v, "Behind.")
         assert not is_grey(v, BACK)
 
 
@@ -1181,35 +1382,88 @@ def test_a_page_gives_way_to_a_large_one(image):
         Slow()
     there = {
         "/form": page(b"<title>Form</title><a href=huge>Next</a> <form action="
-                      b"found><input name=q> <button>Search</button></form>",
-                      HTML),
+                      b"found><input name=q> <button>Search</button></form>"
+                      b"<p>Some words", HTML),
         "/huge": slow,
     }
     with web(image, there, (*RTC, "-m", "4M")) as v:
         start(v)
         choose(v, "OctoOS", "Web")
-        for thing in place, lambda v, _: place(v, "Next", LINK):
+
+        def send_huge(call):
+            try:
+                call.send(huge)
+            except ConnectionError:     # it has seen that it is too much
+                pass
+            call.hang_up()
+
+        for thing, font in (("Search", SYSTEM), ("Next", LINK),
+                            ("Some words", SMALL)):
             go(v, v.url[7:] + "/form")
             comes(v, "Form")
-            x, y = thing(v, "Search")
+            x, y = place(v, thing, font)
             follow(v, "Next")
             first = slow.call()
             v.move_to(x, y)
             v.button(1)
-            try:
-                first.send(huge)
-            except ConnectionError:     # it has seen that it is too much
-                pass
-            first.hang_up()
-            second = slow.call()        # now without the old page
+            v.move_to(x + 5, y)
+            send_huge(first)
+            # Then it asks once more, without the old page. Let go before that,
+            # the button would follow the link.
+            second = slow.call()
             v.wait_for(lambda: not see(v, "Next", LINK))
+            v.move_to(x, y)
             v.button(0)
             v.move_to(*AWAY)
-            second.send(huge)
-            second.hang_up()
+            send_huge(second)
             comes(v, "This page is too large")
         go(v, "/web/start.html")
         assert see(v, "Start")
+
+
+def test_many_pages_at_once(image):
+    """The desktop can have 13 files and connections, and not only Web needs
+    some of them."""
+    end = threading.Event()
+
+    def drip(handler):
+        """It never stops for long, so that nobody takes it for dead."""
+        handler.wfile.write(page(b"<title>Drip</title>", HTML, length=False))
+        while not end.wait(1):
+            handler.wfile.write(b" ")
+
+    with web(image, {"/drip": drip}, RTC) as v:
+        v.cmd("net", 30)
+        v.cmd("mkdir many")
+        for i in range(20):
+            v.cmd(f"write many/{i + 10}.html <p>Page {i + 10}. "
+                  f"<a href={v.url}/drip>Go</a>")
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "many", 2)
+        v.press("ctrl-a", "ctrl-o")
+        v.settle(timeout=60)
+        for i in range(20):             # Ctrl-E leads to the one before it
+            x, y = place(v, f"Page {29 - i}.", SMALL)
+            v.click(x + 30, y)
+            v.move_to(*AWAY)
+            v.press("ctrl-e")
+        v.wait_for(lambda: len(v.asked) == 9, 30)
+        choose(v, "OctoOS", "Notes")
+        type_text(v, "text")
+        v.press("ctrl-s")
+        v.settle()
+        type_text(v, "/note\n")
+        v.settle()
+        assert v.cmd("cat note.txt") == "text"
+        choose(v, "OctoOS", "Web")      # nor does the disk have to wait
+        assert see(v, "Start") and see(v, "Where to go")
+        v.press("ctrl-w")
+        assert len(v.asked) == 9
+        end.set()                       # now it is the turn of the others
+        v.wait_for(lambda: len(v.asked) == 20, 60)
+        v.press("ctrl-w", "ctrl-w", "ctrl-w")   # the note and two folders
+        comes(v, "Drip")
 
 
 def test_servers_that_mean_harm(image):
@@ -1278,6 +1532,8 @@ def test_saving_files(image):
         "/moved": page(b"", "Location: " + odd, status="302 Found"),
         "/huge.zip": page(b"x", *kind("zip", "Content-Length: 99999999"),
                           length=False),
+        "/dvd.iso": page(b"x", *kind("zip", "Content-Length: 5000000000"),
+                         length=False),
         "/files": page("<title>Files</title><a href='資料.zip'>In Japan</a> "
                        f"<a href='{'long' * 100}.zip'>Long</a> "
                        "<a href='Re\u0301sume\u0301.zip'>From a Mac</a>"
@@ -1308,6 +1564,12 @@ def test_saving_files(image):
         assert shows(v, "“boats.zip” (147 KB) isn't a page. It can be saved "
                      "in the folder Downloads.")
         assert "Downloads" not in v.cmd("ls /")
+        v.cmd("write /Downloads x")
+        save("The file can't be saved")
+        assert shows(v, "There can't be a folder Downloads for it.",
+                     "There is something of that name already.")
+        v.cmd("rm /Downloads")
+        offered("boats.zip")
         save()
         assert shows(v, "“boats.zip” (147 KB) is in the folder Downloads now.")
         assert folder() == {"boats.zip": len(data)}
@@ -1343,6 +1605,7 @@ def test_saving_files(image):
                    "Downloads. The button beside the", SMALL)
         v.press("esc")
         assert call.is_ended()
+        v.settle()
         assert see(v, "This isn't a page") and see(v, "Save")
         # or something else is loaded, which asks first,
         save(None)
@@ -1381,6 +1644,25 @@ def test_saving_files(image):
         assert now.pop("slow.zip") == now.pop("slow 2.zip") == len(data)
         assert len(now) == 3
 
+        # So can somebody else, whose file stays.
+        go(v, host + "/slow.zip")
+        call = slow.call()
+        call.send(whole)
+        call.hang_up()
+        comes(v, "This isn't a page")
+        save(None)
+        call = slow.call()
+        call.send(whole[:-5000])
+        comes(v, "142 KB of 147 KB", SMALL)
+        v.cmd("write '/Downloads/slow 3.zip' mine")
+        call.send(whole[-5000:])
+        call.hang_up()
+        comes(v, "The file can't be saved")
+        assert shows(v, "“slow 3.zip” can't be saved.",
+                     "There is something of that name already.")
+        assert v.cmd("cat '/Downloads/slow 3.zip'") == "mine\n"
+        v.cmd("rm '/Downloads/slow 3.zip'")
+
         # The rest doesn't come, there is no room, or it is gone.
         for name, title, text in (
                 ("half", "The file isn't complete", "The rest of “half.zip” "
@@ -1391,6 +1673,10 @@ def test_saving_files(image):
             offered(name + ".zip")
             save(title)
             assert SMALL.find(v.picture(), text), name
+        offered("dvd.iso")
+        assert shows(v, "“dvd.iso” (more than 4 GB) isn't a page. It can be "
+                     "saved in the folder Downloads.")
+        save("The file can't be saved")
         assert len(folder()) == 5
 
         # Names that OctoOS can't have become some that it can.
@@ -1431,7 +1717,9 @@ def test_saving_files(image):
 
 def test_keeping_pages(image):
     title = 'Cats & "Dogs" <3'
+    slow = Slow()
     there = {
+        "/slow": slow,
         "/cats?a=1&b=2": page(
             b"<title>Cats &amp; &quot;Dogs&quot; &lt;3</title><p>All about "
             b"<a href='more.html'>them</a>.", HTML),
@@ -1501,6 +1789,17 @@ def test_keeping_pages(image):
         follow(v, "them")
         comes(v, "More")
         assert has_address(v, v.url + "/more.html")
+        # What comes has to wait while somebody types the name.
+        go(v, v.url[7:] + "/slow")
+        call = slow.call()
+        choose(v, "File", "Save As…")
+        call.send(page(b"<title>Another</title>x", HTML))
+        call.hang_up()
+        v.settle(ticks=10)
+        type_text(v, "/web/more\n")
+        comes(v, "Another")
+        assert v.cmd("cat /web/more.html").endswith("<title>More</title>x")
+
         go(v, v.url[7:] + "/deep/based")
         comes(v, "Based")
         choose(v, "File", "Save As…")
