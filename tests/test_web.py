@@ -1062,6 +1062,47 @@ def test_while_a_page_comes(image):
         assert not is_grey(v, BACK)
 
 
+def test_servers_that_mean_harm(image):
+    """Pages without an end, and nonsense in place of heads and pages."""
+    rng = random.Random(5)
+
+    def endless(head, piece):
+        def answer(handler):
+            handler.wfile.write(head)
+            while True:                 # until Web has had enough
+                handler.wfile.write(piece)
+        return answer
+
+    ok = page(b"", HTML, length=False)
+    harm = {
+        "words": endless(ok, b"<title>Words</title>" + b"<p>on and on" * 999),
+        "tag": endless(ok + b"<title>Tag</title>x<p ", b"a=b " * 999),
+        "crumbs": endless(chunks(end=b""), b"1\r\n<\r\n" * 999),
+        "head": endless(b"HTTP/1.1 200 OK\r\n", b"A: b\r\n" * 999),
+        "bytes": page(rng.randbytes(99999), HTML),
+        "types": page(b"<title>Types</title>", "Content-Type: text/html" +
+                      ";charset=" * 300, length=False),
+        "nonsense": rng.randbytes(99999),
+        "half": page(b"<title>Half</title><" + rng.randbytes(9999), HTML)[:-1],
+    }
+    with web(image, {"/" + name: answer for name, answer in harm.items()},
+             RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        for name in harm:
+            go(v, "/web/page.html")
+            go(v, f"{v.url[7:]}/{name}")
+            v.wait_for(lambda: has_address(v, f"{v.url}/{name}") and
+                       not see(v, "Writing a Page"), 60)
+            v.settle(timeout=60)
+            if name in ("words", "tag", "types", "half"):
+                assert SYSTEM.find(v.picture(), name.capitalize()), name
+            if name in ("nonsense", "head"):
+                assert see(v, "This page can't be loaded"), name
+        go(v, "/web/start.html")
+        assert see(v, "Start")
+
+
 def test_saving_files(image):
     rng = random.Random(4)
     data, music = rng.randbytes(150_000), rng.randbytes(5000)

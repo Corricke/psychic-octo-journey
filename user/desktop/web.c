@@ -2,9 +2,9 @@
 #include "paper.h"
 
 /*
- * Web: simple pages in a window. What is in a page, and where, html.c knows, and
- * address.c where a link leads. Here are the window, the files and requests that
- * pages come from, and the way back.
+ * Web: simple pages in a window. What is in a page, and where, html.c knows,
+ * and address.c where a link leads. Here are the window, the files and requests
+ * that pages come from, and the way back.
  *
  * A page comes in pieces, in `run`, while everything else goes on. The one that
  * is shown stays until there is enough of the new one to fill the window. If
@@ -418,11 +418,12 @@ static void cannot_save(struct window *w, const char *why)
 /* Does another window save something under this name? */
 static int is_coming(const struct window *me, const char *path)
 {
-    for (const struct window *w = windows; w; w = w->below)
-        if (w != me && w->kind == me->kind &&
-            ((const struct web *)w->data)->next.out >= 0 &&
-            same_path(((const struct web *)w->data)->next.path, path))
+    for (const struct window *w = windows; w; w = w->below) {
+        const struct web *web = w->data;
+        if (w != me && w->kind == me->kind && web->next.out >= 0 &&
+            same_path(web->next.path, path))
             return 1;
+    }
     return 0;
 }
 
@@ -507,8 +508,9 @@ static enum format format_of(const char *type, const char *s, int n)
 }
 
 /* The server may have sent us somewhere else. The place in the page stays. */
-static void set_address(struct web *web, const char *url)
+static void set_address(struct window *w, const char *url)
 {
+    struct web *web = w->data;
     const char *address = web->next.address;
     int n = length_until(address, "#");
     if ((int)strlen(url) == n && memcmp(url, address, (size_t)n) == 0)
@@ -519,6 +521,7 @@ static void set_address(struct web *web, const char *url)
         return;
     free(web->next.address);
     web->next.address = copy;
+    redraw_address(w);
 }
 
 /* The head of the answer has come, and the first bytes of the data. Returns 0
@@ -529,7 +532,7 @@ static int begin(struct window *w, const char *bytes, int n)
     const struct http_info *info = http_info(web->next.http);
     enum format format = format_of(info->type, bytes, n);
     char text[NAME_SIZE], size[24];
-    set_address(web, info->url);
+    set_address(w, info->url);
     const char *address = web->next.address;
     web->next.size = info->length;
     int is_page = format != OTHER && !info->packed && n > 0;

@@ -759,46 +759,80 @@ pictures in other windows.
 
 ### Web
 
-Web shows simple pages: text with headings, links, lists and tables. For now
-they are files on the disk. The menu at the left end opens the first one,
-`/web/start.html`, and a double click on a `.html` or `.htm` file that one. If
-it is in a window already, it is read again.
+Web shows simple pages: text with headings, links, lists, tables and small
+forms. They come from the network or from the disk. The menu at the left end
+opens the first one, `/web/start.html`, which has a few sites to begin with. A
+double click on a `.html` or `.htm` file opens that; if it is in a window
+already, it is read again. *File → New Web Window* gives another window, and
+each loads its own pages.
+
+It isn't a browser for today's web. These things are missing:
+
+- **https**. Such pages are encrypted on their way, OctoOS can't do that, and
+  most sites want it today. A link to one leads to a page that says so and has
+  the same address with `http` to try instead. If a server sends everybody from
+  there to `https`, there is no way.
+- Pictures: there is the text that describes one, in a frame.
+- Scripts, styles, sounds, and all that moves. A site that is made by scripts
+  is empty here.
+- Forms that send something with POST, such as those for a password or an
+  order, and cookies. So nobody can sign in anywhere.
+- Compressed pages. OctoOS says to each server that it can't read them, but
+  some send them all the same.
+
+What works is small and old sites, those that care for simple browsers, and
+whatever you serve yourself.
 
 The buttons at the top lead back, forward and to the first page, and the last
 one loads this page once more, or stops one that is coming. What has nothing to
 do has only half of its dots. Beside them is the address: click on it, type
-another one, such as `/web/page.html`, and press Enter. While the mouse is over
-a link, the address of that is there. If a page can't be shown, another one says
-why. That is so for all addresses that begin with `https`: such pages are
-encrypted on their way, and OctoOS can't read them.
+another one, and press Enter. `example.com` is short for `http://example.com/`,
+and what begins with a slash, such as `/web/page.html`, is a file on the disk.
+While the mouse is over a link, the address of that is there. While a page
+comes, the old one can still be used, and the header says how much of the next
+one there is. If it can't be loaded, a page says why, and the address stays for
+a correction. If only its end is missing, the page has a line at the end that
+says so.
 
 | | |
 |---|---|
 | scroll | the arrows, Page Up and Page Down, the space bar (with Shift: up), Home, End |
-| go back | the first button, or Backspace. That leads to the same place in the page, for up to 30 pages |
-| go to the next field | Tab: from field to field in the page, then to the address, then back to the page |
+| go back | the first button, or Backspace. That leads to the same place in the page, for up to 30 pages. They are loaded again for that |
+| go to the next field | Tab: from field to field in the page, then to the address, then back to the page. Enter in a field sends the form |
 | stop | the last button, or Esc |
 | copy | drag over the text, or click twice on a word, or *Select All*; then *Copy* |
+| keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. That is an ordinary page: *Edit* there to take one out again |
+| save a page | *File → Save As*. It gets a first line with its address, so that its links go on leading to where they did |
+
+What isn't a page, such as a `.zip` file, can be saved: that goes into the folder
+`/Downloads`, with a number behind its name if there is one like it already. It
+can be as large as there is room on the disk. If it is stopped, or the
+connection breaks, nothing of it is left. Texts and the like (`.txt`, `.json`)
+are shown as they are.
 
 In a window of another width, the lines are broken anew, and the same text stays
 at the top. A text with lines of 80 characters fits into the widest one.
 
-`/web/page.html` tells how to write a page. Of HTML, Web knows headings,
-paragraphs, `br`, `hr`, `center`, `blockquote`, lists with dots, numbers and
-terms, `pre` and `code`, bold, raised, lowered and struck out text, links, also
-to places in a page (`#name`), and tables: their columns are below each other
-as long as all cells but the last ones are short, and otherwise the cells
-follow each other. A picture is the text that describes it, in a frame. Forms
-have fields, boxes to tick and buttons; lists to choose from send what is chosen
-in them already, without being shown. Scripts, styles and all that moves is left
-out, and tags that nobody knows, or that are in the wrong place, do no harm. The
-letters can be UTF-8 or those of Western Europe before it (ISO 8859-1,
-windows-1252); what the fonts don't have is a box. Files that aren't HTML are
-shown as they are, if they are text.
+**Pages of your own**: `/web/page.html` tells how to write one. *File → Edit*, or
+Ctrl-G, shows the text of a page from the disk in Notes, and for a text with a
+name that ends in `.html`, Notes has *Show* in the same place, which leads back
+to Web. [`serve`](#user-programs) lets others read them. (OctoOS can't call itself, so
+the way to your own pages is their path, not `http://127.0.0.1/`.)
+
+Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,
+lists with dots, numbers and terms, `pre` and `code`, bold, raised, lowered and
+struck out text, links, also to places in a page (`#name`), and tables: their
+columns are below each other as long as all cells but the last ones are short,
+and otherwise the cells follow each other. Forms have fields, boxes to tick and
+buttons; lists to choose from send what is chosen in them already, without being
+shown. The parts of a page with frames are links. Tags that nobody knows, or that
+are in the wrong place, do no harm. The letters can be UTF-8 or those of Western
+Europe before it (ISO 8859-1, windows-1252); what the fonts don't have is a box.
 
 Of a page, 1 MB is read at most, and its end says so if there was more. As
 all windows together have less than 4 MB, a second one of that size may not
-fit: then a page says that instead.
+fit: then a page says that instead. On a computer with 4 MB of memory, about
+300 KB are the most.
 
 ### Settings
 
@@ -1214,7 +1248,8 @@ user/desktop/      the desktop and its applications:
   paper.c          what both know about their file: saving, and the questions
   program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window
-  web.c            Web: its window, links and the way back
+  web.c            Web: its window, what comes for it, and the way back
+  address.c        where a link leads; keep.c: a new link in the start page
   html.c           from the source of a page to what it consists of, with
                    letter.c for its letters; page.c: its lines, and drawing them
   settings.c       the window for settings, which writes their file
