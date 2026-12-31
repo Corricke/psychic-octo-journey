@@ -184,7 +184,7 @@ def test_the_roots_on_the_disk(image):
         for name, text in files.items():
             v.put("/" + name, text)
 
-    cant = "unproven: OctoOS can't check its certificate"
+    cant = "broken: OctoOS can't check its certificate"
     with secure(image, {443: Site(context=context())}, trusted=real,
                 setup=setup) as v:
         assert ask(v, 443)[1] == came(b"", NOBODY)
@@ -665,6 +665,20 @@ def test_closed_at_any_moment(image):
         nothing_leaked(v, before)
 
 
+def test_closed_after_every_few_steps(image):
+    """Also while it reads the roots, of which there are as many as there will
+    be on the disk: that isn't half done then for the next connection."""
+    real = (ROOT / "certificates/roots.pem").read_bytes()
+    for how in dict(), dict(versions=("TLSv1_2",) * 2, curve="secp384r1"):
+        site = Site(b"hello\n", context(**how))
+        with secure(image, {443: site}, trusted=real + pem("root")) as v:
+            v.cmd("net", 30)
+            before = used(v)
+            assert ask(v, 443, options="-c 6")[1] == came(b"hello\n")
+            assert len(site.asked) < 9 < len(site.errors)
+            nothing_leaked(v, before)
+
+
 def test_without_enough_memory(image):
     """However little there is: it works, or it says why not."""
     with secure(image, {443: Site(b"hello\n", context("rsa"))}) as v:
@@ -674,7 +688,7 @@ def test_without_enough_memory(image):
             why = said.split(", ", 2)[2]
             assert why in ("end", "no memory",
                            "broken: there isn't enough memory",
-                           "unproven: there isn't enough memory to check its "
+                           "broken: there isn't enough memory to check its "
                            "certificate"), (room, said)
             seen.add(why)
         assert why == "end" and len(seen) > 2, seen

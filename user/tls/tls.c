@@ -64,6 +64,7 @@
 #define MISSING_EXTENSION    109
 #define UNSUPPORTED_EXTENSION 110
 #define UNRECOGNIZED_NAME    112
+#define CERTIFICATE_REQUIRED 116
 #define NO_ALERT             (-1)
 
 /* What we can do, the best first: ChaCha20 is the quickest without help from
@@ -977,7 +978,7 @@ static void certificates(struct tls *t, struct part *p,
     }
     if (machine_info(&m) < 0 || !date_set(&now, m.year, m.month, m.day, m.hour,
                                           m.minute, m.second)) {
-        fail(t, INTERNAL_ERROR, TLS_UNPROVEN, "its certificate can't be "
+        fail(t, INTERNAL_ERROR, TLS_BROKEN, "its certificate can't be "
              "checked, as this computer's clock doesn't know the day");
         return;
     }
@@ -1300,22 +1301,29 @@ static void take_alert(struct tls *t)
             broken(t, UNEXPECTED_MESSAGE, "a warning too many");
         return;
     }
-    switch (what) {
-    case CLOSE_NOTIFY:
+    int early = !t->suite, asked = t->setup && t->setup->asked;
+    if (what == CLOSE_NOTIFY) {
         fail(t, NO_ALERT, TLS_BROKEN,
              "it hung up before the encryption was there");
         return;
-    case HANDSHAKE_FAILURE:
-    case INSUFFICIENT_SECURITY:
+    }
+    if (early && (what == HANDSHAKE_FAILURE || what == INSUFFICIENT_SECURITY)) {
         fail(t, NO_ALERT, TLS_FOREIGN,
              "it has no encryption that OctoOS has, too");
         return;
-    case PROTOCOL_VERSION:
+    }
+    if (early && what == PROTOCOL_VERSION) {
         fail(t, NO_ALERT, TLS_FOREIGN,
              "it only has old encryption that isn't safe");
         return;
-    case UNRECOGNIZED_NAME:
+    }
+    if (what == UNRECOGNIZED_NAME) {
         fail(t, NO_ALERT, TLS_BROKEN, "it doesn't know this name");
+        return;
+    }
+    if (what == CERTIFICATE_REQUIRED || (asked && what == HANDSHAKE_FAILURE)) {
+        fail(t, NO_ALERT, TLS_BROKEN,
+             "it only talks to those who have a certificate themselves");
         return;
     }
     snprintf(why, sizeof(why), "it has broken off the encryption (alert %d)",
@@ -1561,8 +1569,9 @@ static void compute(struct tls *t)
         chain_end(&s->chain);
         if (done)
             t->state = WAIT_PROOF;
-        else
-            fail(t, s->chain.alert, TLS_UNPROVEN, s->chain.why);
+        else                    /* it can also be our own fault */
+            fail(t, s->chain.alert, s->chain.alert == INTERNAL_ERROR
+                                    ? TLS_BROKEN : TLS_UNPROVEN, s->chain.why);
         break;
     default:                    /* CHECK_PROOF */
         done = check_step(&s->proof);

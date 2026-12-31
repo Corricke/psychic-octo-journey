@@ -44,6 +44,8 @@ static struct reading {
 static const char *error = "";
 static const char is_missing[] = "OctoOS can't check its certificate without "
                                  "the file " ROOTS_FILE;
+static const char is_shut[] = "OctoOS can't check its certificate, as the file "
+                              ROOTS_FILE " can't be read";
 static const char is_broken[] = "OctoOS can't check its certificate, as the "
                                 "file " ROOTS_FILE " is broken";
 static const char no_memory[] = "there isn't enough memory to check its "
@@ -82,7 +84,7 @@ static int start(const void *who)
 {
     int fd = open(ROOTS_FILE, O_TRY);
     if (fd < 0)
-        return fail(is_missing);
+        return fail(fd == E_MISSING ? is_missing : is_shut);
     reading = malloc(sizeof(*reading));
     if (!reading) {
         close(fd);
@@ -91,6 +93,8 @@ static int start(const void *who)
     memset(reading, 0, offsetof(struct reading, line));
     reading->who = who;
     reading->fd = fd;
+    if (!known)
+        count = 0;              /* somebody may have given up before the end */
     return 0;
 }
 

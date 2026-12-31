@@ -55,13 +55,13 @@ unsigned tls_heard(const struct tls *t);        /* in ticks() */
 const char *tls_error(const struct tls *t);
 enum tls_trouble {
     TLS_FINE,
-    TLS_BROKEN,                 /* the connection, or what came through it */
+    TLS_BROKEN,                 /* the connection, or what came through it, or
+                                 * something that OctoOS needs for it */
     TLS_CUT,                    /* it was broken off, though all that was read
                                  * is right. Who knows how much there should be
                                  * can see whether something is missing */
-    TLS_UNPROVEN,               /* the server can't prove who it is, or OctoOS
-                                 * can't check it: somebody could be in
-                                 * between */
+    TLS_UNPROVEN,               /* the server can't prove who it is: somebody
+                                 * could be in between */
     TLS_FOREIGN,                /* it has no encryption that OctoOS has */
 };
 enum tls_trouble tls_trouble(const struct tls *t);
