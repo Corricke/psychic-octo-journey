@@ -147,9 +147,9 @@ static int sys_socket(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
     struct file *f = 0;
     uint32_t from = 0;
     int fd = 0, rc;
-    while (fd < TASK_FDS && t->fds[fd])
+    while (fd < TASK_FDS - 1 && t->fds[fd])
         fd++;
-    if (fd == TASK_FDS)
+    if (fd == TASK_FDS - 1)     /* net_poll couldn't say it can be written */
         return NET_NO_ROOM;
 
     if (call == SYS_CONNECT)

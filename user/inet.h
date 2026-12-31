@@ -121,7 +121,9 @@ static inline int net_accept(int fd, unsigned *from)
 
 /* Wait until one of several descriptors is ready, for so many ticks at most
  * (there are 100 in a second). Add up what to wait for: these two for each
- * of them. Returns the sum of those that are ready, or 0. */
+ * of them. Returns the sum of those that are ready, or 0. (The last of the 16
+ * descriptors a program can have is never one for the network: its CAN_WRITE
+ * would look like an error.) */
 #define CAN_READ(fd)  (1u << (fd))
 #define CAN_WRITE(fd) (0x10000u << (fd))        /* 4 KiB without waiting */
 static inline int net_wait(unsigned what, unsigned ticks)

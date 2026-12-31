@@ -60,7 +60,7 @@ int net_poll(uint32_t want, uint32_t ticks)
     uint32_t start = timer_ticks();
     int late = 0;
     if (want >> 31)
-        return NET_FAILED;      /* that bit is for errors */
+        return NET_FAILED;      /* that bit is for errors: see sys_socket */
     for (;;) {
         uint32_t ready = 0;
         for (int fd = 0; fd < TASK_FDS; fd++) {

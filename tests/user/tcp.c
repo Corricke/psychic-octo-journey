@@ -9,6 +9,7 @@
  *   a      read all there is and add it up
  *   s50    sleep for that many ticks
  *   k      wait for a key
+ *   b      begin another one, and go on with that
  *   p50    can something be read within so many ticks?
  *   o50    can something be written within so many ticks?
  *   c      close it
@@ -109,13 +110,19 @@ int main(const char *args)
             getc();
             printf("go on\n");
             break;
+        case 'b':
+            rc = net_begin(ip, (unsigned)number(port));
+            if (rc >= 0)
+                fd = rc;
+            printf("%s\n", rc < 0 ? net_error(rc) : "begun");
+            break;
         case 'p':
-            printf("%s\n", net_wait(CAN_READ(fd), (unsigned)n) ? "ready"
-                                                               : "nothing");
+            rc = net_wait(CAN_READ(fd), (unsigned)n);
+            printf("%s\n", rc < 0 ? "failed" : rc ? "ready" : "nothing");
             break;
         case 'o':
-            printf("%s\n", net_wait(CAN_WRITE(fd), (unsigned)n) ? "open"
-                                                                : "not yet");
+            rc = net_wait(CAN_WRITE(fd), (unsigned)n);
+            printf("%s\n", rc < 0 ? "failed" : rc ? "open" : "not yet");
             break;
         case 'c':
             printf("closed %d\n", close(fd));
