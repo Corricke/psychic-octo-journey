@@ -806,16 +806,15 @@ IF ERR THEN PRINT "This isn't saved: "; ERROR$
 | `ON ERROR GOTO oops` | after a mistake, go on at this label, or at the line with that number |
 | `ON ERROR RESUME NEXT` | after a mistake, go on with the next statement. `ERR` is 0 from here on until there is one |
 | `ON ERROR GOTO 0` | a mistake ends the program again. In a handler, so does the one that has led there |
-| `RESUME`, `RESUME NEXT`, `RESUME again` | the end of a handler: try the same statement once more, go on with the next one, or at that label. A mistake before that ends the program |
+| `RESUME`, `RESUME NEXT`, `RESUME again` | the end of a handler: try the same statement once more; go on with the next one; go on at that label. Another mistake before that ends the program |
 | `ERR`, `ERL`, `ERROR$` | the last mistake: its number, its line (its own number, if it has one) and what was wrong |
 | `ERROR 200` | make a mistake with this number, from 1 to 255. In a handler, `ERROR ERR` is the same as `ON ERROR GOTO 0` |
 
-The next statement is what comes behind the whole loop if the mistake is in its
-first line, and in the same way behind the whole `IF`. A statement that has gone
-wrong gives no variable a new value, except for those that it had read already,
-and leaves nothing in a file. In a `SUB` or `FUNCTION`, `ON ERROR` holds until
-its end. Without one there, that of the caller does, and `RESUME` goes back into
-the `SUB`.
+If the mistake is in the first line of a loop or an `IF`, the next statement is
+the one behind all of it. A statement that has gone wrong gives no variable a new
+value, except for those that it had read already, and leaves nothing in a file.
+In a `SUB` or `FUNCTION`, `ON ERROR` holds until its end. Without one there, that
+of the caller does, and `RESUME` goes back into the `SUB`.
 
 If `CLOSE` can't save a file, because the disk is full, it stays open, and
 nothing is lost: `RESUME` or another `CLOSE` tries again. The next `OPEN` with

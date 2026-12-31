@@ -1675,6 +1675,49 @@ def test_a_mistake_isnt_the_end(image):
     ])
 
 
+PHONES = """10 REM PHONE LIST
+20 DIM N$(50), P$(50)
+30 ON ERROR GOTO 900
+40 OPEN "PHONE.DAT" FOR INPUT AS #1
+50 FOR I = 1 TO 50
+60 INPUT #1, N$(I), P$(I)
+70 C = I
+80 NEXT I
+90 CLOSE #1
+100 PRINT "1 ADD  2 LIST  3 SAVE  4 QUIT"
+110 INPUT "CHOICE"; K
+120 IF K < 1 OR K > 4 THEN ERROR 200
+130 ON K GOSUB 200, 300, 400, 500
+140 GOTO 100
+200 C = C + 1: INPUT "NAME"; N$(C): INPUT "PHONE"; P$(C): RETURN
+300 FOR I = 1 TO C: PRINT N$(I), P$(I): NEXT: RETURN
+400 OPEN "PHONE.DAT" FOR OUTPUT AS #1
+410 FOR I = 1 TO C: WRITE #1, N$(I), P$(I): NEXT
+420 CLOSE #1: RETURN
+500 END
+900 IF ERR = 53 AND ERL = 40 THEN RESUME 100
+910 IF ERR = 62 AND ERL = 60 THEN CLOSE #1: RESUME 100
+920 IF ERR = 200 THEN PRINT "FROM 1 TO 4, PLEASE": RESUME 100
+930 PRINT "ERROR"; ERR; "IN"; ERL: RESUME NEXT
+"""
+
+
+def test_an_old_program_that_handles_mistakes(image):
+    with with_programs(image, [PHONES]) as v:
+        for known in [], ["Ada", "Bob"]:
+            v.send("basic 0.bas\r")
+            for line in "7", "1", "Ada", "123", "1", "Bob", "45", "3", "2":
+                v.expect("? ")
+                v.send(line + "\r")
+            said = v.expect("CHOICE? ")
+            assert re.findall(r"(\w+) {13}(\d+)", said) == [
+                (name, "123" if name == "Ada" else "45")
+                for name in known + ["Ada", "Bob"]], said
+            v.send("4\r")
+            v.expect(PROMPT)
+        assert v.cmd("cat phone.dat") == 2 * '"Ada","123"\n"Bob","45"\n'
+
+
 def test_the_next_statement(image):
     """It is the one that a reader takes for that."""
     prints(image, [

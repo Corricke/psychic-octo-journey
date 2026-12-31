@@ -130,7 +130,7 @@ static const struct {
     { "CHDIR", "" }, { "COLOUR", "COLOR does it" },
     { "CONST", "LET does it" }, { "CONTINUE", "GOTO does it" },
     { "DEF", "FUNCTION does it" },
-    { "DRAW", "LINE does it" },
+    { "DRAW", "LINE does it" }, { "ERR$", "ERROR$ does it" },
     { "FREEFILE", "a number from 1 to 8 does it" },
     { "GET", "INKEY$ does it" }, { "INPUT$", "INKEY$ does it" },
     { "LCASE$", "LOWER$ does it" },
