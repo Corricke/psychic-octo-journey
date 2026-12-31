@@ -360,8 +360,8 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
-- **BASIC**, **Notes**, **Paint** and **Terminal** have their own sections
-  below.
+- **BASIC**, **Notes**, **Paint**, **Terminal** and **Web** have their own
+  sections below.
 
 ### Files and the trash
 
@@ -376,7 +376,7 @@ again, the line at its top says so until there is.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint, a page (`.html` or `.htm`) in Web. OctoOS can't show other files. Up to 20 at once |
 | run | *Run*, or Ctrl-G: a program in BASIC opens and runs at once. Others run in the Terminal, as with *Open* |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
@@ -414,8 +414,8 @@ If the power fails while something is moved, it may be in both places
 afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
-What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp` or
-`.elf`, and for all others by its first bytes; the icons of unknown files above
+What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp`,
+`.html` or `.elf`, and for all others by its first bytes; the icons of unknown files above
 64 KiB don't tell. While the shell or a program works in a folder, that can't be
 moved. Names have the characters that the shell knows, and Greek or Cyrillic
 ones are shown as boxes, as the fonts of the windows don't have them.
@@ -756,6 +756,48 @@ is still running, or somebody has begun a line, a dialog says so instead.
 know what it hasn't saved. But `shutdown` typed here doesn't ask about texts and
 pictures in other windows.
 
+### Web
+
+Web shows simple pages: text with headings, links, lists and tables. For now
+they are files on the disk. The menu at the left end opens the first one,
+`/web/start.html`, and a double click on a `.html` or `.htm` file that one. If
+it is in a window already, it is read again.
+
+The buttons at the top lead back, forward and to the first page, and the last
+one loads this page once more, or stops one that is coming. What has nothing to
+do has only half of its dots. Beside them is the address: click on it, type
+another one, such as `/web/page.html`, and press Enter. While the mouse is over
+a link, the address of that is there. If a page can't be shown, another one says
+why.
+
+| | |
+|---|---|
+| scroll | the arrows, Page Up and Page Down, the space bar (with Shift: up), Home, End |
+| go back | the first button, or Backspace. That leads to the same place in the page, for up to 30 pages |
+| go to the next field | Tab: from field to field in the page, then to the address, then back to the page |
+| stop | the last button, or Esc |
+| copy | drag over the text, or click twice on a word, or *Select All*; then *Copy* |
+
+In a window of another width, the lines are broken anew, and the same text stays
+at the top. A text with lines of 80 characters fits into the widest one.
+
+`/web/page.html` tells how to write a page. Of HTML, Web knows headings,
+paragraphs, `br`, `hr`, `center`, `blockquote`, lists with dots, numbers and
+terms, `pre` and `code`, bold, raised, lowered and struck out text, links, also
+to places in a page (`#name`), and tables: their columns are below each other
+as long as all cells but the last ones are short, and otherwise the cells
+follow each other. A picture is the text that describes it, in a frame. Forms
+have fields, boxes to tick and buttons; lists to choose from send what is chosen
+in them already, without being shown. Scripts, styles and all that moves is left
+out, and tags that nobody knows, or that are in the wrong place, do no harm. The
+letters can be UTF-8 or those of Western Europe before it (ISO 8859-1,
+windows-1252); what the fonts don't have is a box. Files that aren't HTML are
+shown as they are, if they are text.
+
+Of a page, 1 MB is read at most, and its end says so if there was more. As
+all windows together have less than 4 MB, a second one of that size may not
+fit: then a page says that instead.
+
 ### Settings
 
 *System → Settings* has four things to choose. Each works as soon as you click
@@ -826,7 +868,7 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it,
-and adds the folder `/examples` if there is none.
+and adds the folders `/examples` and `/web` if there are none.
 Delete it to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
@@ -1081,6 +1123,7 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 ```
 Makefile           builds the disk image, runs it and the tests
 examples/          programs in BASIC, for the folder /examples
+web/               the first page of Web, and one about writing pages
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
 container/         what it does when it starts, and the page with the screen
@@ -1166,6 +1209,9 @@ user/desktop/      the desktop and its applications:
   paper.c          what both know about their file: saving, and the questions
   program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window
+  web.c            Web: its window, links and the way back
+  html.c           from the source of a page to what it consists of, with
+                   letter.c for its letters; page.c: its lines, and drawing them
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones
   draw.c           areas, lines and pictures; text.c: text in three fonts
