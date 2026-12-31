@@ -3,12 +3,13 @@
 #include "tls/tls.h"
 
 /*
- * tls [-n N] [-w N] [-r N] [-t] [-e] HOST:PORT...
+ * tls [-n N] [-w N] [-r N] [-m N] [-t] [-e] HOST:PORT...
  *     Ask these for "/", all of them at once, and show what comes: how much,
  *     and a sum of it.
  *     -n  read at most N bytes at a time, and write so many
  *     -w  give up when nothing has come for N ticks
  *     -r  do all of it so many times, and show the last
+ *     -m  with only N KB of memory, as if others had taken all of the rest
  *     -t  how long it takes: until the question could be sent, the longest
  *         call, all of it; and how much memory
  *     -e  show the text itself, for one server
@@ -28,7 +29,7 @@ static struct one {
     unsigned bytes, sum;
 } all[MANY];
 
-static int size = 4096, patience, rounds = 1, times, echo;
+static int size = 4096, patience, rounds = 1, room = -1, times, echo;
 static unsigned long long start, longest, greeting;
 static char buf[65536];
 
@@ -37,6 +38,29 @@ static unsigned long long clock(void)
     unsigned low, high;
     __asm__ volatile ("rdtsc" : "=a"(low), "=d"(high));
     return (unsigned long long)high << 32 | low;
+}
+
+/* Take all memory but so much. Returns the first of the blocks: each has the
+ * address of the next one. */
+static void *take_all(int leave)
+{
+    void **first = 0, **block, *kept = malloc((size_t)leave);
+    for (size_t n = 65536; n >= 16; n /= 2)
+        while ((block = malloc(n))) {
+            *block = first;
+            first = block;
+        }
+    free(kept);
+    return first;
+}
+
+static void give_back(void **block)
+{
+    while (block) {
+        void **next = *block;
+        free(block);
+        block = next;
+    }
 }
 
 /* What the clock counts in a millisecond. */
@@ -78,7 +102,8 @@ static void end(int i, const char *why)
 {
     struct one *o = &all[i];
     if (rounds == 1)
-        printf("%d: %u bytes, sum %u, %s\n", i + 1, o->bytes, o->sum, why);
+        printf("%s%d: %u bytes, sum %u, %s\n", echo ? "\n" : "", i + 1,
+               o->bytes, o->sum, why);
     tls_close(o->t);
     if (o->sock >= 0)
         close(o->sock);
@@ -169,8 +194,8 @@ int main(const char *args)
         } else {
             char option = word[1];
             args = next_word(args, word, sizeof(word));
-            *(option == 'n' ? &size : option == 'r' ? &rounds : &patience) =
-                parse_count(word);
+            *(option == 'n' ? &size : option == 'r' ? &rounds :
+              option == 'm' ? &room : &patience) = parse_count(word);
         }
     }
     int rc = net_start();
@@ -191,6 +216,7 @@ int main(const char *args)
         return 1;
     }
 
+    void *taken = room < 0 ? 0 : take_all(room * 1024 + 1);
     conmode(2);                 /* each key at once */
     begin(count);
     for (;;) {
@@ -218,6 +244,7 @@ int main(const char *args)
         }
     }
     conmode(0);
+    give_back(taken);
     if (times) {
         unsigned long long took = clock() - start;
         /* In units that fit: a TSC of 20 GHz and 100 seconds. */
