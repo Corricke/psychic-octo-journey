@@ -483,6 +483,13 @@ static void new_block(struct page *p, int gap)
     p->space = p->line_align = 0;
 }
 
+/* What comes next doesn't touch what is there. */
+static void keep_apart(struct page *p)
+{
+    if (!(p->style & EXACT))
+        p->space = 1;
+}
+
 /* It has a space on both sides, as a word: a frame that touches its neighbours
  * would look like a part of them. */
 static void add_object(struct page *p, int control, const char *text, int wide)
@@ -493,14 +500,14 @@ static void add_object(struct page *p, int control, const char *text, int wide)
     p->objects = objects;
     if (i < 0)
         return;
-    p->space |= !(p->style & EXACT);
+    keep_apart(p);
     begin(p);
     p->objects[i].control = control;
     p->objects[i].text = keep(p, text);
     p->objects[i].wide = (short)limit(wide, 0, 340);
     PUT(p, C_OBJECT, i, i >> 8);
     p->width_now += object_width(p, &p->objects[i]);
-    p->space |= !(p->style & EXACT);
+    keep_apart(p);
 }
 
 /* What there is to read of a picture. */
@@ -882,9 +889,8 @@ static void begin_link(struct page *p, int tag, const struct attributes *a)
         ;
     if (!script[i])                     /* it would do nothing */
         return;
-    /* If one comes right behind another, a style sheet makes room between
-     * them. */
-    p->space |= p->now_link && !(p->style & EXACT);
+    if (p->now_link)                    /* on the web, a style sheet does */
+        keep_apart(p);
     struct open *o = enter(p, tag);
     if (o)
         o->number = new_link(p, value);
