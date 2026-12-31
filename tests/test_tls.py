@@ -173,29 +173,30 @@ def test_the_roots_on_the_disk(image):
     names = re.findall(rb"\n\n# (.+)\n-----BEGIN", real)
     assert len(names) == real.count(b"END CERTIFICATE") > 100
     assert b"MPL" in real and real.isascii() is False
-    with secure(image, {443: Site(context=context())}, trusted=real) as v:
+    files = {
+        "empty": b"", "nobody": b"# nobody\n", "cut": roots()[:-30],
+        "letter": roots().replace(b"\nMII", b"\nM-I", 1),
+        "size": roots().replace(b"\nMII", b"\nMIJ", 1),
+        "last": roots()[:-1],           # its last line doesn't end
+        "both": real + pem("root")}
+
+    def setup(v):
+        for name, text in files.items():
+            v.put("/" + name, text)
+
+    cant = "unproven: OctoOS can't check its certificate"
+    with secure(image, {443: Site(context=context())}, trusted=real,
+                setup=setup) as v:
         assert ask(v, 443)[1] == came(b"", NOBODY)
-        for text, why in (
-                (None, "unproven: OctoOS can't check its certificate without "
-                       "the file /bin/roots.pem"),
-                (b"", "is broken"), (b"# nobody\n", "is broken"),
-                (roots()[:-30], "is broken"),
-                (roots().replace(b"\nMII", b"\nM-I", 1), "is broken"),
-                (roots().replace(b"\nMII", b"\nMIJ", 1), "is broken"),
-                (roots()[:-1], None),   # without the end of the last line
-                (real + pem("root"), None)):
-            v.poweroff()
-            if text is None:
-                v.mtools("mdel", "::/bin/roots.pem")
-            else:
-                v.put("/bin/roots.pem", text)
-            v.start()
-            said = ask(v, 443)[1]
-            if why:
-                assert said.startswith("0 bytes, sum 0, unproven: OctoOS "
-                                       "can't check its") and why in said, said
-            else:
-                assert said == came(b"hello\n")
+        v.cmd("rm /bin/roots.pem")
+        assert ask(v, 443)[1] == came(
+            b"", cant + " without the file /bin/roots.pem")
+        for name in files:
+            v.cmd(f"cp /{name} /bin/roots.pem", 30)
+            assert ask(v, 443)[1] == (
+                came(b"hello\n") if name in ("last", "both") else came(
+                    b"", cant + ", as the file /bin/roots.pem is broken")), \
+                name
 
 
 def test_a_clock_that_is_wrong(image):
@@ -633,30 +634,35 @@ def test_a_silent_server_and_a_slow_one(image):
 
 def test_closed_at_any_moment(image):
     """Nothing is left of a connection, whatever it was doing."""
-    big = pattern(300_000)
-    with secure(image, {443 + i: Site(big, context(
+    big, go_on = pattern(200_000), threading.Event()
+
+    def answer(s):
+        s.sendall(big[:150_000])
+        go_on.wait(60)          # so nobody is done before the last key
+        s.sendall(big[150_000:])
+        s.unwrap()
+
+    with secure(image, {443 + i: Site(answer, context(
             ("good", "rsa", "ec")[i % 3],
             curve=("secp384r1", None)[i % 2])) for i in range(9)}) as v:
-        ask(v, *range(443, 452))        # who has never been there is asked for
+        v.cmd("net", 30)
         before = used(v)
         r = random.Random(3)
         for _ in range(6):
-            keys = r.sample("123456789", 9)
-            start = len(v.out)
-            v.send("test/tls.elf " + " ".join(
+            go_on.clear()
+            keys = r.sample("123456789", 7)
+            start = v.mark = len(v.out)
+            v.send("test/tls.elf -k " + " ".join(
                 f"good.test:{443 + i}" for i in range(9)) + "\r")
-            for k in keys[:7]:
+            v.expect("ready", 30)
+            for k in keys:
                 v.run_for(r.random() / 10)
                 v.send(k)
-            v.mark = start
-            said = v.expect(PROMPT, 60).rsplit("octo:", 1)[0]
-            said += v.expect(PROMPT, 60).rsplit("octo:", 1)[0] \
-                if "left over" not in said else ""
-            found = results(said[said.index("\n") + 1:])
-            assert len(found) == 9, said
-            for n, text in found.items():
-                assert text.endswith(("closed", "end")), said
-                assert not text.endswith("end") or text == came(big), said
+                v.expect(re.compile(rb"\n%d: [^\r]*, closed\r" % int(k)), 30)
+            go_on.set()
+            found = results(v.expect(PROMPT, 60).rsplit("octo:", 1)[0])
+            assert len(found) == 2, v.out[start:]
+            assert set(found.values()) == {came(big)}, found
         nothing_leaked(v, before)
 
 

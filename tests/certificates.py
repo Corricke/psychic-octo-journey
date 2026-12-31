@@ -211,6 +211,7 @@ class Site:
         with s:
             try:
                 s.settimeout(60)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 if not self.context:
                     self.answer(s)
                     return

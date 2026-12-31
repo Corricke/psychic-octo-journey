@@ -3,7 +3,7 @@
 #include "tls/tls.h"
 
 /*
- * tls [-n N] [-w N] [-r N] [-m N] [-t] [-e] HOST:PORT...
+ * tls [-n N] [-w N] [-r N] [-m N] [-t] [-e] [-k] HOST:PORT...
  *     Ask these for "/", all of them at once, and show what comes: how much,
  *     and a sum of it.
  *     -n  read at most N bytes at a time, and write so many
@@ -13,7 +13,8 @@
  *     -t  how long it takes: until the question could be sent, the longest
  *         call, all of it; and how much memory
  *     -e  show the text itself, for one server
- *     The key 1 closes the first of them, whatever it is doing then, and so on.
+ *     -k  say when it listens to keys: 1 closes the first of them, whatever it
+ *         is doing then, and so on
  *     At the end, show if something is left of them all.
  */
 
@@ -29,7 +30,7 @@ static struct one {
     unsigned bytes, sum;
 } all[MANY];
 
-static int size = 4096, patience, rounds = 1, room = -1, times, echo;
+static int size = 4096, patience, rounds = 1, room = -1, times, echo, keys;
 static unsigned long long start, longest, greeting;
 static char buf[65536];
 
@@ -191,6 +192,8 @@ int main(const char *args)
             times = 1;
         } else if (word[1] == 'e') {
             echo = 1;
+        } else if (word[1] == 'k') {
+            keys = 1;
         } else {
             char option = word[1];
             args = next_word(args, word, sizeof(word));
@@ -217,7 +220,10 @@ int main(const char *args)
     }
 
     void *taken = room < 0 ? 0 : take_all(room * 1024 + 1);
-    conmode(2);                 /* each key at once */
+    if (keys) {
+        conmode(2);             /* each at once */
+        printf("ready\n");
+    }
     begin(count);
     for (;;) {
         unsigned want = 0;
@@ -231,7 +237,7 @@ int main(const char *args)
             most = sbrk(0);
         if (open && !(want & TLS_BUSY))
             net_wait(want, 10);
-        if (waitkey(0) > 0) {
+        if (keys && waitkey(0) > 0) {
             int i = getc() - '1';
             if (i >= 0 && i < count && all[i].sock >= 0)
                 end(i, "closed");
@@ -243,7 +249,8 @@ int main(const char *args)
             begin(count);
         }
     }
-    conmode(0);
+    if (keys)
+        conmode(0);
     give_back(taken);
     if (times) {
         unsigned long long took = clock() - start;
