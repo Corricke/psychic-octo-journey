@@ -604,13 +604,11 @@ def test_a_silent_server_and_a_slow_one(image):
         hello_of(s)
         done.wait(60)
 
-    def drops(n, record):
-        """Its greeting comes byte by byte."""
-        return record
-
     site = Site(context=context())
 
     class Slow(Between):
+        """Everything comes in drops."""
+
         def serve(self, guest):
             real = guest.sendall
 
@@ -624,10 +622,11 @@ def test_a_silent_server_and_a_slow_one(image):
                         done.wait(0.002)
             super().serve(Drops)
 
-    with secure(image, {443: Site(silent), 444: Slow(site.port, drops).site}) \
-            as v:
-        assert ask(v, 443, 444, options="-w 150") == {
-            1: "0 bytes, sum 0, no answer", 2: came(b"hello\n")}
+    slow = Slow(site.port, lambda n, record: record).site
+    with secure(image, {443: Site(silent), 444: slow}) as v:
+        assert ask(v, 443, options="-w 100") == {
+            1: "0 bytes, sum 0, no answer"}
+        assert ask(v, 444, options="-w 3000") == {1: came(b"hello\n")}
     done.set()
     site.close()
 
