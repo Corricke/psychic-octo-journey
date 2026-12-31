@@ -792,6 +792,12 @@ void tcp_lost(void)
             conn_fail(c, NET_LOST);
 }
 
+/* Has nobody answered yet to our own call? */
+static int calling(const struct conn *c)
+{
+    return c->state == SYN_SENT || c->state == SYN_RCVD;
+}
+
 static int port_used(uint32_t port)
 {
     for (struct conn *c = conns; c < conns + CONNS; c++)
@@ -837,7 +843,7 @@ static int tcp_write(void *sock, const uint8_t *src, uint32_t n)
         if (c->state == DEAD)
             return c->error;
         uint32_t room = OUT_SIZE - (c->snd_end - c->snd_una);
-        if (!room) {
+        if (!room || calling(c)) {
             if (task_sleep(c) < 0)
                 return NET_FAILED;
             continue;
@@ -859,7 +865,7 @@ static uint32_t tcp_ready(void *sock)
         return POLL_READ | POLL_WRITE;
     if (c->rd != rcv_end(c) || c->fin_done)
         bits |= POLL_READ;
-    if (OUT_SIZE - (c->snd_end - c->snd_una) >= 4096)
+    if (OUT_SIZE - (c->snd_end - c->snd_una) >= 4096 && !calling(c))
         bits |= POLL_WRITE;
     return bits;
 }
@@ -873,7 +879,7 @@ static void tcp_close(void *sock, int abort)
         return;
     }
     /* If something wasn't read, they shouldn't think that it was. */
-    if (abort || c->rd != rcv_end(c)) {
+    if (abort || c->rd != rcv_end(c) || calling(c)) {
         conn_reset(c);
         return;
     }
@@ -892,9 +898,9 @@ static const struct socket_ops tcp_ops = {
     .close = tcp_close,
 };
 
-int tcp_connect(uint32_t ip, uint32_t port, struct file **f)
+int tcp_connect(uint32_t ip, uint32_t port, int wait, struct file **f)
 {
-    int rc = net_up(~0u);
+    int rc = wait ? net_up(~0u, 0) : net.ip ? 0 : NET_NOT_YET;
     if (rc < 0)
         return rc;
     if (!ip_has_route(ip) || !port || port > 0xFFFF)
@@ -916,7 +922,7 @@ int tcp_connect(uint32_t ip, uint32_t port, struct file **f)
     c->open = 1;
     open_conn(c, SYN_SENT);
 
-    while (rc == 0 && (c->state == SYN_SENT || c->state == SYN_RCVD))
+    while (wait && rc == 0 && calling(c))
         rc = task_sleep(c);
     if (rc == 0 && c->state != DEAD)
         return 0;
@@ -982,7 +988,7 @@ static const struct socket_ops listen_ops = {
 
 int tcp_listen(uint32_t port, struct file **f)
 {
-    int rc = net_up(~0u);
+    int rc = net_up(~0u, 0);
     if (rc < 0)
         return rc;
     if (!port || port > 0xFFFF)

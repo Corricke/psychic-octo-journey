@@ -35,8 +35,10 @@
 /* ---- for system calls -------------------------------------------------- */
 
 /* Bring the network up if it isn't. Gives up after so many ticks with
- * NET_NOT_YET, while the attempt goes on. */
-int net_up(uint32_t ticks);
+ * NET_NOT_YET, while the attempt goes on. Who doesn't want to wait asks again
+ * later, with 0 ticks, and says since when he does: an attempt that has failed
+ * since then is what he wants to know, and no reason for the next one. */
+int net_up(uint32_t ticks, uint32_t since);
 
 struct net_info {               /* also in user/inet.h */
     char card[32];
@@ -62,14 +64,16 @@ int net_ping(uint32_t ip, uint32_t ticks);
 int net_poll(uint32_t want, uint32_t ticks);
 
 /* A descriptor for a TCP connection, a UDP port that talks to one other,
- * or a port that waits for connections. */
+ * or a port that waits for connections. Without `wait` it returns at once:
+ * NET_NOT_YET if the network isn't up, or else a connection that is still being
+ * made. It can be written to when it is there, or has failed. */
 struct file;
-int tcp_connect(uint32_t ip, uint32_t port, struct file **f);
+int tcp_connect(uint32_t ip, uint32_t port, int wait, struct file **f);
 int tcp_listen(uint32_t port, struct file **f);
 /* NET_NOT_YET if nobody has called. Even if net_poll has just said that
  * somebody did, he may have hung up again. */
 int tcp_accept(struct file *listener, struct file **f, uint32_t *from);
-int udp_open(uint32_t ip, uint32_t port, struct file **f);
+int udp_open(uint32_t ip, uint32_t port, int wait, struct file **f);
 
 /* ---- between the parts ------------------------------------------------- */
 
@@ -136,7 +140,7 @@ void net_lost(void);
 
 int udp_send(uint32_t dst, uint32_t from, uint32_t to, uint32_t len);
 
-int dhcp_up(uint32_t ticks);
+int dhcp_up(uint32_t ticks, uint32_t since);
 uint32_t dhcp_lease_left(void);
 void dhcp_input(const uint8_t *p, uint32_t len);
 void dhcp_timers(void);

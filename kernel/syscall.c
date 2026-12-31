@@ -138,9 +138,10 @@ static int sys_sleep(uint32_t n)
     return r < 0 ? -1 : 0;
 }
 
-/* A descriptor for something on the network. `from` is only for ACCEPT:
- * where to put the address of who has called. */
-static int sys_socket(uint32_t call, uint32_t a, uint32_t b)
+/* A descriptor for something on the network. For ACCEPT, b says where to put
+ * the address of who has called. For CONNECT and UDP, c is 1 for a program that
+ * doesn't want to wait. */
+static int sys_socket(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
 {
     struct task *t = task_current();
     struct file *f = 0;
@@ -152,9 +153,9 @@ static int sys_socket(uint32_t call, uint32_t a, uint32_t b)
         return NET_NO_ROOM;
 
     if (call == SYS_CONNECT)
-        rc = tcp_connect(a, b, &f);
+        rc = tcp_connect(a, b, !c, &f);
     else if (call == SYS_UDP)
-        rc = udp_open(a, b, &f);
+        rc = udp_open(a, b, !c, &f);
     else if (call == SYS_LISTEN)
         rc = tcp_listen(a, &f);
     else if (!fd_get(a) || !user_range(b, sizeof(from)))
@@ -343,7 +344,7 @@ int syscall_dispatch(struct regs *r)
     case SYS_TONE:
         return console_tone(r->ebx);
     case SYS_NETUP:
-        return net_up(r->ebx);
+        return net_up(r->ebx, r->ecx);
     case SYS_NETINFO:
         if (!user_range(r->ebx, sizeof(struct net_info)))
             return -1;
@@ -354,7 +355,7 @@ int syscall_dispatch(struct regs *r)
     case SYS_UDP:
     case SYS_LISTEN:
     case SYS_ACCEPT:
-        return sys_socket(r->eax, r->ebx, r->ecx);
+        return sys_socket(r->eax, r->ebx, r->ecx, r->edx);
     case SYS_POLL:
         return net_poll(r->ebx, r->ecx);
     case SYS_RANDOM:

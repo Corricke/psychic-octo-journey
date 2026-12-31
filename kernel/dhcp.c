@@ -29,7 +29,8 @@ static enum {
     EXTENDING,                  /* and asking for more time */
 } state;
 
-static int error;               /* why it is OFF */
+static int error;               /* why it is OFF, */
+static uint32_t ended;          /* and since when */
 static uint32_t began;          /* when we began to wait or to ask */
 static uint32_t next_try;       /* when to ask again */
 static int asked;               /* already, in this state */
@@ -94,12 +95,17 @@ static void end(int why)
 {
     state = OFF;
     error = why;
+    ended = timer_ticks();
     task_wakeup(&state);
 }
 
-int dhcp_up(uint32_t ticks)
+int dhcp_up(uint32_t ticks, uint32_t since)
 {
     uint32_t start = timer_ticks();
+    /* Who only asks from time to time has to hear why it didn't work, or he
+     * would begin again and again. */
+    if (state == OFF && !ticks && error && (int32_t)(ended - since) >= 0)
+        return error;
     if (state == OFF) {
         enter(NO_LINK);
         began = start;
