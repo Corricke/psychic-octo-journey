@@ -118,9 +118,9 @@ void mod_mul(uint32_t *r, const uint32_t *a, const uint32_t *b,
 
     for (int i = 0; i < n; i++)
         r[i] = 0;
-    /* r is always less than 2 * m, with one bit more on top of it. Each word of
-     * a times b is added, and then so many m that the lowest word is 0 and all
-     * others can move down by one. */
+    /* r is always less than b + m, so one more bit on top of it is enough. Each
+     * word of a times b is added, and then so many m that the lowest word is 0
+     * and all others can move down by one. */
     for (int i = 0; i < n; i++) {
         uint64_t sum = add_times(r, r, b, a[i], 0, n);
         uint32_t times = r[0] * m->inverse, lowest;
