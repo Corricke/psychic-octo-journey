@@ -203,6 +203,10 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   guessed. A program can wait for the network, or go on with other things and
   look now and then how far it is. In a computer with several cards, the first
   of those that it knows is used.
+- **Random numbers**, for the keys of encrypted connections, too: from the clock
+  of the CPU at each interrupt, from how long the hardware takes to answer, and
+  from the CPU's own (`rdrand`) if it has some, which `make run` sees to in QEMU.
+  All of that is mixed with ChaCha20.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
@@ -945,7 +949,7 @@ changed.
 
 Requires `gcc` (with 32-bit codegen, standard on x86-64 Linux), `nasm`,
 GNU `make`, `dosfstools` (`mkfs.fat`), and `mtools` (`mcopy`); running and
-testing also need QEMU (`qemu-system-i386`).
+testing also need QEMU (`qemu-system-i386`), and testing the program `openssl`.
 
 ```sh
 make            # produces os.img
@@ -966,11 +970,11 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 `more` and the games need a terminal of at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
-OctoOS. Rebuilding updates only the kernel, the programs in `/bin` and this text
-on it (so notes of your own don't belong in `/README.md`), and adds the files
-that are missing in `/examples` and `/web`. Those that are there stay as they
-are, because you may have changed them: for the newest `bricks.bas`, delete the
-old one, shut OctoOS down and start it again. Delete `disk.img` to start afresh.
+OctoOS. Rebuilding updates only the kernel, what is in `/bin` and this text on
+it (so notes of your own don't belong in `/README.md`), and adds the files that
+are missing in `/examples` and `/web`. Those that are there stay as they are,
+because you may have changed them: for the newest `bricks.bas`, delete the old
+one, shut OctoOS down and start it again. Delete `disk.img` to start afresh.
 Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
@@ -1235,6 +1239,8 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 Makefile           builds the disk image, runs it and the tests
 examples/          programs in BASIC, for the folder /examples
 web/               the first page of Web, and one about writing pages
+certificates/      whom OctoOS believes when a site says who it is: Mozilla's
+                   list as roots.pem, and what makes that from a newer one
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
 container/         what it does when it starts, and its page: screen and sound
@@ -1295,6 +1301,14 @@ user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/inet.c        starting the network, names to addresses (DNS), messages
 user/http.c        addresses of web pages, and requests that never wait
+user/tls/          what https needs:
+  hash.c           SHA-256, 384 and 512, and the keys made with them
+  cipher.c         AES-GCM and ChaCha20-Poly1305
+  curve.c          X25519, P-256 and P-384, and checking signatures (ECDSA,
+                   RSA); number.c: large numbers; random.c: random ones
+  certificate.c    who a site is, and who vouches for that
+  roots.c          reads whom OctoOS believes, from /bin/roots.pem
+  tls.c            the encrypted connection (TLS 1.3 and 1.2)
 user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
@@ -1335,6 +1349,7 @@ user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/desktop.py   finds texts on the desktop's screen, and clicks there
 tests/netpeer.py   the other end of the network cable, for the tests
+tests/certificates.py  sites with https, and certificates for them
 tests/run.py       test runner
 tests/container.py starts the container, looks at its page and listens to it
 tests/test_*.py    the tests

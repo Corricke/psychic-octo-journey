@@ -5,6 +5,7 @@ QEMU hands each frame over as one packet on a pair of sockets, so nothing
 here can reach any real network.
 """
 
+import queue
 import random
 import socket
 import struct
@@ -506,6 +507,119 @@ class Stream(threading.Thread):
         self.transmit(ACK | (FIN if fin else 0), data,
                       seq=(base + at) % 2 ** 32)
         return len(data) + fin
+
+
+
+class Bridge:
+    """Connections to a real server on this computer: with
+    peer.servers[443] = Bridge.to(n), one that the guest makes to port 443 of
+    anybody ends at port n of 127.0.0.1. It can't get anywhere else, and never
+    to another computer. This doesn't cope with a bad wire."""
+
+    MSS = 1460
+
+    def __init__(self, port, peer, *names):
+        self.tcp = Tcp(peer, *names)
+        self.first = None
+        self.lock = threading.Condition()
+        self.sock = socket.socket()
+        self.port = port
+        self.una = self.window = 0      # what the guest has, and has room for
+        self.held = b""                 # sent, but not confirmed
+        self.said = queue.Queue()       # by the guest
+
+    @staticmethod
+    def to(port):
+        """For Peer.servers."""
+        return lambda *args: Bridge(port, *args)
+
+    def stop(self):
+        with self.lock:
+            self.window = None
+            self.lock.notify_all()
+        self.said.put(None)
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass                        # it wasn't connected yet
+
+    def arrived(self, s):
+        t = self.tcp
+        if self.first is None:
+            self.first, t.ack = s.seq, (s.seq + 1) % 2 ** 32
+            threading.Thread(target=self.listen, daemon=True).start()
+            return
+        if s.flags & RST:
+            self.stop()
+            return
+        with self.lock:
+            if self.window is None:
+                return
+            n = seq_diff(s.ack, self.una)
+            if n >= 0:
+                self.una, self.held = s.ack, self.held[n:]
+                self.window = s.win
+                self.lock.notify_all()
+            if s.data and s.seq == t.ack:
+                t.ack = (t.ack + len(s.data)) % 2 ** 32
+                self.said.put(s.data)
+            if s.flags & FIN and (s.seq + len(s.data)) % 2 ** 32 == t.ack:
+                t.ack = (t.ack + 1) % 2 ** 32
+                self.said.put(None)
+            if s.data or s.flags & (FIN | SYN):
+                t.send(ACK)
+
+    def talk(self):
+        """What the guest says, for the server."""
+        try:
+            while (data := self.said.get()) is not None:
+                self.sock.sendall(data)
+            self.sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def send(self, data):
+        """Wait until the guest has room for it. False if it's gone."""
+        t = self.tcp
+        with self.lock:
+            while self.window is not None and \
+                    len(self.held) + max(1, len(data)) > self.window:
+                if not self.lock.wait(1) and self.held:
+                    t.send(ACK, self.held[:self.MSS], seq=self.una)
+            if self.window is None:
+                return False
+            self.held += data
+            t.send(ACK | PSH, data)
+            return True
+
+    def listen(self):
+        """What the server says, for the guest."""
+        t = self.tcp
+        try:
+            self.sock.connect(("127.0.0.1", self.port))
+        except OSError:
+            t.send(RST | ACK)
+            return
+        with self.lock:
+            self.una, self.window = (t.seq + 1) % 2 ** 32, 0
+            t.send(SYN | ACK, options=b"\2\4\5\xb4")
+        threading.Thread(target=self.talk, daemon=True).start()
+        try:
+            while data := self.sock.recv(65536):
+                for i in range(0, len(data), self.MSS):
+                    if not self.send(data[i:i + self.MSS]):
+                        return
+            with self.lock:
+                while self.held and self.window is not None:
+                    if not self.lock.wait(1):
+                        t.send(ACK, self.held[:self.MSS], seq=self.una)
+                if self.window is not None:
+                    t.send(FIN | ACK)
+        except OSError:
+            if self.window is not None:
+                t.send(RST | ACK)
+        finally:
+            self.sock.close()
 
 
 def bad_wire(seed, lose=0.0, double=0.0, swap=0.0, damage=0.0):

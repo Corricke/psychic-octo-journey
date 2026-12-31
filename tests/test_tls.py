@@ -1,0 +1,680 @@
+"""user/tls: what test/tls.elf gets from servers on this computer that Python
+or openssl run, and from some that are no good."""
+
+import random
+import re
+import socket
+import struct
+import subprocess
+import threading
+from contextlib import contextmanager
+
+from certificates import (Site, certificates, chain, context, pem, roots,
+                          secure, sign)
+from netpeer import Bridge
+from octo import PROMPT
+from test_make import ROOT
+from test_net import nothing_leaked, pattern, total, used
+
+NOTHING = "left over: 0 files, 0 bytes\n"
+RULES = "broken: its encryption doesn't follow the rules "
+NOBODY = "unproven: nobody whom OctoOS knows vouches for its certificate"
+
+
+def came(data, how="end"):
+    return total(data) + how
+
+
+def results(said):
+    """What test/tls.elf says about each connection, by its number."""
+    assert said.endswith(NOTHING), said
+    return {int(n): text for n, text in re.findall(r"(?m)^(\d): (.*)\n", said)}
+
+
+def ask(v, *ports, host="good.test", options="", timeout=60):
+    """Connections to all of these at the same time."""
+    found = results(v.cmd(f"test/tls.elf {options} " + " ".join(
+        port if isinstance(port, str) else f"{host}:{port}"
+        for port in ports), timeout))
+    assert sorted(found) == list(range(1, len(ports) + 1)), found
+    return found
+
+
+# ---- certificates and the protocol ------------------------------------------
+
+
+# Who has a right to be good.test, and what is said about the others.
+SITES = {
+    "good": "end",
+    "ec": "end",
+    "rsa": "end",
+    "today": "end",             # that day isn't over everywhere
+    "more": "unproven: whoever vouches for its certificate may not do that "
+            "for this name",
+    "few": "unproven: its certificate is for www.few.test",
+    "ended": "unproven: its certificate ended on 2026-12-01 (today is "
+             "2026-12-29 by this computer's clock)",
+    "future": "unproven: its certificate begins only on 2027-01-10 (today is "
+              "2026-12-29 by this computer's clock)",
+    "old-mid": "unproven: a certificate that vouches for it ended on "
+               "2026-04-01 (today is 2026-12-29 by this computer's clock)",
+    "lost": NOBODY,
+    "alone": NOBODY,
+    "too-deep": "unproven: whoever vouches for its certificate may not do "
+                "that",
+    "by-site": "unproven: whoever vouches for its certificate may not do that",
+    "by-mail": "unproven: whoever vouches for its certificate may not do that",
+    "nameless": "unproven: its certificate is for somebody else",
+    "client": "unproven: its certificate isn't one for a server",
+    "authority": "unproven: its certificate isn't one for a server",
+    "odd": "unproven: its certificate has a condition that OctoOS doesn't "
+           "know",
+    "p521": "foreign: it has no encryption that OctoOS has, too",
+    "short": "unproven: its certificate has a key that is too short, or of a "
+             "kind that OctoOS doesn't know",
+    "sha1": "unproven: a certificate is signed in a way that OctoOS doesn't "
+            "know",
+}
+
+
+def test_certificates(image):
+    """Of each kind one that is wrong in one way only: nothing is sent to it."""
+    sites = {port: Site(context=context(name))
+             for port, name in enumerate(SITES, 443)}
+    with secure(image, sites) as v:
+        ports = list(sites)
+        for i in range(0, len(ports), 9):
+            found = ask(v, *ports[i:i + 9])
+            for n, port in enumerate(ports[i:i + 9], 1):
+                name = list(SITES)[port - 443]
+                fine = SITES[name] == "end"
+                assert found[n] == came(b"hello\n" if fine else b"",
+                                        SITES[name]), (name, found[n])
+                assert len(sites[port].asked) == fine, name
+
+
+def test_names(image):
+    hosts = {"good.test": True, "GOOD.test": None, "a.many.test": True,
+             "many.test": False, "a.b.many.test": False, "10.9.0.1": True,
+             "10.9.0.3": False, "test": False, "agood.test": False}
+    sites = {443: Site(context=context()),
+             444: Site(context=context("few")),
+             445: Site(context=context("not-few"))}
+    names = []
+
+    def hear(connection, name, _):
+        names.append(name)
+    sites[443].context.sni_callback = hear
+    with secure(image, sites, [*hosts, "good.test.", "www.few.test",
+                               "www.not.few.test"]) as v:
+        for host, fine in hosts.items():
+            if fine is None:
+                continue
+            said = ask(v, 443, host=host)[1]
+            assert said == (came(b"hello\n") if fine else came(
+                b"", "unproven: its certificate is for good.test and others")
+                ), (host, said)
+            # An address isn't a name that one could ask for.
+            assert names.pop() == (None if host[0] == "1" else host)
+        assert ask(v, 443, host="good.test.")[1] == came(b"hello\n")
+        assert names.pop() == "good.test"
+        # Whoever vouches for these may do that only for some names.
+        assert ask(v, 444, host="www.few.test")[1] == came(b"hello\n")
+        assert "may not do that for this name" in \
+            ask(v, 445, host="www.not.few.test")[1]
+
+
+def test_chains(image):
+    """What servers send isn't always the shortest way to a root."""
+    # The middle one again, for the same key, but by somebody unknown; and the
+    # root as if somebody else had vouched for it, but not any more.
+    sign(certificates(), "mid", "stranger", "mid-other.pem")
+    sign(certificates(), "root", "stranger", "root-other.pem",
+         end="20260401000000Z")
+    good, mid = pem("good"), pem("mid")
+    broken = bytearray(ssl_bytes(mid))
+    broken[-1] ^= 1
+    sends = {
+        "backwards, with others": good + pem("mid-ec", "root", "mid"),
+        "a root that somebody vouches for": good + mid + pem("root-other"),
+        "two ways, one of them to nobody": good + pem("mid-other") + mid,
+        "one that is changed first": good + ssl_text(broken) + mid,
+        "the same ten times": good + mid * 10,
+        "none in between": good,
+        "one in between that is changed": good + ssl_text(broken),
+        "only one to nobody": good + pem("mid-other", "stranger"),
+    }
+    sites = {443 + i: Site(context=context(sends=what))
+             for i, what in enumerate(sends.values())}
+    with secure(image, sites) as v:
+        found = ask(v, *sites)
+        for (n, said), what in zip(sorted(found.items()), sends):
+            want = came(b"hello\n") if n <= 5 else came(b"", NOBODY)
+            if n == 7:
+                want = came(b"", "unproven: a signature on its certificate is "
+                                 "wrong")
+            assert said == want, (what, said)
+
+
+def ssl_bytes(text):
+    return subprocess.run(["openssl", "x509", "-outform", "DER"], input=text,
+                          capture_output=True, check=True).stdout
+
+
+def ssl_text(data):
+    return subprocess.run(["openssl", "x509", "-inform", "DER"],
+                          input=bytes(data), capture_output=True,
+                          check=True).stdout
+
+
+def test_the_roots_on_the_disk(image):
+    """Those that come with OctoOS are all read, and then nobody else counts."""
+    real = (ROOT / "certificates/roots.pem").read_bytes()
+    names = re.findall(rb"\n\n# (.+)\n-----BEGIN", real)
+    assert len(names) == real.count(b"END CERTIFICATE") > 100
+    assert b"MPL" in real and real.isascii() is False
+    files = {
+        "empty": b"", "nobody": b"# nobody\n", "cut": roots()[:-30],
+        "letter": roots().replace(b"\nMII", b"\nM-I", 1),
+        "size": roots().replace(b"\nMII", b"\nMIJ", 1),
+        "last": roots()[:-1],           # its last line doesn't end
+        "both": real + pem("root")}
+
+    def setup(v):
+        for name, text in files.items():
+            v.put("/" + name, text)
+
+    cant = "unproven: OctoOS can't check its certificate"
+    with secure(image, {443: Site(context=context())}, trusted=real,
+                setup=setup) as v:
+        assert ask(v, 443)[1] == came(b"", NOBODY)
+        v.cmd("rm /bin/roots.pem")
+        assert ask(v, 443)[1] == came(
+            b"", cant + " without the file /bin/roots.pem")
+        for name in files:
+            v.cmd(f"cp /{name} /bin/roots.pem", 30)
+            assert ask(v, 443)[1] == (
+                came(b"hello\n") if name in ("last", "both") else came(
+                    b"", cant + ", as the file /bin/roots.pem is broken")), \
+                name
+
+
+def test_a_clock_that_is_wrong(image):
+    with secure(image, {443: Site(context=context())},
+                args=("-rtc", "base=1980-01-01T00:01:00,clock=vm")) as v:
+        assert ask(v, 443)[1] == came(
+            b"", "unproven: its certificate begins only on 2026-03-01 (today "
+                 "is 1980-01-01 by this computer's clock)")
+
+
+def test_versions_and_ciphers(image):
+    """Each of them, with the three curves; for some, we have to be asked for
+    another share first."""
+    data = pattern(40000)
+    old, new = ("TLSv1_2",) * 2, ("TLSv1_3",) * 2
+    ways = {(name, versions, curve, cipher): None
+            for versions, curve, choice in [
+                (old, None, "ECDHE+CHACHA20"),
+                (old, None, "ECDHE+AES128+AESGCM"),
+                (old, None, "ECDHE+AES256+AESGCM"),
+                (old, "secp384r1", "ECDHE+AESGCM"),
+                (old, "prime256v1", "ECDHE+AESGCM"), (new, None, None),
+                (new, "prime256v1", None), (new, "secp384r1", None)]
+            for name in ("good", "rsa", "ec") for cipher in [choice]}
+    sites = {443 + i: Site(data, context(name, None, versions, cipher, curve))
+             for i, (name, versions, curve, cipher) in enumerate(ways)}
+    with secure(image, sites) as v:
+        for i in range(443, 443 + len(sites), 8):
+            found = ask(v, *range(i, i + 8), options="-n 1000")
+            assert set(found.values()) == {came(data)}, found
+        for site, (name, versions, _, cipher) in zip(sites.values(), ways):
+            [(version, suite, protocol)] = site.said
+            assert version == versions[0].replace("_", ".")
+            assert protocol == "http/1.1"
+            if cipher:
+                kind = "RSA" if name == "rsa" else "ECDSA"
+                assert suite.startswith(f"ECDHE-{kind}-"), suite
+                assert "CHACHA20" in cipher and "CHACHA20" in suite or \
+                    "GCM" in cipher and "GCM" in suite
+
+
+@contextmanager
+def openssl_server(*options):
+    """openssl s_server can choose the ciphers of 1.3. Yields its port."""
+    folder = certificates()
+    with open(folder / "sent.pem", "wb") as f:
+        f.write(chain("good"))
+    p = subprocess.Popen(
+        ["openssl", "s_server", "-accept", "127.0.0.1:0", "-cert", "good.pem",
+         "-cert_chain", "sent.pem", "-key", "good.key", "-www", *options],
+        cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        for line in p.stdout:
+            if port := re.match(rb"ACCEPT .*:(\d+)", line):
+                break
+        yield int(port[1])
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+
+
+def test_a_server_of_openssl(image):
+    """The other two ciphers of 1.3, both also with a question for our
+    certificate, which we don't have, and in small records."""
+    with secure(image, {}) as v:
+        for cipher, *options in [
+                ("TLS_AES_128_GCM_SHA256", "-verify", "1"),
+                ("TLS_AES_256_GCM_SHA384", "-verify", "1", "-groups", "P-256"),
+                ("TLS_CHACHA20_POLY1305_SHA256", "-split_send_frag", "512",
+                 "-max_send_frag", "512")]:
+            with openssl_server("-ciphersuites", cipher, *options) as port:
+                v.peer.servers[443] = Bridge.to(port)
+                said = v.cmd("test/tls.elf -e good.test:443", 60)
+                assert f"Cipher is {cipher}" in said
+                assert results(said)[1].endswith(", end")
+
+
+def test_servers_without_our_ciphers(image):
+    old = "TLSv1", "TLSv1_1"
+    sites = {
+        443: Site(context=context(versions=old)),
+        444: Site(context=context(versions=("TLSv1_2",) * 2,
+                                  ciphers="ECDHE+AES+SHA256")),
+        445: Site(context=context("rsa", versions=("TLSv1_2",) * 2,
+                                  ciphers="AES128-GCM-SHA256")),
+        446: Site(context=context(versions=("TLSv1_3",) * 2,
+                                  curve="secp521r1")),
+    }
+    nothing = "foreign: it has no encryption that OctoOS has, too"
+    with secure(image, sites) as v:
+        found = ask(v, *sites)
+        assert found == {
+            1: came(b"", "foreign: it only has old encryption that isn't "
+                         "safe"),
+            2: came(b"", nothing), 3: came(b"", nothing),
+            4: came(b"", nothing)}, found
+
+
+def test_data(image):
+    """Of any size, in any pieces, and long after the other side has said it."""
+    big = pattern(600_000)
+
+    def crumbs(s):
+        """A record for each byte, many of them in a packet."""
+        for c in pattern(3000):
+            s.sendall(bytes([c]))
+        s.unwrap()
+
+    def nothing(s):
+        s.unwrap()
+
+    sites = {443: Site(big, context()), 444: Site(crumbs, context()),
+             445: Site(nothing, context()),
+             446: Site(big, context(versions=("TLSv1_2",) * 2)),
+             447: Site(crumbs, context(versions=("TLSv1_2",) * 2))}
+    with secure(image, sites) as v:
+        v.cmd("net", 30)
+        before = used(v)
+        want = {1: came(big), 2: came(pattern(3000)), 3: came(b""),
+                4: came(big), 5: came(pattern(3000))}
+        assert ask(v, *sites) == want
+        assert ask(v, 444, 447, options="-n 1") == {1: want[2], 2: want[2]}
+        assert ask(v, 443, options="-n 65536")[1] == want[1]
+        # The question went byte by byte as well.
+        assert sites[444].asked == \
+            ["GET / HTTP/1.1\r\nHost: good.test\r\n\r\n"] * 2
+        nothing_leaked(v, before)
+
+
+# ---- somebody in between -----------------------------------------------------
+
+
+class Between:
+    """Passes on what two say to each other, record by record; those of the
+    server go through change(number, record), which gives the bytes to send, or
+    None to hang up."""
+
+    def __init__(self, port, change):
+        self.port, self.change = port, change
+        self.site = Site(self.serve)
+
+    def serve(self, guest):
+        with socket.create_connection(("127.0.0.1", self.port)) as server:
+            threading.Thread(target=self.copy, args=(guest, server),
+                             daemon=True).start()
+            f, n = server.makefile("rb"), 0
+            while len(head := f.read(5)) == 5:
+                record = head + f.read(struct.unpack(">H", head[3:])[0])
+                data = self.change(n, record)
+                if data is None:
+                    break
+                guest.sendall(data)
+                n += 1
+            guest.shutdown(socket.SHUT_WR)
+            guest.recv(1)
+
+    @staticmethod
+    def copy(guest, server):
+        try:
+            while data := guest.recv(65536):
+                server.sendall(data)
+            server.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def flip(record, at=-20):
+    record = bytearray(record)
+    record[at] ^= 0x10
+    return bytes(record)
+
+
+def test_somebody_changes_records(image):
+    """Whatever he does, the data is right as far as it came, and it isn't
+    called complete."""
+    data = b"one line of the page\n"
+
+    def answer(s):
+        for _ in range(3):
+            s.sendall(data)
+        s.unwrap()
+
+    changed = RULES + "(somebody has changed what it said)"
+    early = "cut: the connection ended too early"
+    first = 6                   # the records before that are the greeting
+    for version in "TLSv1_3", "TLSv1_2":
+        site = Site(answer, context(versions=(version,) * 2, num_tickets=0))
+        r = random.Random(version)
+        ways = {
+            "nothing": (lambda n, b: b, 3, "end"),
+            "a byte of the second line": (
+                lambda n, b: flip(b, -r.randrange(1, len(b) - 4))
+                if n == first + 1 else b, 1, changed),
+            "one is missing": (
+                lambda n, b: b"" if n == first else b, 0, changed),
+            "one comes twice": (
+                lambda n, b: b + b if n == first else b, 1, changed),
+            "the last one is missing": (
+                lambda n, b: None if n == first + 3 else b, 3, early),
+            "cut in the middle of one": (
+                lambda n, b: b[:-1] if n == first + 1 else
+                None if n == first + 2 else b, 1, early),
+            "one more that isn't encrypted": (
+                lambda n, b: b + b"\x15\3\3\0\2\1\0" if n == first else b, 1,
+                "broken"),
+            "one that is too long": (
+                lambda n, b: b + b"\x17\3\3\x41\x01" if n == first else b, 1,
+                RULES + "(a record that is too long)"),
+            "one of another kind": (
+                lambda n, b: b + b"\x18\3\3\0\1a" if n == first else b, 1,
+                RULES + "(a record that makes no sense)"),
+        }
+        sites = {443 + i: Between(site.port, change).site
+                 for i, (change, _, _) in enumerate(ways.values())}
+        with secure(image, sites) as v:
+            found = ask(v, *sites)
+            for said, (what, (_, lines, end)) in zip(
+                    (found[n] for n in sorted(found)), ways.items()):
+                assert said.startswith(came(data * lines, end)), \
+                    (version, what, said)
+        site.close()
+
+
+def test_somebody_changes_the_greeting(image):
+    """Any byte of it, in any way: there is never a connection."""
+    hello = Site(b"hello\n", context(num_tickets=0))
+    older = Site(b"hello\n", context(versions=("TLSv1_2",) * 2))
+    r = random.Random(5)
+
+    def change(which):
+        at = r.random()
+
+        def do(n, record):
+            if n != which:
+                return record
+            i = 5 + int(at * (len(record) - 5))
+            return record[:i] + bytes([record[i] ^ 1 << r.randrange(8)]) + \
+                record[i + 1:]
+        return do
+
+    # In 1.3, the second record is one that means nothing.
+    sites = [Between(site.port, change(n)).site
+             for site, records in ((hello, (0, 2, 3, 4, 5)),
+                                   (older, (0, 1, 2, 3, 4, 5)))
+             for n in records * 3]
+    with secure(image, dict(enumerate(sites, 443))) as v:
+        for i in range(0, len(sites), 9):
+            ports = range(443 + i, 443 + min(i + 9, len(sites)))
+            found = ask(v, *ports, options="-w 200")
+            for said in found.values():
+                assert said.startswith("0 bytes, sum 0, ") and \
+                    not said.endswith("end"), found
+        assert not hello.asked and not older.asked
+    hello.close()
+    older.close()
+
+
+def test_somebody_wants_older_encryption(image):
+    """He takes 1.3 out of what we say. The server notices nothing, but leaves a
+    mark for us."""
+    def without(s):
+        """The first message, as if we had only offered 1.2."""
+        head = s.recv(5, socket.MSG_WAITALL)
+        hello = s.recv(struct.unpack(">H", head[3:])[0], socket.MSG_WAITALL)
+        return head + hello.replace(b"\0\x2b\0\5\4\3\4\3\3",
+                                    b"\0\x2b\0\5\4\x0a\x0a\3\3")
+
+    site = Site(context=context())
+
+    def serve(guest):
+        first = without(guest)
+        with socket.create_connection(("127.0.0.1", site.port)) as server:
+            server.sendall(first)
+            while data := server.recv(65536):
+                guest.sendall(data)
+
+    with secure(image, {443: Site(serve)}) as v:
+        assert ask(v, 443)[1] == came(
+            b"", "unproven: somebody in between wants us to use older "
+                 "encryption than both of us know")
+    site.close()
+
+
+# ---- servers that are no good ------------------------------------------------
+
+
+def hello_of(s):
+    """Their first message: the number of the session in it."""
+    head = s.recv(5, socket.MSG_WAITALL)
+    body = s.recv(struct.unpack(">H", head[3:])[0], socket.MSG_WAITALL)
+    return body[39:39 + body[38]]
+
+
+def record(kind, data, version=b"\3\3"):
+    return bytes([kind]) + version + struct.pack(">H", len(data)) + data
+
+
+def server_hello(session, suite=0x1301, more=b"", version=b"\3\3",
+                 random=b"r" * 32, packed=b"\0"):
+    body = version + random + bytes([len(session)]) + session + \
+        struct.pack(">H", suite) + packed + struct.pack(">H", len(more)) + more
+    return b"\2" + struct.pack(">I", len(body))[1:] + body
+
+
+RETRY = bytes.fromhex("cf21ad74e59a6111be1d8c021e65b891"
+                      "c2a211167abb8c5e079e09e2c8a8339c")
+NEW = b"\0\x2b\0\2\3\4"                                 # it is 1.3,
+SHARE = b"\0\x33\0\x24\0\x1d\0\x20" + b"s" * 32         # and its share
+SAFE = b"\xff\1\0\1\0"                                  # 1.2
+
+
+def test_nonsense(image):
+    """Servers that say one thing and then nothing more. (tls.c has been
+    tried against many more of them than there is time for here.)"""
+    turn = RULES + "(a message out of turn)"
+    sense = RULES + "(a message that makes no sense)"
+    offer = RULES + "(it chooses what we haven't offered)"
+    asked = RULES + "(something we haven't asked for)"
+    key = RULES + "(a wrong number for the key)"
+    old = "foreign: it only has old encryption that isn't safe"
+    none = "foreign: it has no encryption that OctoOS has, too"
+    https = "broken: what it says isn't encryption: is it a server for https?"
+    early = "broken: it hung up before the encryption was there"
+
+    def hello(**more):
+        return lambda session: record(22, server_hello(
+            more.pop("session", session), **more))
+
+    ways = [
+        (b"HTTP/1.1 400 Bad Request\r\n\r\n", https),
+        (b"SSH-2.0-OpenSSH_9.6\r\n", https),
+        (b"", early),
+        (b"\x16\3\3\0", early),
+        (record(21, b"\2\x28"), none),
+        (record(21, b"\2\x46"), old),
+        (record(21, b"\2\x70"), "broken: it doesn't know this name"),
+        (record(21, b"\2\x50"),
+         "broken: it has broken off the encryption (alert 80)"),
+        (record(21, b"\1\0"), early),
+        (record(21, b"\1\x70") * 6, RULES + "(a warning too many)"),
+        (record(21, b"\2"), turn),
+        (record(20, b"\1"), turn),
+        (record(23, b"data"), turn),
+        (record(22, b""), RULES + "(a record with nothing in it)"),
+        (record(22, b"\x0b\0\0\0"), turn),              # a certificate
+        (record(22, b"\2\1\0\0"), RULES + "(a message that is too long)"),
+        (b"\x16\3\3\x40\1", RULES + "(a record that is too long)"),
+        (record(22, server_hello(b"", 0x2F, version=b"\3\1"), b"\3\1"), old),
+        (hello(session=b"", suite=0xC02B, more=b""), old),
+        (hello(session=b"", suite=0xC02B, more=SAFE, random=b"r" * 24 +
+               b"DOWNGRD\0"), "unproven: somebody in between"),
+        (hello(suite=0xC02B, more=SAFE), offer),        # our session
+        (hello(session=b"", suite=0xC013, more=SAFE), offer),
+        (hello(session=b"", suite=0x1301, more=SAFE), offer),
+        (hello(session=b"", suite=0xC02B, more=SAFE + SAFE),
+         RULES + "(it says something twice)"),
+        (hello(session=b"", suite=0xC02B, more=SAFE + b"\0\5\0\0"), asked),
+        (hello(more=NEW + SHARE + b"\0\x10\0\0"), asked),
+        (hello(more=NEW), RULES + "(it leaves something out)"),
+        (hello(more=NEW + SHARE[:-32] + bytes(32)), key),
+        (hello(more=NEW + b"\0\x33\0\4\0\x17\0\0"), sense),
+        (hello(more=NEW + b"\0\x33\0\5\0\x17\0\1x"), key),
+        (hello(session=b"x" * 32, more=NEW + SHARE), offer),
+        (hello(suite=0xC02B, more=NEW + SHARE), offer),
+        (hello(more=NEW + SHARE, packed=b"\1"), offer),
+        (hello(more=NEW + SHARE + b"\0"), sense),
+        (lambda s: record(22, server_hello(s, more=NEW + SHARE) +
+                          b"\x08\0\0\2\0\0"), turn),
+        (hello(more=NEW + b"\0\x33\0\2\0\x1d", random=RETRY),
+         RULES + "(it asks for what it has already)"),
+        (hello(more=NEW, random=RETRY),
+         RULES + "(it asks for what it has already)"),
+        (hello(more=NEW + b"\0\x2c\x08\3\x08\1" + bytes(2049), random=RETRY),
+         RULES + "(a cookie that is too large)"),
+        (lambda s: record(22, server_hello(
+            s, more=NEW + b"\0\x33\0\2\0\x17", random=RETRY)) +
+         record(20, b"\1") + record(22, server_hello(
+             s, more=NEW + b"\0\x33\0\2\0\x18", random=RETRY)), turn),
+    ]
+
+    def server(what):
+        def answer(s):
+            session = hello_of(s)
+            s.sendall(what(session) if callable(what) else what)
+            s.shutdown(socket.SHUT_WR)
+            while s.recv(4096):
+                pass
+        return Site(answer)
+
+    sites = {443 + i: server(what) for i, (what, _) in enumerate(ways)}
+    with secure(image, sites) as v:
+        for i in range(0, len(ways), 9):
+            some = ways[i:i + 9]
+            found = ask(v, *range(443 + i, 443 + i + len(some)))
+            for n, (what, want) in enumerate(some, 1):
+                assert found[n].startswith(came(b"", want)), (i + n, found[n])
+
+
+def test_a_silent_server_and_a_slow_one(image):
+    """tls.h watches no clock, but says when something has come."""
+    done = threading.Event()
+
+    def silent(s):
+        hello_of(s)
+        done.wait(60)
+
+    site = Site(context=context())
+
+    class Slow(Between):
+        """Everything comes in drops."""
+
+        def serve(self, guest):
+            real = guest.sendall
+
+            class Drops:
+                recv, shutdown = guest.recv, guest.shutdown
+
+                @staticmethod
+                def sendall(data):
+                    for i in range(0, len(data), 7):
+                        real(data[i:i + 7])
+                        done.wait(0.002)
+            super().serve(Drops)
+
+    slow = Slow(site.port, lambda n, record: record).site
+    with secure(image, {443: Site(silent), 444: slow}) as v:
+        assert ask(v, 443, options="-w 100") == {
+            1: "0 bytes, sum 0, no answer"}
+        assert ask(v, 444, options="-w 3000") == {1: came(b"hello\n")}
+    done.set()
+    site.close()
+
+
+def test_closed_at_any_moment(image):
+    """Nothing is left of a connection, whatever it was doing."""
+    big, go_on = pattern(200_000), threading.Event()
+
+    def answer(s):
+        s.sendall(big[:150_000])
+        go_on.wait(60)          # so nobody is done before the last key
+        s.sendall(big[150_000:])
+        s.unwrap()
+
+    with secure(image, {443 + i: Site(answer, context(
+            ("good", "rsa", "ec")[i % 3],
+            curve=("secp384r1", None)[i % 2])) for i in range(9)}) as v:
+        v.cmd("net", 30)
+        before = used(v)
+        r = random.Random(3)
+        for _ in range(6):
+            go_on.clear()
+            keys = r.sample("123456789", 7)
+            start = v.mark = len(v.out)
+            v.send("test/tls.elf -k " + " ".join(
+                f"good.test:{443 + i}" for i in range(9)) + "\r")
+            v.expect("ready", 30)
+            for k in keys:
+                v.run_for(r.random() / 10)
+                v.send(k)
+                v.expect(re.compile(rb"\n%d: [^\r]*, closed\r" % int(k)), 30)
+            go_on.set()
+            found = results(v.expect(PROMPT, 60).rsplit("octo:", 1)[0])
+            assert len(found) == 2, v.out[start:]
+            assert set(found.values()) == {came(big)}, found
+        nothing_leaked(v, before)
+
+
+def test_without_enough_memory(image):
+    """However little there is: it works, or it says why not."""
+    with secure(image, {443: Site(b"hello\n", context("rsa"))}) as v:
+        seen = set()
+        for room in (0, 10, 20, 24, 28, *range(30, 60, 3), 100):
+            said = ask(v, 443, options=f"-m {room}")[1]
+            why = said.split(", ", 2)[2]
+            assert why in ("end", "no memory",
+                           "broken: there isn't enough memory",
+                           "unproven: there isn't enough memory to check its "
+                           "certificate"), (room, said)
+            seen.add(why)
+        assert why == "end" and len(seen) > 2, seen

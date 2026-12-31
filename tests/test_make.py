@@ -23,7 +23,7 @@ class Project:
         os.mkdir(self.dir)
         for file in "Makefile", "README.md":
             shutil.copy(ROOT / file, self.dir)
-        for folder in "examples", "web":
+        for folder in "examples", "web", "certificates":
             shutil.copytree(ROOT / folder, f"{self.dir}/{folder}")
         programs = self.dir + "/build/user"
         os.makedirs(programs)
@@ -99,7 +99,10 @@ def test_what_a_disk_of_an_older_version_gets(image):
         v.mtools("mdel", "::/examples/shopping.bas", "::/web/page.html")
         v.put("/web/start.html", b"mine")
         v.put("/README.md", b"OctoOS 0.7\n")
+        v.put("/bin/roots.pem", b"whom we believed before\n")
         assert p.make_disk() == (True, "")
+        assert v.disk_file("/bin/roots.pem") == \
+            (ROOT / "certificates/roots.pem").read_bytes()
         assert v.disk_file("/examples/guess.bas") == b"PRINT 1\n"
         assert v.disk_file("/examples/mine.bas") == b"PRINT 2\n"
         assert v.disk_file("/examples/shopping.bas") == shopping
