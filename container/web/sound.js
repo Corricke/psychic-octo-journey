@@ -40,11 +40,11 @@ function play(data) {
         spare = first ? Math.max(spare - 0.0005, 0.03)
                       : Math.min(spare + 0.01, 0.1);
         end = Math.max(end + 0.01, now + spare);
-    } else if (ahead < spare - 0.005) {
+    } else if (ahead < spare - 0.01) {
         /* The clocks of QEMU and of the sound card are never quite the same,
          * but nobody hears if a piece is longer or shorter by one sample. */
         n++;
-    } else if (ahead > spare + 0.015 && n > 1) {
+    } else if (ahead > spare + 0.02 && n > 1) {
         n--;
     }
     first = false;
