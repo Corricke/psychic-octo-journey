@@ -134,6 +134,8 @@ struct machine {
                                                      * nobody knows */
     unsigned memory_total, memory_free;             /* KiB. OctoOS can't use
                                                      * more than 72 MiB */
+    unsigned memory_for_programs;                   /* the kernel has the rest
+                                                     * of what is free */
     unsigned disk_changes;      /* goes up with every change of a file or a
                                  * directory, whoever makes it */
     char version[16];           /* of OctoOS */

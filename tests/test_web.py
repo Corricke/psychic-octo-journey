@@ -1281,6 +1281,7 @@ class Slow:
 class Call:
     def __init__(self, handler):
         self.handler, self.over = handler, threading.Event()
+        self.path = handler.path
 
     def send(self, data):
         self.handler.wfile.write(data)

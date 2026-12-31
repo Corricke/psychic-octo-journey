@@ -11,7 +11,7 @@
 #define KEPT_MOST (1024 * 1024) /* bytes, for all pages together */
 #define LATER     2             /* ticks: then more may have come */
 
-static unsigned sooner(unsigned a, unsigned b)
+static unsigned smaller(unsigned a, unsigned b)
 {
     return a < b ? a : b;
 }
@@ -125,14 +125,22 @@ static int count_coming(const struct images *m)
     return n;
 }
 
-/* There isn't enough memory. If others come or are read just now, there may be
- * more when they are done. */
-static int may_wait(void)
+/* How many come or are read just now, for all pages. When there isn't enough
+ * memory, there may be more when these are done. */
+static int count_all(void)
 {
     int n = reading.reader != 0;
     for (const struct images *m = all; m; m = m->next)
         n += count_coming(m);
-    return n > 1;
+    return n;
+}
+
+/* There isn't enough memory for one that comes. If it isn't the only one, it can
+ * be tried again when the others are done. */
+static int can_wait(struct images *m)
+{
+    m->alone = 1;
+    return count_all() > 1;
 }
 
 /* Ask for a file. The page may come from somewhere else than its pictures, but
@@ -146,17 +154,20 @@ static void begin_coming(struct images *m, struct coming *c, int file,
     p->files[file].coming = 1;
     /* If the page is encrypted and this isn't, here is the place to ask for it
      * with https as well. */
-    if (!join_address(url, base, p->strings + p->files[file].address))
-        ;
-    else if (url[0] != '/')
-        c->http = http_open(url);
-    else if (path_of(path, url))
-        c->fd = open(path, O_TRY);
-    forget();                           /* nobody has to hear why not */
-    if (c->http)
+    if (!join_address(url, base, p->strings + p->files[file].address)) {
+        url[0] = '\0';
+    } else if (url[0] == '/') {
+        c->fd = path_of(path, url) ? open(path, O_TRY) : -1;
+        forget();                       /* nobody has to hear why not */
+    } else {
+        while (!(c->http = http_open(url)) && make_room())
+            ;
+    }
+    if (c->http) {
         http_accept(c->http, PICTURE_TYPES);
-    if (!c->http && c->fd < 0) {
-        lose(m, file, 0);
+    } else if (c->fd < 0) {
+        if (!url[0] || url[0] == '/' || !can_wait(m))
+            lose(m, file, 0);
         end_coming(m, c);
     }
 }
@@ -179,9 +190,7 @@ static int grow(struct images *m, struct coming *c)
         c->room = (int)room;
         return 1;
     }
-    if (room <= PICTURE_MOST && may_wait())
-        m->alone = 1;
-    else
+    if (room > PICTURE_MOST || !can_wait(m))
         lose(m, c->file, 0);
     end_coming(m, c);
     return 0;
@@ -268,9 +277,11 @@ static void read_on(struct images *m)
     end_reading();
     m->look = 1;
     /* It can be read again, if there is more memory then. */
-    if (state == PICTURE_FAILED &&
-        !(problem == picture_no_memory && (make_room() || may_wait())))
-        lose(m, image->file, problem);
+    if (state == PICTURE_FAILED) {
+        m->alone |= problem == picture_no_memory;
+        if (problem != picture_no_memory || !(make_room() || count_all()))
+            lose(m, image->file, problem);
+    }
 }
 
 /* ---- looking for something to do ---------------------------------------- */
@@ -308,11 +319,13 @@ static void look_at_image(int i)
     found.files[found.count++] = image->file;
 }
 
-/* Returns 0 if there is more to do, but not now. */
+/* Returns 1 if it has begun something. If there is something to do that isn't
+ * possible now, it is looked at again soon. */
 static int look(struct images *m, const char *base, int most)
 {
     struct page *p = m->page;
-    int room = m->alone ? 1 : AT_ONCE, done = 1;
+    int room = AT_ONCE, begun = 0;
+    m->look = 0;
     m->seen = ++looks;
     found.of = m;
     found.image = -1;
@@ -326,27 +339,34 @@ static int look(struct images *m, const char *base, int most)
             n + found.count > room)
             end_coming(m, c);
     }
+    if (found.image >= 0 && !reading.reader && !(m->alone && count_all())) {
+        begin_reading(m, found.image);
+        begun = 1;
+    } else if (found.image >= 0 && reading.of != m) {
+        m->look = 1;
+    }
     room -= count_coming(m);
+    if (m->alone && count_all()) {
+        m->look |= found.count > 0;
+        room = 0;
+    }
     for (int i = 0, k = 0; i < AT_ONCE && k < found.count; i++) {
         if (m->coming[i].file >= 0)
             continue;
         if (room <= 0)
             break;
         if (most <= 0) {
-            done = 0;
+            m->look = 1;
             break;
         }
-        room--;
+        room -= m->alone ? AT_ONCE : 1;
         most--;
+        begun = 1;
         begin_coming(m, &m->coming[i], found.files[k++], base);
     }
-    if (found.image >= 0 && !reading.reader)
-        begin_reading(m, found.image);
-    else if (found.image >= 0 && reading.of != m)
-        done = 0;
     while (kept() > budget && make_room())
         ;
-    return done;
+    return begun;
 }
 
 /* ---- what others call --------------------------------------------------- */
@@ -362,8 +382,9 @@ void images_begin(struct images *m, struct page *p)
     m->next = all;
     all = m;
     machine_info(&now);
-    budget = (sooner(now.memory_free, KEPT_MOST / 512) * 1024 + kept()) / 2;
-    budget = sooner(budget, KEPT_MOST);
+    budget = (smaller(now.memory_for_programs, KEPT_MOST / 512) * 1024 +
+              kept()) / 2;
+    budget = smaller(budget, KEPT_MOST);
     if (p->is_picture && p->file_list.count && p->files[0].lost) {
         struct picture_reader *r = picture_begin(p->source, p->size, 1, 1);
         m->problem = r ? picture_problem(r) : picture_no_memory;
@@ -436,20 +457,13 @@ unsigned images_work(struct images *m, const char *base, int top, int bottom,
     for (int i = 0; i < AT_ONCE; i++) {
         struct coming *c = &m->coming[i];
         if (c->file >= 0 && (m->turn || reading.of != m))
-            next = sooner(next, collect(m, c) ? 0 : LATER);
+            next = smaller(next, collect(m, c) ? 0 : LATER);
     }
     if (reading.of == m && (!m->turn || next)) {
         read_on(m);
         next = 0;
     }
-    if (m->look) {
-        m->look = 0;
-        if (!look(m, base, most)) {
-            m->look = 1;
-            next = sooner(next, LATER);
-        }
-        if (images_busy(m) || p->changed)
-            next = 0;
-    }
+    if (m->look)
+        next = look(m, base, most) ? 0 : m->look ? smaller(next, LATER) : next;
     return next;
 }

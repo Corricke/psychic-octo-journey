@@ -38,7 +38,8 @@ void machine_info(struct machine *m)
             memory += E820_MAP[i].length;
     m->memory_total = (uint32_t)(memory / 1024);
     heap_get_stats(&heap);
-    m->memory_free = heap.free / 1024 + frame_free_count() * 4;
+    m->memory_for_programs = frame_free_count() * 4;
+    m->memory_free = heap.free / 1024 + m->memory_for_programs;
 
     memcpy(m->version, VERSION, sizeof(VERSION));
 }

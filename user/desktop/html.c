@@ -629,12 +629,12 @@ static void end_cell(struct page *p)
     struct table *t = table_now(p);
     if (t->begun) {
         int wide = min(p->width_now, 30000);
-        short *most = &t->in[0].wide[t->column];
+        short *widest = t->in[0].wide;
         /* One across several columns may be the last one of its row. */
         if (t->is_tall && t->column != NO_COLUMN)
             t->tall = (unsigned char)min(t->tall, t->column + t->span - 1);
         else if (t->column < COLUMNS && t->span == 1)
-            *most = (short)max(*most, wide);
+            widest[t->column] = (short)max(widest[t->column], wide);
         if (t->cell >= 0)
             *contents_at(p, t->cell) = (unsigned char)(
                 (t->is_tall ? TALL : wide > LONG_WIDTH ? LONG : 0) |
@@ -900,7 +900,7 @@ static void add_picture(struct page *p, const struct attributes *a)
         around += p->open[i].left + p->open[i].right;
     m.around = (short)min(around, 300);
     int lazy = find_picture(p, a, m.want_w > 0 ? m.want_w
-                                               : p->width - m.around);
+                                               : widest_image(p, m.around));
     int before = p->lazy;
     p->lazy = 0;
     if (*value && (m.file = add_file(p, value)) >= 0)
@@ -1181,6 +1181,8 @@ static void end_select(struct page *p)
         chosen = first;
     if (chosen >= 0)
         p->items[chosen].state |= ITEM_ON;
+    if (c->many)
+        p->pick_wide = max(p->pick_wide, text_width(SYSTEM, NONE_CHOSEN));
     add_control(p, control, "", min(p->pick_wide, 460) + ARROW_ROOM);
 }
 
@@ -2066,13 +2068,15 @@ int html_query(const struct page *p, int control, char to[LINK_SIZE])
             continue;
         /* A list can send any number of its items, all others one text. */
         for (int k = 0; k < (c->kind == PICK ? c->items : 1); k++) {
-            const struct item *item = &p->items[c->first + k];
-            if (c->kind == PICK &&
-                (item->state & (ITEM_ON | ITEM_GREY)) != ITEM_ON)
-                continue;
+            const char *text = c->value;
+            if (c->kind == PICK) {
+                const struct item *item = &p->items[c->first + k];
+                if ((item->state & (ITEM_ON | ITEM_GREY)) != ITEM_ON)
+                    continue;
+                text = p->strings + item->value;
+            }
             if (!add_coded(to, &n, before, name) ||
-                !add_coded(to, &n, '=', c->kind == PICK
-                           ? p->strings + item->value : c->value))
+                !add_coded(to, &n, '=', text))
                 return 0;
             before = '&';
         }

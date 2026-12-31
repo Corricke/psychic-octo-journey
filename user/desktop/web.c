@@ -979,8 +979,10 @@ static unsigned come(struct window *w)
         html_free(p);                   /* to say so takes memory, too */
         web->next.page = 0;
         if (web->next.what == PAGE) {
-            problem(w, "This page is too large", "“%” needs more memory than "
-                    "there is.", address_now(web), 0);
+            problem(w, web->next.source == SOURCE_PICTURE
+                    ? "This picture is too large" : "This page is too large",
+                    "“%” needs more memory than there is.", address_now(web),
+                    0);
             return 0;
         }
     } else if (!html_height(p)) {       /* it hasn't been read yet */
@@ -1079,10 +1081,11 @@ static unsigned bring_pictures(struct window *w)
     web->images.arrived = 0;
     if (web->source == SOURCE_PICTURE && web->images.problem) {
         char name[NAME_SIZE];
+        const char *problem = web->images.problem;
         name_in(name, address_shown(web));
-        change_to(w, PROBLEM, page_about(
-            w, "This picture can't be shown", "“%” $", name,
-            web->images.problem));
+        drop_page(web);                 /* first, as it may be large */
+        change_to(w, PROBLEM, page_about(w, "This picture can't be shown",
+                                         "“%” $", name, problem));
     }
     if (web->busy != is_busy(web)) {
         struct rect r = button_place(RELOAD);

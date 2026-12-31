@@ -488,7 +488,7 @@ static void place_list(const struct rect *r)
     int h = rows * ROW + 2, low = MENU_HEIGHT + 1, high = SCREEN_H - h - 2;
     for (int i = 0; i < list.count; i++)
         wide = max(wide, text_width(SYSTEM, item_at(&list_menu, i).name));
-    wide = limit(MARGIN + wide + 12, r->w, SCREEN_W - 4);
+    wide = limit(MARGIN + wide + 12, r->w + MARGIN - 8, SCREEN_W - 4);
     int above = limit((r->y - low) / ROW, max(now - (list.count - rows), 0),
                       min(now, rows - 1));
     list_box = (struct rect){ limit(r->x + 8 - MARGIN, 1, SCREEN_W - 3 - wide),
@@ -508,7 +508,8 @@ void choose_from(const struct choices *c, const struct rect *r)
     e.y += active->y - active->scroll;
     open_menu(&list_menu);
     place_list(r);
-    chosen = list.now;
+    if (list.now >= 0 && can_choose(lit, list.now))
+        chosen = list.now;
     if (chosen >= 0)
         scroll_menu(limit(top, chosen - MOST_ROWS + 2, chosen - 1));
     redraw_menu();

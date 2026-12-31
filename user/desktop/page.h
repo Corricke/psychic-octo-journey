@@ -150,7 +150,7 @@ struct line {
     unsigned x : 10;
     unsigned above : 14;        /* the foot of its letters is so far below
                                  * y, */
-    int below : 8;              /* and its end so far below that */
+    unsigned below : 8;         /* and its end so far below that */
 };
 
 /* They are in pieces, too. Where there are too many of them, or no memory for
@@ -172,8 +172,8 @@ struct cursor {
     unsigned char style;
     unsigned char begun;        /* there is something in this line, */
     unsigned char fresh;        /* but not in this cell */
-    unsigned char touch;        /* nothing is between it and what comes next:
-                                 * 1, or 2 if it is a text in a frame */
+    enum { NOTHING_THERE, A_LETTER, A_PICTURE, A_FRAME } touch;
+                                /* right before what comes next */
 };
 
 /* An element that is open in the source. */
@@ -309,6 +309,7 @@ struct page {
     int bend_above, bend_below;
     int own_line;               /* the last thing in it is a picture that
                                  * nothing may stand beside */
+    int has_image;
 };
 
 static inline unsigned char *contents_at(const struct page *p, int place)
@@ -354,6 +355,9 @@ static inline int is_digit(int c)
     return c >= '0' && c <= '9';
 }
 
+/* What a list says of which nothing is chosen, though many could be. */
+#define NONE_CHOSEN "None chosen"
+
 /* The next letter in the source, or in an attribute, with "&eacute;" for one.
  * Returns how many bytes it takes. ENTITY bytes are always enough to know. */
 #define ENTITY 16
@@ -366,6 +370,8 @@ unsigned plain_letter(unsigned c);
 int letter_width(int style, unsigned c);
 /* A control, a picture or a frame. */
 int object_width(const struct page *p, const struct object *o);
+/* So wide is the room for one, if `around` of it is for something else. */
+int widest_image(const struct page *p, int around);
 /* How large this picture is, as far as somebody knows. */
 void fit_image(struct page *p, struct image *m, int set);
 /* All that are in the lines from one height to another, by their numbers. */

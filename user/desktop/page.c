@@ -39,8 +39,8 @@ static const struct {
     [FIELD] = { 12, 6 }, [BUTTON] = { 14, 6 }, [BOX] = { 9, 3 },
     [CHOICE] = { 9, 3 }, [PICK] = { 14, 6 }, [HIDDEN] = { 0, 0 },
 }, text_frame = { 11, 5 };
-#define STANDS 2                /* a picture ends so far above the foot, in the
-                                 * row where "A" ends */
+#define APART  2                /* a picture begins so far below what hangs down
+                                 * from the line above it */
 
 /* ---- letters and things ------------------------------------------------- */
 
@@ -66,10 +66,15 @@ static const struct image *image_of(const struct page *p,
     return o->image < 0 ? 0 : &p->images[o->image];
 }
 
+int widest_image(const struct page *p, int around)
+{
+    return max(p->width - 2 * MARGIN - around, NARROW);
+}
+
 void fit_image(struct page *p, struct image *m, int set)
 {
     const struct file *f = &p->files[m->file];
-    int widest = max(p->width - 2 * MARGIN - m->around, NARROW);
+    int widest = widest_image(p, m->around);
     int w = f->w, h = f->h, want_w = m->want_w;
     if (want_w < 0)
         want_w = max(-want_w * widest / 100, 1);
@@ -104,8 +109,8 @@ static void measure(const struct page *p, const struct object *o, int linked,
         e->below = controls[p->controls[o->control].kind].below;
     } else if (m && m->box[set].w) {    /* a link has a line around it */
         e->w = m->box[set].w + 2 * linked;
-        e->above = m->box[set].h + 2 * linked + STANDS;
-        e->below = -STANDS;
+        e->above = m->box[set].h + 2 * linked;
+        e->below = 0;
     } else {
         int why = m ? m->box[set].h : LOST;
         e->framed = why == COMES || (why == LOST && p->strings[o->text]);
@@ -155,7 +160,7 @@ static void next_piece(const struct page *p, int set, struct cursor *c,
                        struct piece *got)
 {
     const unsigned char *s = contents_at(p, c->at);
-    int touch = 0;
+    int touch = NOTHING_THERE;
     got->code = *s < ' ' ? *s : 0;
     got->data = s + 1;
     got->w = 0;
@@ -164,7 +169,7 @@ static void next_piece(const struct page *p, int set, struct cursor *c,
         c->at += utf8_get((const char *)s, 4, &letter);
         got->c = letter;
         got->w = letter_width(c->style, letter);
-        touch = letter != ' ';
+        touch = letter == ' ' ? NOTHING_THERE : A_LETTER;
     } else {
         c->at += 1 + code_length[got->code];
     }
@@ -179,7 +184,8 @@ static void next_piece(const struct page *p, int set, struct cursor *c,
         measure(p, &p->objects[number(s + 1)], is_link(p, c->link), set,
                 &got->room);
         got->w = got->room.w;
-        touch = got->w ? 1 + got->room.framed : 0;
+        touch = !got->w ? NOTHING_THERE : got->room.framed ? A_FRAME
+                                                           : A_PICTURE;
         break;
     case C_RULE:
         got->w = max(p->width - MARGIN - c->x, 1);
@@ -204,18 +210,21 @@ static void next_piece(const struct page *p, int set, struct cursor *c,
         c->x += s[1];
         break;
     }
-    /* A text in a frame would look like a part of what it touches. */
-    if (touch && c->touch && touch + c->touch > 2)
+    /* A text in a frame would look like a part of what it touches. And a letter
+     * has its free dot only at the right. */
+    if (touch && c->touch && (touch == A_FRAME || c->touch == A_FRAME))
         c->x += TOUCH_GAP;
+    else if (touch == A_LETTER && c->touch == A_PICTURE)
+        c->x++;
     got->x = c->x;
     c->x += got->w;
     if (!got->code || got->w) {
         c->begun = 1;
         c->fresh = 0;
-        c->touch = (unsigned char)touch;
+        c->touch = touch;
     } else if (got->code != C_STYLE && got->code != C_LINK &&
                got->code != C_NOTHING && got->code != C_OBJECT) {
-        c->touch = 0;
+        c->touch = NOTHING_THERE;
     }
 }
 
@@ -243,7 +252,7 @@ void start_lines(struct page *p)
     memset(&p->cursor, 0, sizeof(p->cursor));
     l->count = l->end = 0;
     p->laid_out = p->stopped = p->is_short = 0;
-    p->can_bend = p->own_line = 0;
+    p->can_bend = p->own_line = p->has_image = 0;
     p->cell_before = p->tables_open = 0;
     p->aligned = 0;
     p->first = p->cursor;
@@ -334,7 +343,8 @@ static int block_x(const struct page *p)
 
 static struct cursor line_start(const struct line *l)
 {
-    struct cursor c = { l->at, (int)l->x, (int)l->link, 0, l->style, 0, 0, 0 };
+    struct cursor c = { l->at, (int)l->x, (int)l->link, 0, l->style, 0, 0,
+                        NOTHING_THERE };
     return c;
 }
 
@@ -350,6 +360,11 @@ static void end_line(struct page *p, const struct cursor *next, int x)
         p->failed = 1;
         return;
     }
+    /* But two lines with nothing else than pictures belong together: some are
+     * cut into pieces. */
+    if (p->has_image && set->count && !p->gap_done &&
+        (p->below || line_at(set, set->count - 1)->below))
+        p->above += APART;
     struct line *l = line_at(set, set->count++);
     int at = p->first_x + (p->centred ? max(p->edge - x, 0) / 2 : 0);
     l->at = p->first.at;
@@ -358,17 +373,18 @@ static void end_line(struct page *p, const struct cursor *next, int x)
     l->x = (unsigned)limit(at, 0, 1023);
     l->y = p->y;
     l->above = (unsigned)p->above & 0x3FFF;
-    l->below = p->below;
+    l->below = (unsigned)p->below & 0xFF;
     p->y += p->above + p->below;
     set->height = p->y;
     set->end = next->at;
 
     p->cursor = *next;
-    p->cursor.begun = p->cursor.fresh = p->cursor.touch = 0;
+    p->cursor.begun = p->cursor.fresh = 0;
+    p->cursor.touch = NOTHING_THERE;
     p->cursor.x = block_x(p);
     p->first = p->cursor;
     p->above = p->below = p->gap_done = 0;
-    p->can_bend = p->own_line = 0;
+    p->can_bend = p->own_line = p->has_image = 0;
 }
 
 /* The next word goes to a new line, or if there is only one in this line, what
@@ -433,7 +449,8 @@ static void add_piece(struct page *p, const struct cursor *before,
     } else {
         int font = style_font(p->cursor.style);
         above = fonts[font].above;
-        below = fonts[font].below;
+        /* Rows of pictures are as far from each other as the pictures. */
+        below = space && p->has_image ? APART : fonts[font].below;
     }
     if (!before->begun) {
         p->first_x = got->x;
@@ -444,6 +461,7 @@ static void add_piece(struct page *p, const struct cursor *before,
     p->below = max(p->below, below);
     if (!space)
         p->own_line = alone;
+    p->has_image |= got->code == C_OBJECT && !got->room.below;
     if (space || got->code)
         may_bend(p, &p->cursor, space ? got->x : p->cursor.x);
 }
@@ -546,7 +564,7 @@ static void stop_here(struct page *p)
     p->stopped = 1;
     p->first = p->cursor = line_start(l);
     p->above = p->below = p->gap_done = 0;
-    p->can_bend = p->own_line = p->measured = 0;
+    p->can_bend = p->own_line = p->has_image = p->measured = 0;
     p->y = l->y;
     cut_contents(p, l);
 }
@@ -759,7 +777,7 @@ static int end_of(const struct page *p, int line)
 
 static int height_of(const struct line *l)
 {
-    return (int)l->above + l->below;
+    return (int)(l->above + l->below);
 }
 
 int html_place(const struct page *p, int y)
@@ -1064,9 +1082,8 @@ static void draw_pick(const struct page *p, const struct control *k,
         }
     }
     if (k->many && count != 1) {
-        snprintf(text, sizeof(text), count ? "%d chosen" : "None chosen",
-                 count);
-        chosen = text;
+        snprintf(text, sizeof(text), "%d chosen", count);
+        chosen = count ? text : NONE_CHOSEN;
     }
     /* With a shadow, as the menu that it is a part of. */
     fill(r->x + 2, r->y + r->h - 1, r->w - 2, 1, BLACK);
