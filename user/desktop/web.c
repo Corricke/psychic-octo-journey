@@ -1,18 +1,17 @@
-#include "desktop.h"
-#include "disk.h"
-#include "html.h"
+#include "address.h"
+#include "paper.h"
 
 /*
- * Web: simple pages in a window. What is in a page, and where, html.c knows.
- * Here are the window, the files that pages come from, and the way back.
+ * Web: simple pages in a window. What is in a page, and where, html.c knows, and
+ * address.c where a link leads. Here are the window, the files and requests that
+ * pages come from, and the way back.
  *
  * A page comes in pieces, in `run`, while everything else goes on. The one that
  * is shown stays until there is enough of the new one to fill the window. If
  * something is wrong, a page says so, and it has the address that was asked
- * for.
+ * for. A file that isn't a page can be saved, which goes the same way.
  */
 
-#define START    "/web/start.html"
 #define WIDTH    400            /* of a new window */
 #define HEIGHT   240
 #define HEADER   23             /* with the line below it */
@@ -25,6 +24,7 @@
 #define LONG     65536          /* bytes: this may take a moment */
 #define SOON     5              /* ticks that nobody notices */
 #define NOT_SOON 30
+#define SAVED_IN "/Downloads"
 
 enum { BACK, FORWARD, HOME, RELOAD, BUTTONS };
 
@@ -39,8 +39,17 @@ struct visit {
     struct goal goal;           /* where it was when somebody left it */
 };
 
+enum what {
+    PAGE,
+    PROBLEM,                    /* no page: one of ours that says why, */
+    NO_PAGE,                    /* or that has a button to save the file, */
+    SAVED                       /* or one to show it */
+};
+
 struct web {
     struct page *page;          /* null if there is no memory for any */
+    enum what what;
+    int is_text;                /* it isn't HTML */
     struct visit visits[VISITS];
     int count, here;            /* here is -1 before the first one */
     struct goal goal;           /* to scroll there as soon as there are enough
@@ -51,14 +60,22 @@ struct web {
     /* What comes. */
     struct {
         char *address;          /* null: nothing */
-        struct page *page;
+        struct page *page;      /* null as long as nobody knows what it is, and
+                                 * for a file that is saved */
+        enum what what;
+        int is_text;
         int visit;              /* its number, or NEW */
         struct goal goal;       /* -1: where its address leads to */
-        int fd;                 /* or -1: all of it has been read */
-        int got, told;          /* bytes; and what the header says */
+        int fd;                 /* it is read from here, or -1, */
+        struct http *http;      /* or from here, or null */
+        int save;               /* it was asked for to be saved, */
+        int out;                /* here, or -1, */
+        char path[PATH_SIZE];   /* with this name */
+        unsigned got, size;     /* bytes. The size is 0 if it isn't known */
         unsigned since;
-        int is_problem;         /* it only says what is wrong */
+        int late;               /* so the header says how much there is */
     } next;
+    int wait;                   /* nothing may come now */
 
     enum { NOWHERE = -2, ADDRESS } typing;      /* or the number of a control */
     struct field field;         /* for that */
@@ -76,8 +93,6 @@ struct web {
  * second one, so it is lost when a dialog opens. */
 static char written[LINK_SIZE], whole[LINK_SIZE];
 
-/* ---- addresses ---------------------------------------------------------- */
-
 static char *copy_of(const char *s)
 {
     size_t n = strlen(s) + 1;
@@ -85,160 +100,6 @@ static char *copy_of(const char *s)
     if (copy)
         memcpy(copy, s, n);
     return copy;
-}
-
-/* Do both begin with this? Letters may be small or capital. */
-static int starts(const char *s, const char *with)
-{
-    while (*with && lower(*s) == *with) {
-        s++;
-        with++;
-    }
-    return !*with;
-}
-
-/* The same page, perhaps at another place in it. */
-static int same_page(const char *a, const char *b)
-{
-    while (*a && *a != '#' && *a == *b) {
-        a++;
-        b++;
-    }
-    return (!*a || *a == '#') && (!*b || *b == '#');
-}
-
-/* What is in front of the colon in "mailto:me": how long that is, or 0. */
-static int scheme(const char *link)
-{
-    int n = 0;
-    while ((lower(link[n]) >= 'a' && lower(link[n]) <= 'z') ||
-           (n && link[n] && strchr("0123456789+-.", link[n])))
-        n++;
-    return link[n] == ':' ? n : 0;
-}
-
-/* Take "." and ".." out of the first n bytes. Returns how many are left. */
-static int tidy_path(char *path, int n)
-{
-    int to = 0;
-    for (int i = 0, end; i < n; i = end) {
-        for (end = i + 1; end < n && path[end] != '/'; )
-            end++;
-        int length = end - i;           /* of "/name" */
-        int up = length == 3 && path[i + 1] == '.' && path[i + 2] == '.';
-        if (up || (length == 2 && path[i + 1] == '.')) {
-            while (up && to > 0 && path[--to] != '/')
-                ;
-            if (end == n)               /* what is left is a folder */
-                path[to++] = '/';
-        } else {
-            memmove(path + to, path + i, (size_t)length);
-            to += length;
-        }
-    }
-    if (!to)
-        path[to++] = '/';
-    return to;
-}
-
-static int length_until(const char *s, const char *marks)
-{
-    int n = 0;
-    while (s[n] && !strchr(marks, s[n]))
-        n++;
-    return n;
-}
-
-/* What a link in a page means, as a whole address: "/web/page.html#end" on the
- * disk, or "http://...". Returns 0 if it leads to something else, or is too
- * long. In a page from the network, a / isn't that of the disk. */
-static int join_address(char to[LINK_SIZE], const char *base, const char *link)
-{
-    int n = 0, size = (int)strlen(link);
-    if (scheme(link)) {
-        if (!starts(link, "http:") && !starts(link, "https:"))
-            return 0;
-    } else if (link[0] == '/' && link[1] == '/') {
-        memcpy(to, "http:", 5);         /* on another computer */
-        n = 5;
-    } else if (base[0] != '/') {
-        return 0;
-    } else if (link[0] != '/') {
-        n = length_until(base, link[0] == '#' ? "#" : "?#");
-        while (n > 0 && base[n - 1] != '/' && !strchr("?#", link[0]))
-            n--;
-        if (n + size >= LINK_SIZE)
-            return 0;
-        memcpy(to, base, (size_t)n);
-    }
-    if (n + size >= LINK_SIZE)
-        return 0;
-    memcpy(to + n, link, (size_t)size + 1);
-    if (to[0] == '/') {
-        int end = length_until(to, "?#"), left = tidy_path(to, end);
-        memmove(to + left, to + end, strlen(to + end) + 1);
-    }
-    return 1;
-}
-
-static int hex_digit(char c)
-{
-    c = lower(c);
-    return c >= '0' && c <= '9' ? c - '0' :
-           c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-}
-
-/* The file that an address is about: "/my%20page.html#end" is in "/my
- * page.html". 0 if that is too long. */
-static int path_of(char path[PATH_SIZE], const char *address)
-{
-    int n = 0;
-    path[0] = '\0';
-    for (; *address && *address != '#' && *address != '?'; address++) {
-        char c = *address;
-        if (c == '%' && hex_digit(address[1]) >= 0 &&
-            hex_digit(address[2]) >= 0) {
-            c = (char)(hex_digit(address[1]) * 16 + hex_digit(address[2]));
-            address += 2;
-        }
-        if (!c || n == PATH_SIZE - 1)
-            return 0;
-        path[n++] = c;
-        path[n] = '\0';
-    }
-    return 1;
-}
-
-/* The other way round. */
-static void address_of(char address[LINK_SIZE], const char *path)
-{
-    int n = 0;
-    for (; *path && n < LINK_SIZE - 4; path++) {
-        if (strchr("%#?", *path)) {
-            snprintf(address + n, 4, "%%%x", (unsigned)*path);
-            n += 3;
-        } else {
-            address[n++] = *path;
-        }
-    }
-    address[n] = '\0';
-}
-
-/* What somebody has typed: "example.com" is "http://example.com/". */
-static int typed_address(char to[LINK_SIZE], char *text)
-{
-    const char *s = trim(text);
-    int n = scheme(s);
-    if (strlen(s) + 9 >= LINK_SIZE)
-        return 0;
-    /* In "example.com:80" that isn't one. */
-    int has_one = s[0] == '/' || (n && s[n + 1] == '/');
-    snprintf(to, LINK_SIZE, "%s%s", has_one ? "" : "http://", s);
-    const char *host = starts(to, "http://") ? to + 7 :
-                       starts(to, "https://") ? to + 8 : 0;
-    if (host && !strchr(host, '/'))
-        snprintf(to + strlen(to), 2, "/");
-    return *s != 0;
 }
 
 /* ---- typing ------------------------------------------------------------- */
@@ -360,11 +221,21 @@ static void to_goal(struct window *w)
 
 /* ---- where a page comes from -------------------------------------------- */
 
+static int is_reading(const struct web *web)
+{
+    return web->next.fd >= 0 || web->next.http;
+}
+
+/* Of a file that isn't complete, nothing stays. */
 static void stop_reading(struct web *web)
 {
     if (web->next.fd >= 0)
         close(web->next.fd);
-    web->next.fd = -1;
+    if (web->next.out >= 0)
+        discard(web->next.out);
+    http_close(web->next.http);
+    web->next.fd = web->next.out = -1;
+    web->next.http = 0;
 }
 
 /* The page that is shown stays, and has its address again. */
@@ -379,58 +250,60 @@ static void stop(struct window *w)
     redraw(w);
 }
 
-static void add(struct page *p, const char *html)
+/* What is in a file is lost if something else is loaded, or if the window is
+ * closed. */
+static int may_stop(struct window *w)
 {
-    html_add(p, html, (int)strlen(html));
+    const struct web *web = w->data;
+    char text[NAME_SIZE + 60];
+    if (web->next.out < 0)
+        return 1;
+    snprintf(text, sizeof(text), "“%s” isn't complete yet. Stop saving it?",
+             name_of(web->next.path));
+    return ask(CAUTION, text, "Cancel|Stop") == 1;
 }
 
-/* Text that may have anything in it. */
-static void add_text(struct page *p, const char *text)
-{
-    for (; *text; text++) {
-        if (strchr("<&\"", *text))
-            add(p, *text == '<' ? "&lt;" : *text == '&' ? "&amp;" : "&quot;");
-        else
-            html_add(p, text, 1);
-    }
-}
-
-/* In the place of what should have come, a page that says what is wrong with
- * what `about` names. Another address to try can be null. */
-static void problem(struct window *w, const char *title, const char *about,
-                    const char *text, const char *other)
+/* In the place of what should have come, a page of our own. In its text, % and
+ * $ stand for the other two, which may have anything in them. */
+static void show_instead(struct window *w, enum what what, const char *title,
+                         const char *html, const char *percent,
+                         const char *dollar)
 {
     struct web *web = w->data;
+    const char *parts[] = { "<title>^</title><h1>^</h1><p>", html }, *part;
+    int n;
     stop_reading(web);
     html_free(web->next.page);
     struct page *p = web->next.page = html_new(0);
-    web->next.is_problem = 1;
+    web->next.what = what;
     if (!p)
         return;
     html_width(p, w->w);
-    add(p, "<title>");
-    add_text(p, title);
-    add(p, "</title><h1>");
-    add_text(p, title);
-    add(p, "</h1><p>“");
-    add_text(p, about);
-    add(p, "” ");
-    add_text(p, text);
-    if (other) {
-        add(p, "<p>Perhaps this works: <a href=\"");
-        add_text(p, other);
-        add(p, "\">");
-        add_text(p, other);
-        add(p, "</a>");
+    for (int i = 0; i < 2; i++) {
+        for (const char *s = parts[i]; *s; s++) {
+            const char *text = *s == '^' ? title : *s == '%' ? percent :
+                               *s == '$' ? dollar : 0;
+            if (!text)
+                html_add(p, s, 1);
+            while (text && (part = next_escaped(&text, &n)))
+                html_add(p, part, n);
+        }
     }
-    html_end(p);
+    html_end(p, 0);
 }
+
+static void problem(struct window *w, const char *title, const char *html,
+                    const char *percent, const char *dollar)
+{
+    show_instead(w, PROBLEM, title, html, percent, dollar);
+}
+
+/* ---- from the disk ------------------------------------------------------ */
 
 static void cannot_read(struct window *w)
 {
-    char text[300];
-    snprintf(text, sizeof(text), "can't be read. %s", kernel_says());
-    problem(w, "This page can't be read", address_now(w->data), text, 0);
+    problem(w, "This page can't be read", "“%” can't be read. $",
+            address_now(w->data), kernel_says());
 }
 
 static void open_file(struct window *w)
@@ -440,7 +313,8 @@ static void open_file(struct window *w)
     struct web *web = w->data;
     int known = path_of(path, web->next.address);
     if (known && folder_exists(path) == 1) {
-        problem(w, "This is a folder", path, "is a folder, not a page.", 0);
+        problem(w, "This is a folder", "“%” is a folder, not a page.", path,
+                0);
         return;
     }
     folder_around(folder, path);
@@ -448,15 +322,15 @@ static void open_file(struct window *w)
     forget();
     int fd = web->next.fd = known ? open(path, O_TRY) : E_MISSING;
     if (fd == E_MISSING && same_path(path, START)) {
-        problem(w, "There is no start page", START, "isn't there. All other "
+        problem(w, "There is no start page", "“%” isn't there. All other "
                 "pages can still be opened: click on the line above, type an "
-                "address, and press Enter.", 0);
+                "address, and press Enter.", START, 0);
         return;
     }
     if (fd == E_MISSING) {
-        problem(w, "There is no such page", web->next.address, "isn't on the "
-                "disk. Is its name spelled right? It can be changed above.",
-                0);
+        problem(w, "There is no such page", "“%” isn't on the disk. Is its "
+                "name spelled right? It can be changed above.",
+                web->next.address, 0);
         return;
     }
     if (fd < 0) {
@@ -467,39 +341,250 @@ static void open_file(struct window *w)
     int html = compare(ending, ".html") == 0 || compare(ending, ".htm") == 0;
     int kind = html ? TEXT_FILE : kind_by_look(path);
     if (kind != TEXT_FILE && kind != BASIC_FILE) {
-        problem(w, "This isn't a page", name_of(path),
-                "is neither a page nor a text.", 0);
+        problem(w, "This isn't a page", "“%” is neither a page nor a text.",
+                name_of(path), 0);
         return;
     }
-    web->next.page = html_new(!html);
-    if (web->next.page) {
-        html_width(web->next.page, w->w);
-        if (look_up(path, &e))
-            html_size(web->next.page, e.size);
+    web->next.is_text = !html;
+    if (!(web->next.page = html_new(!html))) {
+        stop_reading(web);
+        return;
+    }
+    html_width(web->next.page, w->w);
+    if (look_up(path, &e))
+        html_size(web->next.page, web->next.size = e.size);
+}
+
+/* ---- from the network --------------------------------------------------- */
+
+/* Some sites have the same pages for those who can't do that. */
+static void open_without_https(struct window *w)
+{
+    const struct web *web = w->data;
+    url_join(whole, 0, web->next.address);
+    problem(w, "This page is encrypted", *whole
+            ? "“%” begins with https. Such pages are encrypted on their way, "
+              "and OctoOS can't read them.<p>Perhaps this works: "
+              "<a href=\"$\">$</a>"
+            : "“%” begins with https. Such pages are encrypted on their way, "
+              "and OctoOS can't read them.", web->next.address, whole);
+}
+
+/* The request has failed. The reason can begin with the name of the computer,
+ * which stays as it is; otherwise it is made a sentence. */
+static void lose(struct window *w)
+{
+    static char why[HOST_MAX + 140], text[HOST_MAX + 200];
+    struct web *web = w->data;
+    const char *address = web->next.address;
+    int safe = url_is_https(http_error(web->next.http)), host = 0;
+    snprintf(why, sizeof(why), "%s.", http_error(web->next.http));
+    while (why[host] && !(why[host] == ':' && why[host + 1] == ' '))
+        host++;
+    if (!why[host] && why[0] >= 'a' && why[0] <= 'z')
+        why[0] = (char)(why[0] - 'a' + 'A');
+
+    if (safe) {
+        problem(w, "This page is encrypted", "“%” leads on to an address that "
+                "begins with https. Such pages are encrypted on their way, and "
+                "OctoOS can't read them.", address, 0);
+    } else if (web->next.out >= 0) {
+        problem(w, "The file isn't complete", "The rest of “%” hasn't come, so "
+                "nothing of it was saved.<p>$", name_of(web->next.path), why);
+    } else if (web->next.page) {        /* what there is can be read */
+        snprintf(text, sizeof(text), "The rest of this page hasn't come. %s",
+                 why);
+        stop_reading(web);
+        html_end(web->next.page, text);
+    } else if (why[host] && starts(why + host + 2, net_error(NET_NO_NAME))) {
+        why[host] = '\0';
+        problem(w, "There is no such site", "There is no computer called “%”. "
+                "Is its name spelled right? It can be changed above.", why, 0);
+    } else {
+        problem(w, "This page can't be loaded", "“%” can't be loaded.<p>$",
+                address, why);
     }
 }
 
-/* Some sites have the same pages for those who can't do that. */
-static void open_without_https(struct window *w, const char *address)
+static void cannot_save(struct window *w, const char *why)
 {
-    snprintf(whole, sizeof(whole), "http%s", address + 5);
-    problem(w, "This page is encrypted", address, "begins with https. Such "
-            "pages are encrypted on their way, and OctoOS can't read them.",
-            whole);
+    const struct web *web = w->data;
+    problem(w, "The file can't be saved", "“%” can't be saved.<p>$",
+            name_of(web->next.path), why);
 }
+
+/* Does another window save something under this name? */
+static int is_coming(const struct window *me, const char *path)
+{
+    for (const struct window *w = windows; w; w = w->below)
+        if (w != me && w->kind == me->kind &&
+            ((const struct web *)w->data)->next.out >= 0 &&
+            same_path(((const struct web *)w->data)->next.path, path))
+            return 1;
+    return 0;
+}
+
+/* A new file for what comes. */
+static void begin_saving(struct window *w)
+{
+    struct web *web = w->data;
+    char name[NAME_SIZE], number[12] = "", *path = web->next.path;
+    int ok, n = 2;
+    name_in(name, web->next.address);
+    snprintf(path, PATH_SIZE, "%s/%s", SAVED_IN, name);
+    if (folder_exists(SAVED_IN) == 0 && !make_folder(SAVED_IN)) {
+        cannot_save(w, why());
+        return;
+    }
+    while ((ok = new_path(path, SAVED_IN, name, number, 0)) &&
+           is_coming(w, path))
+        snprintf(number, sizeof(number), " %d", n++);
+    if (!ok) {
+        cannot_save(w, why());
+        return;
+    }
+    if (web->next.size / 1024 > machine.disk_free) {
+        cannot_save(w, "There isn't enough room for it on the disk.");
+        return;
+    }
+    forget();
+    if ((web->next.out = open(path, O_WRONLY)) < 0)
+        cannot_save(w, kernel_says());
+}
+
+static void save_piece(struct window *w, const char *bytes, int n)
+{
+    struct web *web = w->data;
+    char size[24];
+    forget();
+    if (n > 0 && write(web->next.out, bytes, n) == n)
+        return;
+    /* Somebody may have made another one of this name meanwhile. */
+    int there = n > 0 ? E_MISSING : open(web->next.path, O_TRY);
+    if (there >= 0)
+        close(there);
+    if (there != E_MISSING) {
+        cannot_save(w, "There is something of that name already.");
+        return;
+    }
+    /* If it couldn't be written, this says why. */
+    int ok = close(web->next.out) == 0;
+    web->next.out = -1;
+    if (!ok) {
+        cannot_save(w, kernel_says());
+        return;
+    }
+    size_text(size, (web->next.got + 1023) / 1024);
+    show_instead(w, SAVED, "The file is saved", open_directory
+                 ? "“%” ($) is in the folder Downloads now."
+                   "<p><form><button>Show the Folder</button></form>"
+                 : "“%” ($) is in the folder Downloads now.",
+                 name_of(web->next.path), size);
+}
+
+/* What is it, by its type, or if the server doesn't tell, by how it begins? */
+enum format { HTML, TEXT, OTHER };
+static enum format format_of(const char *type, const char *s, int n)
+{
+    static const char *const known[] = {
+        "text/html", "application/xhtml", "text/", "application/json",
+        "application/xml", "application/javascript", "application/rss",
+        "application/atom",
+    };
+    for (int i = 0; i < (int)(sizeof(known) / sizeof(known[0])); i++)
+        if (starts(type, known[i]))
+            return i < 2 ? HTML : TEXT;
+    if (*type)
+        return OTHER;
+    for (int i = 0; i < n; i++)
+        if (!s[i])
+            return OTHER;
+    while (n > 0 && (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t'))
+        s++, n--;
+    return n > 0 && *s == '<' ? HTML : TEXT;
+}
+
+/* The server may have sent us somewhere else. The place in the page stays. */
+static void set_address(struct web *web, const char *url)
+{
+    const char *address = web->next.address;
+    int n = length_until(address, "#");
+    if ((int)strlen(url) == n && memcmp(url, address, (size_t)n) == 0)
+        return;
+    snprintf(whole, sizeof(whole), "%s%s", url, address + n);
+    char *copy = copy_of(whole);
+    if (!copy)
+        return;
+    free(web->next.address);
+    web->next.address = copy;
+}
+
+/* The head of the answer has come, and the first bytes of the data. Returns 0
+ * if there is a page of our own instead. */
+static int begin(struct window *w, const char *bytes, int n)
+{
+    struct web *web = w->data;
+    const struct http_info *info = http_info(web->next.http);
+    enum format format = format_of(info->type, bytes, n);
+    char text[NAME_SIZE], size[24];
+    set_address(web, info->url);
+    const char *address = web->next.address;
+    web->next.size = info->length;
+    int is_page = format != OTHER && !info->packed && n > 0;
+    web->next.is_text = format == TEXT;
+    if (info->status >= 300 && !is_page) {
+        snprintf(text, sizeof(text), "%s", info->reason);
+        problem(w, "There is no such page", "“%” can't be loaded.<p>The server "
+                "says: $", address, text);
+    } else if (web->next.save && info->status < 300) {
+        begin_saving(w);
+        return web->next.out >= 0;
+    } else if (n == 0) {
+        problem(w, "This page is empty", "There is nothing in “%”.", address,
+                0);
+    } else if (format == OTHER) {
+        name_in(text, address);
+        size_text(size, (info->length + 1023) / 1024);
+        show_instead(w, NO_PAGE, "This isn't a page", info->length
+                     ? "“%” ($) isn't a page. Save it in the folder Downloads?"
+                       "<p><form><button>Save</button></form>"
+                     : "“%” isn't a page. Save it in the folder Downloads?"
+                       "<p><form><button>Save</button></form>", text, size);
+    } else if (!is_page) {
+        problem(w, "This page can't be shown", "“%” comes in a compressed form "
+                "that OctoOS can't read, although it has said so.", address,
+                0);
+    } else if (!(web->next.page = html_new(format == TEXT))) {
+        stop_reading(web);
+    } else {
+        const char *letters = info->type;
+        while (*letters && !starts(letters, "charset="))
+            letters++;
+        if (*letters)
+            html_charset(web->next.page, letters);
+        html_size(web->next.page, info->length);
+        html_width(web->next.page, w->w);
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- loading ------------------------------------------------------------ */
 
 static void open_next(struct window *w)
 {
     struct web *web = w->data;
     const char *address = web->next.address;
-    web->next.got = web->next.told = web->next.is_problem = 0;
+    web->next.got = web->next.size = 0;
+    web->next.what = PAGE;
+    web->next.since = ticks();
+    web->next.late = 0;
     if (address[0] == '/')
         open_file(w);
     else if (starts(address, "https:"))
-        open_without_https(w, address);
+        open_without_https(w);
     else
-        problem(w, "This page is on another computer", address, "can't be "
-                "loaded: Web only shows pages that are on the disk.", 0);
+        web->next.http = http_open(address);
 }
 
 /* There may be enough memory for the new page without the one that is
@@ -520,14 +605,18 @@ static void open_again(struct window *w)
     redraw(w);
 }
 
-/* Begin to load a page. */
+/* Begin to load a page, or a file to be saved. */
 static void load(struct window *w, const char *address, int visit,
-                 struct goal goal)
+                 struct goal goal, int save)
 {
     struct web *web = w->data;
     char *copy = copy_of(address);
     if (web->typing == ADDRESS)
         stop_typing(w);
+    if (!may_stop(w)) {
+        free(copy);
+        return;
+    }
     stop(w);
     if (!copy) {
         complain("There isn't enough memory for another page.");
@@ -536,16 +625,9 @@ static void load(struct window *w, const char *address, int visit,
     web->next.address = copy;
     web->next.visit = visit;
     web->next.goal = goal;
-    web->next.since = ticks();
+    web->next.save = save;
     open_next(w);
     redraw(w);
-}
-
-/* The next bytes of what comes: 0 at its end, and less if they can't be
- * read. */
-static int read_piece(struct web *web, char *bytes, int n)
-{
-    return read(web->next.fd, bytes, n);
 }
 
 /* After what is shown now, forget what somebody has been to before going
@@ -563,22 +645,37 @@ static void add_visit(struct web *web, char *address)
     web->visits[web->here] = (struct visit){ address, { 0, -8 } };
 }
 
+/* The title of the page that is shown, or else a name. */
+static void page_title(const struct web *web, char title[NAME_SIZE])
+{
+    const char *s = web->page ? html_title(web->page) : "";
+    if (*s)
+        snprintf(title, NAME_SIZE, "%s", s);
+    else
+        name_in(title, address_shown(web));
+}
+
 /* There is enough of the new page to show it, or no memory for any. */
 static void arrive(struct window *w, int all)
 {
     struct web *web = w->data;
+    char title[NAME_SIZE];
     if (web->page && web->next.visit != web->here)
         web->visits[web->here].goal = goal_now(w);
     if (web->typing >= 0)               /* that was in the old one */
         web->typing = NOWHERE;
+    stop_reading(web);                  /* no more of it can be shown */
     html_free(web->page);
     web->page = web->next.page;
+    web->what = web->next.what;
+    web->is_text = web->next.is_text;
     web->next.page = 0;
     if (web->next.visit == NEW) {
         add_visit(web, web->next.address);
     } else {
         web->here = web->next.visit;
-        free(web->next.address);
+        free(web->visits[web->here].address);
+        web->visits[web->here].address = web->next.address;
     }
     web->next.address = 0;
     web->goal = web->next.goal;
@@ -589,8 +686,8 @@ static void arrive(struct window *w, int all)
     web->x = LOOK_AGAIN;
     web->arrived++;
 
-    const char *title = web->page ? html_title(web->page) : "";
-    set_title(w, *title ? title : name_of(address_now(web)));
+    page_title(web, title);
+    set_title(w, title);
     w->scroll = 0;
     if (web->page)
         to_goal(w);
@@ -599,48 +696,64 @@ static void arrive(struct window *w, int all)
     redraw(w);
 }
 
-/* Some more of it. */
-static void come(struct window *w)
+/* The next bytes of what comes. Returns 0 if there are none yet. */
+static int read_some(struct window *w)
 {
-    static char piece[PIECE];
+    static char bytes[PIECE];
     struct web *web = w->data;
-    struct page *p = web->next.page;
-    if (p && web->next.fd >= 0) {
-        int n = read_piece(web, piece, PIECE);
-        if (n < 0) {
-            cannot_read(w);
-            return;
-        }
-        html_add(p, piece, n);
-        web->next.got += n;
-        if (n == 0) {
+    int n = web->next.http ? http_read(web->next.http, bytes, PIECE)
+                           : read(web->next.fd, bytes, PIECE);
+    if (n == HTTP_LATER)
+        return 0;
+    if (n < 0 && web->next.http) {
+        lose(w);
+    } else if (n < 0) {
+        cannot_read(w);
+    } else if (web->next.page || web->next.out >= 0 || begin(w, bytes, n)) {
+        web->next.got += (unsigned)n;
+        if (web->next.out >= 0) {
+            save_piece(w, bytes, n);
+        } else if (!html_add(web->next.page, bytes, n) || n == 0) {
             stop_reading(web);
-            html_end(p);
+            html_end(web->next.page, 0);
         }
     }
+    return 1;
+}
+
+/* Some more of it. Returns in how many ticks there can be more. */
+static unsigned come(struct window *w)
+{
+    struct web *web = w->data;
+    int more = !is_reading(web) || read_some(w);
+    struct page *p = web->next.page;
+    if (!p && is_reading(web))
+        return !more;
     enum page_state state = p ? html_work(p) : HTML_FAILED;
-    if (state == HTML_FAILED && !web->next.is_problem) {
+    if (state == HTML_WAITS)
+        return !more;
+    if (state == HTML_FAILED && web->next.what == PAGE) {
         if (web->page)
             open_again(w);
         else
-            problem(w, "This page is too large", address_now(web),
-                    "needs more memory than there is.", 0);
-        return;
+            problem(w, "This page is too large", "“%” needs more memory than "
+                    "there is.", address_now(web), 0);
+        return 0;
     }
     if (state == HTML_FAILED) {
-        stop_reading(web);
         html_free(p);
         web->next.page = 0;
     } else if (!html_height(p)) {       /* it hasn't been read yet */
-        return;
+        return 0;
     } else {
         if (web->next.goal.place < 0)
             web->next.goal = goal_of(p, web->next.address);
         if (state != HTML_READY &&
             height_of(p, &web->next.goal, w->h, 0) < 0)
-            return;
+            return 0;
     }
     arrive(w, state == HTML_READY);
+    return 0;
 }
 
 /* A few more lines of the page that is shown. Returns 0 if it has all of
@@ -695,7 +808,7 @@ static void go(struct window *w, const char *address)
         return;
     }
     int same = web->here >= 0 && strcmp(address, address_shown(web)) == 0;
-    load(w, address, same ? web->here : NEW, anywhere);
+    load(w, address, same ? web->here : NEW, anywhere, 0);
 }
 
 /* Back or forward. */
@@ -704,7 +817,7 @@ static void go_to_visit(struct window *w, int i)
     struct web *web = w->data;
     const struct visit *v = &web->visits[i];
     if (!is_here(web, v->address)) {
-        load(w, v->address, i, v->goal);
+        load(w, v->address, i, v->goal, 0);
         return;
     }
     web->visits[web->here].goal = goal_now(w);
@@ -713,14 +826,18 @@ static void go_to_visit(struct window *w, int i)
     redraw(w);
 }
 
-/* From a page with the address `from`. */
-static void follow(struct window *w, const char *from, const char *link)
+/* Where the links of the page begin. */
+static const char *base_of(const struct web *web)
+{
+    static char base[LINK_SIZE];
+    const char *own = html_base(web->page);
+    return *own && join_address(base, address_shown(web), own)
+           ? base : address_shown(web);
+}
+
+static void cannot_follow(const char *link)
 {
     char text[300];
-    if (join_address(whole, from, link)) {
-        go(w, whole);
-        return;
-    }
     if (starts(link, "mailto:"))
         snprintf(text, sizeof(text), "This is an address for mail: %s\n"
                  "OctoOS can't send mail.", link + 7);
@@ -729,14 +846,33 @@ static void follow(struct window *w, const char *from, const char *link)
     ask(NOTE, text, "OK");
 }
 
+static void follow(struct window *w, const char *link)
+{
+    const struct web *web = w->data;
+    /* One with only a # stays in this page, whatever its base is. */
+    if (join_address(whole, *link == '#' ? address_shown(web) : base_of(web),
+                     link))
+        go(w, whole);
+    else
+        cannot_follow(link);
+}
+
 /* A button of a form was pressed, or Enter in one of its fields. */
 static void send_form(struct window *w, int control)
 {
     struct web *web = w->data;
+    if (web->what == NO_PAGE) {
+        load(w, address_shown(web), web->here, anywhere, 1);
+        return;
+    }
+    if (web->what == SAVED) {
+        open_directory(SAVED_IN);
+        return;
+    }
     stop_typing(w);
     int ready = html_query(web->page, control, written);
     if (ready > 0)
-        follow(w, address_shown(web), written);
+        follow(w, written);
     else
         ask(NOTE, ready ? "This form can't be sent. Web only knows forms that "
                           "look for something."
@@ -767,7 +903,7 @@ static void press_button(struct window *w, int button)
         if (web->next.address)
             stop(w);
         else
-            load(w, address_now(web), web->here, goal_now(w));
+            load(w, address_now(web), web->here, goal_now(w), 0);
         break;
     }
 }
@@ -810,6 +946,20 @@ static void draw_button_of(const struct web *web, int i)
     fill((i + 1) * BUTTON_W - 1, 0, 1, HEADER, BLACK);
 }
 
+/* How much of the next page is there. */
+static void how_much(const struct web *web, char *text, int size)
+{
+    char got[24], all[24];
+    size_text(got, (web->next.got + 1023) / 1024);
+    size_text(all, (web->next.size + 1023) / 1024);
+    if (!web->next.got)
+        snprintf(text, (size_t)size, "Waiting…");
+    else if (web->next.got < web->next.size)
+        snprintf(text, (size_t)size, "%s of %s", got, all);
+    else
+        snprintf(text, (size_t)size, "%s", got);
+}
+
 /* While the mouse is over a link, the header says where it leads to. */
 static void draw_header(struct window *w, int width)
 {
@@ -823,16 +973,18 @@ static void draw_header(struct window *w, int width)
         field_draw(w, field_now(w));
         return;
     }
-    if (web->next.address && web->next.told) {
-        char size[24];
-        size_text(size, (unsigned)web->next.told / 1024 + 1);
-        draw_text_in(SMALL, r.x, y, r.w, size, BLACK, RIGHT);
-        r.w -= text_width(SMALL, size) + 8;
+    if (web->next.address && web->next.late) {
+        char came[60];
+        how_much(web, came, sizeof(came));
+        draw_text_in(SMALL, r.x, y, r.w, came, BLACK, RIGHT);
+        r.w -= text_width(SMALL, came) + 8;
     }
     const char *text = address_now(web);
     if (web->page && web->over.link >= 0) {
         const char *link = html_link(web->page, web->over.link);
-        text = join_address(whole, address_shown(web), link) ? whole : link;
+        text = join_address(whole, *link == '#' ? address_shown(web)
+                                                : base_of(web), link)
+               ? whole : link;
         r.x = draw_text(SMALL, r.x + 1, y, "→ ", BLACK) - 1;
         r.w -= text_width(SMALL, "→ ");
     }
@@ -909,7 +1061,7 @@ static void press_link(struct window *w, int link)
     redraw(w);
     if (!on)
         return;
-    follow(w, address_shown(web), html_link(web->page, link));
+    follow(w, html_link(web->page, link));
 }
 
 static void use_control(struct window *w, int i, int x, int clicks, int mods)
@@ -1034,7 +1186,9 @@ static void enter(struct window *w)
         int ready = typed_address(written, web->field.text);
         stop_typing(w);
         if (ready)
-            follow(w, "/", written);
+            go(w, written);
+        else if (*trim(web->field.text))
+            cannot_follow(trim(web->field.text));
     } else if (web->typing >= 0) {
         send_form(w, web->typing);
     }
@@ -1108,11 +1262,97 @@ static void copy(const struct web *web)
     free(text);
 }
 
+/* ---- pages as files ----------------------------------------------------- */
+
+static int not_so(struct window *w)
+{
+    (void)w;
+    return 0;
+}
+
+static void saved(struct window *w, int is_saved)
+{
+    (void)w;
+    (void)is_saved;
+}
+
+/* A page from the network gets a line that says from where, so that its links
+ * go on leading there. */
+static int write_source(struct window *w, int fd)
+{
+    const struct web *web = w->data;
+    static const char before[] = "<base href=\"", after[] = "\">\n";
+    const char *address = address_shown(web), *part;
+    int size, n;
+    const char *source = html_source(web->page, &size);
+    if (address[0] != '/' && !*html_base(web->page) && !web->is_text) {
+        write(fd, before, sizeof(before) - 1);
+        while ((part = next_escaped(&address, &n)))
+            write(fd, part, n);
+        write(fd, after, sizeof(after) - 1);
+    }
+    return write(fd, source, size) == size;
+}
+
+/* It is only a paper for as long as that takes: what somebody does to the file
+ * later is of no concern here. */
+static void save_as(struct window *w)
+{
+    static const struct paper_kind kind = {
+        .what = "page", .ending = ".html", .is_changed = not_so,
+        .is_empty = not_so, .set_saved = saved, .write = write_source,
+    };
+    static struct paper p;
+    static char path[PATH_SIZE];
+    struct web *web = w->data;
+    char title[NAME_SIZE];
+    const char *address = address_shown(web), *ending;
+    if (!html_is_whole(web->page) &&
+        ask(CAUTION, "Only the beginning of this page is here. Save that?",
+            "Cancel|Save") != 1)
+        return;
+    path[0] = '\0';
+    if (address[0] == '/')
+        path_of(path, address);
+    paper_init(&p, &kind, path);
+    p.w = w;
+    if (!*path) {
+        name_in(title, address);
+        ending = ending_of(title);
+        if (web->is_text)
+            ending = *ending ? "" : ".txt";
+        else
+            ending = compare(ending, ".html") == 0 ||
+                     compare(ending, ".htm") == 0 ? "" : ".html";
+        snprintf(p.name, sizeof(p.name), "%s%s", title, ending);
+    }
+    web->wait = 1;                      /* the page has to stay for that */
+    paper_save_as(&p);
+    web->wait = 0;
+    page_title(web, title);
+    set_title(w, title);
+}
+
+/* The text of a page from the disk, in Notes. */
+static void edit(const struct web *web)
+{
+    static char path[PATH_SIZE];
+    if (path_of(path, address_shown(web)))
+        open_document(path);
+}
+
+/* ---- commands ----------------------------------------------------------- */
+
 static int can(struct window *w, int command)
 {
     const struct web *web = w->data;
-    if (command == DO_NEW)
-        return 1;
+    int is_page = web->page && web->what == PAGE;
+    switch (command) {
+    case DO_NEW:        return 1;
+    case DO_SAVE:       return is_page && !same_page(address_shown(web), START);
+    case DO_SAVE_AS:    return is_page;
+    case DO_RUN:        return is_page && address_shown(web)[0] == '/';
+    }
     if (web->typing != NOWHERE)
         return field_can(&web->field, command);
     return web->page && ((command == DO_COPY && web->from != web->to) ||
@@ -1122,9 +1362,23 @@ static int can(struct window *w, int command)
 static void command(struct window *w, int command)
 {
     struct web *web = w->data;
-    if (command == DO_NEW) {
+    char title[NAME_SIZE];
+    switch (command) {
+    case DO_NEW:
         open_web();
-    } else if (web->typing != NOWHERE) {
+        return;
+    case DO_SAVE:
+        page_title(web, title);
+        keep_page(title, address_shown(web));
+        return;
+    case DO_SAVE_AS:
+        save_as(w);
+        return;
+    case DO_RUN:
+        edit(web);
+        return;
+    }
+    if (web->typing != NOWHERE) {
         field_command(field_now(w), command);
         redraw_field(w);
     } else if (command == DO_COPY) {
@@ -1140,11 +1394,10 @@ static unsigned run(struct window *w)
 {
     struct web *web = w->data;
     look_below_mouse(w);
-    if (web->next.address) {
-        come(w);
-        return 0;
-    }
-    return go_on(w) ? 0 : FOREVER;
+    if (web->wait)
+        return FOREVER;
+    unsigned next = web->next.address ? come(w) : FOREVER;
+    return go_on(w) ? 0 : next;
 }
 
 static void tick(struct window *w)
@@ -1153,7 +1406,7 @@ static void tick(struct window *w)
     if (w == active)
         redraw_field(w);
     if (web->next.address && ticks() - web->next.since > NOT_SOON) {
-        web->next.told = web->next.got;
+        web->next.late = 1;
         redraw_address(w);
     }
 }
@@ -1191,8 +1444,9 @@ static const struct window_kind kind = {
     .flags = SCROLLS | RESIZES, .min_w = 220, .min_h = 80, .line = LINE,
     .header = HEADER, .draw = draw, .draw_header = draw_header,
     .click = click, .click_header = click_header, .key = key, .tick = tick,
-    .run = run, .resized = resized, .close = close_web, .can = can,
-    .command = command, .pointer = pointer, .pointer_header = pointer_header,
+    .run = run, .resized = resized, .may_close = may_stop,
+    .close = close_web, .can = can, .command = command, .pointer = pointer,
+    .pointer_header = pointer_header,
 };
 
 static void open_address(const char *address)
@@ -1203,7 +1457,7 @@ static void open_address(const char *address)
         return;
     }
     memset(web, 0, sizeof(*web));
-    web->here = web->next.fd = web->held = web->x = -1;
+    web->here = web->next.fd = web->next.out = web->held = web->x = -1;
     web->goal.place = web->over.link = web->over.control = -1;
     web->typing = NOWHERE;
     struct window *w = open_window(&kind, "Web", WIDTH, HEIGHT, web);
@@ -1212,7 +1466,9 @@ static void open_address(const char *address)
         return;
     }
     w->new_item = "New Web Window";
-    load(w, address, NEW, anywhere);
+    w->save_item = "Keep This Page";
+    w->run_item = "Edit";
+    load(w, address, NEW, anywhere, 0);
 }
 
 void open_web(void)
@@ -1232,5 +1488,5 @@ void open_page(const char *path)
     }
     activate(w);
     struct web *web = w->data;
-    load(w, written, web->here < 0 ? NEW : web->here, goal_now(w));
+    load(w, written, web->here < 0 ? NEW : web->here, goal_now(w), 0);
 }

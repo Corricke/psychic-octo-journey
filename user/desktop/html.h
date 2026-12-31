@@ -35,9 +35,12 @@ void html_charset(struct page *p, const char *name);
 /* How large the source is said to be. That saves memory, and is all that is
  * done with it. */
 void html_size(struct page *p, unsigned size);
-/* The next piece of the source, and that there are no more of them. */
-void html_add(struct page *p, const char *bytes, int n);
-void html_end(struct page *p);
+/* The next piece of the source. Returns 0 if there is no room for more. */
+int html_add(struct page *p, const char *bytes, int n);
+/* There are no more of them. The page has to say so at its end if something is
+ * missing, such as "The connection has ended too early.", or else that is
+ * null. */
+void html_end(struct page *p, const char *missing);
 /* So many dots wide, with its margins: before html_work, and when that
  * changes. Then all is broken into lines once more. */
 void html_width(struct page *p, int width);
@@ -50,8 +53,9 @@ enum page_state {
 };
 enum page_state html_work(struct page *p);
 
-/* All that has come so far. */
+/* All that has come so far, and at the end whether that is the whole page. */
 const char *html_source(const struct page *p, int *size);
+int html_is_whole(const struct page *p);
 /* Without a title it is "". So is the base if there is none: the address that
  * all links begin at, instead of the page's own one. */
 const char *html_title(const struct page *p);

@@ -100,6 +100,10 @@ ADDRESSES = [
     (PAGE, "mailto:me", NO_HTTP),
     (PAGE, "//", NO_HOST),
     (PAGE, "//b test/", BAD_HOST),
+    # In the base, a # is no more than its end.
+    (PAGE + "#a/b?c", "", PAGE),
+    (PAGE + "#a/b?c", "?r", "http://a.test:81/x/y.html?r"),
+    ("http://a.test/x/#a/b", "z", "http://a.test/x/z"),
     # Bases that aren't as they should be.
     ("http://a.test", "z", "http://a.test/z"),
     ("http://a.test", "", "http://a.test/"),

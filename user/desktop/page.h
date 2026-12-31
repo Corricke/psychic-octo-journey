@@ -151,6 +151,7 @@ struct page {
     int comment;                /* the end of one of these is looked for */
     int cut, full;              /* there was more of it than there may be; and
                                  * the contents are too long */
+    int missing;                /* in strings: what else isn't there, or 0 */
     int failed, done;           /* no memory; and all is read */
 
     struct open open[DEEPEST];

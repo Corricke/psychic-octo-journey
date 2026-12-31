@@ -40,8 +40,8 @@
  * to be such an address itself; `to` must not be the memory of one of the
  * others.
  *
- * What follows a # in the link is left out: it is only a place in the page, and
- * a link that has nothing else gives `base`.
+ * What follows a # is left out, also in `base`: it is only a place in the page.
+ * So a link that has nothing else gives `base`.
  *
  * Returns null, or why there is no such address: "bad host name in the address"
  * and the like. It says the same of every address that isn't for http, such as

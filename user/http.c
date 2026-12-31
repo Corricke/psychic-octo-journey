@@ -123,20 +123,22 @@ static const char *set_host(char *to, const char *s, const char *end,
     return wrong;
 }
 
-/* A link that leaves out what stays the same. */
+/* A link that leaves out what stays the same. What follows a # in base doesn't
+ * count. */
 static const char *set_link(char *to, const char *base, const char *s,
                             const char *end)
 {
     size_t host = 7, n;         /* how much of base stays */
-    while (base[host] && base[host] != '/')
+    while (base[host] && base[host] != '/' && base[host] != '#')
         host++;
     if (s == end) {
-        n = strlen(base);
+        for (n = host; base[n] && base[n] != '#'; n++)
+            ;
     } else if (*s == '/') {
         n = host;
     } else {
         size_t dir = host;
-        for (n = host; base[n] && base[n] != '?'; n++)
+        for (n = host; base[n] && base[n] != '?' && base[n] != '#'; n++)
             if (base[n] == '/')
                 dir = n + 1;
         if (*s != '?')

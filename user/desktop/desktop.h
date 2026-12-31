@@ -31,8 +31,9 @@ struct window {
     int total, scroll;
     int place;                  /* in the Windows menu, from 1; 0: it isn't
                                  * there */
-    const char *new_item;       /* the File menu has this for DO_NEW, in the
-                                 * place of New Folder, if it isn't null */
+    /* If they aren't null, the File menu has these for DO_NEW, DO_SAVE and
+     * DO_RUN, in the place of New Folder, Save and Run. */
+    const char *new_item, *save_item, *run_item;
     struct window *below;
 };
 
@@ -317,7 +318,8 @@ void open_picture(const char *path);
  * now, or it is gone: then to is null. The open documents have to know. */
 void path_changed(const char *from, const char *to);
 
-/* The same for Web, with its first page or a file, which is read again. */
+/* The same for Web, with its first page or a file, which is read again if it is
+ * there already. */
 void open_web(void);
 void open_page(const char *path);
 

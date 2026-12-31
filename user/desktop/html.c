@@ -1303,9 +1303,10 @@ static void finish(struct page *p)
     leave_to(p, 0);
     nothing_waits(p);
     p->mark[0] = '\0';
-    if (p->cut || p->full) {
+    if (p->cut || p->full || p->missing) {
         new_block(p, 2 * PARAGRAPH_GAP);
-        add_text(p, "The rest of this page isn't shown.");
+        add_text(p, p->missing ? p->strings + p->missing
+                               : "The rest of this page isn't shown.");
     }
     p->done = 1;
     start_lines(p);
@@ -1413,24 +1414,26 @@ void html_size(struct page *p, unsigned size)
         p->room = most;
 }
 
-void html_add(struct page *p, const char *bytes, int n)
+int html_add(struct page *p, const char *bytes, int n)
 {
     if (n > SOURCE_MOST - p->size) {
         n = SOURCE_MOST - p->size;
         p->cut = 1;
     }
-    if (n <= 0 || p->ended)
-        return;
-    p->source = room_for(p, p->source, &p->room, p->size + n, 1);
-    if (p->failed)
-        return;
-    memcpy(p->source + p->size, bytes, (size_t)n);
-    p->size += n;
+    if (n > 0 && !p->ended)
+        p->source = room_for(p, p->source, &p->room, p->size + n, 1);
+    if (n > 0 && !p->ended && !p->failed) {
+        memcpy(p->source + p->size, bytes, (size_t)n);
+        p->size += n;
+    }
+    return !p->cut;
 }
 
-void html_end(struct page *p)
+void html_end(struct page *p, const char *missing)
 {
     p->ended = 1;
+    if (missing)
+        p->missing = keep(p, missing);
 }
 
 enum page_state html_work(struct page *p)
@@ -1446,6 +1449,11 @@ const char *html_source(const struct page *p, int *size)
 {
     *size = p->size;
     return p->source;
+}
+
+int html_is_whole(const struct page *p)
+{
+    return p->ended && !p->cut && !p->missing;
 }
 
 const char *html_title(const struct page *p)
