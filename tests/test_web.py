@@ -7,6 +7,7 @@ from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, inverted,
 from octo import VM, utf8
 from test_desktop import RTC
 from test_files import click as click_icon
+from test_storage import FAULTY, fail_to_read
 
 X, Y = 24, 73                   # where the page is in the first window, and
 WIDTH, HEIGHT = 400, 240        # how large
@@ -645,6 +646,21 @@ def test_without_a_start_page(image):
         assert see(v, "Mine") and shows(v, "Still here.")
         press(v, HOME)
         assert see(v, "There is no start page")
+
+
+def test_a_bad_disk(image):
+    def setup(v):
+        v.put("/worn.htm", b"<title>Worn</title>" + b"<p>word</p>\n" * 9000)
+        fail_to_read(v, b"WORN    HTM", 60_000)
+
+    with VM(image, args=RTC, setup=setup, drive=FAULTY) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/worn.htm")
+        assert see(v, "This page can't be read")
+        assert SMALL.find(v.picture(), "worn.htm” can't be read.")
+        press(v, BACK)
+        assert see(v, "Start")
 
 
 def test_pages_that_mean_harm(image):

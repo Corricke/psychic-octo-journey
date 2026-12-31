@@ -422,6 +422,13 @@ static void problem(struct window *w, const char *title, const char *about,
     html_end(p);
 }
 
+static void cannot_read(struct window *w)
+{
+    char text[300];
+    snprintf(text, sizeof(text), "can't be read. %s", kernel_says());
+    problem(w, "This page can't be read", address_now(w->data), text, 0);
+}
+
 static void open_file(struct window *w)
 {
     static char path[PATH_SIZE], folder[PATH_SIZE];
@@ -442,12 +449,14 @@ static void open_file(struct window *w)
                 "address, and press Enter.", 0);
         return;
     }
+    if (fd == E_MISSING) {
+        problem(w, "There is no such page", web->next.address, "isn't on the "
+                "disk. Is its name spelled right? It can be changed above.",
+                0);
+        return;
+    }
     if (fd < 0) {
-        problem(w, fd == E_MISSING ? "There is no such page"
-                                   : "This page can't be read",
-                web->next.address, fd == E_MISSING ?
-                "isn't on the disk. Is its name spelled right? It can be "
-                "changed above." : kernel_says(), 0);
+        cannot_read(w);
         return;
     }
     const char *ending = ending_of(path);
@@ -582,6 +591,8 @@ static void arrive(struct window *w, int all)
     w->scroll = 0;
     if (web->page)
         to_goal(w);
+    else
+        web->goal.place = -1;
     redraw(w);
 }
 
@@ -594,8 +605,7 @@ static void come(struct window *w)
     if (p && web->next.fd >= 0) {
         int n = read_piece(web, piece, PIECE);
         if (n < 0) {
-            problem(w, "This page can't be read", address_now(web),
-                    kernel_says(), 0);
+            cannot_read(w);
             return;
         }
         html_add(p, piece, n);
