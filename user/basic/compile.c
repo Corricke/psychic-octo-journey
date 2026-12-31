@@ -1254,8 +1254,8 @@ static void on_error_statement(struct compiler *c)
     next_token(c);
     resumes = is_action(c, DO_RESUME);
     if (!resumes && is_jump(c) != GOTO) {
-        show_use(c, "ON ERROR", "ON ERROR GOTO 100 or ON ERROR "
-                    "RESUME NEXT");
+        show_use(c, "ON ERROR",
+                 "ON ERROR GOTO 100 or ON ERROR RESUME NEXT");
         return;
     }
     if (c->scope)
