@@ -137,9 +137,9 @@ struct basic_host {
     void (*tone)(void *data, unsigned hz);
 
     /* Files. What a name means is up to the host. `read` and `remove` return
-     * "" if there is no such file. */
-    /* 0 if there is none, and only then: if it can't be found out, it is 1. A
-     * program that doesn't find a file may write a new one in its place. */
+     * "" if there is no such file, and `exists` returns 0. But they do so only
+     * then, and not if the disk has an error: a program that doesn't find its
+     * file writes a new one in its place. */
     int (*exists)(void *data, const char *name);
     /* Give all that is in a file to basic_take, piece by piece. If that
      * returns 0 there is no room for more, which isn't a failure here. */

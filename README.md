@@ -729,8 +729,9 @@ The first time there is no such file, and `n` is 0. A file that is open has a
 number, here 1, by which the others know it. `count.txt` is a text as any other:
 it is in the folder of the program, and Notes can show and change it.
 
-If there is more to remember than one number, such as a name and a result,
-`WRITE #` writes it, and `INPUT #` gets back what it has written:
+If there is more to remember than one number, such as a name and a result, the
+first of these lines writes it into a file `FOR OUTPUT`, and the second reads it
+again from one `FOR INPUT`:
 
 ```
 WRITE #1, name$, best
@@ -744,11 +745,11 @@ INPUT #1, name$, best
 | `OPEN "a.txt" FOR OUTPUT AS #1` | to write a new file. If there is one of that name, the new one takes its place |
 | `OPEN "a.txt" FOR APPEND AS #1` | to write more at its end, or a new one if there is none |
 | `CLOSE #1`, `CLOSE` | what was written is saved now, and the number is free again. Without a number, that is so for all that are open |
-| `PRINT #1, "Points: "; a` | as `PRINT`, but into the file: lines for people, for `LINE INPUT #`, or with nothing but one number for `INPUT #` |
+| `PRINT #1, "Points: "; a` | as `PRINT`, but into the file: lines for people, or for `LINE INPUT #`. `INPUT #` can read a number that stands alone in its line; everything else is written for it with `WRITE #` |
 | `WRITE #1, a, b$` | values for `INPUT #`, which gets back exactly the same: there are commas between them, texts are in quotes, and numbers have all their digits |
-| `INPUT #1, a, b$` | the next values. Each ends with its line or at a comma, a number also at a space, and a text in quotes only behind them. If nothing is there, that is 0 or an empty text. So is an empty line, but a number is looked for in the next one then |
+| `INPUT #1, a, b$` | the next values. Each ends with its line or at a comma, a number also at a space, and a text in quotes only behind them. Nothing between two commas is 0 or an empty text. An empty line is an empty text, too, but is passed over on the way to a number |
 | `LINE INPUT #1, a$` | the next line, with all that is in it. `LINE INPUT "Text? "; a$` does the same for what somebody types |
-| `EOF(1)` | `TRUE` if there is no more to read: `DO UNTIL EOF(1)` … `LOOP`. An empty line at the end is something to read, and gives 0 for a number |
+| `EOF(1)` | `TRUE` if there is no more to read: `DO UNTIL EOF(1)` … `LOOP`. Even an empty line at the end is more, and gives 0 as a number |
 | `KILL "a.txt"` | delete it |
 
 A name is that of a file in the folder of the program (`/` if it isn't saved
