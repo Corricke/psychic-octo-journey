@@ -295,18 +295,18 @@ static void send_record(struct tls *t, int kind, const void *bytes, int n)
 {
     unsigned char *p = t->out_bytes + t->out_end, *text = p + HEAD;
     unsigned char nonce[CIPHER_NONCE], extra[13];
-    int more = t->out.encrypted ? explicit_nonce(t) : 0, size = n;
+    int encrypted = t->out.encrypted && kind != CHANGE_CIPHER;
+    int more = encrypted ? explicit_nonce(t) : 0, size = n;
     text += more;
     memmove(text, bytes, (size_t)n);    /* a long one is there already */
-    if (t->out.encrypted && t->version == TLS_13) {
+    if (encrypted && t->version == TLS_13) {
         text[size++] = (unsigned char)kind;     /* and nobody else sees that */
         kind = DATA;
     }
     p[0] = (unsigned char)kind;
     put_16(p + 1, TLS_12);
-    put_16(p + 3, (unsigned)(more + size +
-                             (t->out.encrypted ? CIPHER_TAG : 0)));
-    if (t->out.encrypted) {
+    put_16(p + 3, (unsigned)(more + size + (encrypted ? CIPHER_TAG : 0)));
+    if (encrypted) {
         if (more)
             put_number(p + HEAD, t->out.number);
         int extra_size = prepare(t, &t->out, p, size, nonce, extra);
@@ -366,9 +366,9 @@ static void next_key(struct tls *t, struct flow *f)
 {
     unsigned char key[CIPHER_KEY_MAX], iv[CIPHER_NONCE];
     int hash = t->suite->hash;
-    hkdf_expand_label(hash, f->secret, "key", 0, 0, key,
+    hkdf_expand_label(hash, f->secret, "key", "", 0, key,
                       (size_t)cipher_key_size(t->suite->cipher));
-    hkdf_expand_label(hash, f->secret, "iv", 0, 0, iv, sizeof(iv));
+    hkdf_expand_label(hash, f->secret, "iv", "", 0, iv, sizeof(iv));
     set_key(t, f, key, iv, sizeof(iv));
     wipe(key, sizeof(key));
     wipe(iv, sizeof(iv));
@@ -377,7 +377,7 @@ static void next_key(struct tls *t, struct flow *f)
 static void update_key(struct tls *t, struct flow *f)
 {
     int hash = t->suite->hash;
-    hkdf_expand_label(hash, f->secret, "traffic upd", 0, 0,
+    hkdf_expand_label(hash, f->secret, "traffic upd", "", 0,
                       f->secret, (size_t)hash_size(hash));
     next_key(t, f);
 }
@@ -441,7 +441,7 @@ static int finished_value(const struct tls *t, const struct flow *f,
         prf_12(hash, t->setup->master, 48, label, now, size, out, 12);
         return 12;
     }
-    hkdf_expand_label(hash, f->secret, "finished", 0, 0, key, size);
+    hkdf_expand_label(hash, f->secret, "finished", "", 0, key, size);
     hmac(hash, key, size, now, size, out);
     wipe(key, sizeof(key));
     return (int)size;
@@ -1460,7 +1460,7 @@ static void use_secret_13(struct tls *t)
     struct setup *s = t->setup;
     int hash = t->suite->hash;
     unsigned char now[HASH_MAX] = { 0 };
-    hkdf_extract(hash, 0, 0, now, (size_t)hash_size(hash), s->master);
+    hkdf_extract(hash, "", 0, now, (size_t)hash_size(hash), s->master);
     next_master(t, s->share.secret, s->share.secret_size);
     digest(t, now);
     next_secrets(t, "c hs traffic", "s hs traffic", now);
