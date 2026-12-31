@@ -789,6 +789,9 @@ def test_a_file_that_cant_be_read(image):
             v.put("/SAVED/count.txt", b"41\n")
             v.put("/a.bas", program.encode())
             v.put("/b.bas", program.replace("count", "saved/count").encode())
+            v.put("/c.bas", b"ON ERROR RESUME NEXT: a$ = \"saved/count.txt\"\n"
+                  b"OPEN a$ FOR INPUT AS #1: PRINT ERR\n"
+                  b"OPEN a$ FOR OUTPUT AS #1: PRINT ERR; ERROR$")
             _, _, data, cluster_size = layout(v)
             with open(v.img, "rb") as f:
                 f.seek(2048 * 512 + dirent_offset(v, name83) + 26)
@@ -811,6 +814,9 @@ def test_a_file_that_cant_be_read(image):
         with faulty(name83, "") as v:
             assert v.cmd(line).endswith(
                 f"read error\nLine 3: {name} can't be read.\nexit code 1\n")
+            if name83 == b"SAVED      ":
+                said = re.sub("read error.*\n", "", v.cmd("basic c.bas"))
+                assert said == f"71\n71{name} couldn't be saved.\n", said
             v.poweroff()
             assert v.disk_file("/" + name) == b"41\n"
 
