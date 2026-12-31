@@ -848,13 +848,12 @@ another one, and press Enter. `example.com` is short for `http://example.com/`,
 since that finds the old sites as well, and the others send it on to `https` by
 themselves. Where nobody answers, the page about it has the address with `https`
 as a link. What begins with a slash, such as `/web/page.html`, is a file on the
-disk.
-While the mouse is over a link, the address of that is there. A page is shown
-when all of it has come. Until then, the old one can still be used, and the
-header says how much of the next one there is; if that is stopped, the old one
-stays. If a page can't be loaded, another one says why, and the address stays
-for a correction. If the connection breaks before its end, the page is shown,
-and its last line says so.
+disk. While the mouse is over a link, the address of that is there. A page is
+shown when all of it has come. Until then, the old one can still be used, and
+the header says how much of the next one there is; if that is stopped, the old
+one stays. If a page can't be loaded, another one says why, and the address
+stays for a correction. If the connection breaks before its end, the page is
+shown, and its last line says so.
 
 | | |
 |---|---|
@@ -916,7 +915,7 @@ it, a page says so, and Web shows nothing from there: somebody could be in
 between. There is no button to go on all the same. If a site only has old
 encryption that isn't safe any more, it can't be had with `https` either; the
 page about that offers the same address with `http`, which everybody on the way
-can read. `fetch` does the same in one line.
+can read. `fetch` says the reason in one line.
 
 What you should know before you rely on it:
 

@@ -416,11 +416,11 @@ def test_who_it_is(image):
                 if args[-1] == "10.9.0.7" else good(*args)
 
         def not_all(dst, data):
-            """Nobody answers there at port 80."""
-            if (dst, data[2:4]) != ("10.9.0.8", b"\0\x50"):
+            """Nobody answers there."""
+            if dst != "10.9.0.8":
                 tcp(dst, data)
         v.peer.servers[443] = by_address
-        v.peer.servers[80] = Bridge.to(1)       # there is none
+        v.peer.servers[80] = v.peer.servers[81] = Bridge.to(1)  # not there
         v.peer.handle_tcp = not_all
         start(v)
         choose(v, "OctoOS", "Web")
@@ -473,11 +473,20 @@ def test_who_it_is(image):
         comes(v, "Boats")
         assert has_lock(v)
         go(v, "only.many.test:81")
-        v.settle(timeout=60)
+        comes(v, "There is no web server")
         assert not see(v, "Perhaps", SMALL)
+        # With https there would be more, but not the other way round.
         go(v, "quiet.many.test/x")
-        comes(v, "quiet.many.test: no answer.", SMALL, 60)
-        assert see(v, "Perhaps it answers with encryption:", SMALL)
+        v.press("ctrl-n")
+        v.settle()
+        v.press("tab")
+        type_text(v, "https://quiet.many.test/y\n")
+        comes(v, "“https://quiet.many.test/y” can't be loaded.", SMALL, 60)
+        assert shows(v, "quiet.many.test: no answer.")
+        assert not see(v, "Perhaps it answers with encryption:", SMALL)
+        v.press("ctrl-w")
+        comes(v, "“http://quiet.many.test/x” can't be loaded.", SMALL, 60)
+        assert shows(v, "Perhaps it answers with encryption:")
         assert see(v, "https://quiet.many.test/x", LINK)
 
         # Whoever sends us from one to the other doesn't have it.
@@ -560,6 +569,7 @@ def test_files_and_pages_that_break_off(image):
         s.shutdown(socket.SHUT_WR)
 
     site = Site({"good.test/half": cut, "good.test/boats.zip": slow,
+                 "good.test/silent": lambda s: go_on.wait(60),
                  "good.test/broken.zip": broken}, context())
     with secure(image, {443: site}, args=RTC) as v:
         start(v)
@@ -569,6 +579,14 @@ def test_files_and_pages_that_break_off(image):
         assert has_lock(v) and shows(v, "Some of it.")
         assert SMALL.find(v.picture(), "The rest of this page hasn't come. "
                           "good.test: the connection ended too early.")
+        # What comes has its address there already, but no lock yet.
+        go(v, GOOD + "/silent")
+        v.wait_for(lambda: len(site.asked) == 2, 30)
+        assert has_address(v, GOOD + "/silent") and not has_lock(v)
+        assert see(v, "Half")
+        v.press("esc")
+        assert has_address(v, GOOD + "/half") and has_lock(v)
+
         go(v, GOOD + "/boats.zip")
         comes(v, "This isn't a page")
         assert not has_lock(v)
