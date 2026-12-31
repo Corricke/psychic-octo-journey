@@ -496,7 +496,7 @@ static int dir_next_file(struct dir_iter *it, struct found *f)
     }
 }
 
-/* ---- room that no file has ------------------------------------------------ */
+/* ---- room that no file has ----------------------------------------------- */
 
 /*
  * All that has been written of a file is lost if the power fails before its
@@ -1596,7 +1596,7 @@ fail:
     return -1;
 }
 
-/* ---- renaming ------------------------------------------------------------- */
+/* ---- renaming ------------------------------------------------------------ */
 
 /* The ".." of a directory, which is always its second entry. */
 static int find_parent(uint16_t dir, struct dirent *d, struct loc *l)
