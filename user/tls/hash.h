@@ -26,7 +26,11 @@ struct hash {
         uint32_t w[8];
         uint64_t d[8];
     } state;
-    unsigned char block[128];
+    union {
+        unsigned char bytes[128];
+        uint32_t w[16];
+        uint64_t d[16];
+    } block;
 };
 
 void hash_begin(struct hash *h, int which);
@@ -36,30 +40,33 @@ void hash_end(struct hash *h, unsigned char *out);
 
 static inline int hash_size(int which) { return which; }
 
-/* All of these write hash_size(which) bytes, or n if they are told so. The
- * result may be written over one of the inputs. */
+/* The two that write hash_size(which) bytes: these may be written over what the
+ * function gets. */
 void hmac(int which, const void *key, size_t key_size,
           const void *text, size_t n, unsigned char *out);
 
-/* salt may be null, with 0 bytes: that is the same as zeros. */
+/* The salt may have 0 bytes: that is the same as zeros. */
 void hkdf_extract(int which, const void *salt, size_t salt_size,
                   const void *key, size_t key_size, unsigned char *out);
 
-/* A secret is as long as the hash, in this and the next. n is at most 255
- * times that. */
+/* For n bytes, at most 255 times as many as a hash has. The secret is as long as
+ * a hash, in this and the next, and may only be the place for the result if n
+ * isn't larger than that. */
 void hkdf_expand(int which, const unsigned char *secret,
                  const void *info, size_t info_size,
                  unsigned char *out, size_t n);
 
 /* HKDF-Expand-Label of TLS 1.3. The label is without its "tls13 ", such as
- * "c hs traffic", and at most 18 letters; the context at most 64 bytes. */
+ * "c hs traffic". The context is nothing or a hash. */
+#define LABEL_MAX   18
+#define CONTEXT_MAX HASH_MAX
 void hkdf_expand_label(int which, const unsigned char *secret,
                        const char *label,
                        const void *context, size_t context_size,
                        unsigned char *out, size_t n);
 
-/* The PRF of TLS 1.2. The seed has any size, but is needed in one piece: that
- * is both of the random numbers, or the hash of the handshake. */
+/* The PRF of TLS 1.2, for n bytes, not in the place of the secret. The seed is
+ * both of the random numbers, or the hash of the handshake. */
 void prf_12(int which, const void *secret, size_t secret_size,
             const char *label, const void *seed, size_t seed_size,
             unsigned char *out, size_t n);

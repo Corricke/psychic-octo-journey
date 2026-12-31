@@ -24,8 +24,8 @@
 struct cipher {                 /* one for each direction */
     int which;
     int rounds;                 /* AES */
-    uint32_t key[15 * 8];       /* AES: in the form that aes_blocks wants */
-    uint32_t hash_key[5];       /* H of GCM, or r of Poly1305 */
+    uint32_t key[15 * 8];       /* AES: in the form that aes() wants */
+    uint32_t hash_key[4];       /* H of GCM, or r of Poly1305 */
     uint32_t sum[5];            /* of all until now, */
     uint32_t last[4];           /* and what is added to it at the end */
     uint32_t counter[4];        /* the nonce and the number of the block */
