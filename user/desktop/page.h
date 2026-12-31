@@ -138,7 +138,8 @@ struct table {
  * its cells. */
 struct measured {
     short wide[COLUMNS], thing;
-    int column;                 /* of the cell that is open, or NO_COLUMN */
+    int column, last;           /* of the cell that is open, or NO_COLUMN; and
+                                 * of the table */
     int cell, flags;            /* its last byte in the contents */
     int now, indent;
 };

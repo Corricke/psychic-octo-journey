@@ -1228,7 +1228,7 @@ static int tag_in_select(struct page *p, int tag, int ends,
     else if (kind == GROUP)
         p->group = 0;
     else if (kind != STYLED && kind != FONT && kind != LINE_BREAK &&
-             kind != RULE && kind < SKIPPED)
+             kind != RULE && kind != SKIPPED)
         end_select(p);
     return p->picking >= 0;
 }

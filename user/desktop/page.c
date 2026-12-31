@@ -617,6 +617,7 @@ static void measure_piece(struct page *p, const struct piece *got)
         c = cells_now(p);
         memset(c, 0, sizeof(*c));
         c->cell = -1;
+        c->last = p->tables[number(data)].columns - 1;
         return;
     case C_CELL:
         if (!c)
@@ -645,7 +646,7 @@ static void measure_piece(struct page *p, const struct piece *got)
         if (!c || got->code == C_RULE)
             return;
         c->now += got->w;
-        if (got->code == C_OBJECT && got->w)
+        if (got->code == C_OBJECT && c->column == c->last)
             c->thing = (short)max(c->thing, got->w);
         return;
     }

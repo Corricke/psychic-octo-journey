@@ -819,6 +819,7 @@ static void begin_later(struct web *web)
     web->next.begun = web->next.late = 0;
     web->next.got = web->next.told = web->next.size = 0;
     web->next.what = PAGE;
+    web->next.source = SOURCE_HTML;
     web->next.since = ticks();
 }
 
@@ -1395,17 +1396,17 @@ static void press_link(struct window *w, int link)
 }
 
 /* For choose_from. */
-static struct {
+struct picking {
     struct window *w;
     int control;
-} picking;
+};
 
 static void get_item(void *data, int i, struct choice *c)
 {
-    const struct web *web = picking.w->data;
+    const struct picking *p = data;
+    const struct web *web = p->w->data;
     int state;
-    (void)data;
-    c->name = html_item(web->page, picking.control, i, &state);
+    c->name = html_item(web->page, p->control, i, &state);
     c->on = state & ITEM_ON;
     c->grey = state & ITEM_GREY;
     c->is_title = state & ITEM_TITLE;
@@ -1413,10 +1414,10 @@ static void get_item(void *data, int i, struct choice *c)
 
 static void choose_item(void *data, int i)
 {
-    struct web *web = picking.w->data;
-    (void)data;
-    html_pick(web->page, picking.control, i);
-    redraw(picking.w);
+    const struct picking *p = data;
+    const struct web *web = p->w->data;
+    html_pick(web->page, p->control, i);
+    redraw(p->w);
 }
 
 /* A list to choose from opens over the page. */
@@ -1425,12 +1426,12 @@ static void open_list(struct window *w, int control)
     struct web *web = w->data;
     const struct control *k = html_control(web->page, control);
     struct rect r = html_rect(web->page, control);
+    struct picking picking = { w, control };
     struct choices c = { .count = k->items, .now = -1, .many = k->many,
-                         .get = get_item, .choose = choose_item };
+                         .get = get_item, .choose = choose_item,
+                         .data = &picking };
     if (k->grey)
         return;
-    picking.w = w;
-    picking.control = control;
     for (int i = k->items - 1, state; i >= 0; i--) {
         html_item(web->page, control, i, &state);
         c.now = state & ITEM_ON ? i : c.now;

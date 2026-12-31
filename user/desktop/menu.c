@@ -433,10 +433,9 @@ static int follow_mouse(struct event e, int just_opened)
                 open_menu(title);
                 just_opened = e.buttons & 1;
             }
-            if (in_list && just_opened && row_at(e.x, e.y) != first)
+            choose(row_at(e.x, e.y));
+            if (in_list && chosen != first)
                 just_opened = 0;
-            if (!(in_list && just_opened))
-                choose(row_at(e.x, e.y));
             steps = arrow ? steps : 0;
             arrow = arrow_at(e.x, e.y);
             break;

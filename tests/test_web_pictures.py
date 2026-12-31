@@ -105,7 +105,7 @@ width=1 height=40><img src=one.gif height=2>
 <img src=piece.gif> <img src=piece.gif><br>Below""",
             "large.html": """<title>Large</title><center>
 <img src="two.png" width=48> <img src="two.png" height="32"> <img src=two.png
-width=16 height=32></center><p><img src=one.gif width=5000>"""})) as v:
+width=16 height=32> <img src=two.png width=16></center><p><img src=one.gif width=5000>"""})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/stand.html")
@@ -138,12 +138,13 @@ width=16 height=32></center><p><img src=one.gif width=5000>"""})) as v:
                                     (LEFT + 30 + SPACE, y + 22)]
 
         go(v, "/web/large.html")
-        three = [times(two, 3), times(two, 2), [row for row in two
-                                                for _ in range(2)]]
-        spots = [spot(v, rows) for rows in three]
-        left = (WIDTH - 48 - 32 - 16 - 2 * SPACE) // 2
+        spots = [spot(v, rows) for rows in (
+            times(two, 3), times(two, 2),
+            [row for row in two for _ in range(2)], two)]
+        left = (WIDTH - 48 - 32 - 16 - 16 - 3 * SPACE) // 2
         assert spots == [(left, 8), (left + 48 + SPACE, 24),
-                         (left + 48 + 32 + 2 * SPACE, 24)]
+                         (left + 48 + 32 + 2 * SPACE, 24),
+                         (left + 48 + 32 + 16 + 3 * SPACE, 40)]
         # Never wider than a text can be there: 380 dots for 5000.
         columns = "".join(row[X + LEFT] for row in v.picture()[Y + 60:])
         assert "#" * (HEIGHT - 63 - 8) in columns
@@ -621,35 +622,39 @@ def test_in_a_table(image):
             "/page": page(b"""<title>Table</title>
 <table><tr><th>What<th>Name<th>Price
 <tr><td><img src=small.gif alt="A long text for this"><td>Fish<td>Cheap
-<tr><td><img src=large.gif><td>Boat<td>Dear</table><p>
-<table><tr><td>Tall<td><img src=large.gif width=300><td>Next</table><p>
-<table><tr><td>A few words<td><img src=wide.gif></table>""", HTML),
-            "/small.gif": slow, "/large.gif": slow, "/wide.gif": slow},
-             RTC) as v:
+<tr><td><img src=large.gif><td>Boat<td>Dear</table>""", HTML),
+            "/small.gif": slow, "/large.gif": slow,
+            "/long": page(b"""<title>Long</title>
+<table><tr><td>Two<br>lines<td><img src=wide.gif width=150> and some words
+<td>Next</table>""", HTML),
+            "/wide": page(b"<title>Wide</title><table><tr><td>A few words, more "
+                          b"than that<td><img src=wide.gif></table>", HTML),
+            "/wide.gif": page(gif(wide))}, RTC) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, v.url[7:] + "/page")
         comes(v, "Table")
-        calls = {call.path: call for call in (slow.call() for _ in range(3))}
+        calls = {call.path: call for call in (slow.call(), slow.call())}
         text = width("A long text for this") + 1 + 8
         first = LEFT + text + 14
         assert at(v, "Fish")[0] == at(v, "Boat")[0] == first
-        for name, rows in ("/small.gif", small), ("/large.gif", large), \
-                ("/wide.gif", wide):
+        for name, rows in ("/small.gif", small), ("/large.gif", large):
             calls[name].send(page(gif(rows)))
             calls[name].hang_up()
         all_there(v)
-        assert spot(v, small)[0] == LEFT and places(v, large)[0][0] == LEFT
+        assert spot(v, small)[0] == LEFT
         x, y = at(v, "Boat")
         assert x == at(v, "Fish")[0] == LEFT + 70 + 14
-        assert places(v, large)[0][1] == y + FOOT - 40
+        assert spot(v, large) == (LEFT, y + FOOT - 40)
         assert at(v, "Cheap")[0] == at(v, "Dear")[0] > x + width("Boat") + 14
-        # In the other one, that picture has a line of its own.
-        x, y = at(v, "Tall")
-        v.press("end")
-        assert at(v, "Next")[0] == x == LEFT
-        # And one that has no room beside the first column is below that.
-        x, y = at(v, "A few words")
+
+        # Where the cells follow each other, a long one has its own line, and
+        # what is long is known only now.
+        visit(v, "/long", "Long")
+        assert at(v, "Next") == (LEFT, at(v, "and some words")[1] + 13)
+        # A picture that has no room beside the first column is below that.
+        visit(v, "/wide", "Wide")
+        x, y = at(v, "A few words, more than that")
         assert spot(v, wide) == (LEFT, y + 12)
 
 
@@ -659,6 +664,7 @@ def test_little_memory(image):
     its text."""
     names = [f"/{i}.gif" for i in range(60)]
     rows = [noise(300, 200, seed) for seed in range(3)]
+    parts = [noise(60, 60, seed) for seed in range(4)]
     with web(image, {
             "/page": page(("<title>Gallery</title>" + "".join(
                 f"<p><img src={name} alt='No {i}'>"
@@ -666,7 +672,12 @@ def test_little_memory(image):
             **{name: page(gif(rows[i % 3])) for i, name in enumerate(names)},
             "/heavy": page(b"<title>Heavy</title><p><img src=heavy.gif "
                            b"alt=Heavy><p><img src=0.gif>", HTML),
-            "/heavy.gif": page(gif(rows[0]) + bytes(1_500_000))},
+            "/heavy.gif": page(gif(rows[0]) + bytes(1_500_000)),
+            "/four": page(b"<title>Four</title>" + b"".join(
+                b"<img src=part%d.gif alt=Part> " % i for i in range(4)),
+                HTML),
+            **{f"/part{i}.gif": page(gif(part) + bytes(280_000))
+               for i, part in enumerate(parts)}},
              (*RTC, "-m", "4M")) as v:
         start(v)
         choose(v, "OctoOS", "Web")
@@ -686,6 +697,10 @@ def test_little_memory(image):
 
         visit(v, "/heavy", "Heavy")
         assert at(v, "Heavy") and places(v, rows[0][:100])
+        # All of these together are too much as well, but one after the other
+        # isn't.
+        visit(v, "/four", "Four")
+        assert [len(places(v, part)) for part in parts] == [1] * 4
         # There is still enough for others.
         choose(v, "OctoOS", "Notes")
         type_text(v, "still there")

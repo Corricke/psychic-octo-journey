@@ -278,7 +278,8 @@ def test_as_people_write_them(image):
             "no end.html": "<title>No end</title><form action=x><select name=a>"
                            "<option>First<option>  Sec<b>on</b>d &lt; third "
                            "<p>Text after it. <select name=b><option>Other"
-                           "<input name=c value=field></form>",
+                           "<input name=c value=field><select name=d><option "
+                           "disabled selected>Not yet</form>",
             "empty.html": "<title>Empty</title>Here <select name=x></select>"
                           "<select name=y><optgroup label=Only></select> it is"
                           "<table><tr><td><select><option>In a cell<td>Next"
