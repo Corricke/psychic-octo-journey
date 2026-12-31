@@ -1120,6 +1120,11 @@ IF c = 6 THEN KILL "old"
 IF c = 7 THEN KILL "../bin/hello.elf"
 IF c = 8 THEN OPEN "gone.txt" FOR INPUT AS #1
 IF c = 9 THEN OPEN "huge" FOR INPUT AS #1
+IF c = 10 THEN OPEN "../games/" FOR APPEND AS #1
+IF c = 11 THEN OPEN "old " FOR APPEND AS #1
+IF c = 12 THEN OPEN STRING$(60, "o") + "/x" FOR OUTPUT AS #1
+IF c = 13 THEN OPEN "a" + CHR$(10) + "b" FOR INPUT AS #1
+IF c = 14 THEN KILL STRING$(400, "a/") + "x"
 OPEN "full" FOR OUTPUT AS #1
 FOR i = 1 TO 4000: PRINT #1, "This needs its place on the disk.": NEXT
 """
@@ -1199,19 +1204,27 @@ def test_mistakes_with_files(image):
         click_icon(v, "games", 2)
         open_program(v, "wrong")
         locked = "It is protected against changes."
+        bad_name = 'a name can\'t contain " * : < > ? \\ | or end with a dot ' \
+            "or a space."
         for i, sentence in enumerate([
                 "Line 2: there is no folder no.",
                 "Line 3: there is a folder games already.",
                 "Line 4: only the trash can be called trash.",
-                'Line 5: a name can\'t contain " * : < > ? \\ | or end with a '
-                "dot.",
+                f"Line 5: {bad_name}",
                 "Line 6: old couldn't be saved. " + locked,
                 "Line 7: old couldn't be deleted. " + locked,
                 "Line 8: programs in BASIC can't change what is in /bin.",
                 "Line 9: there is no file gone.txt. EXISTS(\"gone.txt\") tells "
                 "whether there is one.",
                 "Line 10: huge is too large: there isn't enough memory for it.",
-                "Line 12: full couldn't be saved. The disk is full, or "
+                "Line 11: there is a folder games already.",
+                f"Line 12: {bad_name}",
+                f"Line 13: there is no folder ...{44 * 'o'}.",
+                "Line 14: there is no file a b. EXISTS(\"a b\") tells whether "
+                "there is one.",
+                "Line 15: there is no file ...{0}. EXISTS(\"...{0}\") tells "
+                "whether there is one.".format("/a" * 21 + "/x"),
+                "Line 17: full couldn't be saved. The disk is full, or "
                 "something is wrong with it."]):
             program = run(v, "wrong")
             program.says("?")

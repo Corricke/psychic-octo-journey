@@ -317,7 +317,7 @@ int not_here(struct compiler *c, const struct token *t)
 {
     char text[NAME_SIZE];
     name_text(c, t->start, t->length, text);
-    if (peek(c) == '#')         /* GET #1, and others for a file */
+    if (peek(c) == '#')         /* GET, PUT and FIELD, for a file */
         return mistake(c, "this BASIC has no %s #: INPUT # and WRITE # do it.",
                        text);
     return no_such(c, text, absent(c, t));

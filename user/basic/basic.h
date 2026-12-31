@@ -136,8 +136,11 @@ struct basic_host {
      * begun another tone meanwhile, the host has to leave that alone. */
     void (*tone)(void *data, unsigned hz);
 
-    /* Files. What a name means is up to the host. */
-    int (*exists)(void *data, const char *name);        /* 1 if it does */
+    /* Files. What a name means is up to the host. `read` and `remove` return
+     * "" if there is no such file. */
+    /* 0 if there is none, and only then: if it can't be found out, it is 1. A
+     * program that doesn't find a file may write a new one in its place. */
+    int (*exists)(void *data, const char *name);
     /* Give all that is in a file to basic_take, piece by piece. If that
      * returns 0 there is no room for more, which isn't a failure here. */
     const char *(*read)(void *data, const char *name, struct basic *b);
@@ -226,6 +229,11 @@ int basic_line(const struct basic *b);
 
 /* Only for `read` of the host. */
 int basic_take(struct basic *b, const char *bytes, int n);
+
+/* The name of a file, as it stands in a sentence: in one line, and if it is
+ * long, "..." and its end. Returns text. */
+#define BASIC_NAME 48
+const char *basic_name(char text[BASIC_NAME], const char *name);
 
 /* At any time between the other calls, however the program stands. It falls
  * silent, and all its memory is free. What is still open isn't saved: only a

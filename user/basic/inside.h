@@ -173,7 +173,8 @@ enum op {
     DO_UPPER, DO_LOWER, DO_INSTR, DO_STRING, DO_SPACE, DO_TIME, DO_DATE,
     DO_INKEY,
     DO_RANDOMIZE, DO_PAUSE, DO_CLS, DO_LOCATE,
-    /* From here on, files.c. */
+    /* From here on, files.c. For WRITE # and INPUT #, x is 1 if this isn't the
+     * first value of the statement. */
     DO_OPEN, DO_CLOSE, DO_KILL, DO_EXISTS, DO_EOF, DO_WRITE, DO_FILE_NUMBER,
     DO_FILE_TEXT, DO_FILE_LINE,
     /* From here on, sound.c. */

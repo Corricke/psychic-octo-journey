@@ -986,7 +986,7 @@ static void input_from_file(struct compiler *c, int whole_line)
 {
     const char *form = whole_line ? "LINE INPUT #1, a$" : "INPUT #1, a, b$";
     const char *name = whole_line ? "LINE INPUT" : "INPUT #";
-    int has_sign = c->now.kind == '#';
+    int has_sign = c->now.kind == '#', more = 0;
     begin_file(c, name, form);
     if (at_end(c) || !has_sign)
         show_use(c, name, form);
@@ -996,15 +996,16 @@ static void input_from_file(struct compiler *c, int whole_line)
         if (c->gave_up)
             return;
         if (t.type == TEXTS) {
-            emit(c, whole_line ? DO_FILE_LINE : DO_FILE_TEXT, 0,
+            emit(c, whole_line ? DO_FILE_LINE : DO_FILE_TEXT, more,
                  file_place(c, 1), 0, 0);
             push_text(c);
         } else if (whole_line) {
             no_dollar(c, &wanted);
         } else {
-            push_number(c, DO_FILE_NUMBER, 0, file_place(c, 1), 0);
+            push_number(c, DO_FILE_NUMBER, more, file_place(c, 1), 0);
         }
         store(c, &t);
+        more = 1;
     } while (!whole_line && accept(c, ','));
 }
 
@@ -1229,18 +1230,21 @@ static void named(struct compiler *c)
         mistake(c, "%s gives a value: use it in PRINT or behind =.",
                 w->name);
     } else if (!is_variable(c, &c->now) &&
-               (behind == '#' || absent(c, &c->now))) {
+               (absent(c, &c->now) ||
+                (behind == '#' && is_called(c, "FIELD")))) {
         not_here(c, &c->now);
     } else if (behind == '(') {
         not_known(c, &c->now, "SUB");
     } else {
         /* A word that isn't known, or something from another language, such
-         * as a[1] = 5 or x++? What has a value can begin with a sign. */
+         * as a[1] = 5 or x++? What has a value can begin with a sign, and the
+         * number of a file with #. */
         int known = is_variable(c, &c->now);
         next_token(c);
         behind = peek(c);
         int sign = c->now.kind == '-' || c->now.kind == '+' ?
-                   behind == '=' || behind == c->now.kind : is_strange(c);
+                   behind == '=' || behind == c->now.kind :
+                   is_strange(c) && c->now.kind != '#';
         if (known || sign)
             out_of_place(c);
         else
@@ -1328,12 +1332,11 @@ static int is_label(struct compiler *c)
     static const unsigned char alone[] = {
         DO, ELSE, END, ENDIF, NEXT, PRINT, REM, RESTORE, RETURN, STOP, WEND
     };
-    if (peek(c) != ':')
-        return 0;
+    if (peek(c) != ':' || (c->now.kind != NAME && c->now.kind != WORD) ||
+        find_symbol(c, ROUTINE, 0, &c->now))
+        return 0;               /* a SUB with this name is called */
     if (c->now.kind == NAME)
-        return !find_symbol(c, ROUTINE, 0, &c->now);
-    if (c->now.kind != WORD)
-        return 0;
+        return 1;
     const struct word *w = c->now.word;
     if (w->kind == LOOP) {
         struct token now = c->now;

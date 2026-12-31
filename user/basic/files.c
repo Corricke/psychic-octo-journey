@@ -9,14 +9,24 @@
 
 /* ---- names and numbers -------------------------------------------------- */
 
-#define SHOWN 48                /* a longer name isn't shown as a whole */
-
-static const char *show_name(char text[SHOWN], const char *name)
+/* A name and what is in a file can be anything, but a sentence is one line. */
+static void in_one_line(char *text, int n)
 {
-    int fits = strlen(name) < SHOWN;    /* or there are three dots */
-    snprintf(text, fits ? SHOWN : SHOWN - 3, "%s", name);
-    if (!fits)
-        memcpy(text + strlen(text), "...", 4);
+    for (int i = 0; i < n; i++)
+        if ((unsigned char)text[i] < ' ' || text[i] == 0x7F)
+            text[i] = ' ';
+}
+
+/* The end of a path is what matters. */
+const char *basic_name(char text[BASIC_NAME], const char *name)
+{
+    int more = (int)strlen(name) - (BASIC_NAME - 1);
+    if (more > 0)
+        name += more + 3;
+    while (more > 0 && !is_first_byte(*name))
+        name++;
+    snprintf(text, BASIC_NAME, "%s%s", more > 0 ? "..." : "", name);
+    in_one_line(text, (int)strlen(text));
     return text;
 }
 
@@ -72,21 +82,17 @@ static const char *name_there(struct basic *b)
     return *name ? name : 0;
 }
 
-static int no_file(struct basic *b, const char *name)
+/* What the host has said, if that is something. */
+static int failed(struct basic *b, const char *name, const char *wrong)
 {
-    char text[SHOWN];
-    show_name(text, name);
-    return stop(b, "there is no file %s. EXISTS(\"%s\") tells whether there "
-                   "is one.", text, text);
-}
-
-static int is_same(const char *a, const char *b)
-{
-    while (*a && lower(*a) == lower(*b)) {
-        a++;
-        b++;
-    }
-    return lower(*a) == lower(*b);
+    char text[BASIC_NAME];
+    basic_name(text, name);
+    if (wrong && *wrong)
+        stop(b, "%s", wrong);
+    else if (wrong)
+        stop(b, "there is no file %s. EXISTS(\"%s\") tells whether there is "
+                "one.", text, text);
+    return wrong != 0;
 }
 
 /* Is a file of this name being written? Then nobody else can have it. */
@@ -94,16 +100,16 @@ static struct file *writer_of(struct basic *b, const char *name)
 {
     for (int i = 0; i < FILES; i++)
         if (b->files[i].way > FOR_INPUT &&
-            is_same(b->files[i].name->s, name))
+            same_name(b->files[i].name->s, name))
             return &b->files[i];
     return 0;
 }
 
 static int is_open(struct basic *b, const struct file *f)
 {
-    char text[SHOWN];
+    char text[BASIC_NAME];
     return stop(b, "%s is open already: CLOSE #%d comes first.",
-                show_name(text, f->name->s), number_of(b, f));
+                basic_name(text, f->name->s), number_of(b, f));
 }
 
 /* ---- memory for it ------------------------------------------------------ */
@@ -111,7 +117,7 @@ static int is_open(struct basic *b, const struct file *f)
 int add_to_file(struct basic *b, struct file *f, const char *s, int n)
 {
     int size = f->size + n;
-    char text[SHOWN];
+    char text[BASIC_NAME];
     if (!n)
         return 1;
     if (size >= f->room) {
@@ -122,7 +128,7 @@ int add_to_file(struct basic *b, struct file *f, const char *s, int n)
             new = take_memory(b, (size_t)(room = size + size / 8 + 1));
         if (!new)
             return stop(b, "%s is too large: there isn't enough memory for "
-                           "it.", show_name(text, f->name->s));
+                           "it.", basic_name(text, f->name->s));
         if (f->bytes)
             memcpy(new, f->bytes, (size_t)f->size);
         give_memory(b, f->bytes);
@@ -156,28 +162,22 @@ static int open_file(struct basic *b, const struct step *s)
     f->name = b->stack[--b->top];
     if (s->x != FOR_INPUT) {
         wrong = b->host.write(b->host.data, name, 0, 0, s->x == FOR_APPEND);
-    } else if (!b->host.exists(b->host.data, name)) {
-        return no_file(b, name);
     } else {
         b->taking = f;
         wrong = b->host.read(b->host.data, name, b);
         /* Other systems may write a mark in front. */
         f->at = f->size ? utf8_mark(f->bytes, (uint32_t)f->size) : 0;
     }
-    if (wrong)
-        stop(b, "%s", wrong);
-    return OTHERS_TURN;
+    return failed(b, name, wrong) ? 0 : OTHERS_TURN;
 }
 
 static int close_file(struct basic *b, struct file *f)
 {
-    const char *wrong = 0;
     if (f->way > FOR_INPUT)
-        wrong = b->host.write(b->host.data, f->name->s,
-                              f->bytes ? f->bytes : "", f->size,
-                              f->way == FOR_APPEND);
-    if (wrong)
-        stop(b, "%s", wrong);
+        failed(b, f->name->s,
+               b->host.write(b->host.data, f->name->s,
+                             f->bytes ? f->bytes : "", f->size,
+                             f->way == FOR_APPEND));
     release_text(b, f->name);
     give_memory(b, f->bytes);
     memset(f, 0, sizeof(*f));
@@ -208,16 +208,13 @@ static int close_files(struct basic *b, const struct step *s)
 
 static int remove_file(struct basic *b)
 {
-    const char *name = name_there(b), *wrong;
+    const char *name = name_there(b);
     if (!name)
         return 0;
     if (writer_of(b, name))
         return is_open(b, writer_of(b, name));
-    if (!b->host.exists(b->host.data, name))
-        return no_file(b, name);
-    wrong = b->host.remove(b->host.data, name);
-    if (wrong)
-        return stop(b, "%s", wrong);
+    if (failed(b, name, b->host.remove(b->host.data, name)))
+        return 0;
     release_text(b, b->stack[--b->top]);
     return OTHERS_TURN;
 }
@@ -268,27 +265,40 @@ static int write_value(struct basic *b, const struct step *s)
 
 /* ---- INPUT # ------------------------------------------------------------ */
 
-/* What isn't a number, and can be anything. Nobody wants to see all of it. */
-static int no_number(struct basic *b, const struct file *f, const char *s,
-                     int length)
+/* What a mistake with INPUT # says at its end, if this isn't the first value
+ * of the statement: then the file was probably written with PRINT #. */
+static const char *advice(const struct step *s)
 {
-    char some[44], text[40], name[SHOWN];
+    return s->x ? " WRITE # writes values as INPUT # reads them." : "";
+}
+
+/* What isn't a number, and can be anything. Nobody wants to see all of it. */
+static int no_number(struct basic *b, const struct step *step,
+                     const struct file *f, const char *s, int length)
+{
+    char some[44], text[40], name[BASIC_NAME];
     int n = min(length, (int)sizeof(some) - 1);
-    for (int i = 0; i < n; i++)
-        some[i] = (unsigned char)s[i] < ' ' || s[i] == 0x7F ? ' ' : s[i];
+    memcpy(some, s, (size_t)n);
     some[n] = '\0';
+    in_one_line(some, n);
     snprintf(text, sizeof(text), "%s", some);   /* whole characters */
-    return stop(b, "this INPUT needs a number, but %s has \"%s\" here.",
-                show_name(name, f->name->s), text);
+    return stop(b, "this INPUT needs a number, but %s has \"%s\" here.%s",
+                basic_name(name, f->name->s), text, advice(step));
 }
 
 /* Is there more to read? If not, that is a mistake. */
-static int has_more(struct basic *b, const struct file *f)
+static int has_more(struct basic *b, const struct step *s,
+                    const struct file *f)
 {
-    char text[SHOWN];
-    return f->at < f->size ||
-           stop(b, "there is no more to read in %s. EOF(%d) tells when.",
-                show_name(text, f->name->s), number_of(b, f));
+    char text[BASIC_NAME];
+    if (f->at < f->size)
+        return 1;
+    basic_name(text, f->name->s);
+    if (s->x)
+        return stop(b, "%s has too few values for this INPUT.%s", text,
+                    advice(s));
+    return stop(b, "there is no more to read in %s. EOF(%d) tells when.",
+                text, number_of(b, f));
 }
 
 static int is_blank(char c)
@@ -318,8 +328,10 @@ static const char *next_value(struct file *f, int is_text, int *length,
 {
     const char *s = f->bytes;
     int at = f->at, from;
-    /* An empty line is an empty text, but no number. */
-    while (is_blank(s[at]) || (!is_text && s[at] == '\n'))
+    /* An empty line is an empty text, but no number. Behind a comma it isn't
+     * empty: then there is nothing between that and the end of the line. */
+    int over = !is_text && !(at && s[at - 1] == ',');
+    while (is_blank(s[at]) || (over && s[at] == '\n'))
         at++;
     from = at;
     *quoted = s[at] == '"';
@@ -344,22 +356,23 @@ static const char *next_value(struct file *f, int is_text, int *length,
     return s + from;
 }
 
-static int read_number_there(struct basic *b, struct file *f,
-                             union number *to)
+static int read_number_there(struct basic *b, const struct step *step,
+                             struct file *f)
 {
+    union number *to = &b->numbers[step->c];
     int begin = f->at, length, quoted;
     const char *s = next_value(f, 0, &length, &quoted);
     if (!length)
         set_whole(to, 0);
     else if (length > TEXT_MOST || !is_number(s, length, to))
-        return no_number(b, f, s, length);
+        return no_number(b, step, f, s, length);
     return 10 + (f->at - begin) / 8 + (length ? reading_cost(s, length) : 0);
 }
 
 static int push_bytes(struct basic *b, const struct file *f, const char *s,
                       int length, int quoted)
 {
-    char name[SHOWN];
+    char name[BASIC_NAME];
     struct text *t;
     int bytes = length;
     for (int i = 0; quoted && i < length; i++) {
@@ -371,7 +384,7 @@ static int push_bytes(struct basic *b, const struct file *f, const char *s,
     if (bytes > TEXT_MOST)
         return stop(b, "a text can't have more than %d bytes, but %s has a "
                        "longer one here.", TEXT_MOST,
-                    show_name(name, f->name->s));
+                    basic_name(name, f->name->s));
     if (bytes < length) {
         t = new_text(b, bytes);
         if (!t)
@@ -388,10 +401,10 @@ static int push_bytes(struct basic *b, const struct file *f, const char *s,
 static int read_value(struct basic *b, const struct step *s)
 {
     struct file *f = file_to_read(b, s->a);
-    if (!f || !has_more(b, f))
+    if (!f || !has_more(b, s, f))
         return 0;
     if (s->op == DO_FILE_NUMBER)
-        return read_number_there(b, f, &b->numbers[s->c]);
+        return read_number_there(b, s, f);
 
     int begin = f->at, length, quoted = 0;
     const char *from = f->bytes + begin;

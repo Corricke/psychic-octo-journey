@@ -535,7 +535,7 @@ static const char *explain(const char *wrong)
 {
     static char text[300];
     const char *reason = kernel_says();
-    if (!wrong || !*reason)
+    if (!wrong || !*wrong || !*reason)
         return wrong;
     snprintf(text, sizeof(text), "%s %s", wrong, reason);
     return text;
@@ -550,17 +550,17 @@ static int exists(void *data, const char *name)
 
 static const char *read_file(void *data, const char *name, struct basic *b)
 {
-    find_file(data, name, file_path);   /* it exists */
-    return explain(disk_read(file_path, name, b));
+    return find_file(data, name, file_path) ?
+           explain(disk_read(file_path, name, b)) : "";
 }
 
 static const char *about(const char *before, const char *path,
                          const char *after)
 {
     static char text[120];
-    char name[48];              /* it can be longer than that */
-    snprintf(name, sizeof(name), "%s", name_of(path));
-    snprintf(text, sizeof(text), "%s%s%s", before, name, after);
+    char name[BASIC_NAME];
+    snprintf(text, sizeof(text), "%s%s%s", before,
+             basic_name(name, name_of(path)), after);
     return text;
 }
 
@@ -569,13 +569,15 @@ static const char *about(const char *before, const char *path,
 static const char *no_place(const char *path)
 {
     char folder[PATH_SIZE];
+    const char *name = name_of(path);
     folder_around(folder, path);
-    if (!is_name(name_of(path)))
-        return "a name can't contain \" * : < > ? \\ | or end with a dot.";
+    if (!is_name(name) || (*name && name[strlen(name) - 1] == ' '))
+        return "a name can't contain \" * : < > ? \\ | or end with a dot or a "
+               "space.";
     if (is_for_trash(path))
         return about("only the trash can be called ", path, ".");
     if (folder_exists(path) > 0)
-        return about("there is a folder ", path, " already.");
+        return about("there is a folder ", *name ? path : folder, " already.");
     if (folder_exists(folder) == 0)
         return about("there is no folder ", folder, ".");
     forget();
@@ -595,8 +597,8 @@ static const char *write_file(void *data, const char *name, const char *bytes,
 
 static const char *remove_file(void *data, const char *name)
 {
-    find_file(data, name, file_path);
-    return explain(disk_remove(file_path, name));
+    return find_file(data, name, file_path) ?
+           explain(disk_remove(file_path, name)) : "";
 }
 
 /* ---- running ------------------------------------------------------------ */

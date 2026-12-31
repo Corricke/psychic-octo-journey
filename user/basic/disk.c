@@ -2,69 +2,125 @@
 #include "../screen.h"
 #include "disk.h"
 
-static char sentence[120];
+#define PATH_SIZE 766           /* the longest path that the kernel takes */
 
-/* With the name, but not all of it if it is very long. */
 static const char *wrong(const char *name, const char *what)
 {
-    char text[48];
-    snprintf(text, sizeof(text), "%s", name);
+    static char sentence[120];
+    char text[BASIC_NAME];
+    basic_name(text, name);
     snprintf(sentence, sizeof(sentence), "%s %s", text, what);
     return sentence;
 }
 
-/* ---- what belongs to OctoOS --------------------------------------------- */
+/* ---- looking ------------------------------------------------------------ */
 
-/* By the place on the disk where a folder begins, which its entry "." tells.
- * 0 for the first one, that all others are in. */
-static unsigned place_of(const char *folder)
+static struct dir_entry entry;          /* what has been found */
+
+/* Is there something of that name in a folder? -1 if that can't be read. */
+static int look(const char *folder, const char *name)
 {
-    struct dir_entry e;
     unsigned pos = 0;
-    return list_dir(folder, &pos, &e) == 1 && strcmp(e.name, ".") == 0 ?
-        e.start : 0;
+    int got;
+    while ((got = list_dir(folder, &pos, &entry)) == 1)
+        if (same_name(entry.name, name))
+            return 1;
+    return got;
 }
 
-/* Is that in /bin, or in a folder there? A path can go there in many ways, such
- * as /examples/../BIN/ls, or from the current directory. Its folder is there,
- * as the kernel has found something. */
-static int is_in_bin(const char *path)
+/*
+ * The kernel can't open this one, and for another reason than that its folder
+ * hasn't got it. Is there a file, then, that can't be read now? No, if one of
+ * its folders isn't there, if it is a folder itself, or if no file can have
+ * such a name. But if in doubt: yes. Who hears no may write a new one there.
+ */
+static int may_be_there(const char *path)
 {
-    static char folder[1000];   /* a path has up to 765 bytes */
-    unsigned place;
-    int n = (int)strlen(path);
-    while (n && path[n - 1] != '/')
-        n--;
-    snprintf(folder, sizeof(folder), "%s", n ? path : ".");
-    folder[n ? n : 1] = '\0';
-    while ((place = place_of(folder)) != 0) {
-        if (place == place_of("/bin"))
-            return 1;
-        n = (int)strlen(folder);
-        if (n + 4 > (int)sizeof(folder))
-            return 0;
-        memcpy(folder + n, "/..", 4);
+    static char folder[PATH_SIZE], name[PATH_SIZE];
+    const char *at = path, *end = path;
+    int got;
+    if (strlen(path) >= PATH_SIZE)
+        return 0;
+    for (; *end; at = end + 1) {
+        for (end = at; *end && *end != '/'; end++)
+            ;
+        snprintf(folder, (size_t)(at - path) + 1, "%s", path);
+        snprintf(name, (size_t)(end - at) + 1, "%s", at);
+        if (!*name || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+            continue;
+        got = look(folder, name);
+        if (got <= 0)
+            return got < 0;
+        if (!entry.is_dir)
+            return !*end;       /* there is nothing inside of a file */
     }
     return 0;
 }
 
-static const char bin_only[] =
-    "programs in BASIC can't change what is in /bin.";
+/* To read it. E_MISSING if there is no such file, or -1 if that can't be read,
+ * which is something else. */
+static int open_there(const char *path)
+{
+    int fd = open(path, O_TRY);
+    return fd == -1 && !may_be_there(path) ? E_MISSING : fd;
+}
+
+/* ---- what belongs to OctoOS --------------------------------------------- */
+
+/* The place on the disk where a folder begins, which its entry "." tells. 0
+ * for the first one, that all others are in, or -1. */
+static int place_of(const char *folder)
+{
+    unsigned pos = 0;
+    int got = list_dir(folder, &pos, &entry);
+    return got <= 0 ? got :
+           strcmp(entry.name, ".") == 0 ? (int)entry.start : 0;
+}
+
+/* Is that in /bin, or in a folder there? A path can go there in many ways, such
+ * as /examples/../BIN/ls, or from the current directory. -1 if that can't be
+ * found out. */
+static int is_in_bin(const char *path)
+{
+    static char folder[PATH_SIZE + 4];
+    int got = look("/", "bin"), bin = (int)entry.start, place;
+    size_t n = strlen(path);
+    if (got <= 0)
+        return got;
+    while (n && path[n - 1] != '/')
+        n--;
+    snprintf(folder, n ? n + 1 : 2, "%s", n ? path : ".");
+    /* If this gets too long, the kernel says no. */
+    while ((place = place_of(folder)) > 0 && place != bin)
+        memcpy(folder + strlen(folder), "/..", 4);
+    return place > 0 ? 1 : place;
+}
+
+/* The sentence for that, if a program can't change this file, or null. */
+static const char *refused(const char *path, const char *name,
+                           const char *what)
+{
+    int in_bin = is_in_bin(path);
+    return in_bin > 0 ? "programs in BASIC can't change what is in /bin." :
+           in_bin < 0 ? wrong(name, what) : 0;
+}
 
 /* ---- for the host ------------------------------------------------------- */
 
 int disk_exists(const char *path)
 {
-    int fd = open(path, O_TRY);
+    int fd = open_there(path);
     if (fd >= 0)
         close(fd);
-    return fd >= 0;
+    return fd != E_MISSING;
 }
 
 const char *disk_read(const char *path, const char *name, struct basic *b)
 {
     static char piece[4096];
-    int fd = open(path, O_RDONLY), n = 1, goes_on = 1;
+    int fd = open_there(path), n = 1, goes_on = 1;
+    if (fd == E_MISSING)
+        return "";
     while (fd >= 0 && goes_on && n > 0) {
         n = read(fd, piece, sizeof(piece));
         goes_on = n <= 0 || basic_take(b, piece, n);
@@ -78,21 +134,24 @@ const char *disk_read(const char *path, const char *name, struct basic *b)
 const char *disk_write(const char *path, const char *name, const char *bytes,
                        int n, int add)
 {
-    int fd = open(path, add ? O_APPEND : O_WRONLY), saved = 0;
-    if (fd >= 0 && is_in_bin(path)) {
+    static const char what[] = "couldn't be saved.";
+    int fd = open(path, add ? O_APPEND : O_WRONLY), saved;
+    if (fd < 0)
+        return wrong(name, what);
+    const char *no = refused(path, name, what);
+    if (no || !bytes) {
         discard(fd);
-        return bin_only;
+        return no;
     }
-    if (fd >= 0 && !bytes)
-        saved = discard(fd) == 0;
-    else if (fd >= 0)
-        saved = (write(fd, bytes, n) == n) & (close(fd) == 0);
-    return saved ? 0 : wrong(name, "couldn't be saved.");
+    saved = (write(fd, bytes, n) == n) & (close(fd) == 0);
+    return saved ? 0 : wrong(name, what);
 }
 
 const char *disk_remove(const char *path, const char *name)
 {
-    if (is_in_bin(path))
-        return bin_only;
-    return remove(path) == 0 ? 0 : wrong(name, "couldn't be deleted.");
+    static const char what[] = "couldn't be deleted.";
+    if (!disk_exists(path))
+        return "";
+    const char *no = refused(path, name, what);
+    return no || remove(path) == 0 ? no : wrong(name, what);
 }

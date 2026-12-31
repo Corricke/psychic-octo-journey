@@ -24,6 +24,7 @@ size_t strlen(const char *s);
 int strcmp(const char *a, const char *b);
 char *strchr(const char *s, int c);
 char lower(char c);             /* A to Z only; for others see utf8_small */
+int same_name(const char *a, const char *b);    /* Notes and NOTES are */
 
 /* %s %c %d %u %x %f %g and %%. A width, as in %8d, puts spaces in front, but
  * not for %c, and counts characters; %.3f and %.3g set the precision.

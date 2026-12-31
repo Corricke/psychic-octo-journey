@@ -13,7 +13,7 @@ from octo import PROMPT, VM, utf8
 from test_float import NO_FPU
 from test_games import heard
 from test_make import ROOT
-from test_storage import check, fill
+from test_storage import FAULTY, check, dirent_offset, fill, layout
 from test_time import speaker
 from test_tools import CTRL_C, CTRL_D
 
@@ -552,6 +552,10 @@ def test_files(image):
         (read + "DO UNTIL EOF(1): INPUT #1, a: PRINT a; \"|\";: LOOP",
          b"1,2 -3.5e2\r\n\r\n4 , \t\"5\"\n\n  6 7,,8", "1|2|-350|4|5|6|7|0|8|",
          None),
+        # An empty one can also be the last in its line.
+        (read + "DO UNTIL EOF(1): INPUT #1, a$, a: PRINT a$; a; \"|\";: LOOP",
+         b"Ada,\nBob,5\r\nEve, \r\n,\nIan\n\n7", "Ada0|Bob5|Eve0|0|Ian7|",
+         None),
         # If EOF says that there is more, there is always one more value.
         (read + "DO UNTIL EOF(1): INPUT #1, a: PRINT a; \"|\";: LOOP",
          b"5\n \n\n", "5|0|", None),
@@ -660,6 +664,12 @@ def test_words_for_files_as_names(image):
         ("GO TO close\nPRINT \"no\"\nclose: PRINT \"yes\"", "yes\n"),
         ("s 1, 2: PRINT open\nSUB s(open, close): LOCAL eof: eof = open + close"
          ": PRINT eof: open = 9: END SUB", "3\n0\n"),
+        # A SUB is called, also at the beginning of a line with a : behind it.
+        ("write: PRINT 1\nopen: kill: PRINT 2\neof: exists: close: box: "
+         "PRINT 3\n" + "".join(
+             f"SUB {name}: PRINT \"{name}\";: END SUB\n" for name in (
+                 "write", "open", "kill", "eof", "exists", "close", "box")),
+         "write1\nopenkill2\neofexistsclosebox3\n"),
         # But this is no label, as nothing leads there.
         ("OPEN \"s\" FOR OUTPUT AS #1: PRINT #1, 5\n"
          "CLOSE: OPEN \"s\" FOR INPUT AS #1\nINPUT #1, a: PRINT a", "5\n"),
@@ -679,7 +689,6 @@ def test_where_files_are(image):
                ("C:\\X.TXT", "a name can't contain \"*:<>?\\| or what can't be "
                 "typed, or end in a dot or a space: /C:\\X.TXT")]
     save = "OPEN \"{}\" FOR {} AS #1: PRINT #1, \"bad\""
-
     programs = [
         *(save.format(way, how) for way in ways
           for how in ("OUTPUT", "APPEND")),
@@ -716,6 +725,90 @@ def test_where_files_are(image):
             "no such file or directory: /x\n"
         assert v.cmd("cat /old") == "old"
         check(v)
+
+
+def test_strange_ways_into_bin(image):
+    """If it can't be found out where a file is, it stays as it is, too. The
+    kernel takes paths of up to 765 bytes, so from the longest ones no way
+    leads up any more. And a file with a slash behind it is no folder."""
+    save = 'OPEN "{}" FOR OUTPUT AS #1'
+    ways = ["/bin/deep" + 376 * "/." + end for end in ("/x", "//x", "/./x")]
+    programs = [*map(save.format, [*ways, "/bin/hello.elf/"]),
+                'KILL "/bin/hello.elf/"']
+
+    def setup(v):
+        v.mtools("mmd", "::/bin/deep")
+        for i, text in enumerate(programs):
+            v.put(f"/{i}.bas", text.encode())
+
+    with VM(image, setup=setup) as v:
+        before = v.disk_file("/bin/hello.elf")
+        assert "can't change what is in /bin." in v.cmd("basic 0.bas")
+        for i in range(1, len(programs)):
+            assert re.search(r" couldn't be (saved|deleted)\.\nexit code 1\n$",
+                             v.cmd(f"basic {i}.bas")), programs[i]
+        assert v.cmd("ls bin/deep") == ".  <DIR>\n..  <DIR>\n"
+        check(v)
+        assert v.disk_file("/bin/hello.elf") == before
+
+
+def test_what_is_no_file(image):
+    """A folder, or a name that leads nowhere."""
+    names = ["no/x", "no/no/x", "/no/../old", "examples", "examples/", ".",
+             "examples/..", "old/x", "a?b", "a?b/old", "日本", "old ", "old.",
+             "", 800 * "n", 500 * "./" + "old"]
+    programs = [
+        "\n".join(f'a = EXISTS("{name}"): PRINT "<"; a; ">"'
+                  for name in [*names, "old", "OLD", "examples/../OLD"]),
+        *(line.format(name) for name in names[:4]
+          for line in ('OPEN "{}" FOR INPUT AS #1', 'KILL "{}"'))]
+    with with_programs(image, programs) as v:
+        v.cmd("write old text")
+        assert re.findall("<(.*?)>", v.cmd("basic 0.bas")) == \
+            len(names) * ["0"] + 3 * ["-1"]
+        for i in range(1, len(programs)):
+            assert re.search(r"Line 1: there is no file \S+\. EXISTS\(",
+                             v.cmd(f"basic {i}.bas")), programs[i]
+        assert v.cmd("cat old") == "text\n"
+
+
+def test_a_file_that_cant_be_read(image):
+    """It isn't one that is missing: a program that only looks whether it is
+    there would write a new one in its place."""
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    program = re.search(r"```\n(' How often\?\n.*?)```", text, re.S)[1]
+
+    def faulty(name83, once):
+        def setup(v):
+            v.mtools("mmd", "::/SAVED")
+            v.put("/count.txt", b"41\n")
+            v.put("/SAVED/count.txt", b"41\n")
+            v.put("/a.bas", program.encode())
+            v.put("/b.bas", program.replace("count", "saved/count").encode())
+            _, _, data, cluster_size = layout(v)
+            with open(v.img, "rb") as f:
+                f.seek(2048 * 512 + dirent_offset(v, name83) + 26)
+                cluster, = struct.unpack("<H", f.read(2))
+            sector = 2048 + (data + (cluster - 2) * cluster_size) // 512
+            with open(v.dir + "/rules", "w") as f:
+                f.write(f'[inject-error]\nevent = "read_aio"\nsector = '
+                        f'"{sector}"\nerrno = "5"\n' + once)
+        return VM(image, setup=setup, drive=FAULTY)
+
+    with faulty(b"COUNT   TXT", 'once = "on"\n') as v:
+        for n in 42, 43:
+            assert v.cmd("basic a.bas").endswith(
+                f"This program has run {n} times.\n")
+        check(v)
+        assert v.disk_file("/count.txt") == b"43\n"
+    for name83, line, name in (
+            (b"COUNT   TXT", "basic a.bas", "count.txt"),
+            (b"SAVED      ", "basic b.bas", "saved/count.txt")):
+        with faulty(name83, "") as v:
+            assert v.cmd(line).endswith(
+                f"read error\nLine 3: {name} can't be read.\nexit code 1\n")
+            v.poweroff()
+            assert v.disk_file("/" + name) == b"41\n"
 
 
 def test_all_of_a_file_or_nothing(image):
@@ -1098,7 +1191,8 @@ NUMBERS = "a file has a number from 1 to 8, not "
 
 MISTAKES = [
     ("PRNIT 5", "PRNIT isn't known."), ("x", "x isn't known."),
-    ("PRNIT -5", "PRNIT isn't known."),
+    ("PRNIT -5", "PRNIT isn't known."), ("PRNIT #1, 5", "PRNIT isn't known."),
+    ("LINEINPUT #n, a$", "LINEINPUT isn't known."),
     ("größe = 3", "ö doesn't belong here."),
     # What other languages have, and what is there instead.
     *((line, f"this BASIC has no {sign}: {instead}.")
@@ -1372,9 +1466,14 @@ MISTAKES = [
     *((line, "there is no file gone.txt. EXISTS(\"gone.txt\") tells whether "
        "there is one.") for line in ("OPEN \"gone.txt\" FOR INPUT AS #1",
                                      "KILL \"gone.txt\"")),
-    ("OPEN STRING$(48, \"n\") FOR INPUT AS #1",
-     f"there is no file {44 * 'n'}.... EXISTS(\"{44 * 'n'}...\") tells whether "
-     "there is one."),
+    # Of a long name, only the end is said.
+    ("OPEN STRING$(47, \"n\") FOR INPUT AS #1",
+     f"there is no file {47 * 'n'}. EXISTS(\"{47 * 'n'}\") tells whether there "
+     "is one."),
+    *((f"OPEN \"{name}\" FOR INPUT AS #1",
+       f"there is no file ...{end}. EXISTS(\"...{end}\") tells whether there "
+       "is one.") for name, end in (
+           (48 * "n", 44 * "n"), (40 * "é" + "xyz.txt", 18 * "é" + "xyz.txt"))),
     *((line, "file #1 isn't open.") for line in (
         "PRINT #1, 5", "WRITE #1, 5", "INPUT #1, a$", "LINE INPUT #1, a$",
         "PRINT EOF(1)")),
@@ -1393,6 +1492,13 @@ MISTAKES = [
      "Line 3: there is no more to read in hello.txt. EOF(1) tells when."),
     ("OPEN \"hello.txt\" FOR INPUT AS #1: INPUT #1, n",
      "this INPUT needs a number, but hello.txt has \"Hello\" here."),
+    # What PRINT # has written, and isn't for INPUT #.
+    *((f"OPEN \"x\" FOR OUTPUT AS #1: PRINT #1, {what}, 5: CLOSE\n"
+       f"OPEN \"x\" FOR INPUT AS #1: INPUT #1, a$, a", f"Line 2: {wrong}. "
+       "WRITE # writes values as INPUT # reads them.") for what, wrong in (
+           ("\"Ada\"", "x has too few values for this INPUT"),
+           ("\"Lovelace, Ada\"",
+            "this INPUT needs a number, but x has \"Ada\" here"))),
     *(("a$ = STRING$(30000, \"x\"): OPEN \"x\" FOR OUTPUT AS #1\n"
        "PRINT #1, a$; a$: CLOSE: OPEN \"x\" FOR INPUT AS #1\n"
        f"{line} #1, a$", "Line 3: a text can't have more than 32767 bytes, "
@@ -1413,7 +1519,9 @@ MISTAKES = [
     ("PLAY \"O8 >\"", "PLAY has octaves from 1 to 8 only."),
     # What isn't there, on purpose.
     ("PRINT PEEK(5)", "this BASIC has no PEEK."),
-    ("GET #1, 5", "this BASIC has no GET #: INPUT # and WRITE # do it."),
+    *((f"{word} #1, 5",
+       f"this BASIC has no {word} #: INPUT # and WRITE # do it.")
+      for word in ("GET", "PUT")),
     ("FIELD #1, 20 AS a$",
      "this BASIC has no FIELD #: INPUT # and WRITE # do it."),
     ("n = FREEFILE",
