@@ -59,7 +59,8 @@ const char *html_base(const struct page *p);
 
 /* ---- what is where ------------------------------------------------------ */
 
-/* The lines that are done are so high together. */
+/* The lines that are done are so high together: 0 as long as the source hasn't
+ * been read to its end. */
 int html_height(const struct page *p);
 /* The first place in the line at this height, and where the line with a place
  * is: -1 if that isn't done yet. */
