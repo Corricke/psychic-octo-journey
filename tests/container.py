@@ -2,12 +2,14 @@
 """Does OctoOS come up in its container? This isn't one of the tests that
 run.py runs, as it needs Docker: it builds the container, looks at the screen
 as the page would and, if there is a Chrome, at the page itself, shuts down
-with the mouse, starts it again, and listens to a tone in the same two ways. It
-has a disk and a port of its own, and leaves yours alone."""
+with the mouse, starts it again, and listens to a tone in the same two ways,
+and in the page once more after a restart. It has a disk and a port of its own,
+and leaves yours alone."""
 
 import base64
 import json
 import os
+import select
 import shutil
 import socket
 import struct
@@ -133,13 +135,16 @@ class Speaker(Screen):
 
     def listen(self, n):
         """What it plays next, in so many samples: is it up or down?"""
-        heard = b""
+        heard, sizes = b"", []
         while len(heard) < n:
             kind, what = struct.unpack(">BxH", self.read(4))
             if kind == 0:
                 self.read(12)           # yes, there will be sound
             elif what == 2:
-                heard += self.read(*struct.unpack(">I", self.read(4)))
+                sizes += struct.unpack(">I", self.read(4))
+                heard += self.read(sizes[-1])
+        # The last piece of a tone is lost, so they are 5 ms and not 10.
+        assert sorted(sizes)[len(sizes) // 2] < RATE * 0.007, sizes
         return [sample >= 128 for sample in heard]
 
 
@@ -161,11 +166,13 @@ class Chrome:
     def __init__(self):
         (to, self.to), (self.answers, answers) = os.pipe(), os.pipe()
         self.profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.errors = tempfile.TemporaryFile()
+        # It wants them as 3 and 4, and sh doesn't know numbers above 9.
         self.process = subprocess.Popen(
-            ["sh", "-c", f'exec google-chrome "$@" 3<&{to} 4>&{answers}', "sh",
+            ["bash", "-c", f'exec google-chrome "$@" 3<&{to} 4>&{answers}', "",
              "--headless", "--remote-debugging-pipe", "--no-first-run",
              f"--user-data-dir={self.profile.name}"],
-            pass_fds=(to, answers), stderr=subprocess.DEVNULL)
+            pass_fds=(to, answers), stderr=self.errors)
         os.close(to)
         os.close(answers)
         self.count, self.said, self.session = 0, b"", {}
@@ -182,14 +189,23 @@ class Chrome:
                                      ).encode() + b"\0")
         while True:
             while b"\0" not in self.said:
-                more = os.read(self.answers, 65536)
-                assert more, "Chrome has ended"
+                more = select.select([self.answers], [], [], 60)[0] and \
+                    os.read(self.answers, 65536)
+                if not more:
+                    self.errors.seek(0)
+                    raise AssertionError("no answer from Chrome", method,
+                                         self.errors.read().decode())
                 self.said += more
             said, self.said = self.said.split(b"\0", 1)
             said = json.loads(said)
             assert said.get("method") != "Runtime.exceptionThrown", said
             if said.get("id") == self.count:
+                assert "result" in said, said
                 return said["result"]
+
+    def run(self, script):
+        return self.ask("Runtime.evaluate", expression=script,
+                        returnByValue=True)["result"].get("value")
 
     def click(self, x, y):
         for what in "mousePressed", "mouseReleased":
@@ -198,19 +214,18 @@ class Chrome:
 
     def listen(self):
         """The last half second: is it up or down?"""
-        return self.ask("Runtime.evaluate", returnByValue=True, expression="""
-            (() => {
-                const heard = new Float32Array(16384);
-                window.ear?.getFloatTimeDomainData(heard);
-                return Array.from(heard, sample => sample > 0);
-            })()""")["result"]["value"]
+        return self.run("""(() => {
+            const heard = new Float32Array(16384);
+            window.ear?.getFloatTimeDomainData(heard);
+            return Array.from(heard, sample => sample > 0);
+        })()""")
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
-        self.process.terminate()
-        self.process.wait()
+        os.close(self.to)               # then it ends, and tidies up
+        self.process.wait(60)
         self.profile.cleanup()
 
 
@@ -240,7 +255,7 @@ def shut_down():
         s.choose(x, y, "Shut Down")
 
 
-def play():
+def play(hertz):
     """A program in BASIC, written and started in the page."""
     def window():
         return SYSTEM.find(s.picture(), "Untitled")
@@ -248,7 +263,7 @@ def play():
     with Screen() as s:
         s.choose(*OCTOPUS, "BASIC")
         wait_for(window)
-        for c in b"sound 440, 999":
+        for c in b"sound %d, 999" % hertz:
             s.key(c, 1)
             s.key(c, 0)
         control, g = 0xFFE3, b"g"[0]
@@ -256,11 +271,11 @@ def play():
             s.key(code, down)
 
 
-def is_the_tone(heard):
-    """The steps up are as far from each other as those of 440 Hz."""
+def is_the_tone(heard, hertz):
+    """The steps up are as far from each other as they should be."""
     up = [i for i in range(1, len(heard)) if heard[i] and not heard[i - 1]]
     return len(up) > 1 and \
-        abs(RATE * (len(up) - 1) / (up[-1] - up[0]) - 440) < 2
+        abs(RATE * (len(up) - 1) / (up[-1] - up[0]) - hertz) < hertz / 220
 
 
 def ended():
@@ -300,20 +315,35 @@ def main():
     assert mine == b"mine\n", mine
     print("ok   an old disk is brought up to date, and keeps its files")
 
-    play()
+    play(440)
     with Speaker() as s:
-        assert is_the_tone(s.listen(RATE)), "another tone"
+        assert is_the_tone(s.listen(RATE), 440), "another tone"
     print("ok   the speaker is heard")
+
+    # A page has two connections, and QEMU by itself takes only 32.
+    many = [Screen() for _ in range(40)]
+    del many
 
     if shutil.which("google-chrome"):
         def page_plays_it():
             chrome.click(5, 5)          # before that it may not
-            return is_the_tone(chrome.listen())
+            return is_the_tone(chrome.listen(), 440)
+
+        def page_plays_again():
+            return is_the_tone(chrome.listen(), 880)
 
         with Chrome() as chrome:
             chrome.ask("Page.navigate", url=f"http://{HERE}/")
             wait_for(page_plays_it)
-        print("ok   the page plays it")
+            print("ok   the page plays it")
+
+            # It is asleep, as after a silent minute, and has to connect again.
+            chrome.run("ear.context.suspend()")
+            compose("restart")
+            wait_for(desktop)
+            play(880)
+            wait_for(page_plays_again)
+            print("ok   and goes on after a restart")
 
 
 if __name__ == "__main__":
