@@ -768,7 +768,8 @@ one loads this page once more, or stops one that is coming. What has nothing to
 do has only half of its dots. Beside them is the address: click on it, type
 another one, such as `/web/page.html`, and press Enter. While the mouse is over
 a link, the address of that is there. If a page can't be shown, another one says
-why.
+why. That is so for all addresses that begin with `https`: such pages are
+encrypted on their way, and OctoOS can't read them.
 
 | | |
 |---|---|

@@ -69,7 +69,7 @@ def go(v, address):
     v.click(*ADDRESS)
     type_text(v, address + "\n")
     v.move_to(*AWAY)
-    v.settle()
+    v.settle(timeout=60)
 
 
 def follow(v, link):
@@ -181,6 +181,11 @@ def test_the_window(image):
             go(v, name)
             assert see(v, title), name
         assert has_address(v, "/web/more.html")
+        # Perhaps it is there without encryption.
+        go(v, "https://example.com/a?b")
+        follow(v, "http://example.com/a?b")
+        assert has_address(v, "http://example.com/a?b")
+        go(v, "/web/more.html")
 
         # Two windows, one of them with a file from the window for files.
         v.press("ctrl-n")
@@ -309,6 +314,39 @@ def test_tables(image):
         layout, text = at(v, "Layout", SYSTEM), at(v, "Text")
         assert menu[0] == item[0] == layout[0] == text[0] == LEFT
         assert first[1] < menu[1] < item[1] < layout[1] < text[1]
+
+
+def test_what_leads_elsewhere(image):
+    with VM(image, args=RTC, setup=pages({
+            "frames.html": """<title>Frames</title><frameset>
+<frame src="more.html" name="left"><frame src="other.html"></frameset>
+<noframes><p>Without frames.</noframes>""",
+            "more.html": """<title>More</title>
+<meta http-equiv="refresh" content="3; URL='sub/last.html'">
+<p>Write to <a href="mailto:me@example.org">me</a>, or see
+<a href="http://example.org/">that</a>, <a href="//example.org/x">this</a>
+and <a href="javascript:x()">nothing</a>."""})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/frames.html")
+        assert len(SMALL.find(v.picture(), "A part of this page:")) == 2
+        assert shows(v, "Without frames.") and see(v, "other.html", LINK)
+        follow(v, "left")
+        assert see(v, "More")
+        follow(v, "me")
+        assert see(v, "This is an address for mail:")
+        assert see(v, "OctoOS can't send mail.")
+        v.press("ret")
+        v.move_to(*place(v, "this", LINK))
+        assert has_address(v, "http://example.org/x")
+        assert shows(v, "and nothing.")     # it isn't a link
+        follow(v, "that")
+        assert see(v, "This page is on another computer")
+        assert has_address(v, "http://example.org/")
+        v.press("backspace")
+        follow(v, "sub/last.html")
+        assert has_address(v, "/web/sub/last.html")
+        assert see(v, "There is no such page")
 
 
 def test_letters(image):
@@ -566,8 +604,7 @@ def test_large_pages(image):
                 ("big", "Large", "The rest of this page isn't shown.",
                  SMALL)):
             go(v, f"/web/{name}.html")
-            v.wait_for(lambda: SYSTEM.find(v.picture(), title), 60)
-            v.settle(timeout=60)
+            assert see(v, title)
             v.press("end")
             assert shows(v, last, font=font)
         # With other lines, its end is still its end.
@@ -585,8 +622,7 @@ def test_little_memory(image):
         choose(v, "OctoOS", "Web")
         assert see(v, "Start")
         go(v, "/web/big.html")
-        v.wait_for(lambda: SYSTEM.find(v.picture(), "This page is too large"),
-                   60)
+        assert SYSTEM.find(v.picture(), "This page is too large")
         assert has_address(v, "/web/big.html")
         go(v, "/web/small.html")
         assert shows(v, "Small.")
@@ -638,9 +674,7 @@ def test_pages_that_mean_harm(image):
         choose(v, "OctoOS", "Web")
         for name in harm:
             go(v, f"/web/{name}.html")
-            v.wait_for(lambda: SYSTEM.find(v.picture(), name.capitalize()),
-                       60)
-            v.settle(timeout=60)
+            assert see(v, name.capitalize())
             v.press("end", "pgup")
             drag(v, X + 20, Y + 30, X + 300, Y + 150)
             v.press("ctrl-c")

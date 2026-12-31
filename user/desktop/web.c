@@ -391,10 +391,10 @@ static void add_text(struct page *p, const char *text)
     }
 }
 
-/* In the place of what should have come, a page that says what is wrong. The
- * text begins with `about` between quotes, unless that is null. */
+/* In the place of what should have come, a page that says what is wrong with
+ * what `about` names. Another address to try can be null. */
 static void problem(struct window *w, const char *title, const char *about,
-                    const char *text)
+                    const char *text, const char *other)
 {
     struct web *web = w->data;
     stop_reading(web);
@@ -408,13 +408,17 @@ static void problem(struct window *w, const char *title, const char *about,
     add_text(p, title);
     add(p, "</title><h1>");
     add_text(p, title);
-    add(p, "</h1><p>");
-    if (about) {
-        add(p, "“");
-        add_text(p, about);
-        add(p, "” ");
-    }
+    add(p, "</h1><p>“");
+    add_text(p, about);
+    add(p, "” ");
     add_text(p, text);
+    if (other) {
+        add(p, "<p>Perhaps this works: <a href=\"");
+        add_text(p, other);
+        add(p, "\">");
+        add_text(p, other);
+        add(p, "</a>");
+    }
     html_end(p);
 }
 
@@ -425,7 +429,7 @@ static void open_file(struct window *w)
     struct web *web = w->data;
     int known = path_of(path, web->next.address);
     if (known && folder_exists(path) == 1) {
-        problem(w, "This is a folder", path, "is a folder, not a page.");
+        problem(w, "This is a folder", path, "is a folder, not a page.", 0);
         return;
     }
     folder_around(folder, path);
@@ -435,7 +439,7 @@ static void open_file(struct window *w)
     if (fd == E_MISSING && same_path(path, START)) {
         problem(w, "There is no start page", START, "isn't there. All other "
                 "pages can still be opened: click on the line above, type an "
-                "address, and press Enter.");
+                "address, and press Enter.", 0);
         return;
     }
     if (fd < 0) {
@@ -443,7 +447,7 @@ static void open_file(struct window *w)
                                    : "This page can't be read",
                 web->next.address, fd == E_MISSING ?
                 "isn't on the disk. Is its name spelled right? It can be "
-                "changed above." : kernel_says());
+                "changed above." : kernel_says(), 0);
         return;
     }
     const char *ending = ending_of(path);
@@ -451,7 +455,7 @@ static void open_file(struct window *w)
     int kind = html ? TEXT_FILE : kind_by_look(path);
     if (kind != TEXT_FILE && kind != BASIC_FILE) {
         problem(w, "This isn't a page", name_of(path),
-                "is neither a page nor a text.");
+                "is neither a page nor a text.", 0);
         return;
     }
     web->next.page = html_new(!html);
@@ -462,6 +466,16 @@ static void open_file(struct window *w)
     }
 }
 
+/* Some sites have the same pages for those who can't do that. */
+static void open_without_https(struct window *w, const char *address)
+{
+    static char other[LINK_SIZE];
+    snprintf(other, sizeof(other), "http%s", address + 5);
+    problem(w, "This page is encrypted", address, "begins with https. Such "
+            "pages are encrypted on their way, and OctoOS can't read them.",
+            other);
+}
+
 static void open_next(struct window *w)
 {
     struct web *web = w->data;
@@ -470,12 +484,10 @@ static void open_next(struct window *w)
     if (address[0] == '/')
         open_file(w);
     else if (starts(address, "https:"))
-        problem(w, "This page is encrypted", address, "begins with https. "
-                "Such pages are encrypted on their way, and OctoOS can't read "
-                "them.");
+        open_without_https(w, address);
     else
         problem(w, "This page is on another computer", address, "can't be "
-                "loaded: Web only shows pages that are on the disk.");
+                "loaded: Web only shows pages that are on the disk.", 0);
 }
 
 /* There may be enough memory for the new page without the one that is
@@ -583,7 +595,7 @@ static void come(struct window *w)
         int n = read_piece(web, piece, PIECE);
         if (n < 0) {
             problem(w, "This page can't be read", address_now(web),
-                    kernel_says());
+                    kernel_says(), 0);
             return;
         }
         html_add(p, piece, n);
@@ -599,7 +611,7 @@ static void come(struct window *w)
             open_again(w);
         else
             problem(w, "This page is too large", address_now(web),
-                    "needs more memory than there is.");
+                    "needs more memory than there is.", 0);
         return;
     }
     if (state == HTML_FAILED) {
