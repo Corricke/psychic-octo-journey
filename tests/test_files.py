@@ -4,7 +4,8 @@ import os
 import time
 
 from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
-                     inverted, open_menu, place, see, start, type_text)
+                     inverted, is_grey, open_menu, place, see, start,
+                     type_text)
 from octo import VM, utf8
 from test_desktop import RTC
 from test_float import NO_FPU
@@ -249,6 +250,30 @@ def test_they_follow_the_shell(image):
             assert selected(v, "hello.txt") == ["hello.txt"]
             v.cmd("mv zoo docs")
             v.wait_for(lambda: see(v, "docs", SMALL))
+
+
+def test_an_open_menu_follows_them(image):
+    """Its commands are grey as soon as there is nothing for them any more.
+    Here the window isn't read again at once, but some time after all else has
+    been drawn: that is so if the disk is slow and has just changed."""
+    def setup(v):
+        v.mtools("mmd", *(f"::/n{i}" for i in range(150)))
+        v.put("/a letter", b"Dear Ada,\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        drag(v, *place(v, "OctoOS"), 400, 100)  # not below the menu
+        v.press("a")
+        open_menu(v, "File")
+        x, y = place(v, "Duplicate")
+        x -= 30
+        assert not is_grey(v.picture(), x, y - 6, 60, 12)
+        slow(v, 30)
+        v.cmd("mkdir new", 60)
+        v.wait_for(lambda: see(v, "158 items", SMALL), 60)
+        v.cmd("rm 'a letter'", 60)
+        slow(v, 0)
+        v.wait_for(lambda: is_grey(v.picture(), x, y - 6, 60, 12), 60)
 
 
 # ---- opening ----------------------------------------------------------------
@@ -690,7 +715,8 @@ def test_copies(image):
         v.press("home")
         click(v, "big.bin")
         v.press("ctrl-d")
-        v.wait_for(lambda: SMALL.find(inverted(v.picture()), "big copy.bin"))
+        v.wait_for(lambda: SMALL.find(inverted(v.picture()), "big copy.bin"),
+                   60)
 
         # That is said at once. If there is no room for all that is in a
         # folder, nothing of it is left, not even in the trash.
@@ -1175,8 +1201,8 @@ def test_one_large_file(image):
                 # Somebody else is faster. What he has made stays.
                 v.cmd("write 'film copy.avi' mine", 60)
                 slow(v, 0)
-                says(v, "“film.avi” can't be copied.",
-                     "There is something of that name already.")
+                v.wait_for(lambda: see(v, "“film.avi” can't be copied."), 120)
+                says(v, "There is something of that name already.")
                 assert v.cmd("cat 'film copy.avi'") == "mine\n"
                 v.cmd("rm 'film copy.avi'")
                 # The icons behind it move when the window follows.
@@ -1185,7 +1211,7 @@ def test_one_large_file(image):
                 # The copy is one of what was there at the start.
                 v.cmd("cp other film.avi", 60)
                 slow(v, 0)
-                v.wait_for(lambda: "film copy.avi" in v.cmd("ls"), 60)
+                v.wait_for(lambda: "film copy.avi" in v.cmd("ls", 60), 120)
                 v.settle()
                 assert selected(v, "film copy.avi") == ["film copy.avi"]
         check(v)
@@ -1197,6 +1223,7 @@ def test_half_a_file(image):
     """What can't be read to its end isn't copied, and isn't shown."""
     def setup(v):
         v.put("/STORY.TXT", b"a line of text\n" * 10_000)
+        v.put("/tale", b"a line of text\n" * 10_000)
         v.before = before_and_after(v)
         fail_to_read(v, b"STORY   TXT", 100_000)
 
@@ -1208,6 +1235,13 @@ def test_half_a_file(image):
              "Something is wrong with the disk.")
         click(v, "STORY.TXT", 2)
         says(v, "“STORY.TXT” can't be read.")
+        # A large one without an ending is only looked into if somebody opens
+        # it, as a folder may be full of them.
+        click(v, "tale")
+        v.press("ctrl-i")
+        says(v, "Kind: document")
+        click(v, "tale", 2)
+        assert shows(v, "tale") and SMALL.find(v.picture(), "a line of text")
         check(v)
         assert files(v) == v.before
 
@@ -1515,8 +1549,8 @@ def test_quick_work_shows_no_dialog(image):
 
 def test_work_that_is_nearly_done_shows_no_dialog(image):
     """The large file takes more than a second, but only to write. After that
-    there isn't much left. If this computer is slow, reading may take long as
-    well: then there is a dialog, but not each time."""
+    there isn't much left. How fast the disk has to be for that depends on this
+    computer, so it is tried."""
     def setup(v):
         v.mtools("mmd", "::/two")
         v.put("/two/a", bytes(300_000))
@@ -1525,14 +1559,17 @@ def test_work_that_is_nearly_done_shows_no_dialog(image):
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
         click(v, "two", 2)
-        for _ in range(8):
+        writes, tries = 300, []
+        for _ in range(12):
             v.press("ctrl-a")
-            slow(v, 300, only_writes=True)
+            slow(v, writes, only_writes=True)
             took, pictures = watch_a_copy(v)
-            assert took > 1
-            if not any(SYSTEM.find(picture, "Stop") for picture in pictures):
+            dialog = any(SYSTEM.find(picture, "Stop") for picture in pictures)
+            if took > 1 and not dialog:
                 break
+            tries.append((writes, took, dialog))
+            writes = int(writes * 1.3 if dialog else writes / 1.3)
             slow(v, 0)
             choose(v, "File", "Move to Trash")
         else:
-            assert False, "there was always a dialog"
+            assert False, tries

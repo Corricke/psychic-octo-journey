@@ -219,19 +219,31 @@ static struct block *ending(struct compiler *c, int kind, const char *what)
 {
     if (kind != FOR)
         end_finished(c);
-    int i = c->block_count - 1;
+    int i = c->block_count - 1, open = i;
     if (i >= 0 && c->blocks[i].kind == kind)
         return &c->blocks[i];
     while (i >= 0 && c->blocks[i].kind != kind)
         i--;
-    if (i < 0) {
-        struct block missing = { .kind = kind };
-        mistake(c, "there is no %s for this %s.", begin_of(&missing), what);
-    } else {
-        const struct block *k = &c->blocks[c->block_count - 1];
+    int in_line = open >= 0 && c->blocks[open].kind == THEN;
+    while (open >= 0 && c->blocks[open].kind == THEN)
+        open--;
+
+    const struct block *k = &c->blocks[max(open, 0)];
+    const struct block missing = { .kind = kind };
+    if (kind == IF && c->over && (i < 0 || in_line))
+        mistake(c, "there is no IF for this %s: that in line %d is over with "
+                   "its line. For several lines, write nothing behind THEN.",
+                what, c->over);
+    else if (i >= 0 && i == open)
+        mistake(c, "%s can't be behind THEN.", what);
+    else if (i >= 0)
         mistake(c, "the %s in line %d has no %s yet.", begin_of(k), k->line,
                 end_of(k->kind));
-    }
+    else if (open >= 0 && !is_word(c, ELSE) && !is_word(c, ELSEIF))
+        mistake(c, "the %s in line %d ends with %s, not with %s.",
+                begin_of(k), k->line, end_of(k->kind), what);
+    else
+        mistake(c, "there is no %s for this %s.", begin_of(&missing), what);
     return 0;
 }
 
@@ -277,6 +289,7 @@ static void if_statement(struct compiler *c)
     int skip = condition(c, "IF");
     if (c->now.kind != LINE_END && c->now.kind != THE_END) {
         new_block(c, THEN)->skip = skip;
+        c->over = line;
         line_or_statement(c);
     } else if (after_else) {
         /* ELSE IF is ELSEIF, and doesn't need an END IF of its own. */
@@ -769,6 +782,8 @@ static void end_statement(struct compiler *c)
         }
     } else if (kind == SUB || kind == FUNCTION) {
         end_routine(c, kind);
+    } else if (kind == FOR || kind == WHILE || kind == DO) {
+        mistake(c, "%s ends with %s.", c->now.word->name, end_of(kind));
     } else {
         emit(c, DO_END, 0, 0, 0, 0);
     }
@@ -927,9 +942,12 @@ static void input(struct compiler *c)
         next_token(c);
         mark = c->now.kind == ';';
         if (!accept(c, ';') && !accept(c, ',')) {
-            out_of_place(c);
+            show_input(c);
             return;
         }
+    } else if (c->now.kind == '(') {
+        show_input(c);
+        return;
     }
     int step = emit(c, DO_INPUT, mark, question, 0, 0);
     do {
@@ -1046,8 +1064,11 @@ static void named(struct compiler *c)
     const struct word *w = c->now.word;
     const struct symbol *s = find_symbol(c, ROUTINE, 0, &c->now);
     name_text(c, c->now.start, c->now.length, text);
-    if (behind == '=' ||
-        (behind == '(' && find_symbol(c, ARRAY, 0, &c->now))) {
+    if (behind == '=' && w && w->kind == AN_ACTION && !s &&
+        !c->is_name[w->op]) {
+        show_form(c, w);        /* COLOR = 3 would do nothing at all */
+    } else if (behind == '=' ||
+               (behind == '(' && find_symbol(c, ARRAY, 0, &c->now))) {
         assign(c);
     } else if (s) {
         call_statement(c, s->index);
@@ -1059,8 +1080,7 @@ static void named(struct compiler *c)
     } else if (!is_variable(c, &c->now) && absent(c, &c->now)) {
         not_here(c, &c->now);
     } else if (behind == '(') {
-        mistake(c, "%s( isn't known: there is no DIM and no SUB for it.",
-                text);
+        not_known(c, &c->now, "SUB");
     } else {
         /* A word that isn't known, or something from another language, such
          * as a[1] = 5 or x++? What has a value can begin with a sign. */
@@ -1122,6 +1142,9 @@ static void statement(struct compiler *c)
     case WHILE:
     case DO:
     case LOOP:     loop_statement(c, kind); break;
+    case UNTIL:
+        mistake(c, "UNTIL belongs behind DO or LOOP: LOOP UNTIL a > 5");
+        break;
     case STOP:
         next_token(c);
         emit(c, DO_END, 0, 0, 0, 0);
@@ -1243,6 +1266,14 @@ static int add_name(struct compiler *c)
     return at;
 }
 
+/* A word such as PEN that isn't at the beginning of a statement: the program
+ * has it as a name. */
+static void note_name(struct compiler *c)
+{
+    if (c->now.kind == WORD && c->now.word->kind == AN_ACTION)
+        c->is_name[c->now.word->op] = 1;
+}
+
 static void find_arrays(struct compiler *c)
 {
     char text[NAME_SIZE];
@@ -1262,6 +1293,7 @@ static void find_arrays(struct compiler *c)
         }
         do {
             next_token(c);
+            note_name(c);
             depth += (c->now.kind == '(') - (c->now.kind == ')');
             count += depth == 1 && c->now.kind == ',';
         } while (depth && c->now.kind != LINE_END && c->now.kind != THE_END);
@@ -1335,6 +1367,7 @@ static void find_routine(struct compiler *c, int gives)
             mistake(c, "a SUB or FUNCTION can't take a whole array.");
             return;
         }
+        note_name(c);
         r->types |= (unsigned)(type_of(c, &c->now) == TEXTS) << count++;
         next_token(c);
         if (!accept(c, ','))
@@ -1367,6 +1400,8 @@ static void first_look(struct compiler *c)
         } else if (fresh && (kind == SUB || kind == FUNCTION)) {
             find_routine(c, kind == FUNCTION);
         } else {
+            if (!fresh)
+                note_name(c);
             if (((fresh && behind == '=') || (name && behind != '(')) &&
                 (kind == A_FUNCTION || kind == AN_ACTION || absent(c, &t)))
                 variable(c, &t);

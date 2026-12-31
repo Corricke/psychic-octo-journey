@@ -5,19 +5,23 @@
 ' and a new one is born where there are exactly three.
 '
 ' Draw with the mouse to make cells. The space bar stops the
-' time, N makes a new world, and C an empty one.
+' time and lets it go on, N makes a new world, and C an empty
+' one, where the time stands still until the next space.
 
 size = 8
 columns = WIDTH / size
-rows = HEIGHT / size
+rows = HEIGHT / size - 2            ' the rest is for the help
 DIM cell(columns + 1, rows + 1)     ' 1 if it is alive
 DIM around(columns + 1, rows + 1)   ' how many neighbours
 
+LINE 0, rows * size + 1, WIDTH, rows * size + 1
+help$ = "Draw with the mouse. Space: stop, go on."
+TEXT 4, HEIGHT - 13, help$ + " N: new. C: clear."
 running = 1
 newworld 25
 
 DO
-  IF running THEN onestep
+  IF running AND drawing = 0 THEN onestep
   FOR wait = 1 TO 5
     lookatmouse
     lookatkeys
@@ -61,12 +65,16 @@ SUB newworld(percent)
 END SUB
 
 SUB lookatmouse
-  IF MOUSEB THEN change MOUSEX \ size + 1, MOUSEY \ size + 1, 1
+  LOCAL c, r
+  drawing = MOUSEB
+  c = MOUSEX \ size + 1
+  r = MOUSEY \ size + 1
+  IF drawing AND r <= rows THEN change c, r, 1
 END SUB
 
 SUB lookatkeys
   key$ = INKEY$
   IF key$ = " " THEN running = 1 - running
   IF LOWER$(key$) = "n" THEN newworld 25: running = 1
-  IF LOWER$(key$) = "c" THEN newworld 0
+  IF LOWER$(key$) = "c" THEN newworld 0: running = 0
 END SUB

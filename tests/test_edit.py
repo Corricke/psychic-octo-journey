@@ -728,7 +728,7 @@ def test_redirected(image):
         v.cmd("echo typed > keys.txt")
         out = v.cmd("edit x.txt < keys.txt > out.txt")
         assert "end of input, changes to x.txt not saved" in out
-        assert v.cmd("wc out.txt") == "0 lines, 0 words, 0 bytes\n"
+        assert "out.txt" not in v.cmd("ls")     # there was nothing to save
 
     # Commands work too, and a question that nobody answers changes nothing.
     files = {"save.key": b"typed\x13", "quit.key": b"more\x11\x1b"}

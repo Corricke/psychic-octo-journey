@@ -143,6 +143,8 @@ void play_on(struct basic *b)
         b->resting = 0;
         if (note.tone != REST)
             sound(b, (unsigned)(440 * pow(2, note.tone / 12.0) + 0.5));
+        else
+            silence(b);         /* a SOUND without an end may still be on */
         wait_in_tune(b, b->tune_time + all * 7 / 8);
         b->tune_time += all;
     } else {

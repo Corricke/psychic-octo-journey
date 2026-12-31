@@ -1227,7 +1227,8 @@ static void cmd_help(char *args)
             outf(" %s", commands[i].name);
     outf("\n"
          "Anything else runs a program: /bin/<name>.elf, or a path.\n"
-         "  such as: edit more grep sort calc snake blocks ping fetch serve\n"
+         "  such as: edit basic more grep sort cp calc snake blocks ping "
+         "fetch serve\n"
          "  a | b   < in   > out   >> out   'quoted | text'   "
          "& at the end: background\n"
          "Tab completes a name. Ctrl-C stops the running program.\n");
@@ -1579,6 +1580,8 @@ static void run_pipeline(struct pipeline *p)
         out = builtin_out;
         out_failed = 0;
         run_builtin(p->stage[0].builtin, p->stage[0].args);
+        if (wrong)
+            file_discard(out, "");
         out = file_console();
         if (p->background)
             console_set_fg(0);  /* else wait_job goes on */

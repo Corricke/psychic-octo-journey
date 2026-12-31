@@ -61,15 +61,22 @@ void console_init(void)
     serial_init();
 }
 
-/* Has a program in the foreground asked for raw input? */
+/* Have programs in the foreground asked for raw input? 0 if not, or RAW_KEYS,
+ * RAW_ALL or both. */
 static int fg_raw(void)
 {
     struct task *tasks = task_table();
+    int raw = 0;
     for (int i = 0; i < MAX_TASKS; i++)
-        if (tasks[i].state != TASK_FREE && tasks[i].raw &&
-            tasks[i].job == fg_job)
-            return 1;
-    return 0;
+        if (tasks[i].state != TASK_FREE && tasks[i].job == fg_job)
+            raw |= tasks[i].raw;
+    return raw;
+}
+
+/* Does this key end the program in the foreground? */
+static int is_end(char c)
+{
+    return c == KEY_QUIT || (c == CTRL('c') && !(fg_raw() & RAW_ALL));
 }
 
 /* Is there so little room left that the serial port asks for a pause? */
@@ -250,8 +257,7 @@ void console_input(char c)
 {
     /* If the job has just ended by itself, this is for the shell, which may
      * be running a script. */
-    if (fg_job && (c == KEY_QUIT || (c == CTRL('c') && !fg_raw())) &&
-        task_kill_job(fg_job)) {
+    if (fg_job && is_end(c) && task_kill_job(fg_job)) {
         in_tail = in_head;      /* typed ahead for the dying job */
         lost = 0;
         return;
@@ -429,7 +435,7 @@ void console_set_fg(int job)
         serial_irq();           /* see console_room: this may change it */
         /* Ctrl-C typed while the program was still being loaded. */
         if (job && (take_until(KEY_QUIT) ||
-                    (!fg_raw() && take_until(CTRL('c')))))
+                    (is_end(CTRL('c')) && take_until(CTRL('c')))))
             task_kill_job(job);
     }
     irq_restore(flags);
@@ -527,12 +533,12 @@ int console_ready(uint32_t ticks)
     return r;
 }
 
-int console_set_raw(int on)
+int console_set_raw(int raw)
 {
     struct task *t = task_current();
     int front = t->job == fg_job;
-    if (front || !on)
-        t->raw = on;
+    if (front || !raw)
+        t->raw = raw;
     show_held();
     return front ? 0 : -1;
 }

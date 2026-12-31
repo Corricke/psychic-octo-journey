@@ -112,6 +112,7 @@ struct compiler {
     int only_names;             /* the first look: no number matters yet */
     int effort;                 /* what reading the numbers has cost */
     struct token now;
+    int comment;                /* there is one in front of it */
 
     struct symbol *symbols;
     int symbol_count, symbol_room;
@@ -140,10 +141,13 @@ struct compiler {
     struct waiting waiting[MOST_VALUES];
     int waiting_count;
     const struct word *action;  /* its values are being compiled */
+    char is_name[OPS];          /* a statement, by its step, that the program
+                                 * also has as the name of a variable */
 
     struct block blocks[MOST_BLOCKS];
     int block_count;
     int goes_on;                /* THEN: another statement without a : */
+    int over;                   /* the line of the last IF of one line */
     int else_if;                /* this IF comes right after an ELSE */
 
     /* The SUB or FUNCTION that is being compiled: 0, or 1 + its number. */
@@ -231,6 +235,11 @@ int between(struct compiler *c, int i);
 int expression(struct compiler *c);
 int number_expression(struct compiler *c);
 int close_bracket(struct compiler *c);
+/* Mistakes, so these return 0: a name with a bracket behind it isn't known,
+ * and a word or INPUT is used in a wrong way. */
+int not_known(struct compiler *c, const struct token *t, const char *what);
+int show_form(struct compiler *c, const struct word *w);
+int show_input(struct compiler *c);
 /* The values from this one on are what the word needs. */
 void finish_word(struct compiler *c, const struct word *w, int base);
 /* An element of an array, with the indexes from this one on. For DO_LOAD the

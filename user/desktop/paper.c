@@ -55,8 +55,9 @@ static int make_path(char path[PATH_SIZE], const char *folder,
 static int is_other_file(const struct paper *p, const struct dir_entry *now)
 {
     const struct dir_entry *was = &p->entry;
-    /* A time has steps of two seconds, but whoever writes a file puts it in
-     * another place on the disk. */
+    /* A time has steps of two seconds. But whoever writes a file puts it in
+     * another place on the disk, or only adds to it, and then the size is
+     * another one. */
     return !same_path(now->name, p->name) || now->start != was->start ||
            now->size != was->size || now->second != was->second ||
            now->minute != was->minute || now->hour != was->hour ||

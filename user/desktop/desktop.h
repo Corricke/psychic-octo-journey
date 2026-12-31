@@ -31,6 +31,8 @@ struct window {
     int total, scroll;
     int place;                  /* in the Windows menu, from 1; 0: it isn't
                                  * there */
+    const char *new_item;       /* the File menu has this for DO_NEW, in the
+                                 * place of New Folder, if it isn't null */
     struct window *below;
 };
 
@@ -45,8 +47,6 @@ struct window_kind {
     int min_w, min_h;           /* for one that RESIZES: at least 64 high */
     int line;                   /* a click on an arrow scrolls so far */
     int header;                 /* a part above that doesn't scroll */
-    const char *new_item;       /* the File menu has this for DO_NEW, in the
-                                 * place of New Folder */
 
     /* All of these but draw may be missing. tick and console are called at
      * any moment: they can't open a dialog, and when they close a window it
@@ -300,6 +300,8 @@ void open_notes(void);
 void open_basic(void);
 /* Show a text in a window. If one has it already, that comes to the front. */
 void open_document(const char *path);
+/* The same for a program, which also runs. */
+void run_document(const char *path);
 /* The same for Paint. */
 void open_paint(void);
 void open_picture(const char *path);

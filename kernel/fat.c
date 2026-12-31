@@ -10,8 +10,8 @@
  * Changes are ordered so that stopping halfway, through a power cut or
  * errors that don't go away, never loses a file. At worst it leaves
  *
- *  - some clusters marked used that no file owns, or the FAT copies
- *    differing;
+ *  - some clusters marked used that no file owns, until the next start: see
+ *    fat_free_lost; or the FAT copies differing;
  *  - a file that something was being added to with clusters behind its end:
  *    they are its own, and go when it goes or when more is added to it;
  *  - parts of a long name without their file, or a file that was being
@@ -128,10 +128,31 @@ static int data_write(uint32_t lba, uint32_t count, const void *buf)
     return disk_write(lba, count, buf);
 }
 
+/* After an error: forget changes to the FAT that can't be written. What was
+ * written may be gone too, if it was the drive that couldn't, so read it
+ * again. */
+static void fat_forget(void)
+{
+    fat_buf_sector = NO_SECTOR;
+    fat_buf_changed = 0;
+    free_state = COUNT;
+}
+
+/* Have the drive finish all that it was told to write. */
+static int flush(void)
+{
+    if (disk_flush() == 0)
+        return 0;
+    fat_forget();
+    return -1;
+}
+
 static int dir_write(uint32_t lba, const void *buf)
 {
     changes++;                  /* every change of a file ends up here, too */
-    return data_write(lba, 1, buf) < 0 ? -1 : disk_flush();
+    if (free_state == UNREADABLE)
+        free_state = COUNT;     /* perhaps it can be read by now */
+    return data_write(lba, 1, buf) < 0 ? -1 : flush();
 }
 
 static uint16_t rd16(const uint8_t *p)
@@ -261,17 +282,7 @@ static int fat_store(void)
 /* Have everything on the disk that was written so far. */
 static int disk_sync(void)
 {
-    return fat_store() < 0 ? -1 : disk_flush();
-}
-
-/* After an error: forget changes to the FAT that can't be written. What was
- * written may be gone too, if it was the drive that couldn't, so read it
- * again. */
-static void fat_forget(void)
-{
-    fat_buf_sector = NO_SECTOR;
-    fat_buf_changed = 0;
-    free_state = COUNT;
+    return fat_store() < 0 ? -1 : flush();
 }
 
 static int fat_load(uint16_t cluster)
@@ -329,7 +340,7 @@ static void count_free(void)
     uint32_t n = 0;
     for (uint32_t c = 2; c <= fs.max_cluster; c++) {
         int entry = fat_get((uint16_t)c);
-        if (entry < 0) {        /* don't try that again every second */
+        if (entry < 0) {        /* see dir_write for the next try */
             free_state = UNREADABLE;
             return;
         }
@@ -483,6 +494,100 @@ static int dir_next_file(struct dir_iter *it, struct found *f)
             return 1;
         }
     }
+}
+
+/* ---- room that no file has ----------------------------------------------- */
+
+/*
+ * All that has been written of a file is lost if the power fails before its
+ * end, and nothing leads to it. At the start nobody writes, so what no
+ * directory leads to can be given back: each cluster that something owns is
+ * crossed out in a copy of the FAT, and what is left there as used is lost.
+ * If anything can't be read or makes no sense, all stays as it is.
+ */
+#define OWNED     0x0001        /* no cluster has this number, */
+#define DIRECTORY 0xFFF6        /* or this: owned, and not looked at yet */
+
+/* Cross out a chain, up to where that has been done already: after a move
+ * that was cut short a file has two names. -1 if the chain is damaged. */
+static int cross_out(uint16_t *fat, uint16_t cluster)
+{
+    while (cluster_ok(cluster)) {
+        uint16_t next = fat[cluster];
+        if (next == OWNED || next == DIRECTORY)
+            return 0;
+        fat[cluster] = OWNED;
+        if (IS_EOC(next))
+            return 0;
+        cluster = next;
+    }
+    return -1;
+}
+
+/* Cross out what the entries of a directory lead to. */
+static int cross_out_files(uint16_t *fat, uint16_t dir)
+{
+    struct dir_iter it;
+    struct dirent d;
+    struct loc l;
+    int r;
+    dir_begin(&it, dir);
+    while ((r = dir_next(&it, &d, &l)) > 0 && d.name[0] != 0x00) {
+        /* A ".." can lead to where it was only going to be moved. */
+        if (d.name[0] == DELETED || (d.attr & ATTR_MASK) == ATTR_LFN ||
+            memcmp(d.name, "..         ", sizeof(d.name)) == 0 ||
+            !d.cluster_lo)
+            continue;
+        int is_new = cluster_ok(d.cluster_lo) && fat[d.cluster_lo] != OWNED;
+        if (cross_out(fat, d.cluster_lo) < 0)
+            return -1;
+        if (is_new && (d.attr & ATTR_DIR))
+            fat[d.cluster_lo] = DIRECTORY;
+    }
+    return r < 0 ? -1 : 0;
+}
+
+/* The next directory that hasn't been looked at, wherever that is, or 0. */
+static uint16_t next_directory(uint16_t *fat, uint16_t after)
+{
+    for (uint32_t n = 0; n < fs.max_cluster; n++) {
+        after = after < fs.max_cluster ? after + 1 : 2;
+        if (fat[after] == DIRECTORY) {
+            fat[after] = OWNED;
+            return after;
+        }
+    }
+    return 0;
+}
+
+void fat_free_lost(void)
+{
+    uint32_t sectors = fs.max_cluster / 256 + 1, lost = 0;
+    uint16_t *fat, dir = 0;
+    if (!fs.mounted || !disk_writable() ||
+        !(fat = kmalloc(sectors * SECTOR_SIZE)))
+        return;
+    if (disk_read(fs.fat_lba, sectors, fat) < 0)
+        goto done;
+    do {
+        if (cross_out_files(fat, dir) < 0)
+            goto done;
+    } while ((dir = next_directory(fat, dir)));
+
+    for (uint32_t c = 2; c <= fs.max_cluster; c++) {
+        if (!cluster_ok(fat[c]) && !IS_EOC(fat[c]))
+            continue;           /* free, owned or a bad place on the disk */
+        if (fat_set((uint16_t)c, CLUSTER_FREE) < 0)
+            break;
+        lost++;
+    }
+    if (lost && disk_sync() == 0)
+        kprintf("%u KiB of the disk belonged to no file and are free again\n",
+                lost * fs.sectors_per_cluster / 2);
+    else
+        fat_forget();
+done:
+    kfree(fat);
 }
 
 /* ---- names and paths -------------------------------------------------- */
@@ -946,7 +1051,7 @@ static int undo(void)
          * read here can come from the drive's memory: it counts only once
          * the drive has written it. */
         if (disk_read(lba, 1, sector_buf) < 0 ||
-            memcmp(sector_buf, data, SECTOR_SIZE) != 0 || disk_flush() < 0)
+            memcmp(sector_buf, data, SECTOR_SIZE) != 0 || flush() < 0)
             return -1;
     }
     return 0;
@@ -1491,7 +1596,7 @@ fail:
     return -1;
 }
 
-/* ---- renaming ------------------------------------------------------------- */
+/* ---- renaming ------------------------------------------------------------ */
 
 /* The ".." of a directory, which is always its second entry. */
 static int find_parent(uint16_t dir, struct dirent *d, struct loc *l)

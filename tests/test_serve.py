@@ -352,8 +352,8 @@ def test_visitors_who_take_nothing(image):
         v.mark = len(v.out)
         v.send("serve &\r")
         v.expect("now, until you stop serve with kill\r\n", 30)
+        start = uptime(v)               # before the time of the first begins
         stuck("/lorem.txt"), stuck("/lorem.txt"), stuck("/big")
-        start = uptime(v)
         second, third = ask("/big"), ask("/big")
         assert answer(second, len(big)) == big
         assert answer(third, len(big)) == big

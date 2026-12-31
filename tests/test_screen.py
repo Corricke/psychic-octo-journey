@@ -7,7 +7,7 @@ import time
 from octo import LINE_END, PROMPT, VM, utf8
 from test_machine import elf
 from test_make import ROOT
-from test_storage import check
+from test_storage import FAULTY, check, layout
 from test_usb import XHCI
 
 W, H = 512, 342
@@ -844,6 +844,47 @@ def test_files(image):
         said = v.mtools("mdir", "::").decode().splitlines()[-2]
         assert int(said.replace("bytes free", "").replace(" ", "")) == \
             after["free"] * 1024
+
+
+def test_the_room_of_a_file_that_is_still_read(image):
+    """It comes back when the last reader of a deleted file is done. That is a
+    change as well, or a window would go on showing the room from before."""
+    with VM(image, setup=lambda v: v.put("/big", bytes(200_000))) as v:
+        v.send("test/pieces.elf read big /go &\r")
+        v.expect("big is open\r\n")
+        v.cmd("rm big")
+        begin(v)
+        first = info(v)
+        ok(v, "rename hello.txt hello")
+        before = info(v)
+        assert before["free"] == first["free"]
+        ok(v, "rename hello go")
+        v.wait_for(lambda: info(v)["free"] >= before["free"] + 195)
+        assert info(v)["changes"] - before["changes"] > \
+            before["changes"] - first["changes"]
+        finish(v)
+        check(v)
+
+
+def test_the_room_after_a_read_error(image):
+    """If the FAT can't be read, nobody knows how much is free. But that isn't
+    tried only once."""
+    def setup(v):
+        # In the part of it that has nothing. The kernel looks at it when it
+        # starts, too.
+        with open(v.dir + "/rules", "w") as f:
+            f.write(f'[inject-error]\nevent = "read_aio"\nonce = "on"\n'
+                    f'errno = "5"\nsector = "{2048 + layout(v)[0] // 512 + 25}"'
+                    '\n' * 2)
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        begin(v)
+        assert info(v)["free"] == 0xFFFFFFFF
+        assert info(v)["free"] == 0xFFFFFFFF    # not again for no reason
+        ok(v, "mkdir adir")
+        assert 0 < info(v)["free"] < info(v)["total"]
+        finish(v)
+        check(v)
 
 
 def test_power(image):

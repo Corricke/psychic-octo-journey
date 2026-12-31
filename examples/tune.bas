@@ -7,7 +7,7 @@
 ' down and up by eight notes.
 
 TEXT 12, 8, "Ode to Joy", 1
-top = -8
+top = -32
 
 DO
   READ note$
@@ -27,7 +27,7 @@ LOOP
 ' Five lines further down, for the next notes.
 SUB staff
   LOCAL i
-  top = top + 52
+  top = top + 60
   FOR i = 0 TO 4
     LINE 12, top + i * 8, WIDTH - 12, top + i * 8
   NEXT i
@@ -36,7 +36,7 @@ END SUB
 
 ' A note: the higher it sounds, the further up it is.
 SUB draw(note$)
-  LOCAL y, long
+  LOCAL i, y, long
   y = top + 40 - INSTR("CDEFGAB", LEFT$(note$, 1)) * 4 + 4
   IF LEFT$(note$, 1) = "<" THEN y = top + 52
   long = INSTR(note$, "2")
@@ -49,7 +49,9 @@ SUB draw(note$)
   IF INSTR(note$, "8") THEN LINE x + 10, y - 24, x + 16, y - 16
   IF INSTR(note$, ".") THEN FILLBOX x + 14, y - 3, 2, 2
   x = x + 18
-  IF y >= top + 40 THEN LINE x - 21, top + 40, x - 4, top + 40
+  FOR i = top + 40 TO y STEP 8          ' it is below the five lines
+    LINE x - 21, i, x - 4, i
+  NEXT i
 END SUB
 
 DATA E, E, F, G, |, G, F, E, D, |, C, C, D, E, |, E., D8, D2, |

@@ -83,11 +83,12 @@ static inline int getargs(char *buf, int max)
  * is no room. A negative number gives that much of it back. */
 static inline void *sbrk(int n) { return (void *)_sys(12, n, 0, 0); }
 
-/* Raw console input for full-screen programs: every key at once, no echo,
- * Ctrl-C is an ordinary key. Until conmode(0) the screen is the program's own
- * as well. What others print is shown after that, so put the screen in order
- * first. In the background there is no raw input: conmode returns -1 there,
- * and conmode(0) can be used to find that out. */
+/* Raw console input for full-screen programs: every key at once, no echo.
+ * With conmode(1) Ctrl-C is an ordinary key, with conmode(2) it still ends the
+ * program. Until conmode(0) the screen is the program's own as well. What
+ * others print is shown after that, so put the screen in order first. In the
+ * background there is no raw input: conmode returns -1 there, and conmode(0)
+ * can be used to find that out. */
 static inline int conmode(int raw)  { return _sys(13, raw, 0, 0); }
 
 /* Sleep until ticks() has gone up by n. There are 100 in a second. */

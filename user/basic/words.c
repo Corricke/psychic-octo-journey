@@ -117,8 +117,9 @@ static const struct {
     const char *name, *instead;
 } others[] = {
     { "BREAK", "EXIT does it" }, { "CASE", "IF and ELSEIF do it" },
-    { "CLOSE", "" },
-    { "CONST", "LET does it" }, { "DEF", "FUNCTION does it" },
+    { "CLOSE", "" }, { "COLOUR", "COLOR does it" },
+    { "CONST", "LET does it" }, { "CONTINUE", "GOTO does it" },
+    { "DEF", "FUNCTION does it" },
     { "DRAW", "LINE does it" }, { "ERROR", "" },
     { "GET", "INKEY$ does it" }, { "INPUT$", "INKEY$ does it" },
     { "LCASE$", "LOWER$ does it" },
@@ -130,6 +131,29 @@ static const struct {
     { "SLEEP", "PAUSE does it" }, { "SPC", "SPACE$ does it" },
     { "SQRT", "SQR does it" }, { "UCASE$", "UPPER$ does it" },
     { "USING", "ROUND does it" }, { "WAIT", "PAUSE does it" },
+    /* The $ is easily forgotten. */
+    { "CHR", "CHR$ does it" }, { "DATE", "DATE$ does it" },
+    { "INKEY", "INKEY$ does it" }, { "LEFT", "LEFT$ does it" },
+    { "LOWER", "LOWER$ does it" }, { "MID", "MID$ does it" },
+    { "RIGHT", "RIGHT$ does it" }, { "SPACE", "SPACE$ does it" },
+    { "STR", "STR$ does it" }, { "STRING", "STRING$ does it" },
+    { "TIME", "TIME$ does it" }, { "UPPER", "UPPER$ does it" },
+};
+
+/* The same for signs. Those of two letters come first. */
+static const struct {
+    char sign[3];
+    const char *instead;
+} signs[] = {
+    { "==", "= does it" }, { "!=", "<> does it" }, { "&&", "AND does it" },
+    { "||", "OR does it" }, { "**", "^ does it" },
+    { "//", "' begins a comment, and \\ divides" },
+    { "++", "a = a + 1 does it" }, { "+=", "a = a + 1 does it" },
+    { "--", "a = a - 1 does it" }, { "-=", "a = a - 1 does it" },
+    { "*=", "a = a * 2 does it" }, { "/=", "a = a / 2 does it" },
+    { "&H", "" }, { "&", "+ does it" }, { "!", "NOT does it" },
+    { "%", "MOD does it" }, { "#", "' begins a comment" },
+    { "[", "( does it" },
 };
 
 /* ---- letters ------------------------------------------------------------ */
@@ -194,15 +218,40 @@ const char *name_text(const struct compiler *c, int start, int length,
     return text;
 }
 
+static int no_such(struct compiler *c, const char *what, const char *instead)
+{
+    return mistake(c, "this BASIC has no %s%s%s.", what,
+                   *instead ? ": " : "", instead);
+}
+
 int out_of_place(struct compiler *c)
 {
     char text[NAME_SIZE];
+    int start = c->now.start;
+    const char *s = c->text + start;
+    if ((c->now.kind == THE_END || c->now.kind == LINE_END) && c->comment)
+        return mistake(c, "something is missing in front of the '. It begins a "
+                       "comment, and a text stands between two \".");
     if (c->now.kind == THE_END || c->now.kind == LINE_END)
         return mistake(c, "something is missing at the end.");
     if (c->now.kind == ':')
         return mistake(c, "something is missing in front of the :");
+    if (c->now.kind == ';')
+        return mistake(c, "; doesn't belong here. Between two statements "
+                       "there is a :, and nothing at the end of a line.");
+    if (*s == ',' && start && is_digit(s[-1]) && is_digit(s[1]))
+        return mistake(c, ", doesn't belong here. In a number there is a "
+                       "point: 3.5");
+    for (unsigned i = 0; i < sizeof(signs) / sizeof(signs[0]); i++) {
+        const char *sign = signs[i].sign;
+        size_t n = strlen(sign);
+        /* As in a == 5, it may be the second one that can't be here. */
+        if (memcmp(s, sign, n) == 0 ||
+            (n == 2 && start && memcmp(s - 1, sign, n) == 0))
+            return no_such(c, sign, signs[i].instead);
+    }
     return mistake(c, "%s doesn't belong here.",
-                   name_text(c, c->now.start, c->now.length, text));
+                   name_text(c, start, c->now.length, text));
 }
 
 int is_strange(const struct compiler *c)
@@ -254,10 +303,7 @@ const char *absent(const struct compiler *c, const struct token *t)
 int not_here(struct compiler *c, const struct token *t)
 {
     char text[NAME_SIZE];
-    const char *instead = absent(c, t);
-    return mistake(c, "this BASIC has no %s%s%s.",
-                   name_text(c, t->start, t->length, text),
-                   *instead ? ": " : "", instead);
+    return no_such(c, name_text(c, t->start, t->length, text), absent(c, t));
 }
 
 /* ---- the next token ----------------------------------------------------- */
@@ -277,11 +323,14 @@ static void name_token(struct compiler *c, struct token *t)
     t->length = c->at - t->start;
     t->word = find_word(c, t);
     t->kind = t->word ? WORD : NAME;
-    /* Other BASICs have these at the end of a name. */
+    /* Other BASICs have these at the end of a name. But a%2, a!=2 and a&&b
+     * are from other languages. */
+    char next = letter(c, c->at + 1);
     if (!t->word && last && last != '\n' && strchr("%!#&", last) &&
-        letter(c, c->at) == last)
-        mistake(c, "%s: a name can't end with %c.",
-                name_text(c, t->start, t->length + 1, text), last);
+        letter(c, c->at) == last && !is_letter(next) && !is_digit(next) &&
+        next != '&' && !(last == '!' && next == '='))
+        mistake(c, "a name can't end with %c: %s", last,
+                name_text(c, t->start, t->length + 1, text));
 }
 
 static void number_token(struct compiler *c, struct token *t)
@@ -337,7 +386,8 @@ void next_token(struct compiler *c)
         c->line++;
     while (c->at < c->size && is_space(c->text[c->at]))
         c->at++;
-    if (letter(c, c->at) == '\'')
+    c->comment = letter(c, c->at) == '\'';
+    if (c->comment)
         while (letter(c, c->at) != '\n')
             c->at++;
     t->start = c->at;

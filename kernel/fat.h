@@ -18,6 +18,9 @@
 #define NAME_SIZE (255 * 3 + 1)
 
 int fat_mount(void);            /* 0 on success */
+/* Give back the room that a power cut has left marked as used, before anybody
+ * opens a file. */
+void fat_free_lost(void);
 
 struct fat_entry {              /* also in user/syscall.h: struct dir_entry */
     char name[256];

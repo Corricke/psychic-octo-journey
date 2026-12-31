@@ -1,6 +1,9 @@
 """The documented everyday behaviour, over serial and on the VGA screen."""
 
+import re
+
 from octo import PROMPT, VM
+from test_make import ROOT
 
 
 def test_files_persist_across_reboot(image):
@@ -19,6 +22,18 @@ def test_files_persist_across_reboot(image):
         v.poweroff()
         clean, report = v.fsck()
         assert clean, report
+
+
+def test_the_first_lines_of_the_readme(image):
+    """They say what comes out. (The disk of the tests has one directory more
+    than that of os.img.)"""
+    text = (ROOT / "README.md").read_text()
+    text = text[text.index("octo:/> mkdir docs"):text.index("octo:/> ticker")]
+    lines = re.findall(r"^octo:/> (.*)\n((?:(?!octo:).*\n)*)", text, re.M)
+    assert len(lines) == 6, lines
+    with VM(image, setup=lambda v: v.mtools("mdeltree", "::/test")) as v:
+        for line, says in lines:
+            assert v.cmd(line) == says, line
 
 
 def test_programs(image):
@@ -42,7 +57,8 @@ def test_help_fits_on_the_screen(image):
         assert s[0] == "octo:/> help" and s[1] + "\n" in out, s
         assert s[23:] == ["octo:/>", ""], s
         assert "'desktop' starts windows" in s[1]
-        for word in "run", "shutdown", "edit", "blocks", "fetch", "serve":
+        for word in ("run", "shutdown", "edit", "blocks", "fetch", "serve",
+                     "basic", "cp"):
             assert f" {word} " in out.replace("\n", " "), word
 
 

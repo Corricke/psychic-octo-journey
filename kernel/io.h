@@ -39,16 +39,17 @@ static inline uint32_t inl(uint16_t port)
     return val;
 }
 
-/* Transfer n 16-bit words. In a virtual machine every port access is slow,
- * and these need only one for all words. */
+/* Transfer n words of 16 or 32 bits. In a virtual machine every port access is
+ * slow. All that is read needs only one there, but with KVM each word that is
+ * written needs one of its own: so these are the large ones. */
 static inline void insw(uint16_t port, void *dst, uint32_t n)
 {
     __asm__ volatile ("rep insw" : "+D"(dst), "+c"(n) : "d"(port) : "memory");
 }
 
-static inline void outsw(uint16_t port, const void *src, uint32_t n)
+static inline void outsl(uint16_t port, const void *src, uint32_t n)
 {
-    __asm__ volatile ("rep outsw" : "+S"(src), "+c"(n) : "d"(port) : "memory");
+    __asm__ volatile ("rep outsl" : "+S"(src), "+c"(n) : "d"(port) : "memory");
 }
 
 /* Disable interrupts, returning the previous flags for irq_restore. */

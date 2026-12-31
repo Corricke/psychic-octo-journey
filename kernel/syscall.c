@@ -332,7 +332,8 @@ int syscall_dispatch(struct regs *r)
     case SYS_SBRK:
         return sys_sbrk(r->ebx);
     case SYS_CONMODE:
-        return console_set_raw(r->ebx != 0);
+        return console_set_raw(r->ebx == RAW_KEYS ? RAW_KEYS :
+                               r->ebx ? RAW_ALL : 0);
     case SYS_SLEEP:
         return sys_sleep(r->ebx);
     case SYS_WAITKEY: {

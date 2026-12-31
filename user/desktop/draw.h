@@ -81,6 +81,8 @@ void draw_stroke(int x0, int y0, int x1, int y1, const struct pen *pen);
 void draw_row(int x, int y, unsigned bits, int color);
 /* All of another picture, also what is white in it. */
 void draw_bitmap(const struct bitmap *b, int x, int y);
+/* Only what is black in it, in BLACK or WHITE. */
+void draw_dots(const struct bitmap *b, int x, int y, int color);
 
 /*
  * An icon or a pointer, at most 32 x 32. It is drawn in art.c, with a string
