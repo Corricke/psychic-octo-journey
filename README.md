@@ -203,6 +203,10 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   guessed. A program can wait for the network, or go on with other things and
   look now and then how far it is. In a computer with several cards, the first
   of those that it knows is used.
+- **Random numbers**, for the keys of encrypted connections, too: from the clock
+  of the CPU at each interrupt, from how long the hardware takes to answer, and
+  from the CPU's own (`rdrand`) if it has some, which `make run` sees to in QEMU.
+  All of that is mixed with ChaCha20.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
