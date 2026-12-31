@@ -17,7 +17,7 @@ saved to disk for real
 octo:/> wc docs/note.txt
 1 lines, 5 words, 23 bytes
 octo:/> ls | wc
-6 lines, 15 words, 105 bytes
+7 lines, 17 words, 116 bytes
 octo:/> ls > files.txt
 octo:/> ticker &
 [4] ticker
@@ -33,8 +33,8 @@ octo:/> kill 4
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
 mouse: files with a trash, Notes for writing, Paint for drawing, BASIC for
-programs of one's own, the command line in a window, a calculator, a clock and a
-puzzle.
+programs of one's own, Web for simple pages, the command line in a window, a
+calculator, a clock and a puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
