@@ -33,7 +33,7 @@ enum code {
     C_OBJECT,                   /* 2: its number */
     C_RULE,                     /* a line across */
     C_TABLE,                    /* 2: its number; and how far it is indented */
-    C_CELL,                     /* 2: the table; its column; TALL */
+    C_CELL,                     /* 2: the table; its column; TALL or LONG */
     C_END_TABLE,                /* 2: the table */
     C_NOTHING,                  /* at the end of a piece */
     CODES
@@ -60,11 +60,13 @@ struct object {
  * In a table whose cells are single lines, but for the last ones of the rows,
  * and which isn't too wide, the columns are below each other. Any other one
  * is there for the layout of the page, or has no room: then its cells follow
- * each other, and one that is TALL begins a new line, as does the next one.
+ * each other, and one that is TALL or LONG begins a new line, as does the next
+ * one.
  */
 #define COLUMNS   14
 #define NO_COLUMN 255           /* for what isn't in a cell */
-#define TALL      1
+#define TALL      1             /* has several lines */
+#define LONG      2             /* or one that takes much of the window */
 struct table {
     short wide[COLUMNS];        /* the widest cell of each */
     unsigned char columns;
@@ -200,7 +202,7 @@ struct page {
                                  * in a column of a table */
     int indent, edge, centred;  /* of this block */
     int aligned;                /* this cell is in a column */
-    int was_tall;               /* the cell before this one */
+    int cell_before;            /* TALL, LONG or 0 */
     int first_x;                /* what is in the line begins here, */
     int above, below;           /* and takes so much */
     int bend_above, bend_below;

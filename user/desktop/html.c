@@ -30,9 +30,9 @@ const unsigned char code_length[CODES] = {
 #define ROW_GAP       2
 #define INDENT        20
 #define MARK_GAP      6
-#define LONG          200       /* a cell so wide gets lines of its own */
+#define LONG_WIDTH    200       /* of a cell */
 
-/* ---- elements ------------------------------------------------------------ */
+/* ---- elements ----------------------------------------------------------- */
 
 enum kind {
     STYLED,                     /* value: a style */
@@ -109,7 +109,7 @@ static int tag_at(const char *s, const char *end, const char **behind)
     return -1;
 }
 
-/* ---- memory -------------------------------------------------------------- */
+/* ---- memory ------------------------------------------------------------- */
 
 /* Room for so many things, of `size` bytes each. */
 static void *room_for(struct page *p, void *things, int *room, int count,
@@ -155,7 +155,7 @@ static int keep(struct page *p, const char *text)
     return at;
 }
 
-/* ---- attributes ---------------------------------------------------------- */
+/* ---- attributes --------------------------------------------------------- */
 
 /* The text between two places of the source, without spaces around it and only
  * one between words. `tagged`: there may be tags in it, which don't count. */
@@ -269,7 +269,7 @@ static int align_of(const struct page *p, const struct attributes *a)
                                                               : NOT_CENTRED;
 }
 
-/* ---- writing the contents ------------------------------------------------ */
+/* ---- writing the contents ----------------------------------------------- */
 
 /* Is there room for so many bytes more? */
 static int more(struct page *p, int n)
@@ -485,7 +485,7 @@ static void add_object(struct page *p, int control, const char *text, int wide)
     p->width_now += object_width(p, &p->objects[i]);
 }
 
-/* ---- open elements ------------------------------------------------------- */
+/* ---- open elements ------------------------------------------------------ */
 
 static enum kind kind_of(const struct page *p, int i)
 {
@@ -534,14 +534,14 @@ static void end_cell(struct page *p)
 {
     struct table *t = table_now(p);
     if (t->begun) {
-        int tall = t->is_tall || t->column == NO_COLUMN;
         int wide = min(p->width_now, 30000);
         if (t->is_tall && t->column != NO_COLUMN)
             t->tall = (unsigned char)min(t->tall, t->column);
         else if (t->column < COLUMNS && t->span == 1)
             t->wide[t->column] = (short)max(t->wide[t->column], wide);
-        if (t->cell >= 0 && (tall || wide > LONG))
-            *contents_at(p, t->cell) = TALL;
+        if (t->cell >= 0)
+            *contents_at(p, t->cell) = t->is_tall ? TALL :
+                                       wide > LONG_WIDTH ? LONG : 0;
         nothing_waits(p);
     }
     t->column = NO_COLUMN;
@@ -603,7 +603,7 @@ static void block_tag(struct page *p, int gap)
     new_block(p, gap);
 }
 
-/* ---- links and names ------------------------------------------------------ */
+/* ---- links and names ---------------------------------------------------- */
 
 /* The number of a new one, + 1, or 0. */
 static int new_link(struct page *p, const char *address)
@@ -643,7 +643,7 @@ static void add_link(struct page *p, const char *before, const char *text,
     new_block(p, PARAGRAPH_GAP);
 }
 
-/* ---- tables --------------------------------------------------------------- */
+/* ---- tables ------------------------------------------------------------- */
 
 static void begin_table(struct page *p, int tag)
 {
@@ -699,7 +699,7 @@ static void begin_cell_tag(struct page *p, int tag, const struct attributes *a)
     p->space = 0;
 }
 
-/* ---- forms ---------------------------------------------------------------- */
+/* ---- forms -------------------------------------------------------------- */
 
 static void begin_form(struct page *p, const struct attributes *a, char *value)
 {
@@ -822,7 +822,7 @@ static void read_select(struct page *p, const struct attributes *a,
         new_control(p, HIDDEN, a, value);
 }
 
-/* ---- tags ------------------------------------------------------------------ */
+/* ---- tags --------------------------------------------------------------- */
 
 /* Everything here that needs much room, for a moment. */
 static char value[LINK_SIZE];
@@ -1139,7 +1139,7 @@ static void end_tag(struct page *p, int tag)
     }
 }
 
-/* ---- the source ----------------------------------------------------------- */
+/* ---- the source --------------------------------------------------------- */
 
 /* Where the tag that begins at `read` ends: the place of its >. -1 if that
  * isn't there yet. A quote only begins after an equals sign. */
@@ -1347,7 +1347,7 @@ static int read_some(struct page *p)
     return more;
 }
 
-/* ---- what others call ------------------------------------------------------ */
+/* ---- what others call --------------------------------------------------- */
 
 struct page *html_new(int plain)
 {
@@ -1461,7 +1461,7 @@ const char *html_link(const struct page *p, int link)
     return p->strings + p->links[link];
 }
 
-/* ---- forms ---------------------------------------------------------------- */
+/* ---- forms -------------------------------------------------------------- */
 
 const struct control *html_control(const struct page *p, int i)
 {

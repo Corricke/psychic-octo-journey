@@ -71,7 +71,7 @@ struct web {
 #define NEW        -1
 #define LOOK_AGAIN -2           /* for x, which is -1 outside of the page */
 
-/* ---- addresses ------------------------------------------------------------ */
+/* ---- addresses ---------------------------------------------------------- */
 
 static char *copy_of(const char *s)
 {
@@ -234,7 +234,7 @@ static int typed_address(char to[LINK_SIZE], char *text)
     return *s != 0;
 }
 
-/* ---- typing ---------------------------------------------------------------- */
+/* ---- typing ------------------------------------------------------------- */
 
 static const char *address_shown(const struct web *web)
 {
@@ -306,7 +306,7 @@ static void start_typing(struct window *w, int where)
     redraw_field(w);
 }
 
-/* ---- the page and its place -------------------------------------------------- */
+/* ---- the page and its place --------------------------------------------- */
 
 static struct goal goal_now(const struct window *w)
 {
@@ -351,7 +351,7 @@ static void to_goal(struct window *w)
     redraw(w);
 }
 
-/* ---- where a page comes from ------------------------------------------------- */
+/* ---- where a page comes from -------------------------------------------- */
 
 static void stop_reading(struct web *web)
 {
@@ -643,7 +643,7 @@ static int go_on(struct window *w)
     return 1;
 }
 
-/* ---- going somewhere ---------------------------------------------------------- */
+/* ---- going somewhere ---------------------------------------------------- */
 
 static const struct goal anywhere = { -1, 0 };
 
@@ -746,7 +746,7 @@ static void press_button(struct window *w, int button)
     }
 }
 
-/* ---- drawing ------------------------------------------------------------------- */
+/* ---- drawing ------------------------------------------------------------ */
 
 static void draw(struct window *w)
 {
@@ -816,7 +816,7 @@ static void draw_header(struct window *w, int width)
     draw_text_in(SMALL, r.x + 1, y, r.w - 1, text, BLACK, LEFT);
 }
 
-/* ---- the mouse ----------------------------------------------------------------- */
+/* ---- the mouse ---------------------------------------------------------- */
 
 /* Draw the lines between two places. */
 static void redraw_between(struct window *w, int a, int b)
@@ -985,7 +985,7 @@ static int pointer_header(struct window *w, int x, int y)
     return inside(&r, x, y) ? BEAM : ARROW;
 }
 
-/* ---- keys and commands ---------------------------------------------------------- */
+/* ---- keys and commands -------------------------------------------------- */
 
 /* From the page to its fields, then to the address, and back to the page. */
 static void next_field(struct window *w)
@@ -1110,7 +1110,7 @@ static void command(struct window *w, int command)
     }
 }
 
-/* ---- the window ------------------------------------------------------------------- */
+/* ---- the window --------------------------------------------------------- */
 
 static unsigned run(struct window *w)
 {

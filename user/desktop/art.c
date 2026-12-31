@@ -568,7 +568,7 @@ static const char *const web_file[] = {
     0
 };
 
-/* ---- the tools of Paint -------------------------------------------------- */
+/* ---- the tools of Paint ------------------------------------------------- */
 
 static const char *const select_tool[] = {
     "###..###..###..###",
@@ -820,7 +820,7 @@ static const char *const full_oval_tool[] = {
     0
 };
 
-/* ---- the buttons of Web --------------------------------------------------- */
+/* ---- the buttons of Web ------------------------------------------------- */
 
 static const char *const back_sign[] = {
     ".....#.......",

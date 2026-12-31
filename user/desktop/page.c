@@ -36,7 +36,7 @@ static const struct {
     [CHOICE] = { 9, 3 }, [HIDDEN] = { 0, 0 },
 }, picture = { 11, 5 };
 
-/* ---- letters and things ---------------------------------------------------- */
+/* ---- letters and things ------------------------------------------------- */
 
 int style_font(int style)
 {
@@ -135,13 +135,14 @@ void next_piece(const struct page *p, struct cursor *c, struct piece *got)
     }
 }
 
-/* ---- making the lines ------------------------------------------------------- */
+/* ---- making the lines --------------------------------------------------- */
 
 void start_lines(struct page *p)
 {
     memset(&p->cursor, 0, sizeof(p->cursor));
     p->line_list.count = 0;
-    p->laid_out = p->can_bend = p->has_control = p->was_tall = 0;
+    p->laid_out = p->can_bend = p->has_control = 0;
+    p->cell_before = 0;
     p->aligned = 0;
     p->first = p->cursor;
     p->first_x = p->above = p->below = 0;
@@ -324,6 +325,7 @@ static void begin_table(struct page *p, const unsigned char *data)
     t->left = (short)(p->area + limit(data[2], 0, room - NARROW));
     t->aligned = 0;
     t->gap = CELL_GAP;
+    p->cell_before = 0;
     p->area = t->left;
     p->indent = 0;
     if (last < 1 || last >= COLUMNS || t->tall < last)
@@ -341,24 +343,24 @@ static void begin_cell(struct page *p, const struct cursor *before,
                        const unsigned char *data)
 {
     const struct table *t = &p->tables[number(data)];
-    int tall = data[3] & TALL || data[2] == NO_COLUMN;
+    int own_line = data[3] || data[2] == NO_COLUMN || p->cell_before;
+    int gap = data[3] == TALL || p->cell_before == TALL;
     p->aligned = t->aligned && data[2] != NO_COLUMN;
     p->area = t->left + (p->aligned ? column_x(t, data[2]) : 0);
     p->indent = 0;
     if (p->aligned)
         p->centred = 0;
-    if (before->begun && !before->fresh && !p->aligned &&
-        (tall || p->was_tall)) {
+    if (before->begun && !before->fresh && !p->aligned && own_line) {
         end_before(p, before);
-        add_gap(p, TALL_GAP);
+        add_gap(p, gap ? TALL_GAP : 0);
     }
     if (p->cursor.begun)
         may_bend(p, before->x);
     else
         p->cursor.x = p->area;
-    if (!before->begun && !p->aligned && (tall || p->was_tall))
+    if (!before->begun && !p->aligned && gap)
         add_gap(p, ROW_GAP);
-    p->was_tall = tall;
+    p->cell_before = data[3];
 }
 
 void make_lines(struct page *p)
@@ -406,7 +408,7 @@ void make_lines(struct page *p)
     }
 }
 
-/* ---- what is where ---------------------------------------------------------- */
+/* ---- what is where ------------------------------------------------------ */
 
 int html_height(const struct page *p)
 {
@@ -612,7 +614,7 @@ int html_copy(const struct page *p, int from, int to, char *text)
     return n;
 }
 
-/* ---- drawing ------------------------------------------------------------------ */
+/* ---- drawing ------------------------------------------------------------ */
 
 /* Letters in one style, one after the other. */
 struct run {
