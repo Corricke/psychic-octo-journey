@@ -921,7 +921,9 @@ browser says about changes: open it again, and all is as it was.
 - Some keys belong to the browser, such as Ctrl-W and Ctrl-N, but the menus have
   all that these do. With *Full screen* below the picture, Chrome and Edge leave
   them to OctoOS, and Esc has to be held down to get out again.
-- There is no sound, and text can't be copied between OctoOS and your computer.
+- The PC speaker is heard in the page, but browsers keep it silent until you
+  have clicked there or typed something. *System → Settings* switches it off.
+- Text can't be copied between OctoOS and your computer.
 - The clock shows UTC, unless a file `.env` in this directory says where you
   are: `TZ=Europe/Berlin`. The line `WEB_PORT=9000` there takes another port.
 - Only this computer can reach the page, as there is no password: whoever sees
@@ -1010,7 +1012,8 @@ and makes up packets, or at 127.0.0.1.
 GitHub runs them for every push (`.github/workflows/test.yml`), once with
 QEMU emulating the processor and once with KVM, on a real one. For the
 latter: `make test QEMU_ARGS="-accel kvm -cpu host"`. It also starts the
-container and looks at its page in Chrome: `python3 tests/container.py`.
+container, looks at its page in Chrome and listens to it:
+`python3 tests/container.py`.
 
 ## User programs
 
@@ -1122,9 +1125,9 @@ every time. With `-t` nothing moves without a key, for slow connections and for
 thinking. The five best scores are in `/snake.hi` and `/blocks.hi`; those of
 games with `-t` don't count. Remove the file to begin again.
 
-The sound comes from the PC speaker. QEMU plays it only if it is told where,
-with `pa`, `pipewire`, `alsa` or whatever `qemu-system-i386 -audiodev help`
-lists:
+The sound comes from the PC speaker. [In a browser](#in-a-browser) it is there
+by itself. With `make run-vga`, QEMU plays it only if it is told where, with
+`pa`, `pipewire`, `alsa` or whatever `qemu-system-i386 -audiodev help` lists:
 
 ```sh
 make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
@@ -1137,7 +1140,7 @@ Makefile           builds the disk image, runs it and the tests
 examples/          programs in BASIC, for the folder /examples
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
-container/         what it does when it starts, and the page with the screen
+container/         what it does when it starts, and its page: screen and sound
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   entry stub: stack, .bss zeroing, call kmain
 kernel/kmain.c     init order and banner
@@ -1231,7 +1234,7 @@ tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/desktop.py   finds texts on the desktop's screen, and clicks there
 tests/netpeer.py   the other end of the network cable, for the tests
 tests/run.py       test runner
-tests/container.py starts the container, and looks at its page
+tests/container.py starts the container, looks at its page and listens to it
 tests/test_*.py    the tests
 tests/user/*.c     programs for the tests, most misbehave on purpose
 tests/boot/*.asm   a BIOS that misbehaves
