@@ -1317,8 +1317,8 @@ def test_stopping_moves_and_deletions(image):
         slow(v, 20)
         v.press("ret")
         wait_for_work(v, "Looking through the disk")
-        slow(v, 60)
         wait_for_work(v, "Emptying the trash", 20)
+        slow(v, 10)                     # or little is left on a busy computer
         v.press("esc")
         slow(v, 0)
         v.settle()
