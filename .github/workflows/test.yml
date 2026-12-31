@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends \
-            nasm gcc make qemu-system-x86 seabios mtools dosfstools
+            nasm gcc make qemu-system-x86 seabios mtools dosfstools openssl
       - name: Allow KVM
         if: contains(matrix.qemu_args, 'kvm')
         run: sudo chmod 666 /dev/kvm

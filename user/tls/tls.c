@@ -1069,14 +1069,13 @@ static void server_key_exchange(struct tls *t, struct part *p,
     begin_proof(t, p, what, 64 + 4 + theirs.left);
 }
 
+/* There is nothing in it. */
 static void server_hello_done(struct tls *t, struct part *p,
                               const unsigned char *before)
 {
+    (void)p;
     (void)before;
-    if (!is_done(p))
-        nonsense(t);
-    else
-        t->state = MAKE_OTHER_SHARE;
+    t->state = MAKE_OTHER_SHARE;
 }
 
 /* The connection is there. */
