@@ -14,7 +14,6 @@
 /* ---- dots.c ------------------------------------------------------------- */
 
 #define UNIT 256                /* parts of a dot */
-#define UNIT_BITS 8
 
 /*
  * From the file to the screen in one direction. In between is the grid, which
@@ -30,9 +29,9 @@ struct axis {
 
 struct dots {
     struct axis x, y;
-    unsigned *sum;              /* the row that comes in now: how dark it is, at
-                                 * each dot of the grid. 255 * UNIT is black.
-                                 * So white is what never comes */
+    unsigned *sum;              /* how dark the present row is, at each dot of
+                                 * the grid. 255 * UNIT is black, so what never
+                                 * comes is white */
     unsigned short *grid;       /* and the same for rows of the grid: all of
                                  * them, */
     int all;                    /* or if this is 0 only two, by turns: a row of
@@ -49,13 +48,13 @@ struct dots {
 
 struct picture_reader;
 
-/* For a file with rows of w dots, h of them. in_order: they come from the top to
- * the bottom. A dot can stand for several of the picture's own ones, or for a
- * part of one: it covers step_x of size_x (step_y of size_y), and the last one
- * may be cut. 0 if there isn't enough memory. */
+/* So many dots come from the file in one direction. Each covers `step` of the
+ * `size` that the picture has there, the last one maybe less. */
 struct side {
     int dots, step, size;
 };
+/* in_order: the rows come from the top to the bottom. 0 if there isn't enough
+ * memory. */
 int dots_begin(struct picture_reader *r, const struct side *x,
                const struct side *y, int in_order);
 /* n dots of a row, with 0 for black and 255 for white: at x, at x + step and
@@ -102,13 +101,15 @@ struct format {
 };
 extern const struct format gif_format, png_format, jpeg_format, bmp_format;
 
-/* So many bytes, all 0. Null if there aren't enough: then the reader has ended,
- * and nothing has to be said. */
-void *take(struct picture_reader *r, unsigned size);
-void *take_raw(struct picture_reader *r, unsigned size);        /* any bytes */
+/* So many bytes, all 0, or as they are if it is a lot. Null if there aren't
+ * enough: then the reader has ended, and nothing has to be said. All of it is
+ * given back at the end. */
+void *picture_room(struct picture_reader *r, unsigned size);
+void *picture_room_raw(struct picture_reader *r, unsigned size);
 /* It ends here, because of this. What has been read until now can be seen. */
-void give_up(struct picture_reader *r, const char *problem);
-extern const char damaged[], cut_off[], too_large[], unknown[];
+void picture_give_up(struct picture_reader *r, const char *problem);
+/* What to say then. */
+extern const char is_damaged[], is_cut_off[], is_too_large[], is_unknown[];
 
 /* Numbers with the highest byte first, and with the lowest. */
 static inline unsigned high16(const unsigned char *b)

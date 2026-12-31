@@ -52,11 +52,11 @@ static void png_begin(struct picture_reader *r)
     };
     static const int values[] = { 1, 0, 3, 1, 2, 0, 4 };
     const unsigned char *b = r->bytes;
-    struct png *p = r->own = take(r, sizeof(*p));
+    struct png *p = r->own = picture_room(r, sizeof(*p));
     if (!p)
         return;
     if (r->end - b < SIGNATURE + 25) {
-        give_up(r, cut_off);
+        picture_give_up(r, is_cut_off);
         return;
     }
     p->depth = b[24];
@@ -64,7 +64,7 @@ static void png_begin(struct picture_reader *r)
     p->interlaced = b[28];
     if (p->kind > 6 || !(depths[p->kind] & p->depth) ||
         p->depth & (p->depth - 1) || b[26] || b[27] || p->interlaced > 1) {
-        give_up(r, damaged);
+        picture_give_up(r, is_damaged);
         return;
     }
     p->bits = p->depth * values[p->kind];
@@ -167,8 +167,8 @@ static int read_chunk(struct picture_reader *r, struct png *p)
                memcmp(p->chunk + 4, "IDAT", 4) == 0) {
         struct side x = { r->w, 1, r->w }, y = { r->h, 1, r->h };
         unsigned size = (unsigned)(r->w * p->bits + 7) / 8 + EACH;
-        p->row = take(r, size);
-        p->above = take(r, size);
+        p->row = picture_room(r, size);
+        p->above = picture_room(r, size);
         if (!dots_begin(r, &x, &y, !p->interlaced))
             return 1;
         p->row += EACH;
@@ -178,7 +178,7 @@ static int read_chunk(struct picture_reader *r, struct png *p)
         p->z.data = r;
         next_pass(r, p);
     } else if (r->end - p->chunk < 8) {
-        give_up(r, cut_off);
+        picture_give_up(r, is_cut_off);
     } else {
         is_next(r, p, (const char *)p->chunk + 4, &n);
     }
@@ -250,14 +250,14 @@ static int png_step(struct picture_reader *r)
         int before = p->z.state;
         p->bytes = inflate(&p->z, AT_ONCE, &p->n);
         if (!p->n && p->z.state >= Z_ENDED)
-            give_up(r, p->z.state == Z_WRONG ? damaged : cut_off);
+            picture_give_up(r, p->z.state == Z_WRONG ? is_damaged : is_cut_off);
         return p->n + (before == Z_BLOCK ? 1000 : 10);
     }
     if (p->filter < 0) {
         p->filter = *p->bytes++;
         p->n--;
         if (p->filter > 4)
-            give_up(r, damaged);
+            picture_give_up(r, is_damaged);
         return 4;
     }
 

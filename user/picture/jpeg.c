@@ -16,7 +16,7 @@
  */
 
 #define PARTS     3             /* brightness and two for the colour */
-#define SCANS     100           /* nobody needs more, but they take time */
+#define SCANS     50            /* nobody needs more, but they take time */
 #define SEARCH    4096          /* bytes that are searched in a step */
 #define DOTS      1024          /* that go to the grid in a step */
 #define EMPTIED   2048          /* waves that become 0 in a step */
@@ -66,7 +66,8 @@ struct jpeg {
     int across, down;           /* so many are to be seen, */
     int pitch, blocks;          /* and so many are in a row, and in all */
     short *waves;               /* all of them, if it is progressive, */
-    unsigned (*seen)[2];        /* with a bit for each wave that isn't 0 */
+    unsigned (*seen)[2];        /* with a bit for each wave that isn't 0, unless
+                                 * the size is less than 4 */
     unsigned char *strip;       /* some rows of dots, */
     int row, x, y;              /* and how far they have been used: y is the
                                  * row in the picture */
@@ -128,7 +129,7 @@ static int jpeg_size(const unsigned char *b, int n, int *w, int *h)
 
 static void jpeg_begin(struct picture_reader *r)
 {
-    struct jpeg *j = r->own = take(r, sizeof(*j));
+    struct jpeg *j = r->own = picture_room(r, sizeof(*j));
     if (j)
         j->at = r->bytes + 2;
 }
@@ -380,7 +381,8 @@ static int read_others(struct picture_reader *r, struct jpeg *j,
         if (i > j->to)
             return !v;
         if (v) {
-            j->seen[block][i / 32] |= 1u << i % 32;
+            if (j->seen)
+                j->seen[block][i / 32] |= 1u << i % 32;
             if (j->place[i] >= 0)
                 waves[j->place[i]] = (short)(v * (1 << j->shift));
         }
@@ -426,9 +428,10 @@ static void lose(struct picture_reader *r, struct jpeg *j)
 {
     j->lost = 1;
     if (!r->problem)
-        r->problem = j->missing > j->bits ? cut_off : damaged;
+        r->problem = j->missing > j->bits ? is_cut_off : is_damaged;
 }
 
+/* What comes now doesn't depend on what was before. */
 static void begin_part(struct jpeg *j)
 {
     for (int i = 0; i < PARTS; i++)
@@ -512,20 +515,20 @@ static int begin_blocks(struct picture_reader *r, struct jpeg *j)
         rows = (unsigned)p->v;
     } else {
         j->blocks = (int)blocks;
-        j->waves = take_raw(r, blocks * each * sizeof(j->waves[0]));
-        if (size > 1)
-            j->seen = take_raw(r, blocks * sizeof(j->seen[0]));
+        j->waves = picture_room_raw(r, blocks * each * sizeof(j->waves[0]));
     }
-    j->strip = take(r, (unsigned)j->pitch * rows * each);
+    j->strip = picture_room(r, (unsigned)j->pitch * rows * each);
     if (j->strip)
         memset(j->strip, 255, (unsigned)j->pitch * rows * each);
     return dots_begin(r, &x, &y, 1);
 }
 
+/* The head of a scan. One that makes no sense, or that doesn't matter, is left
+ * out: its bytes are skipped on the way to the next marker. */
 static void begin_scan(struct picture_reader *r, struct jpeg *j,
                        const unsigned char *b, int n)
 {
-    int groups = 0, matters = 0;
+    int blocks = 0, matters = 0;
     j->count = *b;
     if (!j->kind || j->count < 1 || j->count > j->parts || n < 4 + 2 * j->count)
         return;
@@ -539,7 +542,7 @@ static void begin_scan(struct picture_reader *r, struct jpeg *j,
         j->which[i] = which;
         p->first = b[2 + 2 * i] >> 4 & 3;
         p->others = b[2 + 2 * i] & 3;
-        groups += p->h * p->v;
+        blocks += j->count > 1 ? p->h * p->v : 1;
         matters |= which == j->main;
     }
     b += 1 + 2 * j->count;
@@ -547,14 +550,18 @@ static void begin_scan(struct picture_reader *r, struct jpeg *j,
     j->to = b[1];
     j->again = b[2] >> 4;
     j->shift = b[2] & 15;
-    if (groups > 10 || !matters)
+    if (blocks > 10 || !matters)
         return;
     if (j->kind == 0xC2 && (j->to > 63 || j->from > j->to || j->shift > 13 ||
                             (j->from ? j->count > 1 : j->to)))
         return;
     if (j->scans++ == SCANS || (!j->size && !begin_blocks(r, j)))
         return;
-    if (j->kind == 0xC2 && j->from && j->size == 1)
+    /* When four dots or more become one, a few waves are left, and their last
+     * bits can't be seen. To get at them would take twice as much memory: which
+     * bits there are depends on all the other waves. */
+    if (j->kind == 0xC2 && j->from && j->size <= 2 &&
+        (j->size == 1 || j->from > 4 || j->again))
         return;
     int alone = j->count == 1;
     const struct part *p = &j->part[j->main];
@@ -566,8 +573,12 @@ static void begin_scan(struct picture_reader *r, struct jpeg *j,
 }
 
 /* All that memory takes a while. A block that never comes is white. */
-static int empty_step(struct jpeg *j)
+static int empty_step(struct picture_reader *r, struct jpeg *j)
 {
+    if (j->size > 2 && !j->seen) {
+        j->seen = picture_room_raw(r, (unsigned)j->blocks * sizeof(j->seen[0]));
+        return 1;
+    }
     int n = j->size * j->size, end = min(j->block + EMPTIED / n, j->blocks);
     short white = (short)(j->table[0] ? over(127 * 8, j->table[0]) : 0);
     memset(j->waves + j->block * n, 0,
@@ -583,19 +594,19 @@ static int empty_step(struct jpeg *j)
 }
 
 /* The head with the size and the parts. */
-static void begin_frame(struct picture_reader *r, struct jpeg *j,
+static void begin_frame(struct picture_reader *r, struct jpeg *j, int marker,
                         const unsigned char *b, int n)
 {
     int parts = n >= 6 ? b[5] : 0;
     if (j->kind || n < 6 + 3 * parts) {
-        give_up(r, damaged);
+        picture_give_up(r, is_damaged);
         return;
     }
-    if (b[-3] > 0xC2 || b[0] != 8 || (parts != 1 && parts != PARTS)) {
-        give_up(r, unknown);
+    if (marker > 0xC2 || b[0] != 8 || (parts != 1 && parts != PARTS)) {
+        picture_give_up(r, is_unknown);
         return;
     }
-    j->kind = b[-3];
+    j->kind = marker;
     j->parts = parts;
     b += 6;
     for (int i = 0; i < parts; i++, b += 3) {
@@ -605,7 +616,7 @@ static void begin_frame(struct picture_reader *r, struct jpeg *j,
         p->v = parts > 1 ? b[1] & 15 : 1;
         p->table = b[2] & 3;
         if (p->h < 1 || p->h > 4 || p->v < 1 || p->v > 4) {
-            give_up(r, damaged);
+            picture_give_up(r, is_damaged);
             return;
         }
         j->most_h = max(j->most_h, p->h);
@@ -634,13 +645,13 @@ static void read_tables(struct jpeg *j, const unsigned char *b, int n)
 static void read_codes(struct picture_reader *r, struct jpeg *j,
                        const unsigned char *b, int n)
 {
-    while (n >= 17) {
+    for (int tables = 0; n >= 17 && tables < 8; tables++) {
         int count = 0;
         for (int i = 1; i <= 16; i++)
             count += b[i];
         if (n < 17 + count ||
             !make_code(&j->codes[b[0] >> 4 & 1][b[0] & 3], b + 1, b + 17)) {
-            give_up(r, damaged);
+            picture_give_up(r, is_damaged);
             return;
         }
         b += 17 + count;
@@ -652,12 +663,12 @@ static void read_codes(struct picture_reader *r, struct jpeg *j,
 static void end_scans(struct picture_reader *r, struct jpeg *j, int marker)
 {
     if (marker != 0xD9 && !r->problem)
-        r->problem = cut_off;
+        r->problem = is_cut_off;
     j->block = 0;
     if (r->some && j->kind == 0xC2)
         j->state = WAVES;
     else
-        give_up(r, damaged);
+        picture_give_up(r, is_damaged);
 }
 
 static int marker_step(struct picture_reader *r, struct jpeg *j)
@@ -668,7 +679,6 @@ static int marker_step(struct picture_reader *r, struct jpeg *j)
         return SEARCH / 4;
     }
     int marker = j->at[1], n;
-    unsigned memory = r->memory;
     const unsigned char *b = j->at + 4;
     if (is_alone(marker)) {
         j->at += 2;
@@ -681,7 +691,7 @@ static int marker_step(struct picture_reader *r, struct jpeg *j)
     }
     j->at = b + n;
     if (is_frame(marker))
-        begin_frame(r, j, b, n);
+        begin_frame(r, j, marker, b, n);
     else if (marker == 0xC4)
         read_codes(r, j, b, n);
     else if (marker == 0xDA && n > 0)
@@ -692,7 +702,7 @@ static int marker_step(struct picture_reader *r, struct jpeg *j)
         j->restart = (int)high16(b);
     else if (marker == 0xEE && n >= 12 && memcmp(b, "Adobe", 5) == 0)
         j->colors = b[11] == 0;
-    return 1000 + (int)((r->memory - memory) / 32);     /* that takes time */
+    return 1000;
 }
 
 /* ---- rows --------------------------------------------------------------- */
@@ -743,7 +753,7 @@ static int jpeg_step(struct picture_reader *r)
     struct jpeg *j = r->own;
     switch (j->state) {
     case MARKERS: return marker_step(r, j);
-    case EMPTY:   return empty_step(j);
+    case EMPTY:   return empty_step(r, j);
     case SCAN:    return scan_step(r, j);
     case WAVES:   return waves_step(j);
     default:      return rows_step(r, j);

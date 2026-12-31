@@ -200,7 +200,7 @@ const unsigned char *inflate(struct inflate *z, int most, int *n)
             for (; z->length && to < end; z->length--)
                 *to++ = z->window[from++ % WINDOW];
         } else if (z->missing > z->bits) {
-            z->state = Z_CUT_OFF;         /* some of these bits aren't there */
+            z->state = Z_CUT_OFF;       /* some of these bits aren't there */
             break;
         } else if (z->state == Z_STORED && z->stored) {
             *to++ = (unsigned char)take_bits(z, 8);

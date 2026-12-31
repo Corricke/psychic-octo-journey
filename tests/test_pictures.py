@@ -1,5 +1,5 @@
-"""user/picture, which reads GIF, PNG, JPEG and BMP: test/picture.elf reads files
-from the disk with it. The pictures are made here, dot by dot."""
+"""user/picture, which reads GIF, PNG, JPEG and BMP: test/picture.elf reads
+files from the disk with it. The pictures are made here, dot by dot."""
 
 import math
 import random
@@ -10,7 +10,7 @@ import zlib
 from octo import VM
 from test_paint import make_bmp
 
-# ---- what has to come out ---------------------------------------------------
+# ---- what has to come out --------------------------------------------------
 
 
 def places(file, screen):
@@ -78,7 +78,7 @@ def brightness(red, green, blue, alpha=255):
     return 255 - (dark + (dark >> 8) >> 8)
 
 
-# ---- files -------------------------------------------------------------------
+# ---- files -----------------------------------------------------------------
 
 def make_png(w, h, kind, depth, dot, interlaced=False, extra=(), filters=5,
              piece=1000):
@@ -287,10 +287,11 @@ def make_jpeg(w, h, dot, parts=((1, 1), (1, 1), (1, 1)), scans=None,
     def part(marker, data):
         return bytes([255, marker]) + struct.pack(">H", len(data) + 2) + data
 
-    file = b"\xff\xd8" + part(0xDB, bytes([0]) + bytes([table]) * 64) + part(0xC2 if progressive else 0xC0,
-               struct.pack(">BHHB", 8, h, w, len(parts)) +
-               b"".join(bytes([i + 1, u << 4 | v, 0])
-                        for i, (u, v) in enumerate(parts))) + \
+    file = b"\xff\xd8" + part(0xDB, bytes([0]) + bytes([table]) * 64) + \
+        part(0xC2 if progressive else 0xC0,
+             struct.pack(">BHHB", 8, h, w, len(parts)) +
+             b"".join(bytes([i + 1, u << 4 | v, 0])
+                      for i, (u, v) in enumerate(parts))) + \
         part(0xC4, bytes([0, *FIRST, *range(16), 16, *codes, *range(256)]))
     if restart:
         file += part(0xDD, struct.pack(">H", restart))
@@ -307,7 +308,7 @@ def make_jpeg(w, h, dot, parts=((1, 1), (1, 1), (1, 1)), scans=None,
     return file + b"\xff\xd9"
 
 
-# ---- in OctoOS ----------------------------------------------------------------
+# ---- in OctoOS -------------------------------------------------------------
 
 def read(v, name, args=""):
     """What test/picture.elf says about a file, and the rows that it shows."""
@@ -482,45 +483,41 @@ def test_jpeg(image):
 
 def test_other_sizes(image):
     """Smaller by averaging, larger by repeating, and by the rules of a page."""
-    dot = noise(3, 256)
-
-    def smooth(x, y):
-        return min(max(int(128 + 90 * math.sin(x / 7) + y - dot(x, y) / 8), 0),
-                   255)
-    grey = grey_rows(120, 90, smooth)
-    data = make_png(120, 90, 0, 8, lambda x, y: [smooth(x, y)])
-    files = {"a.png": data, "b.gif": make_gif(
-        120, 90, lambda x, y: smooth(x, y) // 8, [(i * 8 + 4,) * 3 for i in
-                                                  range(32)], True)}
-    greys = {"a.png": grey, "b.gif": [[v // 8 * 8 + 4 for v in row]
-                                      for row in grey]}
+    w, h, dot = 80, 64, noise(3, 256)
+    grey = grey_rows(w, h, lambda x, y: min(max(int(
+        128 + 90 * math.sin(x / 7) + y - dot(x, y) / 8), 0), 255))
+    steps = [[v // 8 * 8 + 4 for v in row] for row in grey]
     # Blocks of one grey are the same in a JPEG, however small they become.
-    blocks = grey_rows(160, 120, lambda x, y: dot(x // 8, y // 8))
-    for name, options in {"c.jpg": {}, "d.jpg": {"scans": SCANS}}.items():
-        files[name] = make_jpeg(160, 120, lambda x, y: (blocks[y][x], 0, 0),
-                                GROUPS["420"], **options)
-        greys[name] = blocks
+    blocks = grey_rows(w, h, lambda x, y: dot(x // 8, y // 8))
+    files = {
+        "a.png": (make_png(w, h, 0, 8, lambda x, y: [grey[y][x]]), grey),
+        "b.gif": (make_gif(w, h, lambda x, y: grey[y][x] // 8,
+                           [(i * 8 + 4,) * 3 for i in range(32)], True), steps),
+        "c.jpg": (make_jpeg(w, h, lambda x, y: (blocks[y][x], 0, 0),
+                            GROUPS["420"]), blocks),
+        "d.jpg": (make_jpeg(w, h, lambda x, y: (blocks[y][x], 0, 0),
+                            GROUPS["422"], SCANS), blocks),
+    }
 
     def setup(v):
-        for name, data in files.items():
+        for name, (data, _) in files.items():
             v.put("/" + name, data)
     with VM(image, setup=setup) as v:
-        for name in files:
-            w, h = len(greys[name][0]), len(greys[name])
+        for name, (_, grey) in files.items():
             for wants, size in (
-                    ("480", (w, h)), ("60", (60, 45)), ("20", (20, 15)),
-                    ("50", (50, 38)), ("480 0 45", (60, 45)),
-                    ("480 7 0", (7, 5)), ("480 200 0", (200, 150)),
-                    ("480 30 200", (30, 200)), ("480 200 9", (200, 9)),
-                    ("100 200 50", (100, 25)), ("3 1000 1", (3, 1)),
+                    ("480", (80, 64)), ("40", (40, 32)), ("10", (10, 8)),
+                    ("25", (25, 20)), ("480 0 48", (60, 48)),
+                    ("480 7 0", (7, 6)), ("480 100 0", (100, 80)),
+                    ("480 20 90", (20, 90)), ("480 100 9", (100, 9)),
+                    ("50 100 40", (50, 20)), ("3 1000 1", (3, 1)),
                     ("480 1 1", (1, 1))):
                 said, rows = read(v, name, wants)
-                assert f" {size[0]} x {size[1]}, sum" in said, (name, wants, said)
-                assert rows == shown(greys[name], *size), (
-                    name, wants, said, "\n".join(rows))
+                assert "{} x {}, sum".format(*size) in said, (wants, said)
+                assert rows == shown(grey, *size), (name, wants, said,
+                                                    "\n".join(rows))
 
 
-# ---- files that lie -----------------------------------------------------------
+# ---- files that lie --------------------------------------------------------
 
 def test_damaged(image):
     dot = noise(4, 200)

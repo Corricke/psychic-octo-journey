@@ -2,9 +2,9 @@
 #define PICTURE_INFLATE_H
 
 /*
- * What zlib and deflate pack (RFC 1950 and 1951), in small pieces. The bytes
- * that come out are still needed after that: later ones are copies of them, from
- * up to 32 KB before.
+ * Unpacks what zlib has packed (RFC 1950 and 1951), in small pieces. The bytes
+ * that have come out are still needed after that: later ones are copies of
+ * them, from up to 32 KB before.
  */
 
 #define WINDOW     32768
@@ -25,7 +25,10 @@ struct inflate {
     int (*more)(struct inflate *z);
     void *data;
 
-    enum { Z_BEGIN, Z_BLOCK, Z_STORED, Z_CODES, Z_ENDED, Z_WRONG, Z_CUT_OFF } state;
+    enum {
+        Z_BEGIN, Z_BLOCK, Z_STORED, Z_CODES,
+        Z_ENDED, Z_WRONG, Z_CUT_OFF             /* nothing more comes */
+    } state;
     int last;                   /* the block that is being read */
     unsigned hold;              /* bits that have been taken from the bytes */
     int bits;

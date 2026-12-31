@@ -55,7 +55,7 @@ static void read_colors(struct picture_reader *r, struct gif *g, int flags)
 
 static void gif_begin(struct picture_reader *r)
 {
-    struct gif *g = r->own = take(r, sizeof(*g));
+    struct gif *g = r->own = picture_room(r, sizeof(*g));
     if (!g)
         return;
     g->transparent = -1;
@@ -77,7 +77,7 @@ static void begin_picture(struct picture_reader *r, struct gif *g)
 {
     const unsigned char *b = g->at;
     if (r->end - b < FRAME) {
-        give_up(r, cut_off);
+        picture_give_up(r, is_cut_off);
         return;
     }
     g->left = (int)low16(b);
@@ -89,12 +89,12 @@ static void begin_picture(struct picture_reader *r, struct gif *g)
     if (g->transparent >= 0)
         g->bright[g->transparent] = 255;
     if (g->at == r->end) {
-        give_up(r, cut_off);
+        picture_give_up(r, is_cut_off);
         return;
     }
     g->min_size = *g->at++;
     if (g->min_size < 1 || g->min_size > 8 || !g->w || !g->h) {
-        give_up(r, damaged);
+        picture_give_up(r, is_damaged);
         return;
     }
     g->clear = 1 << g->min_size;
@@ -120,7 +120,7 @@ static int read_block(struct picture_reader *r, struct gif *g)
     int n = (int)(r->end - g->at);
     if (g->block) {                     /* one more part of it */
         if (n < 1 || n <= *g->at) {
-            give_up(r, cut_off);
+            picture_give_up(r, is_cut_off);
             return 1;
         }
         g->block = *g->at;
@@ -128,7 +128,7 @@ static int read_block(struct picture_reader *r, struct gif *g)
         return 4;
     }
     if (n < 8) {
-        give_up(r, n && *g->at == ';' ? damaged : cut_off);
+        picture_give_up(r, n && *g->at == ';' ? is_damaged : is_cut_off);
     } else if (*g->at == ',') {
         g->at++;
         begin_picture(r, g);
@@ -139,7 +139,7 @@ static int read_block(struct picture_reader *r, struct gif *g)
         g->at += 2;
         g->block = 1;
     } else {
-        give_up(r, damaged);
+        picture_give_up(r, is_damaged);
     }
     return 4;
 }
@@ -199,13 +199,13 @@ static int gif_step(struct picture_reader *r)
         return 2;
     }
     if (code == g->clear + 1 || code < 0) {
-        give_up(r, cut_off);            /* there should be more rows */
+        picture_give_up(r, is_cut_off);         /* there should be more rows */
         return 1;
     }
     /* The one that is made only now is the last one, and its first dot
      * again. */
     if (code > g->next || (code >= g->clear && g->last < 0)) {
-        give_up(r, damaged);
+        picture_give_up(r, is_damaged);
         return 1;
     }
     if (code == g->next)

@@ -1310,6 +1310,10 @@ user/basic/        the interpreter for it, which knows nothing of the console:
   picture.c        drawing and the mouse; sound.c: PLAY and all that takes time
   number.c         numbers and how they are written
   memory.c         the memory of a program, and its texts
+user/picture/      from the bytes of a picture to black and white dots:
+  picture.h        what it can read, and how to use it
+  gif.c, jpeg.c, bmp.c, png.c with inflate.c  one for each kind of file
+  dots.c           the size on the screen, and what becomes black
 user/desktop/      the desktop and its applications:
   desktop.h        what the others offer to an application
   window.c         windows, the mouse, and the loop with all events

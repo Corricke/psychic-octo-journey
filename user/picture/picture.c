@@ -9,14 +9,14 @@
 
 /* More dots than this would take too long, and nobody puts them in a page. But
  * a small file can say that it has more than that. */
-#define DOTS_MOST 64000000
+#define DOTS_MOST 40000000
 #define SIDE_MOST 65535         /* and so many in one direction, */
 #define WIDEST    32767         /* or on the screen */
 
-const char damaged[] = "is damaged.";
-const char cut_off[] = "ends too early.";
-const char too_large[] = "is too large.";
-const char unknown[] = "isn't a picture that OctoOS can read.";
+const char is_damaged[] = "is damaged.";
+const char is_cut_off[] = "ends too early.";
+const char is_too_large[] = "is too large.";
+const char is_unknown[] = "isn't a picture that OctoOS can read.";
 static const char no_memory[] = "needs more memory than there is.";
 
 static const struct format *const formats[] = {
@@ -79,12 +79,12 @@ void picture_fit(int *w, int *h, int want_w, int want_h, int widest)
 
 /* ---- for the formats ---------------------------------------------------- */
 
-void *take_raw(struct picture_reader *r, unsigned size)
+void *picture_room_raw(struct picture_reader *r, unsigned size)
 {
     void *block = r->ended ? 0 : malloc(size);
     if (!block) {
         r->some = 0;
-        give_up(r, no_memory);
+        picture_give_up(r, no_memory);
         return 0;
     }
     r->blocks[r->count++] = block;
@@ -92,13 +92,13 @@ void *take_raw(struct picture_reader *r, unsigned size)
     return block;
 }
 
-void *take(struct picture_reader *r, unsigned size)
+void *picture_room(struct picture_reader *r, unsigned size)
 {
-    void *block = take_raw(r, size);
+    void *block = picture_room_raw(r, size);
     return block ? memset(block, 0, size) : 0;
 }
 
-void give_up(struct picture_reader *r, const char *problem)
+void picture_give_up(struct picture_reader *r, const char *problem)
 {
     if (!r->problem)
         r->problem = problem;
@@ -120,12 +120,12 @@ struct picture_reader *picture_begin(const void *bytes, int n, int w, int h)
     r->memory = sizeof(*r);
     int known = picture_size(bytes, n, &r->w, &r->h);
     if (known <= 0)
-        give_up(r, known == 0 ? cut_off :
-                   picture_kind(bytes, n) ? damaged : unknown);
+        picture_give_up(r, known == 0 ? is_cut_off :
+                   picture_kind(bytes, n) ? is_damaged : is_unknown);
     else if (r->w > SIDE_MOST || r->h > SIDE_MOST ||
              r->w > DOTS_MOST / r->h || w <= 0 || w > WIDEST || h <= 0 ||
              h > WIDEST)
-        give_up(r, too_large);
+        picture_give_up(r, is_too_large);
     if (!r->ended) {
         r->format = formats[picture_kind(bytes, n)];
         r->format->begin(r);
@@ -140,7 +140,10 @@ enum picture_state picture_work(struct picture_reader *r)
         if (dots_waiting(d)) {
             left -= dots_make(d);
         } else if (!r->ended) {
+            /* The kernel has to clear new memory, and that takes time, too. */
+            unsigned memory = r->memory;
             left -= r->format->step(r);
+            left -= (int)((r->memory - memory) / 16);
         } else if (r->some && d->ready < d->y.grid) {
             d->ready = d->y.grid;       /* the rest is white */
         } else {

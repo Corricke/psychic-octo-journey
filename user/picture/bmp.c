@@ -44,7 +44,7 @@ static const char *read_head(struct picture_reader *r, struct bmp *p)
     unsigned n = (unsigned)(r->end - b), size = low32(info);
     unsigned start = low32(b + 10), at = FILE_HEAD + size, colors, each = 4;
     if (start > n || size > n - FILE_HEAD || (size != OLD && size < INFO))
-        return damaged;
+        return is_damaged;
     p->bits = (int)low16(info + (size == OLD ? 10 : 14));
     colors = p->bits <= 8 ? 1u << p->bits : 0;
     if (size == OLD) {
@@ -55,13 +55,13 @@ static const char *read_head(struct picture_reader *r, struct bmp *p)
             /* They follow the head, or are the first of what it has more. */
             const unsigned char *masks = info + INFO;
             if (n < FILE_HEAD + INFO + 16)
-                return cut_off;
+                return is_cut_off;
             if (low32(masks) != 0xFF0000 || low32(masks + 4) != 0xFF00 ||
                 low32(masks + 8) != 0xFF)
-                return unknown;
+                return is_unknown;
             p->alpha = size >= INFO + 16 && low32(masks + 12) == 0xFF000000;
         } else if (packed != ONE_TO_ONE) {
-            return unknown;
+            return is_unknown;
         }
         p->upside_down = low32(info + 8) >> 31 == 0;
         if (used && used < colors)
@@ -71,9 +71,9 @@ static const char *read_head(struct picture_reader *r, struct bmp *p)
         p->upside_down = 1;
     if (p->bits != 1 && p->bits != 4 && p->bits != 8 && p->bits != 24 &&
         p->bits != 32)
-        return unknown;
+        return is_unknown;
     if (start < at)
-        return damaged;
+        return is_damaged;
     for (unsigned i = 0; i < colors && i < (start - at) / each; i++) {
         const unsigned char *c = b + at + i * each;
         p->bright[i] = brightness(c[2], c[1], c[0]);
@@ -85,11 +85,11 @@ static const char *read_head(struct picture_reader *r, struct bmp *p)
 
 static void bmp_begin(struct picture_reader *r)
 {
-    struct bmp *p = r->own = take(r, sizeof(*p));
+    struct bmp *p = r->own = picture_room(r, sizeof(*p));
     struct side x = { r->w, 1, r->w }, y = { r->h, 1, r->h };
     const char *problem = p ? read_head(r, p) : 0;
     if (problem)
-        give_up(r, problem);
+        picture_give_up(r, problem);
     else if (p)
         dots_begin(r, &x, &y, 1);
 }
@@ -123,7 +123,7 @@ static int bmp_step(struct picture_reader *r)
         add_dots(r, p, p->rows + y * p->pitch, n);
         r->some = 1;
     } else {
-        r->problem = cut_off;
+        r->problem = is_cut_off;
     }
     p->x += n;
     if (p->x == r->w) {

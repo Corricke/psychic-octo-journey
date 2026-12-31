@@ -10,7 +10,7 @@ static int axis_begin(struct picture_reader *r, struct axis *a,
     a->file = side->dots;
     a->screen = screen;
     a->grid = min(a->file, screen);
-    a->at = take(r, (unsigned)(a->file + 1) * sizeof(a->at[0]));
+    a->at = picture_room(r, (unsigned)(a->file + 1) * sizeof(a->at[0]));
     if (!a->at)
         return 0;
     if (a->grid == a->file) {           /* one to one */
@@ -43,20 +43,22 @@ int dots_begin(struct picture_reader *r, const struct side *x,
         return 0;
     d->all = !in_order;
     unsigned rows = d->all ? (unsigned)d->y.grid : 2;
-    /* One more: a dot of the file that ends with the row would give nothing
-     * to what is behind it. */
-    d->sum = take(r, (unsigned)(d->x.grid + 1) * sizeof(d->sum[0]));
-    d->grid = take(r, (unsigned)d->x.grid * rows * sizeof(d->grid[0]));
-    d->near[0] = take(r, 3 * (unsigned)(w + 2));
-    d->off[0] = take(r, 3 * (unsigned)(w + 3) * sizeof(d->off[0][0]));
+    /* One more, for the last dot of the file: it gives nothing to what comes
+     * behind the row, but it does so, too. */
+    d->sum = picture_room(r, (unsigned)(d->x.grid + 1) * sizeof(d->sum[0]));
+    d->grid = picture_room(r, (unsigned)d->x.grid * rows * sizeof(d->grid[0]));
+    d->near[0] = picture_room(r, 3 * (unsigned)(w + 2));
+    d->off[0] = picture_room(r, 3 * (unsigned)(w + 3) * sizeof(d->off[0][0]));
+    d->out.words = picture_room(r, (unsigned)(WORDS(w) * h) * 4);
+    d->out.w = w;
+    d->out.h = h;
+    if (r->ended)
+        return 0;
     for (int i = 1; i < 3; i++) {
         d->near[i] = d->near[0] + i * (w + 2);
         d->off[i] = d->off[0] + i * (w + 3);
     }
-    d->out.w = w;
-    d->out.h = h;
-    d->out.words = take(r, (unsigned)(WORDS(w) * h) * 4);
-    return !r->problem;
+    return 1;
 }
 
 /* ---- to the grid -------------------------------------------------------- */
@@ -120,11 +122,11 @@ int dots_waiting(const struct dots *d)
  * A row of brightnesses, between those above and below it, becomes a row of
  * dots.
  *
- * First each one gets away from the mean of its eight neighbours, so that it is
- * three times as far from it. So thin lines and small letters, which are only
- * grey in a picture that has become smaller, or has smooth edges, stay
- * lines and letters, and faces keep their eyes. An even grey remains what it is,
- * and so does what is only black and white.
+ * First each one gets three times as far away from the mean of its eight
+ * neighbours. Thin lines and small letters are only grey in a picture that has
+ * become smaller, or has smooth edges: so they stay lines and letters, and
+ * faces keep their eyes. An even grey remains what it is, and so does what is
+ * only black and white.
  *
  * Then what a dot is brighter or darker than it should be makes up for its
  * neighbours, in Atkinson's way: six of them get an eighth of it each. The rest
@@ -183,8 +185,8 @@ int dots_make(struct dots *d)
     }
 
     short *used = d->off[0];
-    make_black(d->near, (unsigned char *)(d->out.words + (y - 1) * WORDS(w)), w,
-               d->off);
+    make_black(d->near, (unsigned char *)(d->out.words + (y - 1) * WORDS(w)),
+               w, d->off);
     memset(used, 0, (unsigned)(w + 3) * sizeof(used[0]));
     d->off[0] = d->off[1];
     d->off[1] = d->off[2];
