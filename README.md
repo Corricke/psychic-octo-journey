@@ -825,12 +825,10 @@ double click on a `.html` or `.htm` file opens that; if it is in a window
 already, it is read again. *File → New Web Window* gives another window, and
 each loads its own pages.
 
-It isn't a browser for today's web. These things are missing:
+It isn't a browser for today's web. It gets pages from nearly any site, with
+[`https`](#who-is-this-site), too, but most of them are made for others. These
+things are missing:
 
-- **https**. Such pages are encrypted on their way, OctoOS can't do that, and
-  most sites want it today. A link to one leads to a page that says so and has
-  the same address with `http` to try instead. If a server sends everybody from
-  there to `https`, there is no way.
 - Pictures: there is the text that describes one, in a frame. The parts of one
   that lead somewhere are links with their names.
 - Scripts, styles, sounds, and all that moves. A site that is made by scripts
@@ -840,14 +838,17 @@ It isn't a browser for today's web. These things are missing:
 - Compressed pages. OctoOS says to each server that it can't read them, but
   some send them all the same.
 
-What works is small and old sites, those that care for simple browsers, and
-whatever you serve yourself.
+What works is small and old sites, those that are mostly text or care for simple
+browsers, and whatever you serve yourself.
 
 The buttons at the top lead back, forward and to the first page, and the last
 one loads this page once more, or stops one that is coming. What has nothing to
 do has only half of its dots. Beside them is the address: click on it, type
 another one, and press Enter. `example.com` is short for `http://example.com/`,
-and what begins with a slash, such as `/web/page.html`, is a file on the disk.
+since that finds the old sites as well, and the others send it on to `https` by
+themselves. Where nobody answers, the page about it has the address with `https`
+as a link. What begins with a slash, such as `/web/page.html`, is a file on the
+disk.
 While the mouse is over a link, the address of that is there. A page is shown
 when all of it has come. Until then, the old one can still be used, and the
 header says how much of the next one there is; if that is stopped, the old one
@@ -900,6 +901,47 @@ Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
 part is shown: its end says so then. As all windows together have less than
 4 MB, a second one of that size may not fit: then a page says that instead. On a
 computer with 4 MB of memory, about 300 KB are the most.
+
+#### Who is this site?
+
+Most sites want `https` today: then all that goes over the wire is encrypted,
+and the site has to prove first who it is. A small lock before the address says
+that the page has come so. It tells nothing about what is in the page, only that
+it is from this address, and that nobody on the way has read or changed it.
+
+To prove that, a site shows a certificate: somebody whom OctoOS knows vouches
+for the name of the site, until a certain day. If that isn't all as it should
+be, because the day is over, it is for another name, or nobody known vouches for
+it, a page says so, and Web shows nothing from there: somebody could be in
+between. There is no button to go on all the same. If a site only has old
+encryption that isn't safe any more, it can't be had with `https` either; the
+page about that offers the same address with `http`, which everybody on the way
+can read. `fetch` does the same in one line.
+
+What you should know before you rely on it:
+
+- This encryption was written for OctoOS, from the standards alone. It has been
+  compared with that of others in very many cases, but nobody from outside has
+  looked for its mistakes. It is there so that sites open. Don't send anything
+  through it that has to stay a secret.
+- Whether somebody has taken a certificate back before its day isn't checked,
+  and neither are the public lists of all certificates (Certificate
+  Transparency). Other browsers do some of that.
+- OctoOS knows those whom Mozilla accepts for its browser, 113 of them. They are
+  in the file `/bin/roots.pem`, which is as old as your OctoOS, and whoever
+  changes it changes whom OctoOS believes. Some of them may vouch only for sites
+  of one country in Mozilla's browser; OctoOS doesn't know that. If the file is
+  missing or broken, no page comes with `https`. Running programs, such as the
+  desktop, may still know what was in it.
+- The day comes from the computer's clock. If that is wrong, sites seem to have
+  no valid certificate; the page about it says what day the clock says it is.
+  Nobody tells OctoOS its time zone, so a certificate is good for as long as its
+  day lasts anywhere on Earth.
+- It speaks TLS 1.3 and 1.2, with ChaCha20-Poly1305 or AES-GCM, X25519, P-256 or
+  P-384 for the keys, and signatures of ECDSA or RSA with 2048 to 4096 bits.
+  Nearly all sites have some of that.
+- On a slow computer, each page takes a moment longer, since every connection
+  begins with a good deal of calculating.
 
 ### Settings
 
@@ -1184,8 +1226,9 @@ significant digits, and whole numbers up to 2^53 all of them.
 `fetch http://example.com/` prints a page, and with a name behind it, such as
 `page.html`, saves it there; if that fails, a file that was there before stays.
 `fetch http://example.com/ | grep title` looks for something in it. What is
-saved can be as large as there is room on the disk. There is no encryption, so
-addresses with `https://` don't work, and that includes most sites today. Only
+saved can be as large as there is room on the disk. Addresses with `https://`
+work, too, if the site can [prove who it is](#who-is-this-site). Without either,
+`example.com` is `http://example.com/`; most sites send that on to `https`. Only
 IPv4 is known, and only addresses given out by DHCP. In the background `fetch`
 doesn't show how far it is.
 
