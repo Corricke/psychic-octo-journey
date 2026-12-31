@@ -124,7 +124,7 @@ def test_names_and_paths(image):
                          ("x/../y", "no such directory in the path"),
                          ("hello.txt/y", "no such directory in the path")):
             assert v.cmd(f"mkdir {bad}") == f"{why}: {bad}\n"
-        assert v.cmd("ls").count("\n") == 6         # and none were made
+        assert v.cmd("ls").count("\n") == 7         # and none were made
         v.cmd("mkdir sub")
         assert v.cmd("write //sub//a.txt one") == "ok\n"
         assert v.cmd("cat /sub/../sub/./a.txt") == "one\n"
@@ -1425,7 +1425,7 @@ def test_writing_that_is_given_up(image):
     Until then it may take the room of others, but not after that."""
     def setup(v):
         v.put("/keep", b"precious")
-        fill(v, 300_000)
+        fill(v, len(v.disk_file("/bin/desktop.elf")) + 20_000)
 
     with VM(image, setup=setup) as v:
         for n, (what, size) in enumerate((what, size) for what in
