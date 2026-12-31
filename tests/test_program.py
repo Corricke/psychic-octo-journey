@@ -1423,9 +1423,16 @@ def test_the_examples(image):
                    b"milk\nsoap\n")
         v.wait_for(lambda: says("milk", "soap", "br_") and not says("tea"))
         leave()
-        example("shopping")
+        program = example("shopping")
         v.wait_for(lambda: says("milk", "soap", "_"))
         assert not says("br") and not says("tea")
+        # There can be more than are to be seen.
+        type_text(v, "\n".join("abcdefghijklmn") + "\n")
+        v.wait_for(lambda: says("milk", "j", "and 4 more"))
+        v.click(*program.at(200, 34))
+        v.wait_for(lambda: v.disk_file("/examples/shopping.txt").decode()
+                   .split() == ["soap", *"abcdefghijklmn"])
+        v.wait_for(lambda: says("and 3 more"))
         leave()
 
         program = example("life")
