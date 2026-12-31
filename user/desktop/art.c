@@ -1113,6 +1113,7 @@ static const char *const *const drawings[PICTURES] = {
     [BASIC_FILE] = basic_file,
     [PROGRAM] = program,
     [PICTURE_FILE] = picture_file,
+    [WEB_PICTURE] = picture_file,
     [WEB_FILE] = web_file,
     [OTHER_FILE] = other_file,
     [BIN] = bin,

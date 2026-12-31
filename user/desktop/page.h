@@ -33,7 +33,7 @@ enum code {
     C_OBJECT,                   /* 2: its number */
     C_RULE,                     /* a line across */
     C_TABLE,                    /* 2: its number; and how far it is indented */
-    C_CELL,                     /* 2: the table; its column; TALL or LONG */
+    C_CELL,                     /* 2: the table; its column; TALL and so on */
     C_END_TABLE,                /* 2: the table */
     C_NOTHING,                  /* at the end of a piece */
     CODES
@@ -49,12 +49,55 @@ extern const unsigned char code_length[CODES];
 #define STRUCK  32
 #define EXACT   64              /* all spaces and line ends count */
 
-/* Of a picture there is only the text that describes it. */
+/* What isn't a letter: a control, a picture, or only a frame with a text. */
 struct object {
-    int control;                /* or -1 for a picture */
-    int text;                   /* in strings */
-    short wide;                 /* if the window is wide enough for that */
+    short control;              /* its number, or -1 */
+    short image;                /* its number, or -1 */
+    int text;                   /* in strings: on a button, or what describes
+                                 * the picture */
+    short wide;                 /* with this text, if the window is wide enough
+                                 * for that */
 };
+
+/* The lines are there twice for a while when some pictures get another size:
+ * the old ones are shown until all of the new ones are done. So whatever
+ * depends on the width or on the pictures is there for both of them. */
+#define SETS 2
+
+/*
+ * A picture comes from a file, once for all the places where the page has it,
+ * and is read once for each size that it has there. All this belongs to
+ * images.c, but for what the lines have to know: how large it is.
+ */
+struct file {
+    int address;                /* in strings, as the page has it */
+    unsigned sum;               /* of its letters */
+    int w, h;                   /* its own size, or 0 if nobody knows yet */
+    char *bytes;                /* all of them, while they are needed; or
+                                 * null */
+    int size;
+    unsigned char coming;
+    unsigned char lost;         /* it can't be had, or not be read, */
+    unsigned char nothing;      /* or it is only there to make some room */
+    unsigned seen, needed;      /* see images.c */
+};
+struct image {
+    int file;
+    short want_w, want_h;       /* what the page says, or 0. Less than 0: so
+                                 * many hundredths of the room for it */
+    short around;               /* all but this much of the page's width is
+                                 * room for it */
+    struct {
+        short w, h;             /* or w is 0, and h says why: see below */
+    } box[SETS];
+    struct bitmap dots;         /* no words: they aren't there. Or they have
+                                 * the size that is shown now */
+    unsigned seen;
+};
+/* A frame with the text that describes it, or an empty one; only the text, if
+ * there is one; or nothing. */
+enum { COMES, LOST, NOTHING };
+#define TALLEST 8000            /* dots */
 
 /*
  * In a table whose cells are single lines, but for the last ones of the rows,
@@ -67,8 +110,9 @@ struct object {
 #define NO_COLUMN 255           /* for what isn't in a cell */
 #define TALL      1             /* has several lines */
 #define LONG      2             /* or one that takes much of the window */
+#define ACROSS    4             /* it goes across several columns */
+#define LONG_WIDTH 200
 struct table {
-    short wide[COLUMNS];        /* the widest cell of each */
     unsigned char columns;
     unsigned char tall;         /* the first column with a cell that has
                                  * several lines */
@@ -80,26 +124,45 @@ struct table {
     unsigned char new_row, is_tall;
     int cell;                   /* its code */
 
-    /* For the present width: */
-    unsigned char aligned, gap; /* and so much between two cells */
-    short left;                 /* where it begins */
-    short around;               /* and the area that it is in */
-    unsigned char around_aligned;
+    struct {
+        short wide[COLUMNS];    /* the widest cell of each */
+        short thing;            /* the widest picture in the last one */
+        /* For the present width: */
+        unsigned char aligned, gap;     /* and so much between two cells */
+        short left;             /* where it begins */
+        short around;           /* and the area that it is in */
+        unsigned char around_aligned;
+    } in[SETS];
+};
+/* The same, while its lines are made: pictures may have changed the width of
+ * its cells. */
+struct measured {
+    short wide[COLUMNS], thing;
+    int column;                 /* of the cell that is open, or NO_COLUMN */
+    int cell, flags;            /* its last byte in the contents */
+    int now, indent;
 };
 
 struct line {
     int at;                     /* its first place */
     int y;
     unsigned link : 24, style : 8;      /* as they are at its beginning */
-    short x;
-    unsigned char above, height;        /* the foot of its letters is so far
-                                         * below y */
+    unsigned x : 10;
+    unsigned above : 14;        /* the foot of its letters is so far below
+                                 * y, */
+    int below : 8;              /* and its end so far below that */
 };
 
 /* They are in pieces, too. Where there are too many of them, or no memory for
  * more, the page ends. */
 #define LINE_BITS   9
 #define LINE_PIECES 200                 /* 102400 lines */
+struct lines {
+    struct line *pieces[LINE_PIECES];
+    int count;
+    int height;                 /* of all together */
+    int end;                    /* the place behind the last one */
+};
 
 /* At one place in the contents. */
 struct cursor {
@@ -109,6 +172,8 @@ struct cursor {
     unsigned char style;
     unsigned char begun;        /* there is something in this line, */
     unsigned char fresh;        /* but not in this cell */
+    unsigned char touch;        /* nothing is between it and what comes next:
+                                 * 1, or 2 if it is a text in a frame */
 };
 
 /* An element that is open in the source. */
@@ -128,6 +193,10 @@ struct place {                  /* that has a name */
 struct form {
     int action;
     int post;                   /* so it can't be sent */
+};
+struct item {                   /* of a list to choose from */
+    int label, value;           /* in strings */
+    int state;                  /* see html_item */
 };
 /* An array that grows. */
 struct list {
@@ -166,13 +235,22 @@ struct page {
     int column;                 /* for tabs */
     int after_return;           /* the last character was a CR; or with 2, a
                                  * line end now doesn't count */
-    int bare;                   /* the link had a picture without a text */
+    int bare, bare_end;         /* a picture in this link has no text: this is
+                                 * its object, + 1, and what is behind it */
+    int lazy;                   /* the picture before this one, + 1, if only a
+                                 * script would have shown it */
     int box, box_id;            /* the last BOX or CHOICE, and in strings what
                                  * the words for it call it */
     /* What the contents have now. */
     int now_style, now_link, now_left, now_right, now_align;
     int width_now;              /* of what is in this line */
     int form;                   /* that is open, or -1 */
+    int picking;                /* the same for a list to choose from: its
+                                 * control */
+    int pick_wide;
+    char option[200];           /* and the text of its last item so far, */
+    int option_length;          /* or -1 if there is none */
+    int group;                  /* the state of all in this group */
 
     unsigned char *contents[PIECES];
     int length;
@@ -192,12 +270,30 @@ struct page {
     struct list control_list;
     struct form *forms;
     struct list form_list;
+    struct item *items;
+    struct list item_list;
+    struct file *files;
+    struct list file_list;
+    struct image *images;
+    struct list image_list;
+    int is_picture;             /* the source isn't a text, but the file of the
+                                 * only picture */
 
     /* The lines so far, and the one that is being made. */
     int width;                  /* 0: nobody has asked yet */
-    struct line *lines[LINE_PIECES];
-    int line_count;
+    struct lines sets[SETS];
+    int shown, making;          /* one of these each. Mostly they are the
+                                 * same */
     int laid_out;               /* all of them are there */
+    int changed;                /* pictures or columns have another size than
+                                 * in these lines, */
+    int measured;               /* and there are such columns in the other
+                                 * one, */
+    int measured_to;            /* so far in the contents */
+    int fitted;                 /* goes up when the pictures get sizes */
+    int second;                 /* that has been seen to */
+    struct measured cells[DEEPEST];     /* for the tables that are open, */
+    int tables_open;            /* and so many are */
     int stopped, is_short;      /* the rest isn't shown; for want of memory */
     struct cursor cursor, first, bend;  /* now; at the line's beginning; and
                                          * after its last space */
@@ -211,7 +307,8 @@ struct page {
     int first_x;                /* what is in the line begins here, */
     int above, below;           /* and takes so much */
     int bend_above, bend_below;
-    int has_control;
+    int own_line;               /* the last thing in it is a picture that
+                                 * nothing may stand beside */
 };
 
 static inline unsigned char *contents_at(const struct page *p, int place)
@@ -219,9 +316,9 @@ static inline unsigned char *contents_at(const struct page *p, int place)
     return p->contents[place >> PIECE_BITS] + (place & (PIECE_SIZE - 1));
 }
 
-static inline struct line *line_at(const struct page *p, int i)
+static inline struct line *line_at(const struct lines *l, int i)
 {
-    return &p->lines[i >> LINE_BITS][i & ((1 << LINE_BITS) - 1)];
+    return &l->pieces[i >> LINE_BITS][i & ((1 << LINE_BITS) - 1)];
 }
 
 /* The words for a box are like a link (its number + 1) that doesn't lead
@@ -267,10 +364,18 @@ unsigned plain_letter(unsigned c);
 
 /* With the free dot at its right. */
 int letter_width(int style, unsigned c);
+/* A control, a picture or a frame. */
+int object_width(const struct page *p, const struct object *o);
+/* How large this picture is, as far as somebody knows. */
+void fit_image(struct page *p, struct image *m, int set);
+/* All that are in the lines from one height to another, by their numbers. */
+void each_image(const struct page *p, int top, int bottom,
+                void use(int image));
 
 /* A few lines more. */
 void start_lines(struct page *p);
 void make_lines(struct page *p);
+void free_lines(struct page *p, int set);
 /* From this line on there is only one that says that the rest isn't shown. */
 void cut_contents(struct page *p, const struct line *l);
 

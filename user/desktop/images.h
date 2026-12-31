@@ -1,0 +1,61 @@
+#ifndef DESKTOP_IMAGES_H
+#define DESKTOP_IMAGES_H
+
+#include "html.h"
+
+/*
+ * The pictures of a page: they are loaded, read and given to the page as dots,
+ * a little at each call. Only those in the window and shortly below it are
+ * asked for, and others when somebody scrolls there.
+ *
+ * What was loaded stays as long as there is room: the dots, and the file in case
+ * the window gets another width. All pages together may take 1 MB for that, or
+ * half of what is free on a small computer. If it is more, what hasn't been seen
+ * for the longest time goes, and is loaded once more if it is needed again.
+ */
+
+#define AT_ONCE 4               /* so many come at a time */
+
+struct images {
+    struct page *page;          /* null: there is nothing to do */
+    struct coming {
+        int file;               /* its number in the page, or -1 */
+        struct http *http;      /* from here, or null, */
+        int fd;                 /* or from here, or -1 */
+        char *bytes;            /* so far; or null */
+        int size, room;
+    } coming[AT_ONCE];
+    int alone;                  /* there isn't enough memory for more than one */
+    int stopped;                /* nobody wants more of them */
+    int top, bottom;            /* these lines were looked at last, */
+    int fitted;                 /* when the pictures had these sizes, */
+    unsigned seen;              /* and that was this look among all looks */
+    int look;                   /* it is time to look again */
+    int turn;
+    int arrived;                /* there are new dots in the page */
+    const char *problem;        /* why the last one can't be shown: "is
+                                 * damaged." */
+    struct images *next;
+};
+
+/* A page is shown now, or it isn't any more: that comes before html_free. */
+void images_begin(struct images *m, struct page *p);
+void images_end(struct images *m);
+
+/*
+ * Do a little for the lines from top to bottom. The links in the page begin at
+ * `base`, and so many more files and connections may be opened now. Returns in
+ * how many ticks there is more to do.
+ */
+unsigned images_work(struct images *m, const char *base, int top, int bottom,
+                     int most);
+
+int images_open(const struct images *m);        /* files and connections */
+int images_busy(const struct images *m);
+/* What isn't there yet comes later, or with `for_good` never. */
+void images_pause(struct images *m, int for_good);
+/* Close one connection, for something that is more important. 0 if there is
+ * none. */
+int images_give_way(struct images *m);
+
+#endif

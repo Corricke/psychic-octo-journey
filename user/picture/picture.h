@@ -83,6 +83,7 @@ enum picture_state picture_work(struct picture_reader *r);
  * PICTURE_DONE can have a problem, too: then the file ends too early or has a
  * mistake somewhere, and the dots are what could be read. The rest is white. */
 const char *picture_problem(const struct picture_reader *r);
+extern const char picture_no_memory[];  /* this one can be over later */
 
 /* The dots, only after PICTURE_DONE, and once. They belong to the caller from
  * now on, who has to free(dots->words). */

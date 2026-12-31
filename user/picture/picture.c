@@ -17,7 +17,7 @@ const char is_damaged[] = "is damaged.";
 const char is_cut_off[] = "ends too early.";
 const char is_too_large[] = "is too large.";
 const char is_unknown[] = "isn't a picture that OctoOS can read.";
-static const char no_memory[] = "needs more memory than there is.";
+const char picture_no_memory[] = "needs more memory than there is.";
 
 static const struct format *const formats[] = {
     0, &gif_format, &png_format, &jpeg_format, &bmp_format
@@ -86,7 +86,7 @@ void *picture_room_raw(struct picture_reader *r, unsigned size)
     void *block = r->ended ? 0 : malloc(size);
     if (!block) {
         r->some = 0;
-        picture_give_up(r, no_memory);
+        picture_give_up(r, picture_no_memory);
         return 0;
     }
     r->blocks[r->count++] = block;

@@ -193,6 +193,30 @@ extern struct rect keep_in_sight;
  * in plain words. */
 void complain(const char *what);
 
+/* ---- a list to choose from ---------------------------------------------- */
+
+struct choice {
+    const char *name;
+    int on;                     /* it has a tick */
+    int grey, is_title;         /* it can't be chosen; and it is only a name
+                                 * for what follows */
+};
+/* The list opens over everything, like a menu. */
+struct choices {
+    int count;
+    int now;                    /* the one that is chosen, or -1: it lies over
+                                 * the place where the list opens */
+    int many;                   /* each choice only changes this one, and the
+                                 * list stays */
+    void (*get)(void *data, int i, struct choice *c);
+    void (*choose)(void *data, int i);
+    void *data;
+};
+/* In a function for a click or a key: use the list until something is chosen,
+ * or nothing. r is on the screen, and what is chosen now is there with its name
+ * 8 dots from the left. */
+void choose_from(const struct choices *c, const struct rect *r);
+
 /* ---- work that takes long ------------------------------------------------ */
 
 /*

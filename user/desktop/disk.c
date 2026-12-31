@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include "disk.h"
+#include "../picture/picture.h"
 
 /* Paths, and what the windows with files do on the disk. */
 
@@ -434,7 +435,7 @@ int kind_by_name(const char *name)
     static const char texts[] =
         " txt md c h asm s py sh cfg conf ini log csv css js json xml ";
     static const char others[] =
-        " bin img o a com exe gif png jpg jpeg ico pdf zip gz wav mp3 ";
+        " bin img o a com exe ico pdf zip gz wav mp3 ";
     char word[20];
     const char *ending = ending_of(name);
     if (!*ending)
@@ -446,6 +447,8 @@ int kind_by_name(const char *name)
         return PROGRAM;
     if (strcmp(word, " bmp ") == 0)
         return PICTURE_FILE;
+    if (contains(" gif png jpg jpeg ", word))
+        return WEB_PICTURE;
     if (strcmp(word, " bas ") == 0)
         return BASIC_FILE;
     if (strcmp(word, " html ") == 0 || strcmp(word, " htm ") == 0)
@@ -457,7 +460,7 @@ int kind_by_name(const char *name)
 int kind_by_look(const char *path)
 {
     static const char unknown[] =
-        "OctoOS only knows texts, pictures (.bmp) and programs.";
+        "OctoOS only knows texts, pages, pictures and programs.";
     char text[512];
     if (kind_by_name(last_name(path)) == OTHER_FILE) {
         reason = unknown;
@@ -477,6 +480,9 @@ int kind_by_look(const char *path)
     if (n >= 18 && memcmp(text, "BM", 2) == 0 && text[14] >= 12 &&
         !text[15] && !text[16] && !text[17])
         return PICTURE_FILE;
+    int kind = picture_kind(text, n);
+    if (kind && kind != PICTURE_BMP)
+        return WEB_PICTURE;
     /* Texts have no other control characters than these. Which letters the
      * bytes from 0x80 on are doesn't matter. */
     for (int i = 0; i < n; i++) {
