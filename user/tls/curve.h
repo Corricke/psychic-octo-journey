@@ -133,10 +133,11 @@ void check_ecdsa(struct check *k, int group,
                  const unsigned char *digest, size_t digest_size,
                  const unsigned char *signature, size_t size);
 
-/* modulus: from 2048 to 4096 bits, the highest byte first; zeros in front of it,
- * as in a certificate, don't matter. The exponent is odd and at least 3. (One of
- * more than 32 bits is for the caller to refuse.) digest_kind: HASH_256 and so
- * on, which is also its size. */
+/* modulus: from 2048 to 4096 bits, the highest byte first; zeros in front of
+ * it, as in a certificate, don't matter. The exponent is odd and at least 3.
+ * (One of more than 32 bits is for the caller to refuse.) digest_kind: HASH_256
+ * and so on, which is also its size. The signature has as many bytes as the
+ * modulus, no less. */
 void check_rsa(struct check *k, const unsigned char *modulus,
                size_t modulus_size, uint32_t exponent, int digest_kind,
                const unsigned char *digest, int padding,

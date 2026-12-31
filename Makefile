@@ -40,9 +40,9 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
            $(BUILD)/realmode.o $(C_OBJS)
 
 # Every program links crt0 (startup) and whatever it uses of the others.
+TLS        := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/tls/*.c))
 USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
-              inet http) \
-              $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/tls/*.c))
+              inet http) $(TLS)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
               snake blocks net ping fetch serve basic
 # The interpreter for BASIC.
@@ -123,9 +123,10 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 
 # The desktop is the largest of them, and has to leave room for others on a
 # computer with 4 MB. Only what draws, and what runs programs in BASIC, is made
-# for speed. What is for the network has to wait anyway.
+# for speed. What is for the network has to wait anyway, except for the two
+# files that do the calculating for https.
 $(filter-out %/draw.o %/text.o %/run.o,$(DESKTOP)) $(BUILD)/user/http.o \
-$(BUILD)/user/inet.o $(patsubst %,$(BUILD)/user/tls/%.o,certificate roots tls): \
+$(BUILD)/user/inet.o $(filter-out %/number.o %/cipher.o,$(TLS)): \
         USER_CFLAGS += -Os
 
 # The programs use these two files of the kernel, too.
@@ -233,8 +234,10 @@ disk: os.img
 # listens to itself: Ctrl-] followed by x quits.
 STDIO := -serial mon:stdio -echr 0x1d
 
-# FAT has local time, and so do the files that mcopy puts on the disk.
-RUN = $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime $(STDIO)
+# FAT has local time, and so do the files that mcopy puts on the disk. rdrand:
+# with it, the random numbers of this computer reach OctoOS.
+RUN = $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime \
+      -cpu qemu32,+rdrand $(STDIO)
 
 run: disk
 	$(RUN) -display none

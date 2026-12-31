@@ -49,8 +49,8 @@ void hmac(int which, const void *key, size_t key_size,
 void hkdf_extract(int which, const void *salt, size_t salt_size,
                   const void *key, size_t key_size, unsigned char *out);
 
-/* For n bytes, at most 255 times as many as a hash has. The secret is as long as
- * a hash, in this and the next, and may only be the place for the result if n
+/* For n bytes, at most 255 times as many as a hash has. In this and the next,
+ * the secret is as long as a hash, and may only be the place for the result if n
  * isn't larger than that. */
 void hkdf_expand(int which, const unsigned char *secret,
                  const void *info, size_t info_size,
