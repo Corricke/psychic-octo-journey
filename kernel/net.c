@@ -70,7 +70,9 @@ int net_poll(uint32_t want, uint32_t ticks)
             if (bits)
                 ready |= (bits & file_ready(t->fds[fd])) << fd;
         }
-        if (ready || late)
+        /* Who only looks comes again, and shouldn't lose his turn for that:
+         * what has come so far was seen before the program could ask. */
+        if (ready || late || !ticks)
             return (int)ready;
         int rc = task_sleep_until(&any_socket, start, ticks);
         if (rc > 0 && want) {
@@ -357,7 +359,7 @@ int net_ping(uint32_t ip, uint32_t ticks)
 {
     static uint32_t seq;
     struct ping *g = pings;
-    int rc = net_up(~0u);
+    int rc = net_up(~0u, 0);
     if (rc < 0)
         return rc;
     if (!ip_has_route(ip))
@@ -594,10 +596,10 @@ static const struct socket_ops udp_ops = {
     .close = udp_close,
 };
 
-int udp_open(uint32_t ip, uint32_t port, struct file **f)
+int udp_open(uint32_t ip, uint32_t port, int wait, struct file **f)
 {
     struct udp *u = udps;
-    int rc = net_up(~0u);
+    int rc = wait ? net_up(~0u, 0) : net.ip ? 0 : NET_NOT_YET;
     if (rc < 0)
         return rc;
     if (!ip_has_route(ip) || !port || port > 0xFFFF)
@@ -752,7 +754,7 @@ int net_link(void)
     return nic->link();
 }
 
-int net_up(uint32_t ticks)
+int net_up(uint32_t ticks, uint32_t since)
 {
     static int started;
     if (!nic)
@@ -766,7 +768,7 @@ int net_up(uint32_t ticks)
         if (nic->irq > 4)       /* those up to 4 have other uses */
             irq_listen(nic->irq, net_irq);
     }
-    return net.ip ? 0 : dhcp_up(ticks);
+    return net.ip ? 0 : dhcp_up(ticks, since);
 }
 
 int net_get_info(struct net_info *info)

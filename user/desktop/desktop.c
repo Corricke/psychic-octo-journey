@@ -21,6 +21,7 @@ const struct application applications[] = {
     { "Paint", open_paint },
     { "Puzzle", open_puzzle },
     { "Terminal", open_terminal },
+    { "Web", open_web },
     { 0, 0 }
 };
 

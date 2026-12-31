@@ -162,7 +162,7 @@ int ask_text(int icon, const char *text, char *answer, int size,
              const char *buttons)
 {
     static const struct rect place = { TEXT_X + 4, 0, TEXT_W - 8, 16 };
-    struct field field;
+    static struct field field;          /* it would be much for the stack */
     field_init(&field, SYSTEM, &place, answer, size);
     caret_now();
     int button = run(icon, text, &field, buttons);

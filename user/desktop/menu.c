@@ -94,8 +94,10 @@ static char key_for(const struct item *item)
 
 static const char *label_of(const struct item *item)
 {
-    return item->command == DO_NEW && active->new_item ? active->new_item
-                                                       : item->name;
+    const char *own = item->command == DO_NEW ? active->new_item :
+                      item->command == DO_SAVE ? active->save_item :
+                      item->command == DO_RUN ? active->run_item : 0;
+    return own ? own : item->name;
 }
 
 static int rows_of(const struct menu *m)

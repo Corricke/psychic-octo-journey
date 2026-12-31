@@ -39,6 +39,30 @@ int net_start(void);
  * 10.0.2.2. */
 int net_lookup(const char *host, unsigned *ip);
 
+/* The same two for a program that can't wait. NET_NOT_YET says that it should
+ * ask again later: for the address of ours, always with the same `since`, which
+ * is what ticks() was at the first time. */
+static inline int net_ready(unsigned since)
+{
+    return _sys(20, 0, (int)since, 0);
+}
+
+struct net_lookup {
+    unsigned char question[272];
+    int len;                    /* of that; 0 when the answer is known: */
+    int error;                  /* this one, */
+    unsigned ip;                /* or the address if it is 0 */
+    int fd;                     /* where the answer comes from, or -1 */
+    int turn;                   /* servers that have been asked */
+    unsigned began, asked;      /* when: all of it, and the last of them */
+};
+void net_lookup_begin(struct net_lookup *l, const char *host);
+int net_lookup_step(struct net_lookup *l, unsigned *ip);
+void net_lookup_end(struct net_lookup *l);      /* also before it's over */
+/* What to wait for before the next step. If nothing comes, take it after a
+ * second at most. */
+unsigned net_lookup_wants(const struct net_lookup *l);
+
 /* "10.0.2.2" in text; returns text. */
 char *net_text(unsigned ip, char text[16]);
 
@@ -70,6 +94,17 @@ static inline int net_connect(unsigned ip, unsigned port)
 static inline int net_udp(unsigned ip, unsigned port)
 {
     return _sys(24, (int)ip, (int)port, 0);
+}
+/* The same without waiting, or NET_NOT_YET if net_ready would say that, too. A
+ * connection isn't there yet then: when CAN_WRITE says so, it is, or it has
+ * failed, and write returns why. Who reads or writes before that waits. */
+static inline int net_begin(unsigned ip, unsigned port)
+{
+    return _sys(23, (int)ip, (int)port, 1);
+}
+static inline int net_begin_udp(unsigned ip, unsigned port)
+{
+    return _sys(24, (int)ip, (int)port, 1);
 }
 
 /* Let others connect to a port, and take the next one who has. net_wait

@@ -36,6 +36,12 @@ static int is_program(const struct note *n)
     return compare(*ending || *p->path ? ending : p->ending, basic) == 0;
 }
 
+/* Or a page, for Web? */
+static int is_page(const struct note *n)
+{
+    return kind_by_name(n->paper.name) == WEB_FILE;
+}
+
 /* All letters of a program are of one width. */
 static int font_for(const struct note *n)
 {
@@ -423,6 +429,7 @@ static void renamed(struct window *w)
     int font = d->font;
     n->paper.what = is_program(n) ? "program" : "text";
     w->new_item = is_program(n) ? "New Program" : "New Note";
+    w->run_item = is_page(n) ? "Show" : 0;
     d->font = font_for(n);
     program_has_note(w);
     if (d->font == font)
@@ -492,7 +499,7 @@ static int can(struct window *w, int command)
     case DO_NEW:        return 1;
     case DO_SAVE:       return paper_can_save(&n->paper);
     case DO_SAVE_AS:    return 1;
-    case DO_RUN:        return is_program(n) && d->size > 0;
+    case DO_RUN:        return (is_program(n) || is_page(n)) && d->size > 0;
     case DO_UNDO:       return d->undo != 0;
     case DO_REDO:       return d->redo != 0;
     case DO_CUT:
@@ -501,6 +508,17 @@ static int can(struct window *w, int command)
     case DO_SELECT_ALL: return d->size > 0;
     }
     return 0;
+}
+
+/* Web only knows what is on the disk. */
+static void show_page(struct window *w)
+{
+    struct paper *p = &((struct note *)w->data)->paper;
+    char text[400];
+    snprintf(text, sizeof(text), "Save changes to “%s” first?", p->name);
+    if (!is_changed(w) ||
+        (ask(NOTE, text, "Save|Cancel") == 0 && paper_save(p)))
+        open_page(p->path);
 }
 
 static void command(struct window *w, int command)
@@ -521,7 +539,10 @@ static void command(struct window *w, int command)
         paper_save_as(&n->paper);
         break;
     case DO_RUN:
-        run_program(w);
+        if (is_program(n))
+            run_program(w);
+        else
+            show_page(w);
         break;
     case DO_UNDO:
     case DO_REDO:

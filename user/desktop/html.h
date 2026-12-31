@@ -1,0 +1,131 @@
+#ifndef DESKTOP_HTML_H
+#define DESKTOP_HTML_H
+
+#include "draw.h"
+
+/*
+ * A page: from its source in HTML to what a window shows of it. This knows
+ * nothing of windows, files or the network, and it trusts nothing that is in
+ * the source.
+ *
+ * The source comes in pieces of any size, at any time. html_work does a little
+ * with it at each call, for a millisecond or so: first it makes contents out of
+ * all of the source, then it breaks these into lines for the width of a
+ * window. From then on there is something to be seen, long before the last
+ * line is done.
+ *
+ * A place is a number of bytes from the beginning of the contents. It stays the
+ * same when the width changes.
+ */
+
+struct page;
+
+#define SOURCE_MOST (1024 * 1024)       /* bytes. What is after them is left
+                                         * out, and the page says so */
+#define LINK_SIZE   2048                /* of a link's address, with its NUL */
+
+/* Null if there isn't enough memory. With `plain` the source isn't HTML but a
+ * text, which is shown as it is, in the terminal's font. */
+struct page *html_new(int plain);
+void html_free(struct page *p);
+
+/* What the server says about the letters: "iso-8859-1". That counts more than
+ * what is in the page. */
+void html_charset(struct page *p, const char *name);
+/* How large the source is said to be. That saves memory, and is all that is
+ * done with it. */
+void html_size(struct page *p, unsigned size);
+/* The next piece of the source. Returns 0 if there is no room for more. */
+int html_add(struct page *p, const char *bytes, int n);
+/* There are no more of them. The page has to say so at its end if something is
+ * missing, such as "The connection has ended too early.", or else that is
+ * null. */
+void html_end(struct page *p, const char *missing);
+/* So many dots wide, with its margins: before html_work, and when that
+ * changes. Then all is broken into lines once more. */
+void html_width(struct page *p, int width);
+
+enum page_state {
+    HTML_FAILED,                /* there isn't enough memory for it */
+    HTML_WAITS,                 /* for more of the source */
+    HTML_WORKS,                 /* call html_work again */
+    HTML_READY
+};
+enum page_state html_work(struct page *p);
+/* There wasn't enough memory for all of its lines: it ends before them, and
+ * says so. */
+int html_is_short(const struct page *p);
+
+/* All that has come so far, and at the end whether that is the whole page. */
+const char *html_source(const struct page *p, int *size);
+int html_is_whole(const struct page *p);
+/* Without a title it is "". So is the base if there is none: the address that
+ * all links begin at, instead of the page's own one. */
+const char *html_title(const struct page *p);
+const char *html_base(const struct page *p);
+
+/* ---- what is where ------------------------------------------------------ */
+
+/* The lines that are done are so high together: 0 as long as the source hasn't
+ * been read to its end. */
+int html_height(const struct page *p);
+/* The first place in the line at this height, and where the line with a place
+ * is: -1 if that isn't done yet. */
+int html_place(const struct page *p, int y);
+int html_top_of(const struct page *p, int place);
+/* The place that a link with #name leads to, or -1. */
+int html_name(const struct page *p, const char *name);
+
+struct spot {
+    int place;                  /* the closest one between two letters */
+    int link;                   /* what is at this very dot, or -1 */
+    int control;
+};
+struct spot html_look(const struct page *p, int x, int y);
+
+/* Where a link leads, as it is written in the page. */
+const char *html_link(const struct page *p, int link);
+
+/* The text between two places. With `to` null it only says how long that
+ * is. */
+int html_copy(const struct page *p, int from, int to, char *text);
+/* All places are from 0 to this one. */
+int html_last(const struct page *p);
+/* The word that is there. */
+void html_word(const struct page *p, int place, int *from, int *to);
+
+/* What isn't as usual when it is drawn. */
+struct marks {
+    int from, to;               /* these places are selected */
+    int link;                   /* the button is held on this one, or -1 */
+    int control;                /* somebody types in this one: then only its
+                                 * frame is drawn here. Or -1 */
+};
+/* What lies between two heights, at the origin. */
+void html_draw(const struct page *p, int top, int bottom,
+               const struct marks *m);
+
+/* ---- forms -------------------------------------------------------------- */
+
+struct control {
+    enum { FIELD, BUTTON, BOX, CHOICE, HIDDEN } kind;
+    int form;                   /* -1: it is in none */
+    int on;                     /* the tick of a BOX, or of one CHOICE among
+                                 * those with the same name */
+    struct rect r;              /* with its frame. Not for what is HIDDEN */
+    int name;                   /* for html.c */
+    char *value;
+};
+/* Null if there aren't so many. */
+const struct control *html_control(const struct page *p, int i);
+/* What has been typed in a field. 0 if there isn't enough memory. */
+int html_type(struct page *p, int control, const char *text);
+/* A click on a BOX or a CHOICE. */
+void html_tick(struct page *p, int control);
+/* What to load when this button is pressed, or Enter in this field: the
+ * address in the form, relative to the page, and what is typed in it, as
+ * "find?words=red+fish". 0 if that is too long, and -1 if the form wants to
+ * send it with POST or has a password, or if there is no form. */
+int html_query(const struct page *p, int control, char to[LINK_SIZE]);
+
+#endif

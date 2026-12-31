@@ -538,7 +538,37 @@ static const char *const picture_file[] = {
     0
 };
 
-/* ---- the tools of Paint -------------------------------------------------- */
+/* A page: links lead from one place to others. */
+static const char *const web_file[] = {
+    "....#################.......",
+    "....#               ##......",
+    "....#               # #.....",
+    "....#               #  #....",
+    "....#               #   #...",
+    "....#               #    #..",
+    "....#               ######..",
+    "....#       #####        #..",
+    "....#     ## # # ##      #..",
+    "....#    #  #   #  #     #..",
+    "....#   #  #     #  #    #..",
+    "....#   #  #     #  #    #..",
+    "....#  #   #     #   #   #..",
+    "....#  #   #     #   #   #..",
+    "....#  ###############   #..",
+    "....#  #   #     #   #   #..",
+    "....#  #   #     #   #   #..",
+    "....#   #  #     #  #    #..",
+    "....#   #  #     #  #    #..",
+    "....#    #  #   #  #     #..",
+    "....#     ## # # ##      #..",
+    "....#       #####        #..",
+    "....#                    #..",
+    "....#                    #..",
+    "....######################..",
+    0
+};
+
+/* ---- the tools of Paint ------------------------------------------------- */
 
 static const char *const select_tool[] = {
     "###..###..###..###",
@@ -790,6 +820,85 @@ static const char *const full_oval_tool[] = {
     0
 };
 
+/* ---- the buttons of Web ------------------------------------------------- */
+
+static const char *const back_sign[] = {
+    ".....#.......",
+    "....##.......",
+    "...# #.......",
+    "..#  ########",
+    ".#          #",
+    "#           #",
+    ".#          #",
+    "..#  ########",
+    "...# #.......",
+    "....##.......",
+    ".....#.......",
+    0
+};
+
+static const char *const forward_sign[] = {
+    ".......#.....",
+    ".......##....",
+    ".......# #...",
+    "########  #..",
+    "#          #.",
+    "#           #",
+    "#          #.",
+    "########  #..",
+    ".......# #...",
+    ".......##....",
+    ".......#.....",
+    0
+};
+
+static const char *const home_sign[] = {
+    ".......#..###..",
+    "......# #.# #..",
+    ".....#   ## #..",
+    "....#     # #..",
+    "...#       ##..",
+    "..#         #..",
+    ".#           #.",
+    "####       ####",
+    "...#  ###  #...",
+    "...#  # #  #...",
+    "...#  # #  #...",
+    "...####.####...",
+    0
+};
+
+static const char *const reload_sign[] = {
+    "....####...#.",
+    "..##....##.##",
+    ".#........###",
+    ".#......#####",
+    "#............",
+    "#............",
+    "#...........#",
+    "#...........#",
+    ".#.........#.",
+    ".#.........#.",
+    "..##.....##..",
+    "....#####....",
+    0
+};
+
+static const char *const stop_sign[] = {
+    "##.......##",
+    "###.....###",
+    ".###...###.",
+    "..###.###..",
+    "...#####...",
+    "....###....",
+    "...#####...",
+    "..###.###..",
+    ".###...###.",
+    "###.....###",
+    "##.......##",
+    0
+};
+
 /* ---- small icons, for lists --------------------------------------------- */
 
 static const char *const small_folder[] = {
@@ -841,8 +950,22 @@ static const char *const small_picture_file[] = {
     ".#       #.",
     ".#  #    #.",
     ".# ### # #.",
-    ".########.",
     ".#########.",
+    ".#########.",
+    ".#########.",
+    0
+};
+
+static const char *const small_web_file[] = {
+    ".#######...",
+    ".#     ##..",
+    ".#     ###.",
+    ".#  ###  #.",
+    ".# # # # #.",
+    ".# ##### #.",
+    ".# # # # #.",
+    ".#  ###  #.",
+    ".#       #.",
     ".#########.",
     0
 };
@@ -934,6 +1057,27 @@ static const char *const cross[] = {
     0
 };
 
+/* For what can be clicked on in a text. The finger's tip is what points. */
+static const char *const finger[] = {
+    "....##..........",
+    "...#  #.........",
+    "...#  #.........",
+    "...#  #.........",
+    "...#  #.........",
+    "...#  ###.......",
+    "...#  #  ###....",
+    ".###  #  #  ##..",
+    "#  #  #  #  # #.",
+    "#  #        # #.",
+    "#             #.",
+    ".#            #.",
+    "..#           #.",
+    "..#          #..",
+    "...#         #..",
+    "...###########..",
+    0
+};
+
 /* Something takes long. */
 static const char *const wait[] = {
     "....#######....",
@@ -969,6 +1113,7 @@ static const char *const *const drawings[PICTURES] = {
     [BASIC_FILE] = basic_file,
     [PROGRAM] = program,
     [PICTURE_FILE] = picture_file,
+    [WEB_FILE] = web_file,
     [OTHER_FILE] = other_file,
     [BIN] = bin,
     [FULL_BIN] = full_bin,
@@ -983,6 +1128,7 @@ static const char *const *const drawings[PICTURES] = {
     [SMALL_TEXT_FILE] = small_text_file,
     [SMALL_BASIC_FILE] = small_basic_file,
     [SMALL_PICTURE_FILE] = small_picture_file,
+    [SMALL_WEB_FILE] = small_web_file,
     [SMALL_PROGRAM] = small_program,
     [SMALL_OTHER_FILE] = small_other_file,
     [SELECT_TOOL] = select_tool,
@@ -999,11 +1145,17 @@ static const char *const *const drawings[PICTURES] = {
     [FULL_BOX_TOOL] = full_box_tool,
     [OVAL_TOOL] = oval_tool,
     [FULL_OVAL_TOOL] = full_oval_tool,
+    [BACK_SIGN] = back_sign,
+    [FORWARD_SIGN] = forward_sign,
+    [HOME_SIGN] = home_sign,
+    [RELOAD_SIGN] = reload_sign,
+    [STOP_SIGN] = stop_sign,
     [ARROW] = arrow,
     [BEAM] = beam,
     [WAIT] = wait,
     [CROSS] = cross,
     [PALM] = hand_tool,
+    [FINGER] = finger,
 };
 
 /* The eraser as a pointer. White inside of the black line, so that it can be

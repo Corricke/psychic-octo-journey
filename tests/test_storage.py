@@ -129,7 +129,7 @@ def test_names_and_paths(image):
                          ("x/../y", "no such directory in the path"),
                          ("hello.txt/y", "no such directory in the path")):
             assert v.cmd(f"mkdir {bad}") == f"{why}: {bad}\n"
-        assert v.cmd("ls").count("\n") == 6         # and none were made
+        assert v.cmd("ls").count("\n") == 7         # and none were made
         v.cmd("mkdir sub")
         assert v.cmd("write //sub//a.txt one") == "ok\n"
         assert v.cmd("cat /sub/../sub/./a.txt") == "one\n"

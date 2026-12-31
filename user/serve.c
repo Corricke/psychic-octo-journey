@@ -175,13 +175,6 @@ static void refuse(struct client *c, const char *status, const char *more)
     hang_up(c);
 }
 
-static int hex(char c)
-{
-    c = lower(c);
-    return c >= '0' && c <= '9' ? c - '0'
-         : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-}
-
 /* Turn the address into a path, with %20 as a space. -1 if it is none, or
  * one that nobody has a reason to ask for. */
 static int read_path(const char *s, char *path)
@@ -192,7 +185,8 @@ static int read_path(const char *s, char *path)
     for (; *s && *s != ' ' && *s != '?' && *s != '#'; s++) {
         int c = (unsigned char)*s;
         if (c == '%') {
-            int high = hex(s[1]), low = high < 0 ? -1 : hex(s[2]);
+            int high = hex_digit(s[1]);
+            int low = high < 0 ? -1 : hex_digit(s[2]);
             if (low < 0)
                 return -1;
             c = high << 4 | low;

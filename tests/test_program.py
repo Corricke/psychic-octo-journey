@@ -9,7 +9,8 @@ from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
                      trim, type_text)
 from octo import VM
 from test_desktop import RTC
-from test_files import click as click_icon, pointer_in_bar, slow, wait_for_work
+from test_files import (click as click_icon, no_pages, pointer_in_bar, slow,
+                        wait_for_work)
 from test_float import NO_FPU
 from test_games import heard
 from test_make import ROOT
@@ -523,7 +524,12 @@ def test_typing(image):
          '  LOCAL x, y, n\n  FOR x = 0 TO 383 STEP 2\n'
          '    FOR y = 0 TO 255\n      n = n + POINT(x, y) * (x * 256 + y)\n'
          '    NEXT\n  NEXT\n  RETURN n\nEND FUNCTION\n')]
-    with VM(image, args=RTC, setup=lambda v: put(v, *programs)) as v:
+
+    def setup(v):
+        no_pages(v)
+        put(v, *programs)
+
+    with VM(image, args=RTC, setup=setup) as v:
         start(v)
         click_icon(v, "OctoOS", 2)
         open_program(v, "ask")

@@ -70,7 +70,7 @@ void field_init(struct field *f, int font, const struct rect *r,
     f->r = *r;
     f->size = size;
     snprintf(f->text, (size_t)size, "%s", text);
-    f->from = f->hidden = 0;
+    f->from = f->hidden = f->in_header = 0;
     f->to = (int)strlen(f->text);
     show_caret(f);
 }
@@ -117,7 +117,10 @@ void field_click(struct window *w, struct field *f, int x, int clicks,
         }
         show_caret(f);
         caret_now();
-        redraw_part(w, f->r.x, f->r.y, f->r.w, f->r.h);
+        if (f->in_header)
+            redraw_header(w, &f->r);
+        else
+            redraw_part(w, f->r.x, f->r.y, f->r.w, f->r.h);
         if (!held)
             break;
         held = mouse_held(w, &x, &y);   /* where it was let go counts, too */

@@ -432,7 +432,7 @@ int measure(const char *folder, struct contents *c, may_go_on *go_on)
 int kind_by_name(const char *name)
 {
     static const char texts[] =
-        " txt md c h asm s py sh cfg conf ini log csv html css js json xml ";
+        " txt md c h asm s py sh cfg conf ini log csv css js json xml ";
     static const char others[] =
         " bin img o a com exe gif png jpg jpeg ico pdf zip gz wav mp3 ";
     char word[20];
@@ -448,6 +448,8 @@ int kind_by_name(const char *name)
         return PICTURE_FILE;
     if (strcmp(word, " bas ") == 0)
         return BASIC_FILE;
+    if (strcmp(word, " html ") == 0 || strcmp(word, " htm ") == 0)
+        return WEB_FILE;
     return contains(texts, word) ? TEXT_FILE
                                  : contains(others, word) ? OTHER_FILE : 0;
 }

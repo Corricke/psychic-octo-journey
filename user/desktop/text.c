@@ -14,8 +14,9 @@ struct glyph {
 
 /* [0] is shown for characters that a font hasn't got. */
 static struct glyph glyphs[FONTS][1 + CHARACTERS];
-/* For quick access to the first ones: their places in glyphs. */
-static unsigned short latin[FONTS][0x180];
+/* For quick access: the places in glyphs of the first ones, and those of all
+ * others in the order of their codes. */
+static unsigned short latin[FONTS][0x180], others[FONTS][CHARACTERS];
 
 static struct font {
     const char *const *drawing;
@@ -26,15 +27,15 @@ static struct font {
     int gap;                    /* the free dots between two characters, if
                                  * the drawings don't have them */
     struct glyph *glyphs;
-    unsigned short *latin;
-    int count;
+    unsigned short *latin, *others;
+    int count, more;            /* of all, and of the others */
 } fonts[FONTS] = {
     { font_system_drawing, 12, 3, 9, SYSTEM_HEIGHT, 1, glyphs[SYSTEM],
-      latin[SYSTEM], 0 },
+      latin[SYSTEM], others[SYSTEM], 0, 0 },
     { font_small_drawing, 9, 2, 7, SMALL_HEIGHT, 1, glyphs[SMALL],
-      latin[SMALL], 0 },
+      latin[SMALL], others[SMALL], 0, 0 },
     { font_terminal_drawing, 10, 0, 8, TERMINAL_HEIGHT, 0, glyphs[TERMINAL],
-      latin[TERMINAL], 0 },
+      latin[TERMINAL], others[TERMINAL], 0, 0 },
 };
 
 /* ---- loading ------------------------------------------------------------ */
@@ -77,9 +78,16 @@ static int place(const struct font *f, unsigned c)
 {
     if (c < 0x180)
         return f->latin[c];
-    for (int i = 1; i <= f->count; i++)
+    int low = 0, high = f->more;        /* it is from one to before the other */
+    while (low < high) {
+        int middle = (low + high) / 2, i = f->others[middle];
         if (f->glyphs[i].code == c)
             return i;
+        if (f->glyphs[i].code < c)
+            low = middle + 1;
+        else
+            high = middle;
+    }
     return 0;
 }
 
@@ -88,8 +96,14 @@ static struct glyph *add(struct font *f, unsigned code, int width)
     struct glyph *g = &f->glyphs[++f->count];
     g->code = (unsigned short)code;
     g->width = (unsigned short)width;
-    if (code < 0x180)
+    if (code < 0x180) {
         f->latin[code] = (unsigned short)f->count;
+        return g;
+    }
+    int i = f->more++;
+    for (; i > 0 && f->glyphs[f->others[i - 1]].code > code; i--)
+        f->others[i] = f->others[i - 1];
+    f->others[i] = (unsigned short)f->count;
     return g;
 }
 
@@ -254,6 +268,74 @@ int draw_bytes(int font, int x, int y, const char *s, int n, int color)
                     draw_row(x, y + i, (unsigned)g->rows[i] << 16, color);
         x += g->width;
     }
+    return x;
+}
+
+/* The line below a letter, from the dot before the letter on: it leaves out
+ * where something hangs down, and the dots beside that. */
+static unsigned line_below(const struct font *f, const struct glyph *g,
+                           int width, int bold)
+{
+    unsigned below = 0;
+    for (int i = f->above + f->capitals; i < f->above + f->drawn; i++)
+        below |= (unsigned)g->rows[i] << 15;
+    if (bold)
+        below |= below >> 1;
+    below |= below << 1 | below >> 1;
+    return ~below & ~(0x7FFFFFFF >> width);
+}
+
+int draw_styled(int font, int x, int y, const char *s, int n, int style)
+{
+    const struct font *f = &fonts[font];
+    int rows = f->above + f->drawn, foot = f->above + f->capitals;
+    int bold = style & BOLD, wider = bold && font != TERMINAL;
+    int start = x, dots = 0;
+    unsigned c;
+
+    /* If hardly anything would be left of the line, as below "gypy", it is
+     * further down instead. */
+    if (style & UNDERLINED) {
+        const char *next_one = s;
+        int left = n, all = 0;
+        while ((c = next(&next_one, &left)) != 0) {
+            const struct glyph *g = &f->glyphs[place(f, c)];
+            int width = g->width + wider;
+            for (unsigned l = line_below(f, g, width, bold) << 1; l; l <<= 1)
+                dots += l >> 31;
+            all += width;
+        }
+        dots = dots * 2 > all ? dots : 0;
+    }
+
+    while ((c = next(&s, &n)) != 0) {
+        const struct glyph *g = &f->glyphs[place(f, c)];
+        int width = g->width + wider;
+        int accent = 0;                 /* the row below it */
+        for (int i = 1; i < foot; i++)
+            if (!g->rows[i] && (g->rows[i - 1] || accent == i - 1))
+                accent = i;
+        for (int i = 0; i < rows; i++) {
+            unsigned bits = (unsigned)g->rows[i] << 16, more = bits >> 1;
+            /* Two dots above a letter stay two: see draw_cells. */
+            if (font == TERMINAL || i < accent)
+                more &= ~(bits << 1);
+            if (font == TERMINAL)
+                more &= 0xF8000000;
+            if (bold)
+                bits |= more;
+            if (bits)
+                draw_row(x, y + i, bits, BLACK);
+        }
+        if (dots) {
+            unsigned line = line_below(f, g, width, bold);
+            draw_row(x - 1, y + foot + 1, ~line & 0x80000000, WHITE);
+            draw_row(x, y + foot + 1, line << 1, BLACK);
+        }
+        x += width;
+    }
+    if (style & UNDERLINED && !dots)
+        fill(start, y + rows + 1, x - start, 1, BLACK);
     return x;
 }
 

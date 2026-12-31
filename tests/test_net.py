@@ -535,6 +535,95 @@ def test_connecting(image):
         nothing_leaked(v, before)
 
 
+def test_connecting_without_waiting(image):
+    """The program gets its descriptor before anybody has answered."""
+    with machine(image) as (p, v):
+        assert v.cmd("net", 30)
+        before = used(v)
+        p.listen(9)
+        calls = 0
+
+        def begin(steps):
+            nonlocal calls
+            v.mark = len(v.out)
+            v.send(f"test/tcp.elf begin 10.9.0.1 9 {steps}\r")
+            v.expect("begun")
+            calls += 1
+            return p.accept(9, skip=calls - 1)
+
+        # It can be written to as soon as it is there, but not before that.
+        t = begin("o0 p0 k o3000 p0 w10 r9 c")
+        v.expect("not yet\nnothing\n".replace("\n", "\r\n"))
+        t.handshake()
+        v.send(" ")
+        v.expect("open\r\nnothing\r\nwrote 10")
+        assert t.data(10) == pattern(10)
+        t.send(ACK | FIN, b"hi")
+        v.expect("read 2: hi")
+        t.expect(ACK | FIN)
+        t.send(ACK)
+        v.expect(PROMPT)
+
+        # Who writes or reads all the same waits until then.
+        t = begin("w10 c")
+        s = t.expect(SYN)
+        t.expect(SYN, seq=s.seq)        # and nothing else goes out meanwhile
+        t.got.insert(0, s)
+        t.handshake()
+        assert t.data(10) == pattern(10)
+        t.expect(ACK | FIN)
+        t.send(ACK | FIN)
+        v.expect(PROMPT)
+        t = begin("r9 c")
+        t.handshake()
+        t.send(ACK, b"hello")
+        v.expect("read 5: hello")
+        t.expect(ACK | FIN)
+        t.send(ACK | FIN)
+        v.expect(PROMPT)
+
+        # Both of them say why it has failed.
+        t = begin("o3000 p0 r9 w9 c")
+        t.ack = t.expect(SYN).seq + 1
+        t.send(RST | ACK)
+        v.expect("open\r\nready\r\nread: connection refused\r\n"
+                 "write: connection refused\r\nclosed 0")
+        v.expect(PROMPT)
+
+        # Both call at the same moment.
+        t = begin("o3000 w3 c")
+        s = t.expect(SYN)
+        t.send(SYN, ack=0)
+        t.expect(SYN | ACK, seq=s.seq, ack=t.seq)
+        assert "open" not in v.tail(8)
+        t.ack = s.seq + 1
+        t.send(ACK)
+        v.expect("open")
+        assert t.data(3) == pattern(3)
+        t.expect(ACK | FIN)
+        t.send(ACK | FIN)
+        v.expect(PROMPT)
+
+        # Closed, ended or stopped too early. Whoever answers later is told.
+        for steps in "c k", "k", "r9":
+            t = begin(steps)
+            s = t.expect(SYN)
+            v.send("\x03" if steps == "r9" else " ")
+            v.expect(PROMPT)
+            t.ack = s.seq + 1
+            t.send(SYN | ACK)
+            assert t.expect(RST).seq == (s.seq + 1) % 2 ** 32
+        # The same between their call and their answer to ours.
+        t = begin("k c")
+        t.expect(SYN)
+        t.send(SYN, ack=0)
+        t.expect(SYN | ACK)
+        v.send(" ")
+        t.expect(RST | ACK)
+        v.expect(PROMPT)
+        nothing_leaked(v, before)
+
+
 def test_numbers_are_hard_to_guess(image):
     with machine(image) as (p, v):
         p.listen(9)

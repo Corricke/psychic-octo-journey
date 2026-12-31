@@ -17,7 +17,7 @@ saved to disk for real
 octo:/> wc docs/note.txt
 1 lines, 5 words, 23 bytes
 octo:/> ls | wc
-6 lines, 15 words, 105 bytes
+7 lines, 17 words, 116 bytes
 octo:/> ls > files.txt
 octo:/> ticker &
 [4] ticker
@@ -33,8 +33,8 @@ octo:/> kill 4
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
 mouse: files with a trash, Notes for writing, Paint for drawing, BASIC for
-programs of one's own, the command line in a window, a calculator, a clock and a
-puzzle.
+programs of one's own, Web for simple pages, the command line in a window, a
+calculator, a clock and a puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
@@ -200,8 +200,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   only wakes it. Programs that compute hold up an answer for no more than one
   turn each (10 ms), and a flood of packets leaves them their turns. Whatever
   arrives is checked before it is used, and port and sequence numbers can't be
-  guessed. In a computer with several cards, the first of those that it knows
-  is used.
+  guessed. A program can wait for the network, or go on with other things and
+  look now and then how far it is. In a computer with several cards, the first
+  of those that it knows is used.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
@@ -360,8 +361,8 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
-- **BASIC**, **Notes**, **Paint** and **Terminal** have their own sections
-  below.
+- **BASIC**, **Notes**, **Paint**, **Terminal** and **Web** have their own
+  sections below.
 
 ### Files and the trash
 
@@ -376,7 +377,7 @@ again, the line at its top says so until there is.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint. OctoOS can't show other files. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint, a page (`.html` or `.htm`) in Web. OctoOS can't show other files. Up to 20 at once |
 | run | *Run*, or Ctrl-G: a program in BASIC opens and runs at once. Others run in the Terminal, as with *Open* |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
@@ -414,11 +415,12 @@ If the power fails while something is moved, it may be in both places
 afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
-What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp` or
-`.elf`, and for all others by its first bytes; the icons of unknown files above
-64 KiB don't tell. While the shell or a program works in a folder, that can't be
-moved. Names have the characters that the shell knows, and Greek or Cyrillic
-ones are shown as boxes, as the fonts of the windows don't have them.
+What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp`,
+`.html` or `.elf`, and for all others by its first bytes; the icons of unknown
+files above 64 KiB don't tell. While the shell or a program works in a folder,
+that can't be moved. Names have the characters that the shell knows, and Greek
+or Cyrillic ones are shown as boxes, as the fonts of the windows don't have
+them.
 
 ### Notes
 
@@ -810,6 +812,86 @@ is still running, or somebody has begun a line, a dialog says so instead.
 know what it hasn't saved. But `shutdown` typed here doesn't ask about texts and
 pictures in other windows.
 
+### Web
+
+Web shows simple pages: text with headings, links, lists, tables and small
+forms. They come from the network or from the disk. The menu at the left end
+opens the first one, `/web/start.html`, which has a few sites to begin with. A
+double click on a `.html` or `.htm` file opens that; if it is in a window
+already, it is read again. *File → New Web Window* gives another window, and
+each loads its own pages.
+
+It isn't a browser for today's web. These things are missing:
+
+- **https**. Such pages are encrypted on their way, OctoOS can't do that, and
+  most sites want it today. A link to one leads to a page that says so and has
+  the same address with `http` to try instead. If a server sends everybody from
+  there to `https`, there is no way.
+- Pictures: there is the text that describes one, in a frame.
+- Scripts, styles, sounds, and all that moves. A site that is made by scripts
+  is empty here.
+- Forms that send something with POST or have a password, and cookies. So
+  nobody can sign in anywhere.
+- Compressed pages. OctoOS says to each server that it can't read them, but
+  some send them all the same.
+
+What works is small and old sites, those that care for simple browsers, and
+whatever you serve yourself.
+
+The buttons at the top lead back, forward and to the first page, and the last
+one loads this page once more, or stops one that is coming. What has nothing to
+do has only half of its dots. Beside them is the address: click on it, type
+another one, and press Enter. `example.com` is short for `http://example.com/`,
+and what begins with a slash, such as `/web/page.html`, is a file on the disk.
+While the mouse is over a link, the address of that is there. A page is shown
+when all of it has come. Until then, the old one can still be used, and the
+header says how much of the next one there is; if that is stopped, the old one
+stays. If a page can't be loaded, another one says why, and the address stays
+for a correction. If the connection breaks before its end, the page is shown,
+and its last line says so.
+
+| | |
+|---|---|
+| scroll | the arrows, Page Up and Page Down, the space bar (with Shift: up), Home, End |
+| go back | the first button, or Backspace. That leads to the same place in the page, for up to 30 pages. They are loaded again for that |
+| go to the next field | Tab: from field to field in the page, then to the address, then back to the page. Enter in a field sends the form |
+| stop | the last button, or Esc |
+| copy | drag over the text, or click twice on a word, or *Select All*; then *Copy* |
+| keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. That is an ordinary page: *Edit* there to take one out again |
+| save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did |
+
+What isn't a page, such as a `.zip` file, can be saved: that goes into the
+folder `/Downloads`, with a number behind its name if there is one like it
+already. Letters that OctoOS doesn't have in names, such as Japanese ones,
+become `_`. It can be as large as there is room on the disk. If it is stopped,
+or the connection breaks, nothing of it is left. Texts and the like (`.txt`,
+`.json`) are shown as they are.
+
+In a window of another width, the lines are broken anew, and the same text stays
+at the top. A text with lines of 80 characters fits into the widest one.
+
+**Pages of your own**: `/web/page.html` tells how to write one. *File → Edit*,
+or Ctrl-G, shows the text of a page from the disk in Notes, and for a text with
+a name that ends in `.html`, Notes has *Show* in the same place, which leads
+back to Web. [`serve`](#user-programs) lets others read them. (OctoOS can't call
+itself, so the way to your own pages is their path, not `http://127.0.0.1/`.)
+
+Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,
+lists with dots, numbers and terms, `pre` and `code`, bold, raised, lowered and
+struck out text, links, also to places in a page (`#name`), and tables: their
+columns are below each other as long as all cells but the last ones are short,
+and otherwise the cells follow each other. Forms have fields, with one line
+each, boxes to tick and buttons; of a list to choose from there is only what is
+chosen in it already. The parts of a page with frames are links. Tags that
+nobody knows, or that are in the wrong place, do no harm. The letters can be
+UTF-8 or those of Western Europe before it (ISO 8859-1, windows-1252); what the
+fonts don't have is a box.
+
+Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
+part is shown: its end says so then. As all windows together have less than
+4 MB, a second one of that size may not fit: then a page says that instead. On a
+computer with 4 MB of memory, about 300 KB are the most.
+
 ### Settings
 
 *System → Settings* has four things to choose. Each works as soon as you click
@@ -880,7 +962,7 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel and the programs in `/bin` on it,
-and adds the folder `/examples` if there is none.
+and adds the folders `/examples` and `/web` if there are none.
 Delete it to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
@@ -1023,13 +1105,15 @@ command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
 `int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
 reading lines, and `next_word` to split the arguments, which knows about
-quoted words. `user/inet.h` has the network, `user/screen.h` the screen as a
-picture with keyboard and mouse, and `user/game.h` the text screen, keys,
-sound and high scores for games; `hello.c`, `fetch.c` and `snake.c` are
-examples. From `conmode(1)` until `conmode(0)` or its end a program in the
-foreground reads single keys and has the screen to itself; with `conmode(2)`,
-Ctrl-C still ends it. It should put the screen in order before `conmode(0)`,
-since what others have printed follows then.
+quoted words. `user/inet.h` has the network, `user/http.h` gets things from
+web servers without waiting for them, for programs that have more to do,
+`user/screen.h` has the screen as a picture with keyboard and mouse, and
+`user/game.h` the text screen, keys, sound and high scores for games;
+`hello.c`, `fetch.c` and `snake.c` are examples. From `conmode(1)` until
+`conmode(0)` or its end a program in the foreground reads single keys and has
+the screen to itself; with `conmode(2)`, Ctrl-C still ends it. It should put the
+screen in order before `conmode(0)`, since what others have printed follows
+then.
 
 Programs can use `float`, `double` and `long double`. They are compiled for
 the x87 FPU, not for SSE, so they run on old machines too. `printf` knows
@@ -1138,6 +1222,7 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 ```
 Makefile           builds the disk image, runs it and the tests
 examples/          programs in BASIC, for the folder /examples
+web/               the first page of Web, and one about writing pages
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
 container/         what it does when it starts, and its page: screen and sound
@@ -1197,6 +1282,7 @@ user/lib.c         malloc, printf, strings, line reading
 user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/inet.c        starting the network, names to addresses (DNS), messages
+user/http.c        addresses of web pages, and requests that never wait
 user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
@@ -1224,6 +1310,10 @@ user/desktop/      the desktop and its applications:
   paper.c          what both know about their file: saving, and the questions
   program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window
+  web.c            Web: its window, what comes for it, and the way back
+  address.c        where a link leads; keep.c: a new link in the start page
+  html.c           from the source of a page to what it consists of, with
+                   letter.c for its letters; page.c: its lines, and drawing them
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones
   draw.c           areas, lines and pictures; text.c: text in three fonts
