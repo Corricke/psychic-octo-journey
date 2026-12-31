@@ -1369,7 +1369,11 @@ static void enter(struct window *w)
     if (web->typing == ADDRESS) {
         int ready = typed_address(written, web->field.text);
         stop_typing(w);
-        if (ready)
+        /* The same one again is to be loaded, even if it leads to a place in
+         * its page: that may only say what was wrong. */
+        if (ready && strcmp(written, address_shown(web)) == 0)
+            load(w, written, web->here, anywhere, 0);
+        else if (ready)
             go(w, written);
     } else if (web->typing >= 0) {
         send_form(w, web->typing);

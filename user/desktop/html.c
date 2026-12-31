@@ -648,12 +648,16 @@ static void end_heading(struct page *p, int i)
     new_block(p, gap);
 }
 
-/* A tag that begins a new block. If a heading has no end, it ends here. */
+/* A tag that begins a new block. If a heading has no end, it ends here, and so
+ * do the words for a box. */
 static void block_tag(struct page *p, int gap)
 {
     int i = nearest(p, HEADING, -1);
     if (i >= 0 && p->open[i].start < p->length)
         end_heading(p, i);
+    i = nearest(p, LABEL, -1);
+    if (i >= 0 && p->open[i].start < p->length)
+        leave(p, i);
     new_block(p, gap);
 }
 

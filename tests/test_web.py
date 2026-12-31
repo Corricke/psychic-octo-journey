@@ -228,6 +228,14 @@ def test_the_window(image):
         v.move_to(*AWAY)
         assert shows(v, "Now.") and see(v, "New")
         assert has_address(v, "/web/new.html#there")
+        # And once more, as somebody has changed it: this isn't only a way to
+        # a place in it.
+        v.cmd("write /web/new.html '<title>New</title><p id=there>Later.'")
+        v.click(*ADDRESS)
+        v.press("ret")
+        v.move_to(*AWAY)
+        assert shows(v, "Later.")
+        assert has_address(v, "/web/new.html#there")
         press(v, BACK)
         assert see(v, "More")
 
@@ -554,7 +562,9 @@ def test_pages_as_people_write_them(image):
 <p>Text <a href="map.html"><button type="button">Go</button></a>
 <input type="submit" value="Send"> <input name="q" value="field">
 <form action="map.html"><button type="button">Try</button>
-<label><input type="checkbox"> Yes <button>Search</button></form>"""})) as v:
+<label><input type="checkbox"> Yes <button>Search</button></form>""",
+            "label.html": "<title>Label</title><p><label>"
+                          "<input type=checkbox> Yes<p>Other words"})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/cats.html")
@@ -594,6 +604,14 @@ def test_pages_as_people_write_them(image):
         v.move_to(*AWAY)
         v.settle()
         assert see(v, "Map")
+
+        # The words for a box end with their paragraph.
+        go(v, "/web/label.html")
+        before = v.picture()
+        press(v, place(v, "Other", SMALL))
+        assert v.picture() == before
+        press(v, place(v, "Yes", SMALL))
+        assert v.picture() != before
 
 
 def test_names_of_letters(image):
