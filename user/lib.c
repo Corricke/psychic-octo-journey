@@ -119,6 +119,11 @@ void *realloc(void *ptr, size_t size)
     struct block *b = (struct block *)ptr - 1;
     size_t old = b->size;
     merge(b);                   /* grow in place if possible */
+    if (b->size < size && (char *)next(b) == heap_end &&
+        sbrk(size - b->size) == heap_end) {
+        heap_end += size - b->size;     /* the last one can have more */
+        b->size = size;
+    }
     if (b->size >= size) {
         split(b, size);
         return ptr;
