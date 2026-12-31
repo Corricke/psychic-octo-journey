@@ -827,9 +827,10 @@ It isn't a browser for today's web. These things are missing:
   most sites want it today. A link to one leads to a page that says so and has
   the same address with `http` to try instead. If a server sends everybody from
   there to `https`, there is no way.
-- Pictures: there is the text that describes one, in a frame.
+- Pictures: there is the text that describes one, in a frame. The parts of one
+  that lead somewhere are links with their names.
 - Scripts, styles, sounds, and all that moves. A site that is made by scripts
-  is empty here.
+  has nothing to show here, and its page says so.
 - Forms that send something with POST or have a password, and cookies. So
   nobody can sign in anywhere.
 - Compressed pages. OctoOS says to each server that it can't read them, but
@@ -865,7 +866,8 @@ folder `/Downloads`, with a number behind its name if there is one like it
 already. Letters that OctoOS doesn't have in names, such as Japanese ones,
 become `_`. It can be as large as there is room on the disk. If it is stopped,
 or the connection breaks, nothing of it is left. Texts and the like (`.txt`,
-`.json`) are shown as they are.
+`.json`) are shown as they are. If many pages are loaded at the same time, or
+more than four files are saved, some windows wait for their turn.
 
 In a window of another width, the lines are broken anew, and the same text stays
 at the top. A text with lines of 80 characters fits into the widest one.
@@ -873,19 +875,22 @@ at the top. A text with lines of 80 characters fits into the widest one.
 **Pages of your own**: `/web/page.html` tells how to write one. *File → Edit*,
 or Ctrl-G, shows the text of a page from the disk in Notes, and for a text with
 a name that ends in `.html`, Notes has *Show* in the same place, which leads
-back to Web. [`serve`](#user-programs) lets others read them. (OctoOS can't call
-itself, so the way to your own pages is their path, not `http://127.0.0.1/`.)
+back to Web. If its file gets another name in a window for files, a page goes
+along. A link to a folder or to a picture from Paint leads to a page with a
+button that opens it. [`serve`](#user-programs) lets others read them. (OctoOS
+can't call itself, so the way to your own pages is their path, not
+`http://127.0.0.1/`.)
 
 Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,
 lists with dots, numbers and terms, `pre` and `code`, bold, raised, lowered and
 struck out text, links, also to places in a page (`#name`), and tables: their
 columns are below each other as long as all cells but the last ones are short,
 and otherwise the cells follow each other. Forms have fields, with one line
-each, boxes to tick and buttons; of a list to choose from there is only what is
-chosen in it already. The parts of a page with frames are links. Tags that
-nobody knows, or that are in the wrong place, do no harm. The letters can be
-UTF-8 or those of Western Europe before it (ISO 8859-1, windows-1252); what the
-fonts don't have is a box.
+each, boxes to tick, also with a click on the words behind one, and buttons; of
+a list to choose from there is only what is chosen in it already. The parts of a
+page with frames are links. Tags that nobody knows, or that are in the wrong
+place, do no harm. The letters can be UTF-8 or those of Western Europe before it
+(ISO 8859-1, windows-1252); what the fonts don't have is a box.
 
 Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
 part is shown: its end says so then. As all windows together have less than
