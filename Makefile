@@ -41,7 +41,7 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
 
 # Every program links crt0 (startup) and whatever it uses of the others.
 USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
-              inet)
+              inet http)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
               snake blocks net ping fetch serve basic
 # The interpreter for BASIC.

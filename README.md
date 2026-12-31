@@ -200,8 +200,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   only wakes it. Programs that compute hold up an answer for no more than one
   turn each (10 ms), and a flood of packets leaves them their turns. Whatever
   arrives is checked before it is used, and port and sequence numbers can't be
-  guessed. In a computer with several cards, the first of those that it knows
-  is used.
+  guessed. A program can wait for the network, or go on with other things and
+  look now and then how far it is. In a computer with several cards, the first
+  of those that it knows is used.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
@@ -966,13 +967,15 @@ command-line tail via the getargs syscall and passes it to
 `main(const char *args)`), and talk to the kernel only through
 `int 0x80`. `user/lib.h` has a small library: `malloc`, `printf`, strings,
 reading lines, and `next_word` to split the arguments, which knows about
-quoted words. `user/inet.h` has the network, `user/screen.h` the screen as a
-picture with keyboard and mouse, and `user/game.h` the text screen, keys,
-sound and high scores for games; `hello.c`, `fetch.c` and `snake.c` are
-examples. From `conmode(1)` until `conmode(0)` or its end a program in the
-foreground reads single keys and has the screen to itself; with `conmode(2)`,
-Ctrl-C still ends it. It should put the screen in order before `conmode(0)`,
-since what others have printed follows then.
+quoted words. `user/inet.h` has the network, `user/http.h` gets things from
+web servers without waiting for them, for programs that have more to do,
+`user/screen.h` has the screen as a picture with keyboard and mouse, and
+`user/game.h` the text screen, keys, sound and high scores for games;
+`hello.c`, `fetch.c` and `snake.c` are examples. From `conmode(1)` until
+`conmode(0)` or its end a program in the foreground reads single keys and has
+the screen to itself; with `conmode(2)`, Ctrl-C still ends it. It should put the
+screen in order before `conmode(0)`, since what others have printed follows
+then.
 
 Programs can use `float`, `double` and `long double`. They are compiled for
 the x87 FPU, not for SSE, so they run on old machines too. `printf` knows
@@ -1140,6 +1143,7 @@ user/lib.c         malloc, printf, strings, line reading
 user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/inet.c        starting the network, names to addresses (DNS), messages
+user/http.c        addresses of web pages, and requests that never wait
 user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores

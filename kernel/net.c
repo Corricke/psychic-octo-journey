@@ -70,7 +70,9 @@ int net_poll(uint32_t want, uint32_t ticks)
             if (bits)
                 ready |= (bits & file_ready(t->fds[fd])) << fd;
         }
-        if (ready || late)
+        /* Who only looks comes again, and shouldn't lose his turn for that:
+         * what has come so far was seen before the program could ask. */
+        if (ready || late || !ticks)
             return (int)ready;
         int rc = task_sleep_until(&any_socket, start, ticks);
         if (rc > 0 && want) {

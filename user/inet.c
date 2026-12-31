@@ -191,60 +191,110 @@ static int read_answer(const unsigned char *p, int len,
     return NET_NO_NAME;         /* it exists, but without an address */
 }
 
-/* Ask one server, and wait for so many ticks. */
-static int ask(unsigned server, unsigned char *question, int len,
-               unsigned patience, unsigned *ip)
+void net_lookup_begin(struct net_lookup *l, const char *host)
+{
+    unsigned char *q = l->question;
+    memset(l, 0, sizeof(*l));
+    l->fd = -1;
+    l->began = ticks();
+    if (parse_ip(host, &l->ip) == 0)
+        return;
+    int n = put_name(q + 12, host);
+    if (!n) {
+        l->error = NET_NO_NAME;
+        return;
+    }
+    q[2] = 1;                   /* please ask others if you don't know */
+    q[5] = 1;                   /* one question */
+    q[12 + n + 1] = TYPE_A;
+    q[12 + n + 3] = 1;          /* the internet */
+    l->len = 12 + n + 4;
+    l->error = NET_NO_DNS;      /* until somebody knows better */
+}
+
+/* The question to the next server: both are asked twice. NET_NOT_YET if one has
+ * it, or why nobody is left. */
+static int ask_next(struct net_lookup *l)
+{
+    struct net_info info;
+    int rc = net_ready(l->began);
+    if (rc < 0)
+        return rc;
+    while (l->turn < 4) {
+        net_info(&info);
+        unsigned server = info.dns[l->turn % 2], id = net_random();
+        if (!server) {
+            l->turn++;
+            continue;
+        }
+        rc = net_begin_udp(server, 53);
+        if (rc == NET_NOT_YET)
+            return rc;          /* the network has gone just now */
+        l->turn++;
+        l->error = rc < 0 ? rc : NET_NO_DNS;
+        if (rc < 0)
+            continue;
+        l->fd = rc;
+        l->asked = ticks();
+        l->question[0] = (unsigned char)(id >> 8);
+        l->question[1] = (unsigned char)id;
+        if (write(l->fd, l->question, l->len) == l->len)
+            return NET_NOT_YET;
+        net_lookup_end(l);
+    }
+    return l->error;
+}
+
+/* Has this server answered? One packet at a time: there can be many that are
+ * no answer, from somebody who wants to be taken for the server. */
+static int look(struct net_lookup *l)
 {
     static unsigned char answer[1500];
-    int fd = net_udp(server, 53);
-    if (fd < 0)
-        return fd;
-    unsigned id = net_random(), start = ticks(), past;
-    question[0] = (unsigned char)(id >> 8);
-    question[1] = (unsigned char)id;
-    int rc = write(fd, question, len) == len ? 1 : NET_NO_DNS;
-    while (rc == 1) {
-        past = ticks() - start;
-        if (past >= patience || net_wait(CAN_READ(fd), patience - past) <= 0) {
-            rc = NET_NO_DNS;
-            break;
-        }
-        int n = read(fd, answer, sizeof(answer));
-        rc = n < 0 ? NET_NO_DNS : read_answer(answer, n, question, len, ip);
+    int over = ticks() - l->asked >= (l->turn > 2 ? 200 : 100), rc = 1;
+    if (net_wait(CAN_READ(l->fd), over)) {
+        int n = read(l->fd, answer, sizeof(answer));
+        rc = n < 0 ? NET_NO_DNS
+                   : read_answer(answer, n, l->question, l->len, &l->ip);
     }
-    close(fd);
-    return rc;
+    return rc <= 0 ? rc : over ? NET_NO_DNS : NET_NOT_YET;
+}
+
+int net_lookup_step(struct net_lookup *l, unsigned *ip)
+{
+    if (l->len) {
+        int rc = l->fd < 0 ? NET_NO_DNS : look(l);
+        if (rc == NET_NO_DNS) {
+            net_lookup_end(l);
+            rc = ask_next(l);
+        }
+        if (rc == NET_NOT_YET)
+            return rc;
+        net_lookup_end(l);
+        l->error = rc;
+        l->len = 0;
+    }
+    *ip = l->ip;
+    return l->error;
+}
+
+unsigned net_lookup_wants(const struct net_lookup *l)
+{
+    return l->fd < 0 ? 0 : CAN_READ(l->fd);
+}
+
+void net_lookup_end(struct net_lookup *l)
+{
+    if (l->fd >= 0)
+        close(l->fd);
+    l->fd = -1;
 }
 
 int net_lookup(const char *host, unsigned *ip)
 {
-    unsigned char question[12 + NAME_MAX + 2 + 4];
-    struct net_info info;
-
-    if (parse_ip(host, ip) == 0)
-        return 0;
-    memset(question, 0, 12);
-    question[2] = 1;            /* please ask others if you don't know */
-    question[5] = 1;            /* one question */
-    int n = put_name(question + 12, host);
-    if (!n)
-        return NET_NO_NAME;
-    n += 12;
-    question[n++] = 0;
-    question[n++] = TYPE_A;
-    question[n++] = 0;
-    question[n++] = 1;          /* the internet */
-
-    int rc = net_info(&info);
-    if (rc < 0)
-        return rc;
-    rc = NET_NO_DNS;
-    for (unsigned patience = 100; patience <= 200; patience += 100)
-        for (int i = 0; i < 2; i++)
-            if (info.dns[i]) {
-                rc = ask(info.dns[i], question, n, patience, ip);
-                if (rc == 0 || rc == NET_NO_NAME)
-                    return rc;
-            }
+    struct net_lookup l;
+    int rc;
+    net_lookup_begin(&l, host);
+    while ((rc = net_lookup_step(&l, ip)) == NET_NOT_YET)
+        net_wait(net_lookup_wants(&l), SECOND / 10);
     return rc;
 }
