@@ -1117,8 +1117,8 @@ static void open_statement(struct compiler *c, const struct word *w)
         show_form(c, w);
         return;
     }
-    if (!expression(c))
-        return;
+    if (expression(c) && c->now.kind == '.')
+        out_of_place(c);        /* scores.txt without its quotes */
     take_value(c, TEXTS);
     if (accept_word(c, FOR))
         way = is_word(c, INPUT) ? FOR_INPUT :

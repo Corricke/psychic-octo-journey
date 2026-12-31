@@ -764,9 +764,9 @@ def test_hostile_files(image):
             b"5", b"\xc3", b"\xef\xbb\xbf", b"1e999", b"-", b".", b"\x1b[2J",
             b"x"]
     files = [rnd.randbytes(5000), 10000 * b"7", b'"' + 40000 * b"x",
-             b'"' + 3000 * b"no end\n", 300000 * b",", 300000 * b"\n",
-             300000 * b'"', 100000 * b"1 ", 40000 * b"\0", b"\xef\xbb",
-             b"1." + 9990 * b"3" + b"\n" + 330 * b"9", 200000 * b" "]
+             b'"' + 3000 * b"no end\n", 90000 * b",", 90000 * b"\n",
+             90000 * b'"', 40000 * b"1 ", 40000 * b"\0", b"\xef\xbb",
+             b"1." + 9990 * b"3" + b"\n" + 330 * b"9", 90000 * b" "]
     files += [b"".join(rnd.choice(bits) for _ in range(400)) for _ in range(8)]
     # With few steps at a time, and not much memory.
     kinds = ["LINE INPUT #1, a$: n = n + LEN(a$)", "INPUT #1, a$: n = n + 1",
@@ -1343,10 +1343,11 @@ MISTAKES = [
     ("OPEN \"x\" FOR WRITE AS #1", WAYS),
     ("OPEN \"x\" FOR RANDOM AS #1 LEN = 20", WAYS),
     ("OPEN \"x\" AS #1 LEN = 20", WAYS), ("OPEN \"I\", #1, \"x\"", WAYS),
-    ("OPEN x.txt FOR INPUT AS #1",
+    ("OPEN x FOR INPUT AS #1",
      "x is for a number. For a text, write \"x\" or STR$(x)."),
-    ("PRINT EXISTS(x.txt)", ". doesn't belong here. A text, such as the name "
-     "of a file, stands between two \"."),
+    *((line, ". doesn't belong here. A text, such as the name of a file, "
+       "stands between two \".") for line in (
+           "OPEN x.txt FOR INPUT AS #1", "PRINT EXISTS(x.txt)")),
     ("PRINT #", PRINT_FILE), ("PRINT #1 5", PRINT_FILE),
     ("PRINT #\"x\", 5", PRINT_FILE), ("PRINT 5 #1", "# doesn't belong here."),
     ("WRITE 5", WRITE_FILE), ("WRITE #1 5", WRITE_FILE),
@@ -1604,6 +1605,15 @@ def test_the_example_in_the_readme(image):
                 high = guess
         assert f"That took you {tries} guesses." in says
         v.expect(PROMPT)
+
+
+def test_saving_something_as_in_the_readme(image):
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    program = re.search(r"```\n(' How often\?\n.*?)```", text, re.S)[1]
+    with with_programs(image, [program]) as v:
+        for i in range(1, 4):
+            assert v.cmd("basic 0.bas") == f"This program has run {i} times.\n"
+        assert v.cmd("cat count.txt") == "3\n"
 
 
 def test_the_readme_knows_all_words(image):

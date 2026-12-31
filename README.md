@@ -736,7 +736,7 @@ it is in the folder of the program, and Notes can show and change it.
 | `OPEN "a.txt" FOR OUTPUT AS #1` | to write a new file. If there is one of that name, the new one takes its place |
 | `OPEN "a.txt" FOR APPEND AS #1` | to write more at its end, or a new one if there is none |
 | `CLOSE #1`, `CLOSE` | what was written is saved now, and the number is free again. Without a number, that is so for all that are open |
-| `PRINT #1, a; b$` | as `PRINT`, but into the file |
+| `PRINT #1, a; b$` | as `PRINT`, but into the file: lines to be read by people or by `LINE INPUT #`, or a single value for `INPUT #`. For more than one there is `WRITE #` |
 | `WRITE #1, a, b$` | values for `INPUT #`, which gets back exactly the same: there are commas between them, texts are in quotes, and numbers have all their digits |
 | `INPUT #1, a, b$` | the next values. Each ends with its line or at a comma, a number also at a space, and a text in quotes only behind them. An empty one is 0 or an empty text |
 | `LINE INPUT #1, a$` | the next line, with all that is in it. `LINE INPUT "Text? "; a$` does the same for what somebody types |
