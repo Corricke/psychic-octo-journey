@@ -536,8 +536,9 @@ static void end_cell(struct page *p)
     struct table *t = table_now(p);
     if (t->begun) {
         int wide = min(p->width_now, 30000);
+        /* One across several columns may be the last one of its row. */
         if (t->is_tall && t->column != NO_COLUMN)
-            t->tall = (unsigned char)min(t->tall, t->column);
+            t->tall = (unsigned char)min(t->tall, t->column + t->span - 1);
         else if (t->column < COLUMNS && t->span == 1)
             t->wide[t->column] = (short)max(t->wide[t->column], wide);
         if (t->cell >= 0)

@@ -286,6 +286,7 @@ def test_how_a_page_looks(image):
 
 TABLES = """<title>Tables</title>
 <table border=1><tr><th>Train<th>Leaves<th>Remarks
+<tr><td colspan=3>To the hill<br>and back
 <tr><td>101<td>6:05<td>&nbsp;
 <tr><td>A long name<td>12:00<td>This one has quite a lot of remarks, more of
 them than there is room for in a line</table>
