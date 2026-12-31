@@ -22,7 +22,8 @@
                                  * go its head and its tag, or a new key */
 #define WARNINGS    4
 
-#define COST_MAX    4096        /* for one call; decrypting a byte costs 1, */
+#define COST_MAX    4096        /* for one call; decrypting a byte costs 1 or
+                                 * more, see cost_of_byte, */
 #define COST_RECORD 256         /* and looking at a record that much more */
 #define COST_STEP   COST_MAX    /* a step of something long */
 
@@ -126,8 +127,8 @@ static const unsigned short extensions[] = {
  * and if the server wants another share, it goes back from WAIT_HELLO to
  * MAKE_SHARE once. That of 1.2 is
  *     MAKE_SHARE WAIT_HELLO WAIT_CERTIFICATE CHECK_CHAIN WAIT_PROOF
- *     CHECK_PROOF WAIT_DONE MAKE_OTHER_SHARE MAKE_SECRET WAIT_CHANGE
- *     WAIT_FINISHED OPEN
+ *     CHECK_PROOF WAIT_DONE MAKE_OTHER_SHARE MAKE_SECRET MAKE_KEYS
+ *     WAIT_CHANGE WAIT_FINISHED OPEN
  * WAIT says which message has to come next, and the others that there is
  * something to compute. */
 enum state {
@@ -141,6 +142,7 @@ enum state {
     CHECK_PROOF,
     WAIT_DONE,
     MAKE_OTHER_SHARE,           /* if they want another group */
+    MAKE_KEYS,
     WAIT_CHANGE,                /* ChangeCipherSpec */
     WAIT_FINISHED,
     OPEN,
@@ -267,6 +269,12 @@ static int explicit_nonce(const struct tls *t)
 {
     return t->version == TLS_12 &&
            t->suite->cipher != CIPHER_CHACHA20_POLY1305 ? 8 : 0;
+}
+
+/* AES takes more than twice as long as ChaCha20. */
+static int cost_of_byte(const struct tls *t)
+{
+    return t->suite->cipher == CIPHER_CHACHA20_POLY1305 ? 1 : 2;
 }
 
 static void put_number(unsigned char p[8], unsigned long long number)
@@ -1384,13 +1392,13 @@ static void decrypt(struct tls *t, int size)
         t->opening = 0;
         t->cost += COST_RECORD;
     }
-    int piece = n - t->opening;
-    if (piece > COST_MAX / 2)
-        piece = COST_MAX / 2;
+    int piece = n - t->opening, most = COST_MAX / 2 / cost_of_byte(t);
+    if (piece > most)
+        piece = most;
     if (piece)
         unseal_add(&t->in.cipher, text + t->opening, (size_t)piece);
     t->opening += piece;
-    t->cost += piece;
+    t->cost += piece * cost_of_byte(t);
     if (t->opening < n)
         return;
 
@@ -1480,7 +1488,7 @@ static void use_secret_13(struct tls *t)
     t->state = WAIT_EXTENSIONS;
 }
 
-/* 1.2: the same, and now it is our turn. */
+/* 1.2: the same. */
 static void use_secret_12(struct tls *t)
 {
     struct setup *s = t->setup;
@@ -1504,10 +1512,7 @@ static void use_secret_12(struct tls *t)
         prf_12(hash, s->share.secret, (size_t)s->share.secret_size,
                "master secret", seed, 64, s->master, 48);
     }
-    send_change(t);
-    set_keys_12(t);
-    send_finished(t);
-    t->state = WAIT_CHANGE;
+    t->state = MAKE_KEYS;       /* only then, or this would take too long */
 }
 
 /* A step of the long work that this state is about. */
@@ -1542,6 +1547,12 @@ static void compute(struct tls *t)
         else
             use_secret_12(t);
         wipe(&s->share, sizeof(s->share));
+        break;
+    case MAKE_KEYS:
+        send_change(t);
+        set_keys_12(t);
+        send_finished(t);
+        t->state = WAIT_CHANGE;
         break;
     case CHECK_CHAIN:
         done = chain_step(&s->chain);
@@ -1594,6 +1605,7 @@ static int work(struct tls *t)
         case MAKE_SHARE:
         case MAKE_OTHER_SHARE:
         case MAKE_SECRET:
+        case MAKE_KEYS:
         case CHECK_CHAIN:
         case CHECK_PROOF:
             compute(t);
@@ -1667,8 +1679,8 @@ int tls_write(struct tls *t, const void *buf, int n)
         update_key(t, &t->out);
         t->must_update = 0;
     }
-    if (n > WRITE_MAX)
-        n = WRITE_MAX;
+    if (n > WRITE_MAX / cost_of_byte(t))
+        n = WRITE_MAX / cost_of_byte(t);
     send_record(t, DATA, buf, n);
     flush(t);
     return n;
