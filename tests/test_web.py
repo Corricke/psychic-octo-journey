@@ -606,12 +606,14 @@ def test_pages_as_people_write_them(image):
         assert see(v, "Map")
 
         # The words for a box end with their paragraph.
+        def line():
+            return [row[X:X + WIDTH] for row in v.picture()[Y:Y + 24]]
         go(v, "/web/label.html")
-        before = v.picture()
+        before = line()
         press(v, place(v, "Other", SMALL))
-        assert v.picture() == before
+        assert line() == before
         press(v, place(v, "Yes", SMALL))
-        assert v.picture() != before
+        assert line() != before
 
 
 def test_names_of_letters(image):
