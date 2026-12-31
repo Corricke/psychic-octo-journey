@@ -304,15 +304,18 @@ def main():
     # The disk is one of an older version now, with a file of somebody.
     compose("run", "--rm", "-T", "octoos", "sh", "-ec", """
         dd if=/dev/zero of=disk.img bs=512 seek=1 count=256 conv=notrunc
-        mdel -i disk.img@@1M ::bin/desktop.elf
+        mdel -i disk.img@@1M ::bin/desktop.elf ::README.md ::web/page.html
         echo mine | mcopy -i disk.img@@1M - ::mine.txt
         """, stderr=subprocess.DEVNULL)
     compose("up", "--detach")
     wait_for(desktop)
-    mine = compose("exec", "-T", "octoos",
-                   "mcopy", "-i", "disk.img@@1M", "::mine.txt", "-",
-                   capture_output=True).stdout
-    assert mine == b"mine\n", mine
+    for name, text in {"mine.txt": b"mine\n", **{
+            name: (ROOT / name).read_bytes()
+            for name in ("README.md", "web/page.html")}}.items():
+        there = compose("exec", "-T", "octoos",
+                        "mcopy", "-i", "disk.img@@1M", "::" + name, "-",
+                        capture_output=True).stdout
+        assert there == text, (name, there)
     print("ok   an old disk is brought up to date, and keeps its files")
 
     play(440)
