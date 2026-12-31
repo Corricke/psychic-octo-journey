@@ -559,7 +559,7 @@ PRINT "That took you "; n; " guesses."
 It is `g` then. `IF` does what is behind `THEN` only if that is so, and all
 between `DO` and `LOOP` is done again and again until `g` is the secret number.
 
-The folder `/examples` has six more, to be read, changed and run:
+The folder `/examples` has seven more, to be read, changed and run:
 
 | | |
 |---|---|
@@ -567,7 +567,8 @@ The folder `/examples` has six more, to be read, changed and run:
 | `curves.bas` | what a pen in a rolling wheel draws |
 | `mirror.bas` | draw with the mouse, and see it eight times |
 | `tune.bas` | plays music and writes down the notes |
-| `bricks.bas` | a game with a ball, for the mouse |
+| `bricks.bas` | a game with a ball, for the mouse. It keeps the best result |
+| `shopping.bas` | a list that is still there the next time |
 | `life.bas` | a world of cells that live, die and are born |
 
 This text is on the disk, too: it is `README.md`, and Notes can show it beside

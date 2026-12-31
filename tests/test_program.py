@@ -1380,11 +1380,36 @@ def test_the_examples(image):
             if left:
                 waits(left)
         v.wait_for(lambda: says("Balls: 0", "Game over."), 60)
+        # The best result was written down after each ball.
+        best = v.disk_file("/examples/bricks.txt").decode().strip()
+        assert int(best) > 0
+        assert says(f"Points: {best}", f"Best: {best}", "Your best so far!")
         v.settle(10)                    # it has seen that the button is up
         v.button(1)                     # and doesn't throw while a hand holds
         waits(3)
-        assert says("Points: 0")
+        assert says("Points: 0", f"Best: {best}")
         v.button(0)
+        leave()
+        example("bricks")
+        v.wait_for(lambda: says("Points: 0", f"Best: {best}"))
+        leave()
+
+        program = example("shopping")
+        v.wait_for(lambda: says("Shopping list"))
+        type_text(v, "milj")
+        v.press("backspace")
+        type_text(v, "k\ntea, green\nsoap\nbr")
+        v.wait_for(lambda: says("milk", "tea, green", "soap", "br_"))
+        assert v.disk_file("/examples/shopping.txt") == \
+            b"milk\ntea, green\nsoap\n"
+        v.click(*program.at(200, 50))           # that is the second one
+        v.wait_for(lambda: v.disk_file("/examples/shopping.txt") ==
+                   b"milk\nsoap\n")
+        v.wait_for(lambda: says("milk", "soap", "br_") and not says("tea"))
+        leave()
+        example("shopping")
+        v.wait_for(lambda: says("milk", "soap", "_"))
+        assert not says("br") and not says("tea")
         leave()
 
         program = example("life")
