@@ -54,6 +54,12 @@ const char *url_join(char to[URL_MAX], const char *base, const char *link);
  * place, or nothing if something else is wrong with it as well. */
 int url_is_https(const char *why);
 
+/* What is in front of the colon in "mailto:me", which only an address of its
+ * own has: how long that is, or 0. */
+int url_scheme(const char *s);
+/* Take "." and ".." out of a path that begins with a slash, up to a ? or #. */
+void url_tidy(char *path);
+
 /* ---- requests ----------------------------------------------------------- */
 
 struct http;

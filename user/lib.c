@@ -379,6 +379,21 @@ int parse_count(const char *s)
     return n;
 }
 
+int hex_digit(char c)
+{
+    c = lower(c);
+    return c >= '0' && c <= '9' ? c - '0' :
+           c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+const char *starts(const char *s, const char *with)
+{
+    while (*with)
+        if (lower(*s++) != *with++)
+            return 0;
+    return s;
+}
+
 int end_output(int complete)
 {
     if (complete)

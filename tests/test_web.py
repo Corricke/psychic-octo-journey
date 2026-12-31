@@ -1,6 +1,7 @@
 """Web: pages in a window of the desktop, from the disk and from servers on
 this computer."""
 
+import html.entities
 import queue
 import random
 import re
@@ -12,7 +13,7 @@ from netpeer import Stream
 from octo import VM, utf8
 from test_desktop import RTC
 from test_fetch import chunks, page, web
-from test_files import click as click_icon, says
+from test_files import click as click_icon, on_icon, says
 from test_net import machine, nothing_leaked, used
 from test_program import EDGE, close, ended, open_program, run
 from test_storage import FAULTY, check, fail_to_read, fill
@@ -33,13 +34,17 @@ class Link:
         self.font, self.rows, self.foot = font, font.rows, font.rows - 2
 
     def draw(self, text):
-        """The line has gaps where letters hang down."""
+        """The line has gaps where letters hang down. If there is hardly
+        anything else, it is further down."""
         rows = self.font.draw(text)
         below = ["#" in {row[i] for row in rows[self.foot:]}
                  for i in range(len(rows[0]))]
+        line = [not any(below[max(i - 1, 0):i + 2]) for i in range(len(below))]
+        if 2 * sum(line) <= len(line):
+            return rows + ["." * len(line), "#" * len(line)]
         rows[self.foot + 1] = "".join(
-            "#" if c == "#" or not any(below[max(i - 1, 0):i + 2]) else "."
-            for i, c in enumerate(rows[self.foot + 1]))
+            "#" if c == "#" or gap else "."
+            for c, gap in zip(rows[self.foot + 1], line))
         return rows
 
     find = type(SMALL).find
@@ -372,7 +377,9 @@ document.write("<p>No script");</script><style>p { color: red }</style>
 <ul><li>In a list</ul></div></table></b>
 <a href="x"><img src="y"></a> <img src="z" alt="A drawing"> <img src="q">
 <unknown thing>Known.</unknown><textarea>Nothing</textarea>
-<a href="a.html>x</a>"y">The end</a>"""
+<a href="a.html>x</a>"y">The end</a>
+<p><a href=1>One</a><a href=2>Two</a><img alt="Three">four <a href=5>gypy</a>
+"""
     latin = "<title>Grüße</title><meta http-equiv=Content-Type " \
         "content='text/html; charset=iso-8859-1'><p>Köln – 5 €, “schön”"
     utf8 = "<meta charset=utf-8><title>Übung</title><p>Šálek čaje, 日本."
@@ -393,8 +400,10 @@ document.write("<p>No script");</script><style>p { color: red }</style>
                      "picture")
         assert shows(v, "Never ended", font=SYSTEM)
         assert shows(v, "bold and", font=BOLD)
-        assert shows(v, "The end", font=LINK)
-        for text in "script", "comment", "color", "Nothing":
+        # What touches in the source has a space around it.
+        assert shows(v, "The end", "One", "Two", "gypy", font=LINK)
+        assert shows(v, "Three", "four")
+        for text in "script", "comment", "color":
             assert not see(v, text, SMALL), text
 
         # Letters with accents are put together: only the others are looked
@@ -415,6 +424,29 @@ document.write("<p>No script");</script><style>p { color: red }</style>
         go(v, "/web/plain.c")
         x, y = at(v, "a < b &amp; c", TERMINAL)
         assert at(v, "x = 1;", TERMINAL) == (x + 48, y + 25)
+
+
+def test_names_of_letters(image):
+    """All that HTML 4 has mean the same as their numbers."""
+    names = html.entities.name2codepoint
+    page = "<title>Names</title>" + "".join(
+        f"<br>{name}: x&{name};x=x&#{code};x" for name, code in names.items())
+    with VM(image, args=RTC, setup=pages({"names.html": page})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/names.html")
+        v.press("ctrl-a", "ctrl-c")
+        choose(v, "OctoOS", "Notes")
+        v.press("ctrl-v", "ctrl-s")
+        v.settle()
+        type_text(v, "names\n")
+        v.settle()
+        lines = v.cmd("cat names.txt").encode("latin1").decode().split("\n")
+        assert len(lines) == len(names) and "alpha: xαx=xαx" in lines
+        for line in lines:
+            name, _, both = line.partition(": ")
+            by_name, by_number = both.split("=")
+            assert by_name == by_number and len(by_name) in (2, 3), line
 
 
 def long_page(n):
@@ -555,9 +587,11 @@ FORM = """<title>Form</title><form action="found.html">
 <input type="radio" name="s" value="s"> small
 <input type="radio" name="s" value="l" checked> large
 <input type="hidden" name="t" value="de">
-<select name="in"><option>all<option selected>books</select>
+<select name="in"><option>others<option value="b" selected>books</select>
 <p>Place: <input name="p" size="10"></form>
-<form method="post" action="found.html"><input type="submit" value="Send">
+<form method="post" action="found.html"><textarea name="more">Some
+more</textarea><input type="submit" value="Send"></form>
+<form action="found.html"><input type="password" name="w"><button>Enter</button>
 </form>"""
 
 
@@ -568,11 +602,12 @@ def test_forms(image):
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/form.html")
-        assert shows(v, "fish") and not see(v, "books", SMALL)
+        # Of a list, there is only what is chosen.
+        assert shows(v, "fish", "books", "Some more")
+        assert not see(v, "others", SMALL)
         press(v, place(v, "Submit"))
         assert see(v, "Found")
-        assert has_address(
-            v, "/web/found.html?q=fish&s=l&t=de&in=books&p=")
+        assert has_address(v, "/web/found.html?q=fish&s=l&t=de&in=b&p=")
         v.press("backspace")
         v.settle()
 
@@ -581,7 +616,7 @@ def test_forms(image):
         type_text(v, "red & fish")
         v.press("tab")
         type_text(v, "x")
-        v.press("tab", "tab")
+        v.press("tab", "tab", "tab", "tab")
         assert shows(v, "red & fish", "x") and has_address(v, "/web/form.html")
         x, y = place(v, "old", SMALL)
         v.click(x - 18, y)
@@ -593,14 +628,14 @@ def test_forms(image):
         v.settle()
         assert see(v, "Found")
         assert has_address(v, "/web/found.html?q=ed+%26+fish&old=on&s=s&"
-                           "t=de&in=books&p=x")
+                           "t=de&in=b&p=x")
         v.press("backspace")
 
-        press(v, place(v, "Send"))
-        assert see(v, "This form can't be sent.")
-        v.press("ret")
-        v.settle()
-        assert see(v, "Form")
+        # Nor does a password go into an address.
+        for button in "Send", "Enter":
+            press(v, place(v, button))
+            says(v, "This form can't be sent.")
+            assert see(v, "Form")
 
 
 def test_large_pages(image):
@@ -609,14 +644,16 @@ def test_large_pages(image):
     links = "<title>Links</title><ul>" + "".join(
         f'<li><a href="{i}.html">Page {i}</a>' for i in range(5000))
     assert len(big) > 1024 * 1024
-    with VM(image, args=RTC, setup=pages({"big.html": big, "last.html": "x",
-                                          "links.html": links})) as v:
+    not_all = "The rest of this page isn't shown."
+    with VM(image, args=RTC, setup=pages({
+            "big.html": big, "links.html": links, "w.html": "<title>Before</title>w",
+            "lines.html": "<title>Lines</title>" + "a<br>" * 150_000})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         for name, title, last, font in (
                 ("links", "Links", "Page 4999", LINK),
-                ("big", "Large", "The rest of this page isn't shown.",
-                 SMALL)):
+                ("lines", "Lines", not_all, SMALL),
+                ("big", "Large", not_all, SMALL)):
             go(v, f"/web/{name}.html")
             assert see(v, title)
             v.press("end")
@@ -625,23 +662,54 @@ def test_large_pages(image):
         drag(v, X + WIDTH + 8, Y + HEIGHT - 8, X + 300, Y + 200)
         v.settle(timeout=60)
         v.press("end")
-        assert shows(v, "The rest of this page isn't shown.")
+        assert shows(v, not_all)
+
+        # A page that is still coming is opened once more, from its folder: it
+        # doesn't take the place of the one before it.
+        drag(v, X + 300, Y + 200, X + 230, Y + 100)
+        go(v, "/web/w.html")
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "web", 2)
+        x, y = place(v, "web")
+        drag(v, x, y, x + 190, y + 130)
+        icon, title = on_icon(v, "big.html"), place(v, "web")
+        v.click(*place(v, "Before"))
+        v.press("tab")
+        type_text(v, "/web/big.html\n")
+        v.click(*title)
+        v.click(*icon, 2)
+        v.move_to(*AWAY)
+        comes(v, "Large", timeout=60)
+        v.press("backspace")
+        v.settle(timeout=60)
+        assert see(v, "Before") and has_address(v, "/web/w.html")
 
 
 def test_little_memory(image):
     big = "<title>Large</title>" + "<p>a few words</p>" * 60000
+    lines = "<title>Lines</title>" + "a<br>" * 60000
     with VM(image, args=(*RTC, "-m", "4M"),
-            setup=pages({"big.html": big, "small.html": "<p>Small."})) as v:
+            setup=pages({"big.html": big, "small.html": "<p>Small.",
+                         "lines.html": lines})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         assert see(v, "Start")
+        # It ends where the memory does, and leaves some of that for others.
+        go(v, "/web/lines.html")
+        assert see(v, "Lines")
+        v.press("end")
+        assert shows(v, "The rest of this page isn't shown.")
+        v.press("ctrl-n")
+        v.settle()
+        assert see(v, "Start")
+        v.press("ctrl-w")
         go(v, "/web/big.html")
         assert SYSTEM.find(v.picture(), "This page is too large")
         assert has_address(v, "/web/big.html")
         go(v, "/web/small.html")
         assert shows(v, "Small.")
-        press(v, BACK)
-        press(v, BACK)
+        for _ in range(3):
+            press(v, BACK)
         assert see(v, "Start")
 
 
@@ -697,6 +765,9 @@ def test_pages_that_mean_harm(image):
         "bytes": b"<title>Bytes</title>" + rng.randbytes(300000),
         "soup": b"<title>Soup</title>" + soup.encode("latin1"),
     }
+    too_much = "The rest of this page isn't shown."
+    there = {"tables": "in", "lines": too_much, "word": "endless",
+             "tag": "x", "tabs": too_much}
     with VM(image, args=RTC, setup=pages(
             {name + ".html": text for name, text in harm.items()})) as v:
         start(v)
@@ -704,7 +775,12 @@ def test_pages_that_mean_harm(image):
         for name in harm:
             go(v, f"/web/{name}.html")
             assert see(v, name.capitalize())
-            v.press("end", "pgup")
+            assert not see(v, "There isn't enough memory", SMALL)
+            v.press("end")
+            v.settle()
+            if name in there:
+                assert SMALL.find(v.picture(), there[name]), name
+            v.press("pgup")
             drag(v, X + 20, Y + 30, X + 300, Y + 150)
             v.press("ctrl-c")
             v.settle(timeout=60)
@@ -853,9 +929,17 @@ def test_a_site(image):
         comes(v, "There is no such site")
         assert shows(v, "There is no computer called “baots.test”. Is its "
                      "name spelled right? It can")
-        go(v, "red fish")
-        comes(v, "This page can't be loaded")
-        assert shows(v, "Bad host name in the address.")
+        # What can't be an address stays there as well.
+        for typed, name in ("red fish", "red fish"), ("me@boats.test", None), \
+                ("boats,test", None), ("boats.test:99999", None):
+            go(v, typed)
+            comes(v, f"“{name or typed}” can't be the name of a site.", SMALL)
+            assert see(v, "There is no such site")
+            assert has_address(v, "http://" + typed)
+        for typed in "htp://boats.test", "about:blank", "C:\\web\\start.html":
+            go(v, typed)
+            comes(v, f"“{typed}” is neither.", SMALL)
+            assert see(v, "This isn't for Web") and has_address(v, typed)
 
         # Without a cable, and with it again.
         v.monitor("set_link n0 off")
@@ -888,6 +972,9 @@ def test_what_servers_send(image):
         "/ftp": page(b"", "Location: ftp://10.0.2.2/", status="302 Found"),
         "/file": page(b"", "Location: file:///web/start.html",
                       status="302 Found"),
+        "/marked": page(b"\xef\xbb\xbf <title>Marked</title><p>By three"),
+        "/lie": page(b"<title>Lie</title><p>Ten words", HTML,
+                     "Content-Length: 1048576", length=False),
         "/slash": page(b"<title>Slash</title><base href='file:///'><p>"
                        b"<a href='/web/start.html'>There</a>", HTML),
         "/evil": page(b"<title>\x1b[2J&lt;/title&gt;\x07</title><p>\x00\x01"
@@ -913,7 +1000,7 @@ def test_what_servers_send(image):
                  "to the next."),
                 ("ftp", failed, "Only addresses with http:// work."),
                 ("file", failed, "Only addresses with http:// work."),
-                ("nothing", "nothing", None),
+                ("nothing", "nothing", None), ("marked", "Marked", "By three"),
                 ("evil", "</title>", "Harmless")):
             go(v, f"{v.url[7:]}/{path}")
             if text:                    # the title can be there already
@@ -929,6 +1016,18 @@ def test_what_servers_send(image):
         comes(v, "start.html")
         assert has_address(v, v.url + "/web/start.html")
         assert v.asked[-1].startswith("GET /web/start.html ")
+        # Three pages say that they have 1 MB, but don't keep that much.
+        before = free_frames(v)
+        for _ in range(3):
+            v.press("ctrl-n")
+            v.settle()
+            visit(v, v.url[7:] + "/lie", "Lie")
+        assert before - free_frames(v) < 400
+
+
+def free_frames(v):
+    """Memory, in pages of 4 KB."""
+    return int(re.search(r"free frames: (\d+)", v.cmd("ps"))[1])
 
 
 class Slow:
@@ -1062,6 +1161,44 @@ def test_while_a_page_comes(image):
         assert not is_grey(v, BACK)
 
 
+def test_a_page_gives_way_to_a_large_one(image):
+    """There isn't enough memory for both. Somebody has the button down on the
+    old one just then."""
+    huge, slow = page(b"<title>Huge</title>" + b"<p>words " * 100_000, HTML), \
+        Slow()
+    there = {
+        "/form": page(b"<title>Form</title><a href=huge>Next</a> <form action="
+                      b"found><input name=q> <button>Search</button></form>",
+                      HTML),
+        "/huge": slow,
+    }
+    with web(image, there, (*RTC, "-m", "4M")) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        for thing in place, lambda v, _: place(v, "Next", LINK):
+            go(v, v.url[7:] + "/form")
+            comes(v, "Form")
+            x, y = thing(v, "Search")
+            follow(v, "Next")
+            first = slow.call()
+            v.move_to(x, y)
+            v.button(1)
+            try:
+                first.send(huge)
+            except ConnectionError:     # it has seen that it is too much
+                pass
+            first.hang_up()
+            second = slow.call()        # now without the old page
+            v.wait_for(lambda: not see(v, "Next", LINK))
+            v.button(0)
+            v.move_to(*AWAY)
+            second.send(huge)
+            second.hang_up()
+            comes(v, "This page is too large")
+        go(v, "/web/start.html")
+        assert see(v, "Start")
+
+
 def test_servers_that_mean_harm(image):
     """Pages without an end, and nonsense in place of heads and pages."""
     rng = random.Random(5)
@@ -1097,8 +1234,10 @@ def test_servers_that_mean_harm(image):
             v.settle(timeout=60)
             if name in ("words", "tag", "types", "half"):
                 assert SYSTEM.find(v.picture(), name.capitalize()), name
-            if name in ("nonsense", "head"):
-                assert see(v, "This page can't be loaded"), name
+            assert bool(see(v, "This page can't be loaded")) == (
+                name in ("nonsense", "head")), name
+            if name == "crumbs":
+                assert SMALL.find(v.picture(), "<<<<<<<<")
         go(v, "/web/start.html")
         assert see(v, "Start")
 
@@ -1126,6 +1265,13 @@ def test_saving_files(image):
         "/moved": page(b"", "Location: " + odd, status="302 Found"),
         "/huge.zip": page(b"x", *kind("zip", "Content-Length: 99999999"),
                           length=False),
+        "/files": page("<title>Files</title><a href='資料.zip'>In Japan</a> "
+                       f"<a href='{'long' * 100}.zip'>Long</a> "
+                       "<a href='Re\u0301sume\u0301.zip'>From a Mac</a>"
+                       .encode(), HTML),
+        "/%E8%B3%87%E6%96%99.zip": page(b"1", *kind("zip")),
+        f"/{'long' * 100}.zip": page(b"22", *kind("zip")),
+        "/Re%CC%81sume%CC%81.zip": page(b"333", *kind("zip")),
     }
 
     def save(title="The file is saved"):
@@ -1179,9 +1325,12 @@ def test_saving_files(image):
         call = slow.call()
         call.send(whole[:-5000])
         comes(v, "142 KB of 147 KB", SMALL)
-        assert len(folder()) == 3
+        assert len(folder()) == 3 and see(v, "The file is being saved")
+        assert see(v, "“slow.zip” (147 KB) is on its way to the folder "
+                   "Downloads. The button beside the", SMALL)
         v.press("esc")
-        assert call.is_ended() and see(v, "This isn't a page")
+        assert call.is_ended()
+        assert see(v, "This isn't a page") and see(v, "Save")
         # or something else is loaded, which asks first,
         save(None)
         call = slow.call()
@@ -1190,7 +1339,7 @@ def test_saving_files(image):
         question = "“slow.zip” isn't complete yet. Stop", "saving it?"
         v.press("backspace")
         says(v, *question)
-        assert see(v, "This isn't a page")
+        assert see(v, "The file is being saved")
         # or the window is closed.
         v.press("ctrl-w")
         says(v, *question)
@@ -1203,11 +1352,8 @@ def test_saving_files(image):
         other = slow.call()
         other.send(whole)
         other.hang_up()
-        v.wait_for(lambda: len(SYSTEM.find(v.picture(), "This isn't a page"))
-                   == 2)
-        v.settle()
-        x, y = max(SYSTEM.find(v.picture(), "Save"), key=lambda at: at[1])
-        press(v, (x + 5, y + 5))
+        comes(v, "This isn't a page")
+        save(None)
         other = slow.call()
         other.send(whole)
         other.hang_up()
@@ -1234,6 +1380,17 @@ def test_saving_files(image):
             assert SMALL.find(v.picture(), text), name
         assert len(folder()) == 5
 
+        # Names that OctoOS can't have become some that it can.
+        for link, name, size in (("In Japan", "__.zip", 1),
+                                 ("Long", ("long" * 100)[:236] + ".zip", 2),
+                                 ("From a Mac", "Resume.zip", 3)):
+            go(v, host + "/files")
+            comes(v, "Files")
+            follow(v, link)
+            comes(v, "This isn't a page")
+            save()
+            assert folder()[name] == size
+
         # The disk gets full while it is written.
         go(v, host + "/slow.zip")
         call = slow.call()
@@ -1251,7 +1408,7 @@ def test_saving_files(image):
         comes(v, "The file can't be saved")
         assert shows(v, "“slow 3.zip” can't be saved.",
                      "The disk is full, or something is wrong with it.")
-        assert len(folder()) == 5
+        assert len(folder()) == 8
         v.press("ctrl-w")
         v.settle()
         check(v)
@@ -1268,6 +1425,8 @@ def test_keeping_pages(image):
         "/more.html": page(b"<title>More</title>x", HTML),
         "/notes": page("naïve\n".encode(), "Content-Type: text/plain"),
         "/half": page(b"<title>Half</title>x", HTML)[:-1],
+        "/deep/based": page(b"<title>Based</title><base href='sub/'>"
+                            b"<a href=x.html>Below</a>", HTML),
     }
     with web(image, there, RTC, setup=pages({
             "mine.html": "<title>Mine</title><p>My own."})) as v:
@@ -1329,6 +1488,14 @@ def test_keeping_pages(image):
         follow(v, "them")
         comes(v, "More")
         assert has_address(v, v.url + "/more.html")
+        go(v, v.url[7:] + "/deep/based")
+        comes(v, "Based")
+        choose(v, "File", "Save As…")
+        type_text(v, "/web/based\n")
+        v.settle()
+        go(v, "/web/based.html")
+        v.move_to(*place(v, "Below", LINK))
+        assert has_address(v, v.url + "/deep/sub/x.html")
         go(v, v.url[7:] + "/notes")
         comes(v, "notes")
         choose(v, "File", "Save As…")

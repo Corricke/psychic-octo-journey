@@ -66,6 +66,11 @@ int end_output(int complete);
 /* A whole number, or -1 if the word is anything else. One that is too big
  * loses digits at its end, but is still a hundred million or more. */
 int parse_count(const char *word);
+int hex_digit(char c);          /* 0 to 15, or -1 */
+
+/* If s begins with this, in small or capital letters, what follows it; else
+ * null. `with` has no capitals. */
+const char *starts(const char *s, const char *with);
 
 /* Buffered reading from a descriptor. */
 struct reader {

@@ -39,8 +39,7 @@ static int is_program(const struct note *n)
 /* Or a page, for Web? */
 static int is_page(const struct note *n)
 {
-    const char *ending = ending_of(n->paper.name);
-    return compare(ending, ".html") == 0 || compare(ending, ".htm") == 0;
+    return kind_by_name(n->paper.name) == WEB_FILE;
 }
 
 /* All letters of a program are of one width. */

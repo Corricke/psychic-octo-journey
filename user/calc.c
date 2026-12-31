@@ -102,13 +102,6 @@ static int is_letter(char c)
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
-static int hex_digit(char c)
-{
-    const char *digits = "0123456789abcdef";
-    const char *d = strchr(digits, c >= 'A' && c <= 'F' ? c - 'A' + 'a' : c);
-    return c && d ? (int)(d - digits) : -1;
-}
-
 static int is_space(char c)
 {
     return c == ' ' || c == '\t' || c == '\r';

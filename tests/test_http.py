@@ -98,6 +98,7 @@ ADDRESSES = [
     (PAGE, "\t z\t.html ", "http://a.test:81/x/z.html"),
     (PAGE, "https://b.test/z", "http://b.test/z " + HTTPS),
     (PAGE, "mailto:me", NO_HTTP),
+    (PAGE, "tel:555", NO_HTTP),
     (PAGE, "//", NO_HOST),
     (PAGE, "//b test/", BAD_HOST),
     # In the base, a # is no more than its end.
@@ -243,6 +244,9 @@ def test_answers_that_are_odd(image):
          "10.0.2.2: its answer makes no sense"),
         ("/nobody", page(b"", "Location: http://10.0.2.2:1/", status="301 x"),
          "10.0.2.2: connection refused"),
+        ("/choice", page(b"", "Location: https://x/", "Location: empty",
+                         status="300 x"),
+         "/empty, 204 Nothing, length 0, 0 bytes, sum 0, end"),
     ]
     pages = {path: answer for path, answer, _ in cases + more}
     with web(image, pages) as v:
@@ -250,7 +254,7 @@ def test_answers_that_are_odd(image):
             said = results(v.cmd(f"test/http.elf {v.url}/ " + " ".join(
                 path for path, _, _ in some), 60))
             for i, (path, _, want) in enumerate(some):
-                got = said[i + 1].removeprefix(f"{v.url}{path}, ")
+                got = said[i + 1].replace(v.url, "").removeprefix(path + ", ")
                 assert got == want, (path, got)
 
 

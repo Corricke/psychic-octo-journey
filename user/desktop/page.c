@@ -18,6 +18,8 @@
 #define WIDER      6            /* a text with 80 columns fits into the largest
                                  * window if its right margin is less */
 #define NARROW     70           /* no indent makes a line shorter than that */
+#define OVER       2            /* raised and lowered letters reach so far into
+                                 * the lines beside them */
 #define PARAGRAPH  5            /* a gap as large as this is an empty line in
                                  * the text that is copied */
 
@@ -140,8 +142,8 @@ void next_piece(const struct page *p, struct cursor *c, struct piece *got)
 void start_lines(struct page *p)
 {
     memset(&p->cursor, 0, sizeof(p->cursor));
-    p->line_list.count = 0;
-    p->laid_out = p->can_bend = p->has_control = 0;
+    p->line_count = 0;
+    p->laid_out = p->stopped = p->can_bend = p->has_control = 0;
     p->cell_before = 0;
     p->aligned = 0;
     p->first = p->cursor;
@@ -179,7 +181,8 @@ static void place_controls(struct page *p, const struct line *l, int end)
 {
     struct cursor c = line_start(l);
     struct piece got;
-    while (c.at < end) {
+    /* Only spaces go on outside of the window, and they can be many. */
+    while (c.at < end && c.x < p->width) {
         next_piece(p, &c, &got);
         if (got.code != C_OBJECT)
             continue;
@@ -197,12 +200,14 @@ static void place_controls(struct page *p, const struct line *l, int end)
  * its last letter to x. */
 static void end_line(struct page *p, const struct cursor *next, int x)
 {
-    void *lines = p->lines;
-    int i = add_one(p, &lines, &p->line_list, sizeof(*p->lines), 0x7FFFFFF);
-    p->lines = lines;
-    if (i < 0)
+    int i = p->line_count >> LINE_BITS;
+    if (i == LINE_PIECES ||
+        (!p->lines[i] &&
+         !(p->lines[i] = malloc(sizeof(struct line) << LINE_BITS)))) {
+        p->failed = 1;
         return;
-    struct line *l = &p->lines[i];
+    }
+    struct line *l = line_at(p, p->line_count++);
     l->at = p->first.at;
     l->link = (unsigned)p->first.link & 0xFFFFFF;
     l->style = p->first.style;
@@ -290,7 +295,7 @@ static void add_piece(struct page *p, const struct cursor *before,
  * and none at the top of the page. */
 static void add_gap(struct page *p, int gap)
 {
-    if (p->line_list.count && gap > p->gap_done) {
+    if (p->line_count && gap > p->gap_done) {
         p->y += gap - p->gap_done;
         p->gap_done = gap;
     }
@@ -302,7 +307,7 @@ static void begin_block(struct page *p, const struct cursor *before,
     if (before->begun && !before->fresh)
         end_before(p, before);
     if (!before->fresh) {               /* in a cell, it is on its line */
-        if (p->line_list.count)
+        if (p->line_count)
             p->y += (data[0] - 1) * (fonts[SMALL].above + fonts[SMALL].below);
         add_gap(p, data[1]);
     }
@@ -363,6 +368,29 @@ static void begin_cell(struct page *p, const struct cursor *before,
     p->cell_before = data[3];
 }
 
+/* There can't be more lines. A quarter of them goes again, so that others have
+ * some memory as well, and there is room for the one that says so. */
+static void stop_here(struct page *p)
+{
+    int count = p->line_count / 4 * 3;
+    const struct line *l = line_at(p, count);
+    for (int i = (count >> LINE_BITS) + 1; i < LINE_PIECES; i++) {
+        free(p->lines[i]);
+        p->lines[i] = 0;
+    }
+    for (int i = 0; i < p->control_list.count; i++)
+        if (p->controls[i].r.y >= l->y)
+            p->controls[i].r = (struct rect){ 0, 0, 0, 0 };
+    p->line_count = count;
+    p->failed = 0;
+    p->stopped = 1;
+    p->first = p->cursor = line_start(l);
+    p->above = p->below = p->gap_done = 0;
+    p->can_bend = p->has_control = 0;
+    p->y = l->y;
+    cut_contents(p, l);
+}
+
 void make_lines(struct page *p)
 {
     struct piece got;
@@ -406,6 +434,8 @@ void make_lines(struct page *p)
             break;
         }
     }
+    if (p->failed && p->line_count && !p->stopped)
+        stop_here(p);
 }
 
 /* ---- what is where ------------------------------------------------------ */
@@ -424,10 +454,10 @@ int html_last(const struct page *p)
  * the first one. -1 if there is none. */
 static int line_with(const struct page *p, int place, int y)
 {
-    int low = 0, high = p->line_list.count;
+    int low = 0, high = p->line_count;
     while (high - low > 1) {
         int middle = (low + high) / 2;
-        const struct line *l = &p->lines[middle];
+        const struct line *l = line_at(p, middle);
         if (place < 0 ? l->y <= y : l->at <= place)
             low = middle;
         else
@@ -439,13 +469,13 @@ static int line_with(const struct page *p, int place, int y)
 /* Where a line ends. */
 static int end_of(const struct page *p, int line)
 {
-    return line + 1 < p->line_list.count ? p->lines[line + 1].at : p->first.at;
+    return line + 1 < p->line_count ? line_at(p, line + 1)->at : p->first.at;
 }
 
 int html_place(const struct page *p, int y)
 {
     int i = line_with(p, -1, y);
-    return i < 0 ? 0 : p->lines[i].at;
+    return i < 0 ? 0 : line_at(p, i)->at;
 }
 
 int html_top_of(const struct page *p, int place)
@@ -453,39 +483,14 @@ int html_top_of(const struct page *p, int place)
     int i = line_with(p, place, 0);
     if (i < 0 || (!p->laid_out && place >= p->first.at))
         return p->laid_out ? 0 : -1;
-    return p->lines[i].y;
-}
-
-static int hex_digit(char c)
-{
-    c = lower(c);
-    return c >= '0' && c <= '9' ? c - '0' :
-           c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-}
-
-/* In a link, any byte of the name can be written as %41. */
-static int is_name(const char *name, const char *wanted)
-{
-    for (; *wanted; wanted++, name++) {
-        char c = *wanted;
-        if (c == '%' && hex_digit(wanted[1]) >= 0 &&
-            hex_digit(wanted[2]) >= 0) {
-            c = (char)(hex_digit(wanted[1]) * 16 + hex_digit(wanted[2]));
-            wanted += 2;
-        }
-        if (c != *name || !c)
-            return 0;
-    }
-    return !*name;
+    return line_at(p, i)->y;
 }
 
 int html_name(const struct page *p, const char *name)
 {
-    for (int i = 0; i < p->place_list.count; i++) {
-        const char *s = p->strings + p->places[i].name;
-        if (strcmp(s, name) == 0 || is_name(s, name))
+    for (int i = 0; i < p->place_list.count; i++)
+        if (strcmp(p->strings + p->places[i].name, name) == 0)
             return p->places[i].at;
-    }
     return !*name || strcmp(name, "top") == 0 ? 0 : -1;
 }
 
@@ -495,11 +500,12 @@ struct spot html_look(const struct page *p, int x, int y)
     int i = line_with(p, -1, y);
     if (i < 0)
         return s;
-    const struct line *l = &p->lines[i];
+    const struct line *l = line_at(p, i);
     int in_line = y >= l->y && y < l->y + l->height;
     /* Between two lines, the closer one. */
-    if (i + 1 < p->line_list.count && l[1].y - y < y - l->y - l->height)
-        l = &p->lines[++i];
+    if (i + 1 < p->line_count &&
+        line_at(p, i + 1)->y - y < y - l->y - l->height)
+        l = line_at(p, ++i);
     struct cursor c = line_start(l);
     struct piece got;
     int end = end_of(p, i), found = 0;
@@ -538,7 +544,7 @@ void html_word(const struct page *p, int place, int *from, int *to)
     *from = *to = place;
     if (i < 0)
         return;
-    struct cursor c = line_start(&p->lines[i]);
+    struct cursor c = line_start(line_at(p, i));
     struct piece got;
     int start = -1, end = end_of(p, i);
     while (c.at < end) {
@@ -559,29 +565,32 @@ void html_word(const struct page *p, int place, int *from, int *to)
     }
 }
 
+/* This knows nothing of widths, which would take long for a whole page. */
 int html_copy(const struct page *p, int from, int to, char *text)
 {
-    struct cursor c = { from, 0, 0, 0, 0, 0, 0 };
-    struct piece got;
     int n = 0, lines = 0, new_cell = 0;
     to = min(to, p->length);
-    while (c.at < to) {
-        char letter[4];
-        const char *s = letter;
-        int length = 0;
-        next_piece(p, &c, &got);
-        switch (got.code) {
+    while (from < to) {
+        const unsigned char *at = contents_at(p, from), *data = at + 1;
+        const char *s = (const char *)at;
+        int code = *at < ' ' ? *at : 0, length = 0;
+        from += code ? 1 + code_length[code] : 1 + utf8_rest(*at);
+        switch (code) {
         case 0:
-            length = utf8_put(got.c == 0xA0 ? ' ' : got.c, letter);
+            length = 1 + utf8_rest(*at);
+            if (at[0] == 0xC2 && at[1] == 0xA0) {       /* it can't be bent */
+                s = " ";
+                length = 1;
+            }
             break;
         case C_OBJECT:
-            if (p->objects[number(got.data)].control < 0) {
-                s = p->strings + p->objects[number(got.data)].text;
+            if (p->objects[number(data)].control < 0) {
+                s = p->strings + p->objects[number(data)].text;
                 length = (int)strlen(s);
             }
             break;
         case C_SPACE:
-            letter[0] = ' ';
+            s = " ";
             length = 1;
             break;
         case C_BREAK:
@@ -589,7 +598,7 @@ int html_copy(const struct page *p, int from, int to, char *text)
             break;
         case C_BLOCK:
             if (!new_cell)
-                lines += got.data[0] + (got.data[1] >= PARAGRAPH);
+                lines += data[0] + (data[1] >= PARAGRAPH);
             break;
         case C_CELL:
             new_cell = 1;
@@ -689,25 +698,38 @@ static void draw_object(const struct page *p, const struct piece *got,
     }
 }
 
-/* From one dot to another in a line. */
+/* From one dot to another in a line, and how much that takes above and below the
+ * foot of its letters. */
 struct part {
-    int from, to;
+    int from, to, above, below;
 };
 
-static void make_longer(struct part *part, const struct piece *got)
+static void make_longer(struct part *part, const struct piece *got, int style)
 {
+    int font = style_font(style);
     if (!part->to)
         part->from = got->x;
     part->to = got->x + got->w;
+    part->above = max(part->above, got->code ? picture.above
+                                             : fonts[font].above);
+    part->below = max(part->below, got->code ? picture.below
+                                             : fonts[font].below);
+}
+
+/* A letter begins at its very first dot, so one more at the left. */
+static void invert(const struct part *part, int y, int h)
+{
+    if (part->to)
+        fill(part->from - 1, y, part->to - part->from + 1, h, INVERTED);
 }
 
 static void draw_line_of(const struct page *p, int i, const struct marks *m)
 {
-    const struct line *l = &p->lines[i];
+    const struct line *l = line_at(p, i);
     struct cursor c = line_start(l);
     struct run r = { 0, 0, 0, 0, 0 };
     struct piece got;
-    struct part selected = { 0, 0 }, held = { 0, 0 };
+    struct part selected = { 0, 0, 0, 0 }, held = selected;
     int end = end_of(p, i), foot = l->y + l->above;
     /* Any number of spaces can go on outside of the window. */
     while (c.at < end && c.x < p->width) {
@@ -728,27 +750,26 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
             fill(got.x, l->y, got.w, 1, BLACK);
         }
         if (got.w && at >= m->from && at < m->to)
-            make_longer(&selected, &got);
+            make_longer(&selected, &got, c.style);
         if (got.w && c.link && c.link == m->link + 1)
-            make_longer(&held, &got);
+            make_longer(&held, &got, c.style);
     }
     /* The space between two lines isn't to be seen. */
     while (r.n && r.s[r.n - 1] == ' ')
         r.n--;
     draw_run(&r, l);
-    /* A letter begins at its very first dot, so one more at the left. */
-    if (selected.to)
-        fill(selected.from - 1, l->y, selected.to - selected.from + 1,
-             l->height, INVERTED);
-    if (held.to)
-        fill(held.from - 1, foot - 10, held.to - held.from + 1, 13, INVERTED);
+    invert(&selected, l->y, l->height);
+    /* The line below "gypy" is further down than others. */
+    invert(&held, foot - held.above, held.above + held.below + 1);
 }
 
 void html_draw(const struct page *p, int top, int bottom,
                const struct marks *m)
 {
-    int i = line_with(p, -1, top);
-    for (; i >= 0 && i < p->line_list.count && p->lines[i].y < bottom; i++)
-        if (is_seen(0, p->lines[i].y, p->width, p->lines[i].height))
+    int i = max(line_with(p, -1, top - OVER), 0);
+    for (; i < p->line_count && line_at(p, i)->y < bottom + OVER; i++) {
+        const struct line *l = line_at(p, i);
+        if (is_seen(0, l->y - OVER, p->width, l->height + 2 * OVER))
             draw_line_of(p, i, m);
+    }
 }

@@ -16,7 +16,6 @@ const unsigned char code_length[CODES] = {
 };
 
 /* A page of 1 MB can ask for much more than that. */
-#define BLOCKS_MOST   100000
 #define TABLES_MOST   8000
 #define OBJECTS_MOST  60000
 #define CONTROLS_MOST 500
@@ -130,8 +129,10 @@ static void *room_for(struct page *p, void *things, int *room, int count,
     return new;
 }
 
-/* A new one in a list, or -1. */
-int add_one(struct page *p, void **things, struct list *l, int size, int most)
+/* One more in a list, which is all 0. Returns its number, or -1 if there isn't
+ * enough memory, or if there are `most` already. */
+static int add_one(struct page *p, void **things, struct list *l, int size,
+                   int most)
 {
     if (l->count >= most)
         return -1;
@@ -159,7 +160,8 @@ static int keep(struct page *p, const char *text)
 /* ---- attributes --------------------------------------------------------- */
 
 /* The text between two places of the source, without spaces around it and only
- * one between words. `tagged`: there may be tags in it, which don't count. */
+ * one between words. `tagged`: there may be tags in it, which don't count. All
+ * letters stay as they are, since it can be an address. */
 static void text_of(const struct page *p, const char *s, const char *end,
                     int tagged, char *to, int size)
 {
@@ -173,10 +175,9 @@ static void text_of(const struct page *p, const char *s, const char *end,
             continue;
         }
         s += next_letter(s, (int)(end - s), p->windows, &c);
-        c = plain_letter(c);
         if (is_blank((int)c)) {
             space = n > 0;
-        } else if (c) {
+        } else if (c >= ' ') {
             if (space)
                 to[n++] = ' ';
             n += utf8_put(c, to + n);
@@ -184,6 +185,21 @@ static void text_of(const struct page *p, const char *s, const char *end,
         }
     }
     to[n] = '\0';
+}
+
+/* The same text with what the fonts can show of it. That is never longer. */
+static char *shown(char *text)
+{
+    const char *s = text;
+    char *to = text;
+    uint32_t c;
+    for (; *s; s += utf8_get(s, 4, &c)) {
+        utf8_get(s, 4, &c);
+        if ((c = plain_letter(c)))
+            to += utf8_put(c, to);
+    }
+    *to = '\0';
+    return text;
 }
 
 /* The attributes of a tag. */
@@ -340,7 +356,6 @@ static void nothing_waits(struct page *p)
 static void put_block(struct page *p, int lines, int gap, int left, int align)
 {
     PUT(p, C_BLOCK, lines, gap, left, p->right, align);
-    p->blocks += lines;
     p->now_left = left;
     p->now_right = p->right;
     p->now_align = align;
@@ -385,15 +400,12 @@ static void begin(struct page *p)
         if (!p->block && !blank && p->left == p->now_left &&
             p->right == p->now_right && align == p->now_align) {
             PUT(p, C_BREAK, 0);
-            p->blocks++;
             p->width_now = 0;
             nothing_waits(p);
         } else {
             put_block(p, 1 + blank, p->gap, p->left, align);
         }
     }
-    if (p->blocks > BLOCKS_MOST)
-        p->full = 1;
 
     if (p->mark[0]) {
         const char *s = p->mark;
@@ -409,9 +421,10 @@ static void begin(struct page *p)
         p->mark[0] = '\0';
     }
     if (p->space) {
-        /* A link isn't underlined further than its words. */
-        if (p->link != p->now_link || p->now_style & STRUCK)
-            set_style(p, p->now_style & p->style, 0);
+        /* It only has what the words on both sides have: a link isn't
+         * underlined further than its words. */
+        set_style(p, p->now_style & p->style,
+                  p->link == p->now_link ? p->link : 0);
         put_letter(p, ' ');
         p->space = 0;
     }
@@ -470,6 +483,8 @@ static void new_block(struct page *p, int gap)
     p->space = p->line_align = 0;
 }
 
+/* It has a space on both sides, as a word: a frame that touches its neighbours
+ * would look like a part of them. */
 static void add_object(struct page *p, int control, const char *text, int wide)
 {
     void *objects = p->objects;
@@ -478,12 +493,20 @@ static void add_object(struct page *p, int control, const char *text, int wide)
     p->objects = objects;
     if (i < 0)
         return;
+    p->space |= !(p->style & EXACT);
     begin(p);
     p->objects[i].control = control;
     p->objects[i].text = keep(p, text);
     p->objects[i].wide = (short)limit(wide, 0, 340);
     PUT(p, C_OBJECT, i, i >> 8);
     p->width_now += object_width(p, &p->objects[i]);
+    p->space |= !(p->style & EXACT);
+}
+
+/* What there is to read of a picture. */
+static void add_framed(struct page *p, const char *text)
+{
+    add_object(p, -1, text, text_width(SMALL, text) + 8);
 }
 
 /* ---- open elements ------------------------------------------------------ */
@@ -555,7 +578,7 @@ static void leave(struct page *p, int i)
 {
     enum kind kind = kind_of(p, i);
     if (kind == LINKED && p->bare && p->open[i].start == p->length)
-        add_object(p, -1, "picture", text_width(SMALL, "picture") + 8);
+        add_framed(p, "picture");
     if (kind == CELL)
         end_cell(p);
     if (kind == TABLE) {
@@ -740,13 +763,20 @@ static int new_control(struct page *p, int kind, const struct attributes *a,
 }
 
 static void add_button(struct page *p, const struct attributes *a,
-                       const char *value, const char *label)
+                       const char *value, char *label)
 {
     int i = new_control(p, BUTTON, a, value);
-    if (!*label)
-        label = "Submit";
+    const char *text = *shown(label) ? label : "Submit";
     if (i >= 0)
-        add_object(p, i, label, text_width(SYSTEM, label) + 20);
+        add_object(p, i, text, text_width(SYSTEM, text) + 20);
+}
+
+static void add_field(struct page *p, const struct attributes *a,
+                      const char *value, int letters)
+{
+    int i = new_control(p, FIELD, a, value);
+    if (i >= 0)
+        add_object(p, i, "", 6 * limit(letters, 3, 38) + 10);
 }
 
 static void add_input(struct page *p, const struct attributes *a, char *value)
@@ -760,7 +790,7 @@ static void add_input(struct page *p, const struct attributes *a, char *value)
         { "checkbox", BOX }, { "radio", CHOICE }, { "button", -1 },
         { "reset", -1 }, { "file", -1 },
     };
-    char type[16];
+    char type[16], no[2];
     int kind = FIELD, i;
     attribute(p, a, "type", type, sizeof(type));
     for (unsigned k = 0; k < sizeof(types) / sizeof(types[0]); k++)
@@ -768,31 +798,38 @@ static void add_input(struct page *p, const struct attributes *a, char *value)
             kind = types[k].kind;
     if (kind < 0)
         return;
+    /* It would be in the address, for everybody to read. */
+    if (is_word(type, "password") && p->form >= 0)
+        p->forms[p->form].post = 1;
     int has_value = attribute(p, a, "value", value, LINK_SIZE);
-    if (kind == BUTTON) {
+    switch (kind) {
+    case BUTTON:
         if (!has_value)
             attribute(p, a, "alt", value, LINK_SIZE);
         add_button(p, a, value, value);
-        return;
+        break;
+    case FIELD:
+        add_field(p, a, value, number_of(p, a, "size", 20));
+        break;
+    case HIDDEN:
+        new_control(p, kind, a, value);
+        break;
+    default:
+        i = new_control(p, kind, a, has_value ? value : "on");
+        if (i < 0)
+            break;
+        p->controls[i].on = attribute(p, a, "checked", no, sizeof(no));
+        add_object(p, i, "", 11);
     }
-    i = new_control(p, kind, a, kind >= BOX && kind != HIDDEN && !has_value
-                                ? "on" : value);
-    if (i < 0 || kind == HIDDEN)
-        return;
-    char no[2];
-    p->controls[i].on = kind != FIELD &&
-                        attribute(p, a, "checked", no, sizeof(no));
-    int letters = limit(number_of(p, a, "size", 20), 3, 38);
-    add_object(p, i, "", kind == FIELD ? 6 * letters + 10 : 11);
 }
 
 /* Of its choices only the first one, or the one that is chosen already, is
- * sent. */
+ * shown and sent. */
 static void read_select(struct page *p, const struct attributes *a,
                         const char *s, const char *end, char *value)
 {
     const char *behind;
-    char no[2];
+    char no[2], label[64];
     int found = 0, chosen = 0;
     value[0] = '\0';
     for (; s < end && !chosen; s++) {
@@ -815,11 +852,15 @@ static void read_select(struct page *p, const struct attributes *a,
         const char *to = s + 1;
         while (to < end && *to != '<')
             to++;
+        text_of(p, s + 1, to, 0, label, sizeof(label));
         if (!attribute(p, &option, "value", value, LINK_SIZE))
             text_of(p, s + 1, to, 0, value, LINK_SIZE);
     }
-    if (found)
-        new_control(p, HIDDEN, a, value);
+    if (!found)
+        return;
+    new_control(p, HIDDEN, a, value);
+    if (*shown(label))
+        add_framed(p, label);
 }
 
 /* ---- tags --------------------------------------------------------------- */
@@ -841,6 +882,9 @@ static void begin_link(struct page *p, int tag, const struct attributes *a)
         ;
     if (!script[i])                     /* it would do nothing */
         return;
+    /* If one comes right behind another, a style sheet makes room between
+     * them. */
+    p->space |= p->now_link && !(p->style & EXACT);
     struct open *o = enter(p, tag);
     if (o)
         o->number = new_link(p, value);
@@ -851,8 +895,8 @@ static void begin_link(struct page *p, int tag, const struct attributes *a)
 static void add_picture(struct page *p, const struct attributes *a)
 {
     attribute(p, a, "alt", value, sizeof(value));
-    if (*value)
-        add_object(p, -1, value, text_width(SMALL, value) + 8);
+    if (*shown(value))
+        add_framed(p, value);
     else
         p->bare = 1;
 }
@@ -1181,11 +1225,11 @@ static void read_inside(struct page *p)
     case TITLE:
         text_of(p, from, to, 0, value, 256);
         if (!p->title)
-            p->title = keep(p, value);
+            p->title = keep(p, shown(value));
         break;
     case AREA:
         text_of(p, from, to, 0, value, sizeof(value));
-        new_control(p, HIDDEN, &a, value);
+        add_field(p, &a, value, number_of(p, &a, "cols", 38));
         break;
     case PRESSED:
         if (attribute(p, &a, "type", type, sizeof(type)) &&
@@ -1297,19 +1341,40 @@ static int read_tag(struct page *p, int *left)
     return 1;
 }
 
+/* What isn't all there says so at its end. */
+static void add_end(struct page *p)
+{
+    if (!p->cut && !p->full && !p->missing)
+        return;
+    new_block(p, 2 * PARAGRAPH_GAP);
+    add_text(p, p->missing ? p->strings + p->missing
+                           : "The rest of this page isn't shown.");
+}
+
 /* All of it is read. */
 static void finish(struct page *p)
 {
     leave_to(p, 0);
     nothing_waits(p);
     p->mark[0] = '\0';
-    if (p->cut || p->full || p->missing) {
-        new_block(p, 2 * PARAGRAPH_GAP);
-        add_text(p, p->missing ? p->strings + p->missing
-                               : "The rest of this page isn't shown.");
-    }
+    add_end(p);
     p->done = 1;
     start_lines(p);
+}
+
+void cut_contents(struct page *p, const struct line *l)
+{
+    for (int i = (l->at >> PIECE_BITS) + 1; i < PIECES; i++) {
+        free(p->contents[i]);
+        p->contents[i] = 0;
+    }
+    p->length = l->at;
+    p->now_style = l->style;
+    p->now_link = (int)l->link;
+    p->full = 1;
+    if (p->table_list.count)            /* no other one is around this one */
+        PUT(p, C_END_TABLE, 0, 0);
+    add_end(p);
 }
 
 /* Read a little. Returns 0 if more of the source is needed for that. */
@@ -1386,7 +1451,8 @@ void html_free(struct page *p)
     free(p->tables);
     free(p->controls);
     free(p->forms);
-    free(p->lines);
+    for (int i = 0; i < LINE_PIECES; i++)
+        free(p->lines[i]);
     free(p);
 }
 
@@ -1431,6 +1497,15 @@ int html_add(struct page *p, const char *bytes, int n)
 
 void html_end(struct page *p, const char *missing)
 {
+    /* If somebody has said that it is much more, all that memory is given
+     * back. */
+    char *less = p->size < p->room / 2 ? malloc((size_t)p->size + 1) : 0;
+    if (less) {
+        memcpy(less, p->source, (size_t)p->size);
+        free(p->source);
+        p->source = less;
+        p->room = p->size;
+    }
     p->ended = 1;
     if (missing)
         p->missing = keep(p, missing);
@@ -1491,12 +1566,6 @@ int html_type(struct page *p, int control, const char *text)
     return 1;
 }
 
-static int same_name(const struct page *p, int a, int b)
-{
-    return strcmp(p->strings + p->controls[a].name,
-                  p->strings + p->controls[b].name) == 0;
-}
-
 void html_tick(struct page *p, int control)
 {
     struct control *c = &p->controls[control];
@@ -1507,7 +1576,7 @@ void html_tick(struct page *p, int control)
     for (int i = 0; i < p->control_list.count; i++) {
         struct control *other = &p->controls[i];
         if (other->kind == CHOICE && other->form == c->form &&
-            same_name(p, i, control))
+            strcmp(p->strings + other->name, p->strings + c->name) == 0)
             other->on = 0;
     }
     c->on = 1;

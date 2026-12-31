@@ -24,22 +24,13 @@ int url_is_https(const char *why)
     return why == wants_https || why == sent_to_https;
 }
 
-/* If s begins with this, in any case, what follows it, else 0. */
-static const char *after(const char *s, const char *start)
-{
-    while (*start)
-        if (lower(*s++) != *start++)
-            return 0;
-    return s;
-}
-
-/* Is there a word and a colon, like mailto: ? But localhost:80 is a host. */
-static int other_scheme(const char *s)
+int url_scheme(const char *s)
 {
     int n = 0;
-    while ((lower(s[n]) >= 'a' && lower(s[n]) <= 'z') || s[n] == '+')
+    while ((lower(s[n]) >= 'a' && lower(s[n]) <= 'z') ||
+           (n && s[n] && strchr("0123456789+-", s[n])))
         n++;
-    return n && s[n] == ':' && !(s[n + 1] >= '0' && s[n + 1] <= '9');
+    return s[n] == ':' ? n : 0;
 }
 
 /* Put what is from s to end into to[], from n on. Returns why that can't be. */
@@ -64,13 +55,12 @@ static const char *set_path(char *to, int n, const char *s, const char *end)
     return 0;
 }
 
-/* Take "." and ".." out of a path, up to its question. */
-static void remove_dots(char *path)
+void url_tidy(char *path)
 {
     char *to = path;
     const char *s = path, *end;
     for (; *s == '/'; s = end) {
-        for (end = s + 1; *end && *end != '/' && *end != '?'; end++)
+        for (end = s + 1; *end && !strchr("/?#", *end); end++)
             ;
         int len = (int)(end - s);       /* with the slash */
         int up = len == 3 && s[1] == '.' && s[2] == '.';
@@ -119,7 +109,7 @@ static const char *set_host(char *to, const char *s, const char *end,
     to[n] = '/';
     const char *wrong = set_path(to, n + (s == end || *s != '/'), s, end);
     if (!wrong)
-        remove_dots(to + n);
+        url_tidy(to + n);
     return wrong;
 }
 
@@ -152,7 +142,7 @@ static const char *set_link(char *to, const char *base, const char *s,
         to[n++] = '/';
     const char *wrong = set_path(to, (int)n, s, end);
     if (!wrong)
-        remove_dots(to + host);
+        url_tidy(to + host);
     return wrong;
 }
 
@@ -167,17 +157,17 @@ const char *url_join(char to[URL_MAX], const char *base, const char *link)
         end--;
 
     *to = '\0';
-    int https = (rest = after(s, "https:")) != 0;
-    if (https || (rest = after(s, "http:")))
+    int https = (rest = starts(s, "https:")) != 0, n = url_scheme(s);
+    if (https || (rest = starts(s, "http:")))
         s = rest;
-    else if (other_scheme(s))
-        return not_http;
-    if (after(s, "//"))
+    else if (n && (base || s[n + 1] < '0' || s[n + 1] > '9'))
+        return not_http;        /* somebody may type localhost:80 */
+    if (starts(s, "//"))
         wrong = set_host(to, s + 2, end, https);
     else if (rest)
         wrong = "no host name in the address";
     else if (base)
-        wrong = after(base, "http://") ? set_link(to, base, s, end) : not_http;
+        wrong = starts(base, "http://") ? set_link(to, base, s, end) : not_http;
     else
         wrong = set_host(to, s, end, 0);
     if (wrong)
@@ -216,8 +206,8 @@ struct http {
     unsigned head;              /* bytes of all lines */
     int pieces;                 /* the data comes in pieces */
     unsigned left;              /* bytes of it, or of this piece */
-    int moved;                  /* the head sends us to next[] */
-    const char *wrong;          /* why we can't go there, or null */
+    int moved;                  /* the head sends us to next[], */
+    int cut;                    /* which isn't all of that address */
     int has_info;               /* it won't change any more */
     const char *error;          /* one that is always there, or text[] */
     struct http_info info;
@@ -241,7 +231,7 @@ static void copy_clean(char *to, size_t size, const char *s)
 /* The value in a line of the head: what follows the name and the colon. */
 static const char *value(const char *line, const char *name)
 {
-    const char *s = after(line, name);
+    const char *s = starts(line, name);
     while (s && (*s == ' ' || *s == '\t'))
         s++;
     return s;
@@ -394,7 +384,7 @@ static int fill(struct http *h)
 /* "HTTP/1.1 404 Not Found" */
 static void status_line(struct http *h)
 {
-    const char *s = after(h->line, "http/1.");
+    const char *s = starts(h->line, "http/1.");
     int status = 0;
     if (s && s[0] >= '0' && s[0] <= '9' && s[1] == ' ')
         for (s += 2; *s >= '0' && *s <= '9' && status < 1000; s++)
@@ -431,18 +421,35 @@ static void head_line(struct http *h)
     const char *line = h->line, *s;
     if ((s = value(line, "location:"))) {
         h->moved = *s != '\0';
-        h->wrong = h->len == URL_MAX - 1    /* it isn't all of it */
-            ? too_long : url_join(h->next, h->info.url, s);
+        h->cut = h->len == URL_MAX - 1;
+        memcpy(h->next, s, strlen(s) + 1);
     } else if ((s = value(line, "content-type:"))) {
         copy_clean(h->info.type, sizeof(h->info.type), s);
     } else if ((s = value(line, "content-encoding:"))) {
-        h->info.packed = *s && !after(s, "identity");
+        h->info.packed = *s && !starts(s, "identity");
     } else if ((s = value(line, "transfer-encoding:"))) {
         for (; *s; s++)
-            if (after(s, "chunked"))
+            if (starts(s, "chunked"))
                 h->pieces = 1;
     } else if ((s = value(line, "content-length:")) && !h->pieces) {
         set_length(h, s);
+    }
+}
+
+/* Go on where the server sends us. The line of the head has been read, so that
+ * there is room for the address. */
+static void go_on(struct http *h)
+{
+    const char *wrong = h->cut ? too_long
+                               : url_join(h->line, h->info.url, h->next);
+    if (h->hops++ == REDIRECTS) {
+        host_fails(h, "it only sends us from one place to the next");
+    } else if (wrong) {
+        fail(h, url_is_https(wrong) ? sent_to_https : wrong);
+    } else {
+        hang_up(h);
+        memcpy(h->info.url, h->line, URL_MAX);
+        start(h);
     }
 }
 
@@ -453,17 +460,9 @@ static void head_end(struct http *h)
         h->info.status = 0;
         return;
     }
-    if (h->moved && ((status >= 301 && status <= 303) || status == 307 ||
+    if (h->moved && ((status >= 300 && status <= 303) || status == 307 ||
                      status == 308)) {
-        if (h->hops++ == REDIRECTS) {
-            host_fails(h, "it only sends us from one place to the next");
-        } else if (h->wrong) {
-            fail(h, url_is_https(h->wrong) ? sent_to_https : h->wrong);
-        } else {
-            hang_up(h);
-            memcpy(h->info.url, h->next, URL_MAX);
-            start(h);
-        }
+        go_on(h);
         return;
     }
     h->has_info = 1;
@@ -479,18 +478,9 @@ static void size_line(struct http *h)
 {
     const char *s = h->line;
     unsigned n = 0;
-    for (; *s; s++) {
-        char c = lower(*s);
-        if (c >= '0' && c <= '9')
-            c = (char)(c - '0');
-        else if (c >= 'a' && c <= 'f')
-            c = (char)(c - 'a' + 10);
-        else
-            break;
-        if (n >> 24)
-            break;              /* and then what follows is wrong */
-        n = n << 4 | (unsigned)c;
-    }
+    /* If it is too much, what follows is wrong. */
+    for (; hex_digit(*s) >= 0 && !(n >> 24); s++)
+        n = n << 4 | (unsigned)hex_digit(*s);
     if (s == h->line || (*s && *s != ';' && *s != ' '))
         host_fails(h, no_sense);
     else if (n)

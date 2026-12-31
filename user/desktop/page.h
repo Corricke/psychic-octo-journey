@@ -96,6 +96,11 @@ struct line {
                                          * below y */
 };
 
+/* They are in pieces, too. Where there are too many of them, or no memory for
+ * more, the page ends. */
+#define LINE_BITS   9
+#define LINE_PIECES 200                 /* 102400 lines */
+
 /* At one place in the contents. */
 struct cursor {
     int at, x;
@@ -129,7 +134,7 @@ struct place {                  /* that has a name */
 };
 struct form {
     int action;
-    int post;
+    int post;                   /* so it can't be sent */
 };
 /* An array that grows. */
 struct list {
@@ -168,7 +173,6 @@ struct page {
     int bare;                   /* the link had a picture without a text */
     /* What the contents have now. */
     int now_style, now_link, now_left, now_right, now_align;
-    int blocks;                 /* so many lines at least */
     int width_now;              /* of what is in this line */
     int form;                   /* that is open, or -1 */
 
@@ -192,9 +196,10 @@ struct page {
 
     /* The lines so far, and the one that is being made. */
     int width;                  /* 0: nobody has asked yet */
-    struct line *lines;
-    struct list line_list;
+    struct line *lines[LINE_PIECES];
+    int line_count;
     int laid_out;               /* all of them are there */
+    int stopped;                /* and some have been taken away again */
     struct cursor cursor, first, bend;  /* now; at the line's beginning; and
                                          * after its last space */
     int can_bend, bend_x;       /* the line ends here then */
@@ -213,6 +218,11 @@ struct page {
 static inline unsigned char *contents_at(const struct page *p, int place)
 {
     return p->contents[place >> PIECE_BITS] + (place & (PIECE_SIZE - 1));
+}
+
+static inline struct line *line_at(const struct page *p, int i)
+{
+    return &p->lines[i >> LINE_BITS][i & ((1 << LINE_BITS) - 1)];
 }
 
 static inline int is_blank(int c)
@@ -238,10 +248,6 @@ int next_letter(const char *s, int n, int windows, unsigned *c);
  * be bent are the same, but for tabs and line ends. */
 unsigned plain_letter(unsigned c);
 
-/* One more in a list, which is all 0. Returns its number, or -1 if there isn't
- * enough memory, or if there are `most` already. */
-int add_one(struct page *p, void **things, struct list *l, int size, int most);
-
 /* How wide the letter is, or the object, and what a letter takes above and
  * below its foot. */
 int style_font(int style);
@@ -253,5 +259,7 @@ void next_piece(const struct page *p, struct cursor *c, struct piece *got);
 /* A few lines more. */
 void start_lines(struct page *p);
 void make_lines(struct page *p);
+/* From this line on there is only one that says that the rest isn't shown. */
+void cut_contents(struct page *p, const struct line *l);
 
 #endif

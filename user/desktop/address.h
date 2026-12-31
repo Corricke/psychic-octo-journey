@@ -11,8 +11,6 @@
  * them have less than LINK_SIZE bytes.
  */
 
-/* Does it begin with this, in small or capital letters? */
-int starts(const char *s, const char *with);
 int length_until(const char *s, const char *marks);
 
 /* What a link in the page `base` leads to. 0 if that is nothing for Web, or if
@@ -20,18 +18,23 @@ int length_until(const char *s, const char *marks);
  * there can't be such a computer, the answer is an address nevertheless, and
  * http_open says what is wrong with it. */
 int join_address(char to[LINK_SIZE], const char *base, const char *link);
-/* What somebody has typed: "example.com" is "http://example.com/". It takes
- * spaces off the text. */
+/* What somebody has typed, without spaces around it: "example.com" is
+ * "http://example.com/", and what is nothing for Web stays as it is. 0 if there
+ * is nothing. */
 int typed_address(char to[LINK_SIZE], char *text);
 /* The same page, perhaps at another place in it. */
 int same_page(const char *a, const char *b);
 
+/* The text that this part of an address stands for: "red fish" for
+ * "red%20fish". */
+void decode(char to[LINK_SIZE], const char *coded);
 /* The file that an address is about, and the other way round: a name can have
  * a # in it. 0 if that is too long. */
 int path_of(char path[PATH_SIZE], const char *address);
 void address_of(char address[LINK_SIZE], const char *path);
 /* What to call something from there, if it has no better name: the last name in
- * the address, or that of the computer. A file can be called so. */
+ * the address, or that of the computer. A file can be called so: characters that
+ * OctoOS doesn't have in names are left out, or replaced. */
 void name_in(char name[NAME_SIZE], const char *address);
 
 /* The next part of a text as HTML has it, such as "&lt;", and how long that is;

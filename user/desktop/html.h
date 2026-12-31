@@ -122,7 +122,7 @@ void html_tick(struct page *p, int control);
 /* What to load when this button is pressed, or Enter in this field: the
  * address in the form, relative to the page, and what is typed in it, as
  * "find?words=red+fish". 0 if that is too long, and -1 if the form wants to
- * send it with POST, or if there is no form. */
+ * send it with POST or has a password, or if there is no form. */
 int html_query(const struct page *p, int control, char to[LINK_SIZE]);
 
 #endif

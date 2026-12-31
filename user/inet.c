@@ -107,11 +107,11 @@ static int put_name(unsigned char *p, const char *name)
 }
 
 /* Read the name at pos, in lower case with dots. It may go on elsewhere in
- * the packet, but only before the place that says so, so this ends. Returns
- * the position after it, or -1. */
+ * the packet, but not again and again. Returns the position after it, or
+ * -1. */
 static int get_name(const unsigned char *p, int len, int pos, char *name)
 {
-    int n = 0, after = -1, limit = pos;
+    int n = 0, after = -1, jumps = 0;
     for (;;) {
         if (pos >= len)
             return -1;
@@ -122,9 +122,9 @@ static int get_name(const unsigned char *p, int len, int pos, char *name)
             int to = (part & 0x3F) << 8 | p[pos++];
             if (after < 0)
                 after = pos;
-            if (to >= limit)
+            if (++jumps > 10)
                 return -1;
-            limit = pos = to;
+            pos = to;
             continue;
         }
         if (part > 63 || pos + part > len || n + part + 1 >= NAME_MAX)
