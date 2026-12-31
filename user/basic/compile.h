@@ -78,6 +78,8 @@ struct block {
     int leave;                  /* steps that jump behind it, */
     int skip;                   /* and to the next ELSE: see jump() */
     int after;                  /* FOR: the step after a NEXT behind THEN */
+    int heads;                  /* statements that are over with all of it:
+                                 * see whole_block() */
     int had_else;
     unsigned short variable, limit, step;
 };
@@ -142,8 +144,11 @@ struct compiler {
     int waiting_count;
     const struct word *action;  /* its values are being compiled */
     char is_name[OPS];          /* a statement, by its step, that the program
-                                 * also has as the name of a variable */
-    int close_is_label;         /* something jumps to it */
+                                 * also has as the name of a variable, */
+    char is_goal[OPS];          /* or that something jumps to */
+    int catches;                /* there is an ON ERROR in the program */
+    int statement;              /* 1 + the number of this one, if there is */
+    int statement_room;
 
     struct block blocks[MOST_BLOCKS];
     int block_count;
@@ -164,7 +169,7 @@ struct compiler {
 
 /* Something is wrong in the current line. The rest of the text is skipped, so
  * everybody is done soon. Always returns 0. */
-#define mistake(c, ...) (stop((c)->b, __VA_ARGS__), give_up(c))
+#define mistake(c, ...) (stop((c)->b, 0, __VA_ARGS__), give_up(c))
 int give_up(struct compiler *c);
 /* The current token can't be here. */
 int out_of_place(struct compiler *c);

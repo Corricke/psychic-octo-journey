@@ -102,7 +102,7 @@ static const char *new_picture(void *data, int w, int h)
     if (w != p->canvas.dots.w || h != p->canvas.dots.h) {
         new_bitmap(&b, w, h);
         if (!canvas_init(&new, &b))
-            return "there isn't enough memory for this.";
+            return "7 there isn't enough memory for this.";
         canvas_free(&p->canvas);
         p->canvas = new;
         p->cols = (w - 2 * MARGIN) / TERMINAL_WIDTH;
@@ -147,9 +147,9 @@ static const char *open_bitmap(const struct program *p, const char *name,
     /* It may also be its folder that isn't there. */
     folder_around(folder, fits ? path : "/");
     if (fd == E_MISSING || (fd < 0 && !folder_exists(folder)))
-        snprintf(wrong, sizeof(wrong), "there is no file %s.", name);
+        snprintf(wrong, sizeof(wrong), "53 there is no file %s.", name);
     else
-        snprintf(wrong, sizeof(wrong), "%s %s", name, problem);
+        snprintf(wrong, sizeof(wrong), "71 %s %s", name, problem);
     return wrong;
 }
 
@@ -235,7 +235,7 @@ static const char *draw_shape(void *data, const struct basic_shape *s)
         break;
     case BASIC_PAINT:
         if (!canvas_fill(&p->canvas, s->x, s->y, patterns[s->color]))
-            wrong = "there isn't enough memory for this.";
+            wrong = "7 there isn't enough memory for this.";
         break;
     case BASIC_TEXT:
         draw_words(p, s);
@@ -572,14 +572,15 @@ static const char *no_place(const char *path)
     const char *name = name_of(path);
     folder_around(folder, path);
     if (!is_name(name) || (*name && name[strlen(name) - 1] == ' '))
-        return "a name can't contain \" * : < > ? \\ | or end with a dot or a "
-               "space.";
+        return "64 a name can't contain \" * : < > ? \\ | or end with a dot or "
+               "a space.";
     if (is_for_trash(path))
-        return about("only the trash can be called ", path, ".");
+        return about("70 only the trash can be called ", path, ".");
     if (folder_exists(path) > 0)
-        return about("there is a folder ", *name ? path : folder, " already.");
+        return about("70 there is a folder ", *name ? path : folder,
+                     " already.");
     if (folder_exists(folder) == 0)
-        return about("there is no folder ", folder, ".");
+        return about("76 there is no folder ", folder, ".");
     forget();
     return 0;
 }
@@ -589,7 +590,7 @@ static const char *write_file(void *data, const char *name, const char *bytes,
 {
     const char *wrong;
     if (!find_file(data, name, file_path))
-        return "the name of this file is too long.";
+        return "64 the name of this file is too long.";
     wrong = bytes ? 0 : no_place(file_path);
     return wrong ? wrong :
            explain(disk_write(file_path, name, bytes, n, add));

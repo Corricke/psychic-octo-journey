@@ -1,0 +1,281 @@
+#include "inside.h"
+
+/*
+ * What happens when something goes wrong while a program runs. Usually that
+ * is its end, and the host shows the sentence. After ON ERROR it goes on: with
+ * the next statement, or somewhere else, with the handler, until RESUME.
+ *
+ * The calls stay as they are meanwhile. The handler of a routine, or of what
+ * is outside of them, can begin while others wait that were called from there,
+ * and RESUME finds them again. A handler can't be interrupted by another
+ * mistake: that is the end.
+ */
+
+/* ---- the last mistake --------------------------------------------------- */
+
+/* The line that this step belongs to. */
+static const struct line *line_of(const struct basic *b, int step)
+{
+    int low = 0, high = b->line_count;
+    while (high - low > 1) {
+        int middle = (low + high) / 2;
+        if (b->lines[middle].start <= step)
+            low = middle;
+        else
+            high = middle;
+    }
+    return b->line_count ? &b->lines[low] : 0;
+}
+
+int stopped(struct basic *b, int number)
+{
+    const struct line *line = line_of(b, b->step);
+    b->state = BASIC_MISTAKE;
+    b->number = number;
+    b->line = line ? line->line : 0;
+    b->line_number = line ? line->number : -1;
+    return 0;
+}
+
+int memory_is_full(struct basic *b)
+{
+    return stop(b, NO_MEMORY, "there isn't enough memory for this.");
+}
+
+int host_says(struct basic *b, const char *wrong)
+{
+    int number = 0;
+    while (is_digit(*wrong))
+        number = number * 10 + (*wrong++ - '0');
+    return stop(b, number ? number : BAD_VALUE, "%s",
+                wrong + (*wrong == ' '));
+}
+
+int basic_line(const struct basic *b)
+{
+    return b->line;
+}
+
+/* Would ON ERROR have helped if the handler had said RESUME before? */
+static int is_too_early(const struct basic *b)
+{
+    return b->mistake.works && b->handler.w.i;
+}
+
+/* The number that a line has in an old program is not the one that an editor
+ * counts, so it is said as well. */
+const char *basic_mistake(struct basic *b)
+{
+    char number[24] = "";
+    if (!b->line)
+        return b->message;
+    if (b->line_number >= 0 && b->line_number != b->line)
+        snprintf(number, sizeof(number), " (%d)", b->line_number);
+    snprintf(b->sentence, sizeof(b->sentence), "Line %d%s: %s%s", b->line,
+             number, b->message, is_too_early(b) ?
+             " ON ERROR works again only after a RESUME." : "");
+    return b->sentence;
+}
+
+/* ---- ON ERROR and ERROR ------------------------------------------------- */
+
+/* Is this in the handler itself, not in a routine that it has called? */
+static int in_handler(const struct basic *b)
+{
+    int i = b->depth;
+    while (i > b->mistake.depth && b->calls[i - 1].routine < 0)
+        i--;
+    return b->mistake.works && i <= b->mistake.depth;
+}
+
+/* The handler doesn't know what to do either. */
+static int give_up(struct basic *b)
+{
+    b->handler.w.i = 0;
+    b->state = BASIC_MISTAKE;
+    return 0;
+}
+
+static void set_variables(struct basic *b, int number, int line)
+{
+    if (b->err)
+        set_whole(&b->numbers[b->err], number);
+    if (b->erl)
+        set_whole(&b->numbers[b->erl], line);
+}
+
+int on_error(struct basic *b, const struct step *s)
+{
+    if (s->x == THE_SAME && in_handler(b) && b->handler.w.i > 0)
+        return give_up(b);
+    b->handler.w.i = s->x == THE_NEXT ? NEXT_ONE : s->c;
+    b->handler.w.tag = s->a;
+    if (s->x == THE_NEXT) {     /* so that ERR tells whether there was one */
+        b->number = 0;
+        set_variables(b, 0, 0);
+    }
+    return 5;
+}
+
+/* What such a mistake is, if nobody knows more about it. */
+static const struct {
+    int number;
+    const char *is;
+} usual[] = {
+    { NO_GOSUB, "there is no GOSUB for this RETURN." },
+    { NO_DATA, "there is no more DATA to READ." },
+    { BAD_VALUE, "this value isn't possible here." },
+    { TOO_BIG, "the result is too big." },
+    { NO_MEMORY, "there isn't enough memory for this." },
+    { OUTSIDE, "this is outside of the array." },
+    { BY_ZERO, "a division by 0 has no result." },
+    { WRONG_TYPE, "a text can't be used as a number." },
+    { TOO_LONG, "this text is too long." },
+    { NO_MISTAKE, "there is no mistake for this RESUME." },
+    { TOO_DEEP, "there are too many calls." },
+    { NOT_OPEN, "there is no open file with this number." },
+    { NO_FILE, "there is no such file." },
+    { WRONG_WAY, "this file is open for something else." },
+    { IS_OPEN, "this file is open already." },
+    { DISK_FULL, "the disk is full." },
+    { NO_MORE, "there is no more to read." },
+    { BAD_NAME, "no file can have this name." },
+    { NOT_ALLOWED, "this isn't allowed." },
+    { DISK_ERROR, "the disk can't be read or written." },
+    { NO_FOLDER, "there is no such folder." },
+};
+
+int cause_error(struct basic *b, const struct step *s)
+{
+    int n = whole_part(&b->numbers[s->a]);
+    if (n < 1 || n > 255)
+        return stop(b, BAD_VALUE, "ERROR goes from 1 to 255.");
+    if (n == b->number)         /* ERROR ERR: the old sentence is better */
+        return in_handler(b) && b->handler.w.i != NEXT_ONE ? give_up(b) :
+                                                             stopped(b, n);
+    for (unsigned i = 0; i < sizeof(usual) / sizeof(usual[0]); i++)
+        if (usual[i].number == n)
+            stop(b, n, "%s", usual[i].is);
+    return stop(b, n, "this is ERROR %d.", n);
+}
+
+/* ---- going on ----------------------------------------------------------- */
+
+static const struct statement *statement_of(const struct basic *b, int step)
+{
+    int low = 0, high = b->statement_count;
+    while (high - low > 1) {
+        int middle = (low + high) / 2;
+        if (b->statements[middle].start <= step)
+            low = middle;
+        else
+            high = middle;
+    }
+    return &b->statements[low];
+}
+
+/* Nothing of the statement stays that could be mistaken for all of it. */
+static void clean_up(struct basic *b, const struct statement *s)
+{
+    for (int i = s->start; i <= b->step; i++) {
+        const struct step *step = &b->code[i];
+        if (step->b && (step->op == DO_WRITE || (step->op >= DO_PRINT_NUMBER &&
+                                                 step->op <= DO_PRINT_TAB)))
+            undo_writing(b, step->b);
+    }
+    drop_texts(b, first_text(b));
+    b->again = b->done = 0;
+}
+
+static const struct places *places_between(const struct basic *b)
+{
+    int whose = b->mistake.whose;
+    return whose ? &b->routines[whose - 1].between : &b->between;
+}
+
+/*
+ * Get ready for the handler. If a routine has made the mistake that was called
+ * from where the handler is, an expression there may wait for its value, with
+ * numbers in places that the handler needs itself. So these are put away. 0 if
+ * there is no memory for that.
+ */
+static int begin_handler(struct basic *b, const struct statement *s)
+{
+    int whose = (int)b->handler.w.tag, under = b->depth;
+    for (int i = b->depth; i; i--) {
+        if (b->calls[i - 1].routine < 0)
+            continue;
+        if (b->calls[i - 1].routine == whose - 1)
+            break;
+        under = i - 1;
+    }
+    b->mistake.whose = whose;
+    b->mistake.statement = (int)(s - b->statements);
+    b->mistake.depth = b->depth;
+    b->mistake.under = under;
+    b->mistake.saved_top = b->saved_top;
+    if (under < b->depth) {
+        const struct places *between = places_between(b);
+        if (!need_texts(b, whose ? b->routines[whose - 1].text_need
+                                 : b->text_need) ||
+            !need_numbers(b, between->count))
+            return 0;
+        for (int i = 0; i < between->count; i++)
+            copy_number(&b->saved[b->saved_top++],
+                        &b->numbers[b->slots[between->first + i]]);
+    }
+    b->mistake.works = 1;
+    return 1;
+}
+
+void go_on(struct basic *b)
+{
+    int to = b->handler.w.i;
+    if (!to || (b->mistake.works && to != NEXT_ONE))
+        return;
+    const struct statement *s = statement_of(b, b->step);
+    clean_up(b, s);
+    if (to != NEXT_ONE && !begin_handler(b, s))
+        return;
+    set_variables(b, b->number,
+                  b->line_number < 0 ? b->line : b->line_number);
+    b->step = to == NEXT_ONE ? s->behind : to;
+    b->state = BASIC_RUNS;
+}
+
+int leaves_handler(const struct basic *b)
+{
+    return b->mistake.works && b->depth <= b->mistake.depth;
+}
+
+void leave_handler(struct basic *b)
+{
+    b->saved_top = b->mistake.saved_top;
+    leave_calls(b, b->mistake.under);
+    b->mistake.works = 0;
+}
+
+int resume(struct basic *b, const struct step *s)
+{
+    const struct statement *old = &b->statements[b->mistake.statement];
+    const struct places *between = places_between(b);
+    if (!b->mistake.works)
+        return stop(b, NO_MISTAKE, "there is no mistake for this RESUME.");
+    if (!in_handler(b))
+        return stop(b, BAD_VALUE, "RESUME can't be in a SUB or FUNCTION that "
+                                  "the handler calls.");
+    b->depth = b->mistake.depth;
+    if (s->x == ELSEWHERE) {
+        leave_handler(b);
+        b->step = s->c;
+        return 1;
+    }
+    if (b->mistake.under < b->depth)
+        for (int i = 0; i < between->count; i++)
+            copy_number(&b->numbers[b->slots[between->first + i]],
+                        &b->saved[b->mistake.saved_top + i]);
+    b->saved_top = b->mistake.saved_top;
+    b->mistake.works = 0;
+    b->step = s->x == THE_NEXT ? old->behind : old->start;
+    return 1;
+}

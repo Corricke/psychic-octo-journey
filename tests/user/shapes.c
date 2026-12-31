@@ -88,7 +88,7 @@ static const char *window(void *data, int w, int h)
 {
     (void)data;
     printf("window %d %d\n", w, h);
-    return w == 100 ? "there is no window of 100 dots." : 0;
+    return w == 100 ? "5 there is no window of 100 dots." : 0;
 }
 
 static const char *draw(void *data, const struct basic_shape *s)
@@ -107,7 +107,7 @@ static const char *draw(void *data, const struct basic_shape *s)
         printf(" [%s] %d %d", s->text, s->n, s->large);
     printf(" color %d pen %d\n", s->color, s->pen);
     return s->kind == BASIC_PICTURE && s->text[0] == '?' ?
-        "there is no such picture." : 0;
+        "53 there is no such picture." : 0;
 }
 
 static int point(void *data, int x, int y)

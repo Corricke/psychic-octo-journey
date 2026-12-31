@@ -32,7 +32,7 @@ static int draw(struct basic *b, struct basic_shape *shape, int cost)
     shape->pen = b->pen;
     wrong = b->host.draw(b->host.data, shape);
     if (wrong)
-        stop(b, "%s", wrong);
+        host_says(b, wrong);
     return cost;
 }
 
@@ -179,11 +179,11 @@ static int window(struct basic *b, int w, int h)
 {
     const char *wrong;
     if (w < BASIC_MIN || w > BASIC_MAX_W || h < BASIC_MIN || h > BASIC_MAX_H)
-        return stop(b, "WINDOW goes from %d, %d to %d, %d.", BASIC_MIN,
-                    BASIC_MIN, BASIC_MAX_W, BASIC_MAX_H);
+        return stop(b, BAD_VALUE, "WINDOW goes from %d, %d to %d, %d.",
+                    BASIC_MIN, BASIC_MIN, BASIC_MAX_W, BASIC_MAX_H);
     wrong = b->host.window(b->host.data, w, h);
     if (wrong)
-        return stop(b, "%s", wrong);
+        return host_says(b, wrong);
     b->width = w;
     b->height = h;
     b->column = 0;
@@ -202,14 +202,14 @@ static int with_text(struct basic *b, const struct step *s, double x,
     int font = whole_part(&b->numbers[s[1].a]), cost = 1000;
     if (s->op == DO_TEXT) {
         if (font < 0 || font > 1)
-            return stop(b, "TEXT has only the fonts 0 and 1.");
+            return stop(b, BAD_VALUE, "TEXT has only the fonts 0 and 1.");
         shape.large = font;
         /* More than that is out at the right. */
         shape.n = min(shape.n, byte_of_char(text, 2500));
         cost = 20 + shape.n * 4;
     }
     if (s->op == DO_PICTURE && !shape.n)
-        return stop(b, "PICTURE needs the name of a file.");
+        return stop(b, BAD_NAME, "PICTURE needs the name of a file.");
     if (shape.n && fabs(x) <= FAR && fabs(y) <= FAR) {
         shape.x = (int)x;
         shape.y = (int)y;
@@ -253,12 +253,12 @@ int do_picture(struct basic *b, const struct step *s)
         return window(b, n, whole_part(second));
     case DO_COLOR:
         if (n < 0 || n > 15)
-            return stop(b, "COLOR goes from 0 to 15.");
+            return stop(b, BAD_VALUE, "COLOR goes from 0 to 15.");
         b->color = n;
         return 1;
     case DO_PEN:
         if (n < 1 || n > 16)
-            return stop(b, "PEN goes from 1 to 16.");
+            return stop(b, BAD_VALUE, "PEN goes from 1 to 16.");
         b->pen = n;
         return 1;
     case DO_PLOT:

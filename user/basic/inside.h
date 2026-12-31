@@ -9,6 +9,7 @@
  * What the files of the interpreter share. compile.c turns the text into
  * steps, with expression.c and words.c, and run.c takes one after another,
  * with functions.c, files.c, picture.c and sound.c for the slower ones.
+ * mistakes.c says how it goes on when something is wrong.
  */
 
 static inline int min(int a, int b) { return a < b ? a : b; }
@@ -75,7 +76,8 @@ int reading_cost(const char *s, int n);
 /* How many bytes of a text are a number, if it begins with a digit or with a
  * point before one. */
 int number_length(const char *s);
-/* Is this all of a number, with nothing but spaces around it? */
+/* Is this all of a number, with nothing but spaces around it? If not, n stays
+ * as it was. */
 int is_number(const char *s, int length, union number *n);
 
 static inline int is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -158,7 +160,7 @@ enum op {
     DO_PUSH, DO_SET,            /* text variable */
     DO_DROP,
 
-    DO_GOSUB, DO_RETURN, DO_ON, DO_CALL, DO_LEAVE,
+    DO_GOSUB, DO_RETURN, DO_ON, DO_CALL, DO_LEAVE, DO_RESUME,
 
     /* From here on, functions.c does it. */
     DO_END,
@@ -173,8 +175,9 @@ enum op {
     DO_UPPER, DO_LOWER, DO_INSTR, DO_STRING, DO_SPACE, DO_TIME, DO_DATE,
     DO_INKEY,
     DO_RANDOMIZE, DO_PAUSE, DO_CLS, DO_LOCATE,
+    DO_CATCH, DO_ERROR, DO_ERROR_TEXT,
     /* From here on, files.c. For WRITE # and INPUT #, x is 1 if this isn't the
-     * first value of the statement. */
+     * first value of the statement, and for PRINT as well. */
     DO_OPEN, DO_CLOSE, DO_KILL, DO_EXISTS, DO_EOF, DO_WRITE, DO_FILE_NUMBER,
     DO_FILE_TEXT, DO_FILE_LINE,
     /* From here on, sound.c. */
@@ -197,6 +200,9 @@ struct step {
 enum { THE_REST = 1, WHOLE_LINE };
 /* x of DO_OPEN. */
 enum { FOR_INPUT = 1, FOR_OUTPUT, FOR_APPEND };
+/* x of DO_RESUME, and of DO_CATCH, which is ON ERROR: that goes to the step c,
+ * or with 0 nowhere. */
+enum { THE_SAME, THE_NEXT, ELSEWHERE };
 
 /* ---- a program ---------------------------------------------------------- */
 
@@ -208,6 +214,10 @@ struct array {
     unsigned char dimensions, is_text;
 };
 
+struct places {                 /* some of those in `slots` */
+    int first, count;
+};
+
 struct routine {                /* a SUB or FUNCTION */
     int start;
     /* All that is its own, so that it can call itself: these places in
@@ -215,10 +225,12 @@ struct routine {                /* a SUB or FUNCTION */
     int numbers, number_count, number_args;
     int texts, text_count, text_args;
     int text_need;              /* room on the stack for texts */
+    struct places between;      /* those of its numbers that have no name */
     unsigned types;             /* of its parameters: 1 for each text */
     int name;
     int line;                   /* where it begins */
     unsigned char gives;        /* NUMBERS or TEXTS, or 0: a SUB */
+    unsigned char catches;      /* there is an ON ERROR in it */
 };
 enum { NUMBERS = 1, TEXTS };    /* the two types */
 #define MOST_ARGS     16
@@ -226,6 +238,7 @@ enum { NUMBERS = 1, TEXTS };    /* the two types */
 
 struct call {                   /* or a GOSUB: then routine is less than 0 */
     int back;
+    int top;                    /* of the texts on the stack, when it began */
     short routine;
     unsigned short result;
 };
@@ -240,6 +253,8 @@ struct file {
     int size, room;
     int at;                     /* INPUT: the next one to be read */
     int column;                 /* PRINT: see below */
+    int size_before, column_before;     /* the last PRINT # or WRITE # */
+    int unsaved;                /* CLOSE couldn't do it */
 };
 #define FILES 8
 
@@ -248,13 +263,20 @@ struct line {                   /* that begins with this step */
     int number;                 /* its own, or -1 */
 };
 
+/* Only for programs with an ON ERROR in them. */
+struct statement {
+    unsigned short start;       /* its first step, */
+    unsigned short behind;      /* and the one for RESUME NEXT, or 0 */
+};
+
 struct basic {
     struct basic_host host;
     int state;
-    int line, line_number;      /* of the mistake, and the number that this
+    int number;                 /* of the last mistake, as ERR has it */
+    int line, line_number;      /* where it was, and the number that this
                                  * line has itself, or -1 */
     char message[200];
-    char sentence[240];
+    char sentence[300];
 
     /* What it was compiled to. */
     struct step *code;
@@ -265,6 +287,10 @@ struct basic {
     unsigned short *slots;
     struct line *lines;
     int line_count;
+    struct statement *statements;
+    int statement_count;
+    struct places between;      /* as in struct routine, but outside */
+    int err, erl;               /* the variables ERR and ERL, or 0 */
     char *names;                /* one after another, each with its NUL */
     char *data;                 /* what is in DATA, in the same way */
     int *items;                 /* where they begin */
@@ -286,10 +312,28 @@ struct basic {
     int asks;                   /* this INPUT waits for a line, */
     char *answer;               /* which is this, */
     int answer_at;              /* and used up to here */
+    int no_answers;             /* nobody types any more */
     unsigned long long chance;
 
     struct file files[FILES];
     struct file *taking;        /* what is in this one comes now */
+
+    /* What ON ERROR has said. A routine that has one of its own puts away
+     * what it finds, as it does with its variables. So this looks like a
+     * number: i is the step to go on with after a mistake, 0, or NEXT_ONE.
+     * The tag tells whose step that is, by 1 + the number of the routine, or 0
+     * for what is outside of them. */
+    union number handler;
+    /* The handler that works on a mistake now: see mistakes.c. */
+    struct {
+        int works;
+        int whose;              /* as above */
+        int statement;          /* the one with the mistake */
+        int depth;              /* so many calls there were then, */
+        int under;              /* and from this one on they came later than
+                                 * the last one of the handler's routine */
+        int saved_top;
+    } mistake;
 
     /* Time and sound. */
     unsigned wake;
@@ -312,13 +356,51 @@ struct basic {
     size_t used;
 };
 
+#define NEXT_ONE -1             /* the next statement */
+
+/* The numbers of mistakes, for ERR. They are those of old BASICs. */
+enum {
+    NO_GOSUB = 3, NO_DATA, BAD_VALUE, TOO_BIG, NO_MEMORY, OUTSIDE = 9,
+    BY_ZERO = 11, WRONG_TYPE = 13, TOO_LONG = 15, NO_MISTAKE = 20,
+    TOO_DEEP = 28, NOT_OPEN = 52, NO_FILE, WRONG_WAY, IS_OPEN,
+    DISK_FULL = 61, NO_MORE, BAD_NAME = 64, NOT_ALLOWED = 70, DISK_ERROR,
+    NO_FOLDER = 76
+};
+
 /* Something is wrong: say what, and stop. Only the first counts. Always
  * returns 0. */
-#define stop(b, ...)                                                        \
+#define stop(b, number, ...)                                                \
     ((b)->state == BASIC_MISTAKE ? 0 :                                      \
-     (snprintf((b)->message, sizeof((b)->message), __VA_ARGS__), stopped(b)))
-int stopped(struct basic *b);
+     (snprintf((b)->message, sizeof((b)->message), __VA_ARGS__),            \
+      stopped(b, number)))
+int stopped(struct basic *b, int number);
 int memory_is_full(struct basic *b);
+/* The same with what a function of the host has returned. */
+int host_says(struct basic *b, const char *wrong);
+
+/* After a mistake: let the program go on if it handles that itself. */
+void go_on(struct basic *b);
+/* ON ERROR and ERROR, as the functions below. */
+int on_error(struct basic *b, const struct step *s);
+int cause_error(struct basic *b, const struct step *s);
+/* RESUME: then b->step is where it goes on. 0 and a mistake if there is nothing
+ * to go back to. */
+int resume(struct basic *b, const struct step *s);
+/* Does a RETURN here leave the handler? Then it is over, and so is what waits
+ * for it. */
+int leaves_handler(const struct basic *b);
+void leave_handler(struct basic *b);
+
+/* Room for so many more texts on the stack, or numbers in `saved`. 0 and a
+ * mistake if there is no memory for that. */
+int need_texts(struct basic *b, int count);
+int need_numbers(struct basic *b, int count);
+/* All texts on the stack from this one on are over. */
+void drop_texts(struct basic *b, int top);
+/* Where those of the routine begin that runs now. */
+int first_text(const struct basic *b);
+/* Come back from all calls but so many, as if each had been left. */
+void leave_calls(struct basic *b, int depth);
 
 /* The program from the text; b->state tells whether that went well. */
 void compile(struct basic *b, const char *text, int size);
@@ -340,8 +422,14 @@ int do_sound(struct basic *b, const struct step *s);
 struct file *file_to_write(struct basic *b, int place);
 /* At its end. 0 if there is no memory for that. */
 int add_to_file(struct basic *b, struct file *f, const char *s, int n);
-/* Close one of those that are still open. 0 if there is none any more. */
-int close_next(struct basic *b);
+/* This statement begins to write into it, and this one hasn't come to its end:
+ * then nothing of it stays. The place is that of the number of the file. */
+void begin_writing(struct file *f);
+void undo_writing(struct basic *b, int place);
+/* Close one of those that are still open. 0 if there is none any more, or
+ * after a mistake. At the end of the program, what couldn't be saved before is
+ * given up. */
+int close_next(struct basic *b, int at_end);
 
 /* The next note of a tune, or the pause behind one. */
 void play_on(struct basic *b);

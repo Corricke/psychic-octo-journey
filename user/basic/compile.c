@@ -37,6 +37,62 @@ static int jump_if(struct compiler *c, int is_true, int others)
     return jump(c, is_true ? DO_JUMP_IF : DO_JUMP_UNLESS, v.at, others);
 }
 
+/* ---- for RESUME --------------------------------------------------------- */
+
+/* If the program handles mistakes itself, it has to know where each statement
+ * begins, and what comes behind it. */
+static void new_statement(struct compiler *c)
+{
+    struct basic *b = c->b;
+    if (!c->catches)
+        return;
+    if (c->statement)
+        b->statements[c->statement - 1].behind = (unsigned short)c->code_count;
+    c->statement = 0;
+    /* One without a step of its own can't go wrong. */
+    if (b->statement_count &&
+        b->statements[b->statement_count - 1].start == c->code_count)
+        b->statement_count--;
+    if (room_for(c, &b->statements, &c->statement_room, b->statement_count,
+                 sizeof(*b->statements))) {
+        b->statements[b->statement_count++] = (struct statement){
+            (unsigned short)c->code_count, 0
+        };
+        c->statement = b->statement_count;
+    }
+}
+
+/* What is wrong in the head of a loop or of an IF leaves out all of it: nobody
+ * knows whether what is inside should be done. */
+static void whole_block(struct compiler *c, struct block *k)
+{
+    if (!c->statement)
+        return;
+    c->b->statements[c->statement - 1].behind = (unsigned short)k->heads;
+    k->heads = c->statement;
+    c->statement = 0;
+}
+
+/* END: there is nothing behind it. */
+static void last_statement(struct compiler *c)
+{
+    emit(c, DO_END, 0, 0, 0, 0);
+    c->statement = 0;
+}
+
+/* What is in between in an expression that waits for a routine is in these
+ * places, and a handler needs them, too. */
+static void note_between(struct compiler *c, struct places *p)
+{
+    p->first = c->slot_count;
+    for (int i = 0; i < MOST_VALUES && c->catches; i++)
+        if (c->between[i] &&
+            room_for(c, &c->b->slots, &c->slot_room, c->slot_count,
+                     sizeof(*c->b->slots)))
+            c->b->slots[c->slot_count++] = c->between[i];
+    p->count = c->slot_count - p->first;
+}
+
 /* ---- labels ------------------------------------------------------------- */
 
 static int check_number(struct compiler *c)
@@ -113,8 +169,11 @@ static void find_labels(struct compiler *c)
                            r->number };
         const struct symbol *found = find_symbol(c, LABEL, r->scope, &t);
         c->line = r->line;
-        if (!found && s->op == DO_RESTORE)      /* DATA is for everybody */
+        /* DATA is for everybody, and so is a handler outside of routines. */
+        if (!found && (s->op == DO_RESTORE || s->op == DO_CATCH))
             found = find_symbol(c, LABEL, 0, &t);
+        if (found && s->op == DO_CATCH)
+            s->a = (unsigned short)found->scope;
         if (found && s->op == DO_RESTORE)
             s->a = (unsigned short)c->labels[found->index].item;
         else if (found)
@@ -193,6 +252,11 @@ static void end_block(struct compiler *c, int leave)
     struct block *k = &c->blocks[--c->block_count];
     lead(c, k->skip, c->code_count);
     lead(c, k->leave, leave);
+    while (k->heads && !c->gave_up) {
+        struct statement *s = &c->b->statements[k->heads - 1];
+        k->heads = s->behind;
+        s->behind = (unsigned short)leave;
+    }
 }
 
 /* A FOR whose only NEXT is behind a THEN may go without another one, as in
@@ -287,20 +351,21 @@ static void if_statement(struct compiler *c)
     int after_else = c->else_if, line = c->line;
     c->else_if = 0;
     int skip = condition(c, "IF");
+    struct block *k;
     if (c->now.kind != LINE_END && c->now.kind != THE_END) {
-        new_block(c, THEN)->skip = skip;
+        k = new_block(c, THEN);
         c->over = line;
         line_or_statement(c);
     } else if (after_else) {
         /* ELSE IF is ELSEIF, and doesn't need an END IF of its own. */
-        struct block *k = &c->blocks[c->block_count - 1];
-        k->skip = skip;
+        k = &c->blocks[c->block_count - 1];
         k->had_else = 0;
     } else {
-        struct block *k = new_block(c, IF);
-        k->skip = skip;
+        k = new_block(c, IF);
         k->line = line;
     }
+    k->skip = skip;
+    whole_block(c, k);
 }
 
 /* What comes after THEN or before this ends here. */
@@ -319,7 +384,9 @@ static void elseif_statement(struct compiler *c)
     if (c->gave_up)
         return;
     skip_the_rest(c, k);
+    new_statement(c);           /* the condition alone */
     k->skip = condition(c, "ELSEIF");
+    whole_block(c, k);
     if (c->now.kind != LINE_END && c->now.kind != THE_END)
         line_or_statement(c);
 }
@@ -555,6 +622,7 @@ static void for_statement(struct compiler *c)
     k->variable = (unsigned short)t.at;
     k->limit = (unsigned short)limit;
     k->step = (unsigned short)step;
+    whole_block(c, k);
 }
 
 static void next_statement(struct compiler *c)
@@ -602,6 +670,7 @@ static void next_statement(struct compiler *c)
         k->after = c->code_count;
         if (i == c->block_count - 1)
             end_block(c, c->code_count);
+        new_statement(c);
     } while (c->now.kind == ',');
 }
 
@@ -626,8 +695,10 @@ static void loop_statement(struct compiler *c, int kind)
         has_condition = is_word(c, WHILE) || is_word(c, UNTIL);
     }
     if (kind != LOOP) {
-        if (has_condition)
+        if (has_condition) {
             k->leave = loop_condition(c, 0, 0);
+            whole_block(c, k);
+        }
         return;
     }
     if (has_condition)
@@ -769,6 +840,7 @@ static void end_routine(struct compiler *c, int kind)
         c->b->slots[c->slot_count++] = i < r->number_count ?
             c->own_numbers[i] : c->own_texts[i - r->number_count];
     }
+    note_between(c, &r->between);
     memcpy(c->between, c->outside, sizeof(c->between));
     c->text_need = c->text_need_outside;
     c->scope = 0;
@@ -789,7 +861,7 @@ static void end_statement(struct compiler *c)
     } else if (kind == FOR || kind == WHILE || kind == DO) {
         mistake(c, "%s ends with %s.", c->now.word->name, end_of(kind));
     } else {
-        emit(c, DO_END, 0, 0, 0, 0);
+        last_statement(c);
     }
 }
 
@@ -803,7 +875,7 @@ static void return_statement(struct compiler *c)
         mistake(c, "only a FUNCTION can RETURN a value.");
     } else if (expression(c)) {
         struct value v = take_value(c, gives);
-        emit(c, DO_LEAVE, 1, v.at, 0, 0);
+        emit(c, DO_LEAVE, gives, v.at, 0, 0);
     }
 }
 
@@ -926,7 +998,7 @@ static int file_place(const struct compiler *c, int is_file)
 static void print(struct compiler *c)
 {
     int new_line = 1, was_text = 0;     /* the last thing was "..." */
-    int to_file;
+    int to_file, more = 0;
     next_token(c);
     to_file = c->now.kind == '#';
     if (to_file)
@@ -936,8 +1008,9 @@ static void print(struct compiler *c)
         if (accept(c, ';')) {
             new_line = was_text = 0;
         } else if (accept(c, ',')) {
-            emit(c, DO_PRINT_COMMA, 0, 0, file_place(c, to_file), 0);
+            emit(c, DO_PRINT_COMMA, more, 0, file_place(c, to_file), 0);
             new_line = was_text = 0;
+            more = 1;
         } else {
             /* Old programs leave out the ; beside a text in quotes. */
             if (new_line == 2 && !was_text && !is_text)
@@ -950,14 +1023,15 @@ static void print(struct compiler *c)
             int type = c->values[c->value_count - 1].type;
             struct value v = take_value(c, tab ? NUMBERS : type);
             emit(c, tab ? DO_PRINT_TAB :
-                 type == TEXTS ? DO_PRINT_TEXT : DO_PRINT_NUMBER, 0, v.at,
+                 type == TEXTS ? DO_PRINT_TEXT : DO_PRINT_NUMBER, more, v.at,
                  file_place(c, to_file), 0);
+            more = 1;
             new_line = 2;
             was_text = is_text || tab;
         }
     }
     if (new_line)
-        emit(c, DO_PRINT_LINE, 0, 0, file_place(c, to_file), 0);
+        emit(c, DO_PRINT_LINE, more, 0, file_place(c, to_file), 0);
 }
 
 static void write_statement(struct compiler *c, const struct word *w)
@@ -966,8 +1040,9 @@ static void write_statement(struct compiler *c, const struct word *w)
         show_form(c, w);
         return;
     }
+    int comma = 0;
     begin_file(c, w->name, w->form);
-    for (int comma = 0; !at_end(c); comma = 1) {
+    for (; !at_end(c); comma = 1) {
         if (comma && !accept(c, ',') && !accept(c, ';')) {
             out_of_place(c);
             return;
@@ -978,7 +1053,7 @@ static void write_statement(struct compiler *c, const struct word *w)
         struct value v = take_value(c, type);
         emit(c, DO_WRITE, comma, v.at, file_place(c, 1), type);
     }
-    emit(c, DO_PRINT_LINE, 0, 0, file_place(c, 1), 0);
+    emit(c, DO_PRINT_LINE, comma, 0, file_place(c, 1), 0);
 }
 
 /* INPUT #1, a, b$ and LINE INPUT #1, a$ */
@@ -1153,9 +1228,59 @@ static void close_statement(struct compiler *c, const struct word *w)
 
 /* ---- the others --------------------------------------------------------- */
 
+static int is_action(const struct compiler *c, enum op op)
+{
+    return c->now.kind == WORD && c->now.word->kind == AN_ACTION &&
+           c->now.word->op == op;
+}
+
+/* RESUME 0 and ON ERROR GOTO 0 mean no line. */
+static int no_line(struct compiler *c)
+{
+    if (c->now.kind != NUMBER || c->now.number != 0)
+        return 0;
+    next_token(c);
+    return 1;
+}
+
+static void on_error_statement(struct compiler *c)
+{
+    int resumes;
+    next_token(c);
+    resumes = is_action(c, DO_RESUME);
+    if (!resumes && is_jump(c) != GOTO) {
+        show_use(c, "ON ERROR", "ON ERROR GOTO 100 or ON ERROR "
+                    "RESUME NEXT");
+        return;
+    }
+    if (c->scope)
+        c->b->routines[c->scope - 1].catches = 1;
+    int step = emit(c, DO_CATCH, resumes ? THE_NEXT : ELSEWHERE, 0, 0, 0);
+    next_token(c);
+    if (resumes && !accept_word(c, NEXT))
+        show_use(c, "ON ERROR", "ON ERROR RESUME NEXT");
+    else if (!resumes && no_line(c))
+        c->b->code[step].x = THE_SAME;
+    else if (!resumes)
+        refer(c, step);
+}
+
+static void resume_statement(struct compiler *c)
+{
+    int next = accept_word(c, NEXT), same = !next && (at_end(c) || no_line(c));
+    int step = emit(c, DO_RESUME, next ? THE_NEXT : same ? THE_SAME :
+                    ELSEWHERE, 0, 0, 0);
+    if (!next && !same)
+        refer(c, step);
+}
+
 static void on(struct compiler *c)
 {
     next_token(c);
+    if (is_action(c, DO_ERROR)) {
+        on_error_statement(c);
+        return;
+    }
     number_expression(c);
     struct value v = take_value(c, NUMBERS);
     int kind = is_jump(c), count = 0;
@@ -1197,15 +1322,18 @@ static void action(struct compiler *c)
         close_statement(c, w);
     else if (w->op == DO_WRITE)
         write_statement(c, w);
+    else if (w->op == DO_RESUME)
+        resume_statement(c);
     else
         usual_action(c, w);
 }
 
 /* These came later than all others, so OPEN = 1 can be from a program that is
  * older. */
-static int is_about_files(const struct word *w)
+static int came_later(const struct word *w)
 {
-    return w->op >= DO_OPEN && w->op < DO_SOUND;
+    return (w->op >= DO_OPEN && w->op < DO_SOUND) || w->op == DO_ERROR ||
+           w->op == DO_RESUME;
 }
 
 /* A statement that begins with a name, or with a word of BASIC that can be
@@ -1217,7 +1345,7 @@ static void named(struct compiler *c)
     const struct symbol *s = find_symbol(c, ROUTINE, 0, &c->now);
     name_text(c, c->now.start, c->now.length, text);
     if (behind == '=' && w && w->kind == AN_ACTION && !s &&
-        !c->is_name[w->op] && !is_about_files(w)) {
+        !c->is_name[w->op] && !came_later(w)) {
         show_form(c, w);        /* COLOR = 3 would do nothing at all */
     } else if (behind == '=' ||
                (behind == '(' && find_symbol(c, ARRAY, 0, &c->now))) {
@@ -1304,7 +1432,7 @@ static void statement(struct compiler *c)
         break;
     case STOP:
         next_token(c);
-        emit(c, DO_END, 0, 0, 0, 0);
+        last_statement(c);
         break;
     case ENDIF:
         if (ending(c, IF, "ENDIF")) {
@@ -1326,8 +1454,8 @@ static void statement(struct compiler *c)
 /* ---- the text ----------------------------------------------------------- */
 
 /* Is this word a label? DATA: is one, but CLS: is not, as something can come
- * behind it, nor is LOOP: unless it is all there is in the line. CLOSE: is one
- * if there is a GOTO or GOSUB for it: see is_about_files. */
+ * behind it, nor is LOOP: unless it is all there is in the line. CLOSE: and
+ * RESUME: are if there is a GOTO or GOSUB for them: see came_later. */
 static int is_label(struct compiler *c)
 {
     static const unsigned char alone[] = {
@@ -1351,8 +1479,8 @@ static int is_label(struct compiler *c)
     for (unsigned i = 0; i < sizeof(alone); i++)
         if (w->kind == alone[i])
             return 0;
-    if (w->op == DO_CLOSE)
-        return c->close_is_label;
+    if (w->op == DO_CLOSE || w->op == DO_RESUME)
+        return c->is_goal[w->op];
     return w->kind != AN_ACTION || (*w->args && *w->args != '|');
 }
 
@@ -1390,6 +1518,7 @@ static void whole_text(struct compiler *c)
             end_line(c);
             next_token(c);
         } else if (!accept(c, ':') && c->now.kind != THE_END) {
+            new_statement(c);
             statement(c);
             if (!c->goes_on && !at_end(c))
                 out_of_place(c);
@@ -1405,7 +1534,9 @@ static void whole_text(struct compiler *c)
                 r->gives ? "FUNCTION" : "SUB");
     }
     no_blocks(c);
-    emit(c, DO_END, 0, 0, 0, 0);
+    new_statement(c);
+    last_statement(c);
+    note_between(c, &c->b->between);
 }
 
 /* ---- the first look ----------------------------------------------------- */
@@ -1562,8 +1693,9 @@ static void first_look(struct compiler *c)
         } else {
             if (!fresh)
                 note_name(c);
-            if (label && t.word && t.word->op == DO_CLOSE)
-                c->close_is_label = 1;
+            if (label && t.word)
+                c->is_goal[t.word->op] = 1;
+            c->catches |= !fresh && is_action(c, DO_ERROR);
             if (((fresh && behind == '=') || (name && behind != '(')) &&
                 (kind == A_FUNCTION || kind == AN_ACTION || absent(c, &t)))
                 variable(c, &t);
@@ -1576,7 +1708,7 @@ static void first_look(struct compiler *c)
         } else {
             fresh = 0;
             label |= kind == GOTO || kind == GOSUB || kind == GO ||
-                     kind == RESTORE;
+                     kind == RESTORE || (t.word && t.word->op == DO_RESUME);
             depth += (t.kind == '(') - (t.kind == ')');
             if (kind == READ || kind == INPUT || kind == SWAP)
                 list = name = 1;
@@ -1584,6 +1716,21 @@ static void first_look(struct compiler *c)
                 name = kind == FOR || (list && !depth &&
                                        (t.kind == ',' || t.kind == ';'));
         }
+    }
+}
+
+/* ERR and ERL are variables as all others, but a mistake changes them. */
+static void find_variables(struct compiler *c)
+{
+    for (int i = 0; i < c->symbol_count && !c->gave_up; i++) {
+        const struct symbol *s = &c->symbols[i];
+        if (s->kind != VARIABLE || s->scope)
+            continue;
+        c->now = (struct token){ NAME, s->start, s->length, 0, 0 };
+        if (is_called(c, "ERR"))
+            c->b->err = s->index;
+        else if (is_called(c, "ERL"))
+            c->b->erl = s->index;
     }
 }
 
@@ -1625,6 +1772,7 @@ void compile(struct basic *b, const char *text, int size)
         begin(c);
         whole_text(c);
         find_labels(c);
+        find_variables(c);
     }
     b->text_need = c->text_need;
     give_memory(b, c->symbols);

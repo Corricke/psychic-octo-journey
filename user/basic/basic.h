@@ -22,7 +22,8 @@
  *         case BASIC_ASKS:       show the picture, let somebody type a line,
  *                                and give it to basic_answer
  *         case BASIC_ENDED:      it is over
- *         case BASIC_MISTAKE:    and why, says basic_mistake
+ *         case BASIC_MISTAKE:    and why, says basic_mistake. What the program
+ *                                handles itself, nobody else hears of
  *         }
  *     }
  *     basic_free(b);
@@ -102,8 +103,8 @@ enum {
  * basic_free, and must not call any of these. None may wait, or take longer
  * than some milliseconds, except for what the disk needs. Each gets `data`.
  * Those that return a text can fail: it is the sentence for the program's
- * mistake, such as "there is no file tree.bmp.", and null if all is well. It is
- * copied at once.
+ * mistake, and null if all is well. In front of it is the number for ERR, one
+ * of those in the README: "53 there is no file tree.bmp." It is copied at once.
  */
 struct basic_host {
     void *data;
