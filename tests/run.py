@@ -23,7 +23,8 @@ from pathlib import Path
 LONG = """net.silence_ends_it games.winning_snake storage.broken_off
 net.download_on_a_bad_line fetch.big_files usb.an_odd_bios
 robust.disk_survives_concurrent_writers fetch.a_server_falls_silent
-net.lease_is_extended_and_lost usb.a_stick_that_refuses_to_write
+net.lease_is_extended_and_lost http.silent_servers
+http.nobody_on_the_way usb.a_stick_that_refuses_to_write
 complete.random_lines complete.more_random_lines net.nonsense""".split()
 
 

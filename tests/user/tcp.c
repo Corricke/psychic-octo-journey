@@ -2,13 +2,15 @@
 #include "inet.h"
 
 /* tcp HOST PORT STEPS, or tcp listen PORT STEPS: does with a connection what
- * the test says. The steps are:
+ * the test says. After tcp begin HOST PORT, nobody has answered yet when it
+ * takes the first step. The steps are:
  *   w1000  write that many bytes, a pattern
  *   r100   read once, up to that many bytes, and show them
  *   a      read all there is and add it up
  *   s50    sleep for that many ticks
  *   k      wait for a key
  *   p50    can something be read within so many ticks?
+ *   o50    can something be written within so many ticks?
  *   c      close it
  *   n      take the next connection (after listen)
  *   t      the same, but don't wait for one, and else keep the last
@@ -43,6 +45,9 @@ int main(const char *args)
     int listener = -1, fd = -1;
 
     args = next_word(args, word, sizeof(word));
+    int begin = strcmp(word, "begin") == 0;
+    if (begin)
+        args = next_word(args, word, sizeof(word));
     args = next_word(args, port, sizeof(port));
     int rc = net_start();
     if (rc == 0 && strcmp(word, "listen") == 0) {
@@ -52,13 +57,14 @@ int main(const char *args)
             rc = fd = next_call(listener);
         }
     } else if (rc == 0 && (rc = net_lookup(word, &ip)) == 0) {
-        rc = fd = net_connect(ip, (unsigned)number(port));
+        rc = fd = begin ? net_begin(ip, (unsigned)number(port))
+                        : net_connect(ip, (unsigned)number(port));
     }
     if (rc < 0) {
         printf("tcp: %s\n", net_error(rc));
         return 1;
     }
-    printf("connected\n");
+    printf("%s\n", begin ? "begun" : "connected");
 
     while (*args) {
         args = next_word(args, word, sizeof(word));
@@ -106,6 +112,10 @@ int main(const char *args)
         case 'p':
             printf("%s\n", net_wait(CAN_READ(fd), (unsigned)n) ? "ready"
                                                                : "nothing");
+            break;
+        case 'o':
+            printf("%s\n", net_wait(CAN_WRITE(fd), (unsigned)n) ? "open"
+                                                                : "not yet");
             break;
         case 'c':
             printf("closed %d\n", close(fd));
