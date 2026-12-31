@@ -120,18 +120,28 @@ static const unsigned short extensions[] = {
 #define RENEGOTIATION (1 << 9)
 #define EXTENSIONS   10
 
+/* The way of 1.3 is
+ *     MAKE_SHARE WAIT_HELLO MAKE_SECRET WAIT_EXTENSIONS WAIT_CERTIFICATE
+ *     CHECK_CHAIN WAIT_PROOF CHECK_PROOF WAIT_FINISHED OPEN
+ * and if the server wants another share, it goes back from WAIT_HELLO to
+ * MAKE_SHARE once. That of 1.2 is
+ *     MAKE_SHARE WAIT_HELLO WAIT_CERTIFICATE CHECK_CHAIN WAIT_PROOF
+ *     CHECK_PROOF WAIT_DONE MAKE_OTHER_SHARE MAKE_SECRET WAIT_CHANGE
+ *     WAIT_FINISHED OPEN
+ * WAIT says which message has to come next, and the others that there is
+ * something to compute. */
 enum state {
-    MAKE_SHARE,                 /* our public value, for the first message */
+    MAKE_SHARE,                 /* our public value */
     WAIT_HELLO,
-    MAKE_SECRET,                /* what only we and they know. In 1.3: */
+    MAKE_SECRET,                /* what only we and they know */
     WAIT_EXTENSIONS,
-    WAIT_CERTIFICATE,           /* 1.2 goes on here */
-    CHECK_CHAIN,
-    WAIT_PROOF,                 /* that they have the key of that */
+    WAIT_CERTIFICATE,
+    CHECK_CHAIN,                /* who vouches for that? */
+    WAIT_PROOF,                 /* that they have the key for it */
     CHECK_PROOF,
-    WAIT_DONE,                  /* 1.2 only: these three, MAKE_SECRET, */
-    MAKE_OTHER_SHARE,
-    WAIT_CHANGE,                /* and this */
+    WAIT_DONE,
+    MAKE_OTHER_SHARE,           /* if they want another group */
+    WAIT_CHANGE,                /* ChangeCipherSpec */
     WAIT_FINISHED,
     OPEN,
     ENDED,
