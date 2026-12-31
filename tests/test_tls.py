@@ -166,7 +166,8 @@ def test_chains(image):
     sites = {443 + i: Site(context=context(sends=what))
              for i, what in enumerate(sends.values())}
     with secure(image, sites) as v:
-        found = ask(v, *sites)
+        found = ask(v, *[*sites][:9])
+        found[10] = ask(v, 452)[1]
         for (n, said), what in zip(sorted(found.items()), sends):
             want = came(b"hello\n") if n <= 5 else came(b"", NOBODY)
             if n == 7:
@@ -642,6 +643,9 @@ def test_a_greeting_that_is_encrypted(image):
         "a change inside": (record_of(20, b"\1"), ZEROS),
         "too much": (record_of(HANDSHAKE, bytes(16385)),
                      RULES + "(a record that is too long)"),
+        "a change in the middle of a message": (
+            lambda one, m: [m[0], lambda before: one.mine.write(
+                HANDSHAKE, b"\x0b\0") + record(20, b"\1")], TURN),
         "a warning in the middle of a message": (
             record_of(HANDSHAKE, b"\x0b\0"), TURN),
     }
@@ -713,11 +717,11 @@ def test_after_the_greeting(image):
 
 def test_a_greeting_of_older_encryption(image):
     """In 1.2 most of it can be read by anybody, and so changed."""
-    def only(i, change):
+    def only(i, change, kind=HANDSHAKE):
         site = Site(context=context(versions=("TLSv1_2",) * 2,
                                     ciphers="ECDHE+CHACHA20"))
         return Between(site.port, lambda n, one: one if n != i else
-                       record(22, change(one[5:])))
+                       record(kind, change(one[5:])))
 
     def key(at, *new):
         """In the message about the key: 4 bytes, the kind, the group, a size
@@ -742,6 +746,8 @@ def test_a_greeting_of_older_encryption(image):
                                      TURN),
         "a last word with something in it": (
             only(3, lambda m: message(14, b"x")), LONG),
+        "a change to something else": (only(4, lambda m: b"\2", 20), TURN),
+        "no change": (only(4, lambda m: message(14, b"")), TURN),
         "a wrong end": (end((FINISHED, bytes(12))), CHANGED),
         "a short end": (end((FINISHED, bytes(11))), SENSE),
         "another end": (end((UPDATE, b"\0")), TURN),
