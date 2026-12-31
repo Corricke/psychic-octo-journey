@@ -87,7 +87,8 @@ struct piece {
 
 /* Come past the next letter or code. Where the first thing of a line is, the
  * codes before it say: that is only for who makes the lines. */
-static void next_piece(const struct page *p, struct cursor *c, struct piece *got)
+static void next_piece(const struct page *p, struct cursor *c,
+                       struct piece *got)
 {
     const unsigned char *s = contents_at(p, c->at);
     got->code = *s < ' ' ? *s : 0;
@@ -716,8 +717,8 @@ static void draw_object(const struct page *p, const struct piece *got,
     }
 }
 
-/* From one dot to another in a line, and how much that takes above and below the
- * foot of its letters. */
+/* From one dot to another in a line, and how much that takes above and below
+ * the foot of its letters. */
 struct part {
     int from, to, above, below;
 };

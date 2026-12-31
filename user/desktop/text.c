@@ -271,8 +271,8 @@ int draw_bytes(int font, int x, int y, const char *s, int n, int color)
     return x;
 }
 
-/* The line below a letter, from the dot before the letter on: it leaves out where
- * something hangs down, and the dots beside that. */
+/* The line below a letter, from the dot before the letter on: it leaves out
+ * where something hangs down, and the dots beside that. */
 static unsigned line_below(const struct font *f, const struct glyph *g,
                            int width, int bold)
 {

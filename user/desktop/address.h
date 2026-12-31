@@ -34,8 +34,8 @@ void decode(char to[LINK_SIZE], const char *coded);
 int path_of(char path[PATH_SIZE], const char *address);
 void address_of(char address[LINK_SIZE], const char *path);
 /* What to call something from there, if it has no better name: the last name in
- * the address, or that of the computer. A file can be called so: characters that
- * OctoOS doesn't have in names are left out, or replaced. */
+ * the address, or that of the computer. A file can be called so: what OctoOS
+ * doesn't have in names is left out, or replaced. */
 void name_in(char name[NAME_SIZE], const char *address);
 
 /* The next part of a text as HTML has it, such as "&lt;", and how long that is;

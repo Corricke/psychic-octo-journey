@@ -816,10 +816,10 @@ or the connection breaks, nothing of it is left. Texts and the like (`.txt`,
 In a window of another width, the lines are broken anew, and the same text stays
 at the top. A text with lines of 80 characters fits into the widest one.
 
-**Pages of your own**: `/web/page.html` tells how to write one. *File → Edit*, or
-Ctrl-G, shows the text of a page from the disk in Notes, and for a text with a
-name that ends in `.html`, Notes has *Show* in the same place, which leads back
-to Web. [`serve`](#user-programs) lets others read them. (OctoOS can't call
+**Pages of your own**: `/web/page.html` tells how to write one. *File → Edit*,
+or Ctrl-G, shows the text of a page from the disk in Notes, and for a text with
+a name that ends in `.html`, Notes has *Show* in the same place, which leads
+back to Web. [`serve`](#user-programs) lets others read them. (OctoOS can't call
 itself, so the way to your own pages is their path, not `http://127.0.0.1/`.)
 
 Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,

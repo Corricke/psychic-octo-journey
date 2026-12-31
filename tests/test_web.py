@@ -646,7 +646,8 @@ def test_large_pages(image):
     assert len(big) > 1024 * 1024
     not_all = "The rest of this page isn't shown."
     with VM(image, args=RTC, setup=pages({
-            "big.html": big, "links.html": links, "w.html": "<title>Before</title>w",
+            "big.html": big, "links.html": links,
+            "w.html": "<title>Before</title>w",
             "lines.html": "<title>Lines</title>" + "a<br>" * 150_000})) as v:
         start(v)
         choose(v, "OctoOS", "Web")

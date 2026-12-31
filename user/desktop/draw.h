@@ -118,8 +118,8 @@ int bytes_width(int font, const char *s, int n);
 int char_width(int font, unsigned c);
 
 /* The same for pages. BOLD is a dot wider for each character, but not in the
- * terminal's font, and the line below makes room for what hangs down, or if that
- * is nearly everywhere, it is two rows lower. */
+ * terminal's font, and the line below makes room for what hangs down, or where
+ * nearly everything does, it is two rows lower. */
 #define BOLD       1
 #define UNDERLINED 2
 int draw_styled(int font, int x, int y, const char *s, int n, int style);
