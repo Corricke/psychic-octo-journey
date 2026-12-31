@@ -166,7 +166,9 @@ enum op {
     DO_END,
     DO_JOIN, DO_COMPARE,        /* x: which of the six from DO_EQUAL on */
     DO_DIM, DO_READ_NUMBER, DO_READ_TEXT, DO_RESTORE,
-    /* PRINT writes into the file with the number b, or on the screen. */
+    /* PRINT writes into the file with the number b, or on the screen: the
+     * number a, or the text that is the a-th from the top, and then the c texts
+     * at the top are over. */
     DO_PRINT_NUMBER, DO_PRINT_TEXT, DO_PRINT_LINE, DO_PRINT_COMMA,
     DO_PRINT_TAB, DO_INPUT, DO_INPUT_NUMBER, DO_INPUT_TEXT,
     DO_ABS, DO_INT, DO_FIX, DO_SGN, DO_SQR, DO_SIN, DO_COS, DO_TAN, DO_ATN,
@@ -177,9 +179,10 @@ enum op {
     DO_RANDOMIZE, DO_PAUSE, DO_CLS, DO_LOCATE,
     DO_CATCH, DO_ERROR, DO_ERROR_TEXT,
     /* From here on, files.c. For WRITE # and INPUT #, x is 1 if this isn't the
-     * first value of the statement, and for PRINT and READ as well. */
-    DO_OPEN, DO_CLOSE, DO_KILL, DO_EXISTS, DO_EOF, DO_WRITE, DO_FILE_NUMBER,
-    DO_FILE_TEXT, DO_FILE_LINE,
+     * first value of the statement, and for PRINT # and READ as well.
+     * Those that read note in b where that begins, if it is the first. */
+    DO_OPEN, DO_CLOSE, DO_KILL, DO_EXISTS, DO_EOF, DO_WRITE, DO_WRITE_TEXT,
+    DO_FILE_NUMBER, DO_FILE_TEXT, DO_FILE_LINE,
     /* From here on, sound.c. */
     DO_SOUND, DO_BEEP, DO_PLAY,
     /* From here on, picture.c. */
@@ -253,8 +256,8 @@ struct file {
     int size, room;
     int at;                     /* INPUT: the next one to be read */
     int column;                 /* PRINT: see below */
-    /* The same before the last statement that uses it. */
-    int size_before, column_before, at_before;
+    /* The same before the last statement that writes there. */
+    int size_before, column_before;
     int unsaved;                /* CLOSE or END couldn't do it */
 };
 #define FILES 8
@@ -295,8 +298,7 @@ struct basic {
     char *names;                /* one after another, each with its NUL */
     char *data;                 /* what is in DATA, in the same way */
     int *items;                 /* where they begin */
-    int item_count, item;       /* the next one for READ, */
-    int item_before;            /* and that of the last READ */
+    int item_count, item;       /* the next one for READ */
 
     /* Where it is. */
     int step;
@@ -335,6 +337,10 @@ struct basic {
         int under;              /* and from this one on they came later than
                                  * the last one of the handler's routine */
         int saved_top;
+        /* If its statement has read something that it needs once more: where
+         * that is counted, b->item or the `at` of a file, and from where to
+         * where it has read. Or null. */
+        int *moved, from, to;
     } mistake;
 
     /* Time and sound. */
@@ -360,15 +366,6 @@ struct basic {
 
 #define NEXT_ONE -1             /* the next statement */
 
-/* The numbers of mistakes, for ERR. They are those of old BASICs. */
-enum {
-    NO_GOSUB = 3, NO_DATA, BAD_VALUE, TOO_BIG, NO_MEMORY, OUTSIDE = 9,
-    BY_ZERO = 11, WRONG_TYPE = 13, TOO_LONG = 15, NO_MISTAKE = 20,
-    TOO_DEEP = 28, NOT_OPEN = 52, NO_FILE, WRONG_WAY, IS_OPEN,
-    DISK_FULL = 61, NO_MORE, BAD_NAME = 64, NOT_ALLOWED = 70, DISK_ERROR,
-    NO_FOLDER = 76
-};
-
 /* Something is wrong: say what, and stop. Only the first counts. Always
  * returns 0. */
 #define stop(b, number, ...)                                                \
@@ -385,6 +382,9 @@ void go_on(struct basic *b);
 /* ON ERROR and ERROR, as the functions below. */
 int on_error(struct basic *b, const struct step *s);
 int cause_error(struct basic *b, const struct step *s);
+/* ERROR$: the sentence, or "" if there was none, or if ERR = 0 has said that
+ * it is over. */
+const char *last_mistake(const struct basic *b);
 /* RESUME: then b->step is where it goes on. 0 and a mistake if there is nothing
  * to go back to. */
 int resume(struct basic *b, const struct step *s);
@@ -432,13 +432,13 @@ int do_sound(struct basic *b, const struct step *s);
 struct file *file_to_write(struct basic *b, int place);
 /* At its end. 0 if there is no memory for that. */
 int add_to_file(struct basic *b, struct file *f, const char *s, int n);
-/* A statement begins to read or write there. If it doesn't come to its end, the
- * file is to be as it was. */
+/* A statement begins to write there. If there is a mistake, undo() leaves the
+ * file as it was. */
 void begin_with(struct file *f);
 void undo(struct file *f);
 /* Close one of those that are still open. 0 if there is none any more, or
  * after a mistake. At the end of the program, what couldn't be saved before is
- * given up. */
+ * tried once more, and then given up. */
 int close_next(struct basic *b, int at_end);
 
 /* The next note of a tune, or the pause behind one. */

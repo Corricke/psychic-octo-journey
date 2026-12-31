@@ -3,7 +3,10 @@
 #include "basic/disk.h"
 
 /* shapes <file> [steps] [KB]: a host for BASIC whose picture consists of
- * words. It gives a program so many steps at a time and so much memory. */
+ * words. It gives a program so many steps at a time and so much memory. Time
+ * goes on only while the program waits. */
+
+static unsigned time;
 
 static void print(void *data, const char *text, int n)
 {
@@ -32,7 +35,7 @@ static int cols(void *data)
 static unsigned now_ticks(void *data)
 {
     (void)data;
-    return ticks();
+    return time;
 }
 
 static void now(void *data, struct basic_time *t)
@@ -147,8 +150,8 @@ int main(const char *args)
     if (!b)
         return 2;
     while ((state = basic_run(b, steps)) < BASIC_ASKS)
-        if (state == BASIC_WAITS && (int)(basic_wake(b) - ticks()) > 0)
-            sleep(basic_wake(b) - ticks());
+        if (state == BASIC_WAITS)
+            time = basic_wake(b);
     if (state == BASIC_MISTAKE)
         printf("%d %s\n", basic_line(b), basic_mistake(b));
     basic_free(b);

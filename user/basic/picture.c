@@ -199,8 +199,9 @@ static int with_text(struct basic *b, const struct step *s, double x,
         .kind = s->op == DO_TEXT ? BASIC_TEXT : BASIC_PICTURE,
         .text = chars_in(text), .n = bytes_of(text)
     };
-    int font = whole_part(&b->numbers[s[1].a]), cost = 1000;
+    int font, cost = 1000;
     if (s->op == DO_TEXT) {
+        font = whole_part(&b->numbers[s[1].a]);
         if (font < 0 || font > 1)
             return stop(b, BAD_VALUE, "TEXT has only the fonts 0 and 1.");
         shape.large = font;

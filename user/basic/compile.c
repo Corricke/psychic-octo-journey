@@ -74,7 +74,7 @@ static void whole_block(struct compiler *c, struct block *k)
 }
 
 /* END: there is nothing behind it. If a file couldn't be saved, RESUME NEXT
- * leads there once more, and that file is given up then. */
+ * leads there once more: see close_file(). */
 static void last_statement(struct compiler *c)
 {
     int step = emit(c, DO_END, 0, 0, 0, 0);
@@ -88,7 +88,7 @@ static void last_statement(struct compiler *c)
 static void note_between(struct compiler *c, struct places *p)
 {
     p->first = c->slot_count;
-    for (int i = 0; i < MOST_VALUES && c->catches; i++)
+    for (int i = 0; i <= MOST_VALUES && c->catches; i++)
         if (c->between[i] &&
             room_for(c, &c->b->slots, &c->slot_room, c->slot_count,
                      sizeof(*c->b->slots)))
@@ -986,22 +986,49 @@ static void file_number(struct compiler *c, const char *name,
  * stays that until this is over. */
 static void begin_file(struct compiler *c, const char *name, const char *form)
 {
+    c->part_count = c->written = 0;
     file_number(c, name, form);
     if (!accept(c, ',') && !at_end(c))
         show_use(c, name, form);
 }
 
-/* Where it is now, as a FUNCTION in the statement can have moved it. 0 if this
- * isn't about a file. */
-static int file_place(const struct compiler *c, int is_file)
+/* The steps for the parts of a PRINT or WRITE # that are there so far. The
+ * texts of all of them are on the stack. */
+static void write_parts(struct compiler *c, int to_file)
 {
-    return is_file ? c->values[0].at : 0;
+    const struct value *v = c->values + to_file;
+    int file = to_file ? c->values[0].at : 0, all = c->text_values, left = all;
+    for (int i = 0; i < c->part_count; i++) {
+        int op = c->parts[i], from = 0, over = 0;
+        if (op != DO_PRINT_COMMA && op != DO_PRINT_LINE) {
+            from = v->type == TEXTS ? left-- : v->at;
+            over = v->type == TEXTS && !left ? all : 0;
+            v++;
+        }
+        emit(c, op, c->written++ > 0, from, file, over);
+    }
+    c->part_count = c->text_values = 0;
+    c->value_count = to_file;
+}
+
+/*
+ * One more part. If it has a value, that is the last one. The screen shows it
+ * at once, but for a file all of the statement is worked out first, and then
+ * comes there in one go. So no half of a line is there if a value is wrong, and
+ * a FUNCTION in the statement can write lines of its own. Only with very many
+ * parts it takes several goes.
+ */
+static void add_part(struct compiler *c, enum op op, int to_file)
+{
+    c->parts[c->part_count++] = (unsigned char)op;
+    if (!to_file || c->part_count == MOST_PARTS)
+        write_parts(c, to_file);
 }
 
 static void print(struct compiler *c)
 {
     int new_line = 1, was_text = 0;     /* the last thing was "..." */
-    int to_file, more = 0;
+    int to_file;
     next_token(c);
     to_file = c->now.kind == '#';
     if (to_file)
@@ -1011,30 +1038,25 @@ static void print(struct compiler *c)
         if (accept(c, ';')) {
             new_line = was_text = 0;
         } else if (accept(c, ',')) {
-            emit(c, DO_PRINT_COMMA, more, 0, file_place(c, to_file), 0);
+            add_part(c, DO_PRINT_COMMA, to_file);
             new_line = was_text = 0;
-            more = 1;
         } else {
             /* Old programs leave out the ; beside a text in quotes. */
             if (new_line == 2 && !was_text && !is_text)
                 break;
-            int tab = is_word(c, TAB);
-            if (tab)
-                next_token(c);
-            if (!expression(c))
+            int tab = accept_word(c, TAB);
+            if (tab ? !number_expression(c) : !expression(c))
                 return;
-            int type = c->values[c->value_count - 1].type;
-            struct value v = take_value(c, tab ? NUMBERS : type);
-            emit(c, tab ? DO_PRINT_TAB :
-                 type == TEXTS ? DO_PRINT_TEXT : DO_PRINT_NUMBER, more, v.at,
-                 file_place(c, to_file), 0);
-            more = 1;
+            add_part(c, tab ? DO_PRINT_TAB :
+                     c->values[c->value_count - 1].type == TEXTS ?
+                     DO_PRINT_TEXT : DO_PRINT_NUMBER, to_file);
             new_line = 2;
             was_text = is_text || tab;
         }
     }
     if (new_line)
-        emit(c, DO_PRINT_LINE, more, 0, file_place(c, to_file), 0);
+        add_part(c, DO_PRINT_LINE, to_file);
+    write_parts(c, to_file);
 }
 
 static void write_statement(struct compiler *c, const struct word *w)
@@ -1052,11 +1074,18 @@ static void write_statement(struct compiler *c, const struct word *w)
         }
         if (!expression(c))
             return;
-        int type = c->values[c->value_count - 1].type;
-        struct value v = take_value(c, type);
-        emit(c, DO_WRITE, comma, v.at, file_place(c, 1), type);
+        add_part(c, c->values[c->value_count - 1].type == TEXTS ?
+                 DO_WRITE_TEXT : DO_WRITE, 1);
     }
-    emit(c, DO_PRINT_LINE, comma, 0, file_place(c, 1), 0);
+    add_part(c, DO_PRINT_LINE, 1);
+    write_parts(c, 1);
+}
+
+/* The place for what READ and INPUT # note at their beginning: how far all has
+ * been read. RESUME needs that. */
+static int mark(struct compiler *c)
+{
+    return c->catches ? between(c, MOST_VALUES) : 0;
 }
 
 /* INPUT #1, a, b$ and LINE INPUT #1, a$ */
@@ -1068,6 +1097,7 @@ static void input_from_file(struct compiler *c, int whole_line)
     begin_file(c, name, form);
     if (at_end(c) || !has_sign)
         show_use(c, name, form);
+    keep_values(c, 1);                  /* INPUT #n, n, a */
     do {
         struct token wanted = c->now;
         struct target t = get_target(c);
@@ -1075,12 +1105,12 @@ static void input_from_file(struct compiler *c, int whole_line)
             return;
         if (t.type == TEXTS) {
             emit(c, whole_line ? DO_FILE_LINE : DO_FILE_TEXT, more,
-                 file_place(c, 1), 0, 0);
+                 c->values[0].at, mark(c), 0);
             push_text(c);
         } else if (whole_line) {
             no_dollar(c, &wanted);
         } else {
-            push_number(c, DO_FILE_NUMBER, more, file_place(c, 1), 0);
+            push_number(c, DO_FILE_NUMBER, more, c->values[0].at, mark(c));
         }
         store(c, &t);
         more = 1;
@@ -1148,10 +1178,10 @@ static void read_statement(struct compiler *c)
         if (c->gave_up)
             return;
         if (t.type == TEXTS) {
-            emit(c, DO_READ_TEXT, more, 0, 0, 0);
+            emit(c, DO_READ_TEXT, more, 0, mark(c), 0);
             push_text(c);
         } else {
-            push_number(c, DO_READ_NUMBER, more, 0, 0);
+            push_number(c, DO_READ_NUMBER, more, 0, mark(c));
         }
         store(c, &t);
         more = 1;
@@ -1226,6 +1256,7 @@ static void close_statement(struct compiler *c, const struct word *w)
         return;
     }
     do {
+        new_statement(c);       /* if one can't be saved, go on with others */
         file_number(c, w->name, w->form);
         emit(c, DO_CLOSE, 1, take_value(c, NUMBERS).at, 0, 0);
     } while (accept(c, ','));

@@ -153,14 +153,12 @@ void begin_with(struct file *f)
 {
     f->size_before = f->size;
     f->column_before = f->column;
-    f->at_before = f->at;
 }
 
 void undo(struct file *f)
 {
-    f->at = f->at_before;
     f->column = f->column_before;
-    if (f->way > FOR_INPUT && f->bytes)
+    if (f->bytes)
         f->bytes[f->size = f->size_before] = '\0';
 }
 
@@ -171,6 +169,8 @@ static void forget_file(struct basic *b, struct file *f)
     release_text(b, f->name);
     give_memory(b, f->bytes);
     memset(f, 0, sizeof(*f));
+    if (b->mistake.moved == &f->at)     /* the next one has other things */
+        b->mistake.moved = 0;
 }
 
 static int open_file(struct basic *b, const struct step *s)
@@ -201,17 +201,19 @@ static int open_file(struct basic *b, const struct step *s)
 }
 
 /* If it can't be saved it stays open, and nothing is lost: the program can try
- * again. */
-static int close_file(struct basic *b, struct file *f)
+ * again. So does its end, but if the program knows of it already, that is no
+ * mistake any more. */
+static int close_file(struct basic *b, struct file *f, int at_end)
 {
-    if (f->way > FOR_INPUT &&
-        failed(b, f->name->s,
-               b->host.write(b->host.data, f->name->s,
-                             f->bytes ? f->bytes : "", f->size,
-                             f->way == FOR_APPEND)))
+    const char *wrong = f->way == FOR_INPUT ? 0 :
+        b->host.write(b->host.data, f->name->s, f->bytes ? f->bytes : "",
+                      f->size, f->way == FOR_APPEND);
+    if (wrong && !(at_end && f->unsaved)) {
         f->unsaved = 1;
-    else
+        host_says(b, wrong);
+    } else {
         forget_file(b, f);
+    }
     return OTHERS_TURN;
 }
 
@@ -220,11 +222,9 @@ static int close_file(struct basic *b, struct file *f)
 int close_next(struct basic *b, int at_end)
 {
     for (struct file *f = b->files; f < b->files + FILES; f++) {
-        if (at_end && f->unsaved)
-            forget_file(b, f);
         if (!f->way)
             continue;
-        close_file(b, f);
+        close_file(b, f, at_end);
         if (b->state != BASIC_MISTAKE)
             return 1;
     }
@@ -240,16 +240,17 @@ static int close_files(struct basic *b, const struct step *s)
         return OTHERS_TURN;
     }
     f = numbered(b, s->a);
-    return f && f->way ? close_file(b, f) : 1;
+    return f && f->way ? close_file(b, f, 0) : 1;
 }
 
 static int remove_file(struct basic *b)
 {
     const char *name = name_there(b);
+    const struct file *writer = name ? writer_of(b, name) : 0;
     if (!name)
         return 0;
-    if (writer_of(b, name))
-        return is_open(b, writer_of(b, name));
+    if (writer && !writer->unsaved)     /* else that may make room for it */
+        return is_open(b, writer);
     if (failed(b, name, b->host.remove(b->host.data, name)))
         return 0;
     release_text(b, b->stack[--b->top]);
@@ -269,24 +270,8 @@ static int exists(struct basic *b, const struct step *s)
 
 /* A text is in quotes and may have anything in it, also a new line: only
  * a quotation mark is written twice. */
-static int write_value(struct basic *b, const struct step *s)
+static int write_text(struct basic *b, struct file *f, const struct text *t)
 {
-    struct file *f = file_to_write(b, s->b);
-    const union number *n = &b->numbers[s->a];
-    char text[NUMBER_TEXT];
-    if (!f)
-        return 0;
-    if (s->x)
-        add_to_file(b, f, ",", 1);
-    else
-        begin_with(f);
-    if (s->c == NUMBERS) {
-        exact_text(text, n);
-        add_to_file(b, f, text, (int)strlen(text));
-        return 10 + 6 * text_cost(n);
-    }
-
-    struct text *t = b->stack[--b->top];
     const char *from = chars_in(t), *end = from + bytes_of(t);
     add_to_file(b, f, "\"", 1);
     for (const char *at = from; at < end; at++) {
@@ -297,8 +282,30 @@ static int write_value(struct basic *b, const struct step *s)
     }
     add_to_file(b, f, from, (int)(end - from));
     add_to_file(b, f, "\"", 1);
-    int cost = 10 + bytes_of(t) / 2;
-    release_text(b, t);
+    return 10 + bytes_of(t) / 2;
+}
+
+static int write_value(struct basic *b, const struct step *s)
+{
+    struct file *f = file_to_write(b, s->b);
+    char text[NUMBER_TEXT];
+    int cost;
+    if (!f)
+        return 0;
+    if (s->x)
+        add_to_file(b, f, ",", 1);
+    else
+        begin_with(f);
+    if (s->op == DO_WRITE_TEXT) {
+        cost = write_text(b, f, b->stack[b->top - s->a]);
+        drop_texts(b, b->top - s->c);
+    } else {
+        exact_text(text, &b->numbers[s->a]);
+        add_to_file(b, f, text, (int)strlen(text));
+        cost = 10 + 6 * text_cost(&b->numbers[s->a]);
+    }
+    if (b->state == BASIC_MISTAKE)
+        undo(f);
     return cost;
 }
 
@@ -442,7 +449,7 @@ static int read_value(struct basic *b, const struct step *s)
 {
     struct file *f = file_to_read(b, s->a);
     if (f && !s->x)
-        begin_with(f);
+        set_whole(&b->numbers[s->b], f->at);
     if (!f || !has_more(b, s, f))
         return 0;
     if (s->op == DO_FILE_NUMBER)
@@ -476,7 +483,9 @@ int do_file(struct basic *b, const struct step *s)
         if (f)
             set_whole(&b->numbers[s->c], f->at < f->size ? 0 : -1);
         return 1;
-    case DO_WRITE:  return write_value(b, s);
+    case DO_WRITE:
+    case DO_WRITE_TEXT:
+        return write_value(b, s);
     }
     return read_value(b, s);
 }

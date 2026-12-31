@@ -104,6 +104,7 @@ struct waiting {
     int base;                   /* the first of its values */
 };
 #define MOST_VALUES 100         /* at once */
+#define MOST_PARTS  50          /* of a PRINT # that wait for the others */
 
 struct compiler {
     struct basic *b;
@@ -139,6 +140,8 @@ struct compiler {
 
     struct value values[MOST_VALUES];
     int value_count, text_values;
+    unsigned char parts[MOST_PARTS];    /* see add_part(): their steps, */
+    int part_count, written;            /* and how many are done already */
     int text_need;              /* the most of these at once */
     struct waiting waiting[MOST_VALUES];
     int waiting_count;
@@ -160,8 +163,9 @@ struct compiler {
     int scope, around;          /* the jump around it */
     unsigned short *own_numbers, *own_texts;    /* its places */
     int own_number_count, own_number_room, own_text_count, own_text_room;
-    /* For the value with the same number in `values`; here and outside. */
-    unsigned short between[MOST_VALUES], outside[MOST_VALUES];
+    /* For the value with the same number in `values`, and at the end one for
+     * mark(); here and outside. */
+    unsigned short between[MOST_VALUES + 1], outside[MOST_VALUES + 1];
     int text_need_outside;
 };
 
@@ -234,6 +238,9 @@ void push_constant(struct compiler *c, double v);
 struct value take_value(struct compiler *c, int type);
 /* Where the number of value i goes, if it is worked out. */
 int between(struct compiler *c, int i);
+/* The first values, so many, are still needed, but if they are variables these
+ * may change now. */
+void keep_values(struct compiler *c, int count);
 
 /* Compile an expression: its result is one more value. Returns 0 if there is
  * something wrong. */

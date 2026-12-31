@@ -59,7 +59,7 @@ int basic_line(const struct basic *b)
 /* Would ON ERROR have helped if the handler had said RESUME before? */
 static int is_too_early(const struct basic *b)
 {
-    return b->mistake.works && b->handler.w.i;
+    return b->mistake.works && b->handler.w.i > 0;
 }
 
 /* The number that a line has in an old program is not the one that an editor
@@ -104,13 +104,34 @@ static void set_variables(struct basic *b, int number, int line)
         set_whole(&b->numbers[b->erl], line);
 }
 
+/* A handler has said ON ERROR. That is meant for its own routine, but others
+ * that were called from there may bring back the old one at their end. */
+static void change_calls(struct basic *b, const union number *old)
+{
+    int at = b->mistake.saved_top;
+    for (int i = b->mistake.depth; i > b->mistake.under; i--) {
+        int routine = b->calls[i - 1].routine;
+        if (routine < 0)
+            continue;
+        if (b->routines[routine].catches) {
+            union number *kept = &b->saved[--at];
+            if (kept->w.i == old->w.i && kept->w.tag == old->w.tag)
+                copy_number(kept, &b->handler);
+        }
+        at -= b->routines[routine].number_count;
+    }
+}
+
 int on_error(struct basic *b, const struct step *s)
 {
-    if (s->x == THE_SAME && b->mistake.works && in_handler(b) &&
-        b->handler.w.i > 0)
+    const union number old = b->handler;
+    int inside = b->mistake.works && in_handler(b);
+    if (s->x == THE_SAME && inside && old.w.i > 0)
         return give_up(b);
     b->handler.w.i = s->x == THE_NEXT ? NEXT_ONE : s->c;
     b->handler.w.tag = s->a;
+    if (inside)
+        change_calls(b, &old);
     if (s->x == THE_NEXT) {     /* so that ERR tells whether there was one */
         b->number = 0;
         set_variables(b, 0, 0);
@@ -151,13 +172,20 @@ int cause_error(struct basic *b, const struct step *s)
     int n = whole_part(&b->numbers[s->a]);
     if (n < 1 || n > 255)
         return stop(b, BAD_VALUE, "ERROR goes from 1 to 255.");
-    if (n == b->number)         /* ERROR ERR: the old sentence is better */
+    if (s->a == b->err && n == b->number)       /* ERROR ERR: the same again */
         return b->mistake.works && in_handler(b) &&
                b->handler.w.i != NEXT_ONE ? give_up(b) : stopped(b, n);
     for (unsigned i = 0; i < sizeof(usual) / sizeof(usual[0]); i++)
         if (usual[i].number == n)
             stop(b, n, "%s", usual[i].is);
     return stop(b, n, "this is ERROR %d.", n);
+}
+
+const char *last_mistake(const struct basic *b)
+{
+    int is_over = !b->number ||
+                  (b->err && !whole_part(&b->numbers[b->err]));
+    return is_over ? "" : b->message;
 }
 
 /* ---- going on ----------------------------------------------------------- */
@@ -175,24 +203,37 @@ static const struct statement *statement_of(const struct basic *b, int step)
     return &b->statements[low];
 }
 
-/* The statement with this step hasn't come to its end. Nothing it has written
- * into a file, or read, counts. */
-static void undo_steps(struct basic *b, int last, int reading)
+/* Does this step read from DATA or a file? Then this is what it moves on. Null
+ * if not, or if that file isn't open to be read. */
+static int *moved_by(struct basic *b, const struct step *s)
 {
-    for (int i = statement_of(b, last)->start; i <= last; i++) {
-        const struct step *step = &b->code[i];
-        int op = step->op, place = 0;
-        if (reading && op >= DO_FILE_NUMBER && op <= DO_FILE_LINE)
-            place = step->a;
-        else if (reading && (op == DO_READ_NUMBER || op == DO_READ_TEXT))
-            b->item = b->item_before;
-        else if (!reading && (op == DO_WRITE || (op >= DO_PRINT_NUMBER &&
-                                                 op <= DO_PRINT_TAB)))
-            place = step->b;
-        int n = place ? whole_part(&b->numbers[place]) : 0;
-        if (n >= 1 && n <= FILES &&
-            (b->files[n - 1].way == FOR_INPUT) == reading)
-            undo(&b->files[n - 1]);
+    if (s->op == DO_READ_NUMBER || s->op == DO_READ_TEXT)
+        return &b->item;
+    if (s->op < DO_FILE_NUMBER || s->op > DO_FILE_LINE)
+        return 0;
+    int n = whole_part(&b->numbers[s->a]);
+    return n >= 1 && n <= FILES && b->files[n - 1].way == FOR_INPUT ?
+           &b->files[n - 1].at : 0;
+}
+
+/* With RESUME a statement reads all once more that it has read. But what was
+ * wrong itself is passed over, or a program that reads until EOF might never
+ * end. */
+static void note_reading(struct basic *b)
+{
+    const struct step *last = &b->code[b->step];
+    const struct step *s = &b->code[statement_of(b, b->step)->start];
+    int *moved = moved_by(b, last);
+    b->mistake.moved = 0;
+    if (moved && (b->number == WRONG_TYPE || b->number == TOO_LONG))
+        return;
+    while (s < last && (s->x || !moved_by(b, s)))
+        s++;
+    moved = s->x ? 0 : moved_by(b, s);
+    if (moved) {
+        b->mistake.moved = moved;
+        b->mistake.from = b->numbers[s->b].w.i;
+        b->mistake.to = *moved;
     }
 }
 
@@ -223,6 +264,7 @@ static int begin_handler(struct basic *b)
     b->mistake.depth = b->depth;
     b->mistake.under = under;
     b->mistake.saved_top = b->saved_top;
+    note_reading(b);
     if (under < b->depth) {
         const struct places *between = places_between(b);
         if (!need_texts(b, whose ? b->routines[whose - 1].text_need
@@ -242,8 +284,11 @@ void go_on(struct basic *b)
     int to = b->handler.w.i;
     if (!to || (b->mistake.works && to != NEXT_ONE))
         return;
+    /* There is nothing behind END. If that can't save a file, somebody has to
+     * hear of it. */
+    if (to == NEXT_ONE && b->code[b->step].op == DO_END)
+        return;
     const struct statement *s = statement_of(b, b->step);
-    undo_steps(b, b->step, 0);
     drop_texts(b, first_text(b));
     b->again = b->done = 0;
     if (to != NEXT_ONE && !begin_handler(b))
@@ -264,12 +309,22 @@ int leaves_handler(const struct basic *b, const struct step *s)
 void leave_handler(struct basic *b)
 {
     b->saved_top = b->mistake.saved_top;
-    while (b->depth > b->mistake.under) {
+    while (b->depth > b->mistake.under)
         break_off_call(b);
-        undo_steps(b, b->calls[b->depth].back - 1, 0);
-    }
     drop_texts(b, first_text(b));
     b->mistake.works = 0;
+}
+
+/* RESUME: this statement begins again, as if nothing had happened. */
+static void try_again(struct basic *b, const struct statement *s)
+{
+    int *moved = b->mistake.moved;
+    if (moved && *moved == b->mistake.to)       /* the handler hasn't read */
+        *moved = b->mistake.from;
+    if (b->code[s->start].op == DO_END)         /* tell it once more */
+        for (int i = 0; i < FILES; i++)
+            b->files[i].unsaved = 0;
+    b->step = s->start;
 }
 
 int resume(struct basic *b, const struct step *s)
@@ -298,12 +353,9 @@ int resume(struct basic *b, const struct step *s)
                         &b->saved[b->mistake.saved_top + i]);
     b->saved_top = b->mistake.saved_top;
     b->mistake.works = 0;
-    b->step = s->x == THE_NEXT ? old->behind : old->start;
-    for (int i = 0; i < FILES && s->x == THE_SAME; i++)
-        b->files[i].unsaved = 0;        /* END tries it again */
-    /* What was wrong in a file is passed over, or a loop that reads until EOF
-     * might never end. But this time nothing was wrong with it. */
-    if (s->x == THE_SAME && b->number == NO_MEMORY)
-        undo_steps(b, b->mistake.step, 1);
+    if (s->x == THE_NEXT)
+        b->step = old->behind;
+    else
+        try_again(b, old);
     return 1;
 }

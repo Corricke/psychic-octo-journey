@@ -1659,6 +1659,10 @@ def test_a_mistake_isnt_the_end(image):
          "ON ERROR RESUME NEXT: a = 1 / 0: PRINT ERR: ON ERROR GOTO 0\n"
          "PRINT \"off\": RESUME NEXT",
          "1this is ERROR 1.\n11\noff\n" + wanted("this is ERROR 2.")),
+        # The old sentence is only for ERROR ERR, and gone with ERR = 0.
+        ("ON ERROR RESUME NEXT: OPEN \"none\" FOR INPUT AS #1\nERROR 53: PRINT "
+         "ERROR$: ERR = 0: PRINT \"[\"; ERROR$; \"]\"\nx = 1 / 0: ERROR ERR: "
+         "PRINT ERROR$", "there is no such file.\n[]\n1 / 0 has no result.\n"),
         # A program that has run into its handler, also if that would catch it.
         ("ON ERROR GOTO x\nx: PRINT \"[\"; ERROR$; \"]\"\nRESUME",
          "[]\n" + wanted(f"Line 3: {NO_MISTAKE}")),
@@ -1818,6 +1822,20 @@ def test_mistakes_in_routines(image):
          "RESUME out\nout: PRINT g(9000)\nFUNCTION f(n): RETURN f(n + 1)\n"
          "END FUNCTION\nFUNCTION g(n): IF n THEN RETURN g(n - 1) + 1\n"
          "END FUNCTION", "28f calls itself again and again.\n9000\n"),
+        # What a handler says about ON ERROR is meant for its own routine, also
+        # if one in between has put away the old one.
+        ("ON ERROR GOTO a: s: ERROR 2: END\na: PRINT \"a\"; ERR: ON ERROR GOTO "
+         "b: RESUME NEXT\nb: PRINT \"b\"; ERR: RESUME NEXT\nSUB s: t: ERROR 1: "
+         "PRINT \"s\": END SUB\nSUB t: LOCAL a: ERROR 3: ON ERROR GOTO 0\n"
+         "END SUB", "a3\nb1\ns\nb2\n"),
+        # And it isn't meant for one that has another one of its own.
+        ("s: PRINT \"end\": ERROR 6\nmain: PRINT \"main\"; ERR: ON ERROR GOTO "
+         "other: RESUME NEXT\nother: PRINT \"other\"; ERR: RESUME NEXT\n"
+         "SUB s: ON ERROR GOTO a: t: ERROR 1: EXIT SUB\n"
+         "a: PRINT \"a\"; ERR: RESUME NEXT: END SUB\n"
+         "SUB t: ON ERROR GOTO main: u: ERROR 5: END SUB\n"
+         "SUB u: LOCAL m: ERROR 3: ON ERROR RESUME NEXT: ERROR 4: END SUB",
+         "main3\nother5\na1\nend\n" + wanted("Line 1: the result is too big.")),
         # A handler isn't in the routines that it calls.
         ("ON ERROR GOTO oops: ERROR 1: PRINT 2: END\noops: s: PRINT 1: RESUME "
          "NEXT\nSUB s: ON ERROR RESUME NEXT: ERROR 5: ON ERROR GOTO 0: PRINT "
@@ -1847,6 +1865,32 @@ def test_half_a_statement(image):
          "DIM b(1e9): PRINT b(2); ERR: DIM b(-1): PRINT b(2); ERR\n"
          "PRINT VAL(\"1e999\"); \"no\"\nPRINT ERR\nDATA 12x, 3, four",
          "113\n3\nfour34\n37\n77\n79\n6\n"),
+        # Also if the handler leaves the statement, and writes itself.
+        ("ON ERROR GOTO oops\nOPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"begin\"\n"
+         "FOR i = 0 TO 2: PRINT #1, \"share \"; i; \" is \"; share(i)\nagain:\n"
+         "NEXT: CLOSE: OPEN \"t\" FOR INPUT AS #1\nDO UNTIL EOF(1): LINE INPUT "
+         "#1, a$: PRINT a$: LOOP: END\n"
+         "oops: PRINT #1, \"(no share: \"; ERROR$; \")\": RESUME again\n"
+         "FUNCTION share(n): RETURN 100 / n: END FUNCTION",
+         "begin\n(no share: 100 / 0 has no result.)\nshare 1 is 100\n"
+         "share 2 is 50\n"),
+        # What others have written stays, whatever happens to the number of the
+        # file, and a FUNCTION writes whole lines.
+        ("ON ERROR GOTO oops: n = 2: OPEN \"a\" FOR OUTPUT AS #1\n"
+         "OPEN \"b\" FOR OUTPUT AS #2: PRINT #1, \"Ada\": PRINT #1, \"Bob\"\n"
+         "PRINT #n, \"half of \"; f(0)\nout: PRINT #2, \"x\"; f(2); \"y\"\n"
+         "WRITE #2, \"z\", f(3), \"-\": CLOSE\nOPEN \"a\" FOR INPUT AS #1\n"
+         "OPEN \"b\" FOR INPUT AS #2: FOR n = 1 TO 2: DO UNTIL EOF(n)\n"
+         "LINE INPUT #n, a$: PRINT a$: LOOP: NEXT: END\n"
+         "oops: n = 1: RESUME out\nFUNCTION f(k)\n"
+         "PRINT #2, \"f\"; k: RETURN 6 / k: END FUNCTION",
+         "Ada\nBob\nf0\nf2\nx3y\nf3\n\"z\",2,\"-\"\n"),
+        # Very many parts.
+        ("ON ERROR RESUME NEXT: a$ = \"abc\": OPEN \"t\" FOR OUTPUT AS #1\n"
+         "PRINT #1, " + "a$; 7,; " * 60 + "LEN(a$)\nWRITE #1, " +
+         "a$, 7, " * 60 + "8\nCLOSE: OPEN \"t\" FOR INPUT AS #1: LINE INPUT "
+         "#1, b$: PRINT LEN(b$); RIGHT$(b$, 17)\nDO UNTIL EOF(1): INPUT #1, a$: "
+         "n = n + 1: LOOP: PRINT n; a$", "961abc7            3\n1218\n"),
         ("OPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"1\": PRINT #1, \"two,2\"\n"
          "PRINT #1, \"3\": CLOSE: ON ERROR RESUME NEXT\nOPEN \"t\" FOR INPUT AS "
          "#1\nDO UNTIL EOF(1): a = 0: INPUT #1, a: PRINT a; ERR: LOOP\n"
@@ -1856,10 +1900,48 @@ def test_half_a_statement(image):
         ("ON ERROR RESUME NEXT\nOPEN \"none\" FOR INPUT AS #1: PRINT ERR\n"
          "PRINT EOF(1): PRINT ERR\nOPEN \"none\" FOR OUTPUT AS #1: CLOSE\n"
          "PRINT EXISTS(\"none\")", "53\n52\n-1\n"),
-        # A tune that isn't right isn't heard, and changes nothing.
-        ("ON ERROR RESUME NEXT: PLAY \"T200 L64 O7 C X\": PRINT ERROR$\n"
-         "t = TIMER: PLAY \"L64 C\": PRINT TIMER - t < 5",
-         "PLAY doesn't know X.\n-1\n"),
+    ])
+    # A tune that isn't right isn't heard, and changes nothing.
+    with with_programs(image, ["ON ERROR RESUME NEXT: PLAY \"T40 L1 O2 C X\"\n"
+                               "PRINT ERROR$: PLAY \"C\": PRINT TIMER"]) as v:
+        assert v.cmd("test/shapes.elf 0.bas") == \
+            "PLAY doesn't know X.\ntone 262\ntone 0\n0.5\n"
+
+
+def test_reading_once_more(image):
+    """RESUME goes back to what was read already, unless that was wrong, or
+    the handler has been somewhere else itself."""
+    lines = "OPEN \"t\" FOR OUTPUT AS #1: PRINT #1, \"one\": PRINT #1, \"2\"\n" \
+        "PRINT #1, \"3\": PRINT #1, \"4\": CLOSE: OPEN \"t\" FOR INPUT AS #1\n"
+    more = "DO UNTIL EOF(1): LINE INPUT #1, a$: PRINT a$; \" \";: LOOP\n"
+    prints(image, [
+        ("ON ERROR GOTO oops\nFOR i = 1 TO 3: READ a(i): NEXT\n"
+         "PRINT a(1); a(2); a(3): READ x, b(x): PRINT x; b(0): END\n"
+         "oops: IF ERL = 2 THEN DIM a(10): RESUME\nDIM b(0): RESTORE k: RESUME\n"
+         "DATA 1, 2, 3, 4, 5\nk: DATA 0, 6, 7", "123\n06\n"),
+        ("READ x, a$: ON ERROR GOTO oops\nREAD x, a$: PRINT x; a$: END\n"
+         "oops: PRINT ERR: RESTORE: RESUME\nDATA 1, two", "4\n1two\n"),
+        ("ON ERROR GOTO oops: READ a, b: PRINT a; b: END\n"
+         "oops: PRINT ERR; a; b: RESUME\nDATA 1, x, 2, 3", "1310\n23\n"),
+        # A line isn't lost if there is no place for it yet, also if the handler
+        # has made a mistake of its own.
+        (lines + "DIM a$(3): i = 9: ON ERROR GOTO oops\nLINE INPUT #1, a$(i)\n"
+         "PRINT a$(1): INPUT #1, n, a$(n * 2): PRINT n; a$(4): " + more +
+         "END\noops: i = 1: DIM a$(4): ON ERROR RESUME NEXT: KILL \"none\"\n"
+         "ON ERROR GOTO oops: RESUME", "one\n23\n4 "),
+        # The handler reads on, or takes another file.
+        (lines + "ON ERROR GOTO oops: LINE INPUT #1, a$: INPUT #1, a(1)\n"
+         "PRINT a(1): END\noops: LINE INPUT #1, a$: PRINT \"(\"; a$; \")\"\n"
+         "DIM a(1): RESUME", "(3)\n4\n"),
+        (lines + "ON ERROR GOTO oops: INPUT #1, a$, a(1): PRINT a$; a(1): END\n"
+         "oops: CLOSE: OPEN \"t2\" FOR OUTPUT AS #1: PRINT #1, \"new, 5\"\n"
+         "CLOSE: DIM a(1): OPEN \"t2\" FOR INPUT AS #1: RESUME", "new5\n"),
+        # A FUNCTION has read as well, and the number of the file changes.
+        (lines + "ON ERROR GOTO oops: LINE INPUT #1, a$: INPUT #1, a, b(f(a))\n"
+         "PRINT a; b(0): END\noops: DIM b(3): n = 1: RESUME\n"
+         "FUNCTION f(x): IF n = 0 THEN INPUT #1, x\nEND FUNCTION", "23\n"),
+        (lines + "LINE INPUT #1, a$: n = 1: INPUT #n, n, a, b: PRINT n; a; b",
+         "234\n"),
     ])
 
 
@@ -1899,6 +1981,7 @@ HANDLED = [
     ("LINE INPUT #1, q$: LINE INPUT #1, q$", 62,
      "there is no more to read in hello.txt. EOF(1) tells when."),
     ("OPEN \"\" FOR INPUT AS #2", 64, "the name of this file is empty."),
+    ("OPEN \"a?b\" FOR OUTPUT AS #2", 64, "a?b couldn't be saved."),
     ("OPEN \"/bin/ls\" FOR OUTPUT AS #2", 70,
      "programs in BASIC can't change what is in /bin."),
     ("KILL \"/BIN/basic.elf\"", 70,
@@ -1938,29 +2021,15 @@ def test_the_numbers_of_mistakes(image):
         assert {n for _, n, _ in HANDLED if n < 200} <= numbers
 
 
-def test_a_full_disk_isnt_the_end(image):
-    """What CLOSE can't save isn't lost."""
-    lines = "FOR i = 1 TO 4000: PRINT #1, \"a line for the disk \"; i: NEXT\n"
-    keep = "OPEN \"keep.txt\" FOR OUTPUT AS #1\n" + lines
-    programs = [
-        "ON ERROR GOTO x: " + keep + "CLOSE: IF ERR THEN PRINT \"not saved\"\n"
-        "END\nx: PRINT ERR; ERROR$: RESUME NEXT",
-        # It is still open, until another one has its number or name.
-        "ON ERROR RESUME NEXT\n" + keep + "CLOSE #1: PRINT ERR\n"
-        "OPEN \"new.txt\" FOR OUTPUT AS #2: PRINT #1, \"more\"\nPRINT #2, 2\n"
-        "CLOSE: PRINT ERR; EXISTS(\"new.txt\")\n"
-        "OPEN \"keep.txt\" FOR INPUT AS #2: INPUT #2, a$: PRINT a$\nCLOSE\n"
-        "PRINT EOF(1): PRINT ERR\n" + keep + "CLOSE\n"
-        "ON ERROR RESUME NEXT: OPEN \"keep.txt\" FOR OUTPUT AS #1\n"
-        "PRINT #1, \"short\": CLOSE: PRINT ERR",
-        # At the end as well.
-        "ON ERROR GOTO x: " + keep + "PRINT \"end\"\nEND\n"
-        "x: n = n + 1: PRINT \"x\"; ERR; ERL\n"
-        "IF n < 3 THEN RESUME ELSE RESUME NEXT",
-        "ON ERROR GOTO x: " + keep + "END\nx: PRINT ERR: END",
-        "ON ERROR GOTO x: " + keep + "CLOSE\nPRINT \"saved\": END\n"
-        "x: PRINT ERR: KILL \"filler.bin\": RESUME"]
+KEEP = """OPEN "keep.txt" FOR OUTPUT AS #1
+FOR i = 1 TO 4000: PRINT #1, "a line for the disk "; i: NEXT
+"""
+FULL = "disk full or write error: /keep.txt not saved\n"
 
+
+@contextmanager
+def with_a_full_disk(image, programs):
+    """There is no room for another KEEP, but for small files."""
     def setup(v):
         v.put("/keep.txt", b"old\n")
         for i, text in enumerate(programs):
@@ -1968,19 +2037,67 @@ def test_a_full_disk_isnt_the_end(image):
         fill(v, 50000)
 
     with VM(image, setup=setup) as v:
-        full = "disk full or write error: /keep.txt not saved\n"
-        assert v.cmd("basic 0.bas", 60) == full + \
-            "61keep.txt couldn't be saved.\nnot saved\n"
-        assert v.cmd("cat keep.txt") == "old\n"
-        assert v.cmd("basic 1.bas", 60) == f"{full}61\n{full}61-1\nold\n" \
-            f"52\n{full}0\n"
-        assert v.cmd("cat keep.txt") == "short\n"
-        assert v.cmd("basic 2.bas", 60) == "end\n" + 3 * (full + "x614\n")
-        assert v.cmd("cat keep.txt") == "short\n"
-        assert v.cmd("basic 3.bas", 60) == full + "61\n"
-        assert v.cmd("basic 4.bas", 60) == full + "61\nsaved\n"
-        assert v.cmd("wc keep.txt").startswith("4000 ")
+        yield v
         check(v)
+
+
+def test_a_full_disk_isnt_the_end(image):
+    """What CLOSE can't save isn't lost."""
+    programs = [
+        "ON ERROR GOTO x: " + KEEP + "CLOSE: IF ERR THEN PRINT \"not saved\"\n"
+        "END\nx: PRINT ERR; ERROR$: RESUME NEXT",
+        # It is still open, until another one has its number or name.
+        "ON ERROR RESUME NEXT\n" + KEEP + "CLOSE #1: PRINT ERR\n"
+        "OPEN \"new.txt\" FOR OUTPUT AS #2: PRINT #1, \"more\"\nPRINT #2, 2\n"
+        "CLOSE: PRINT ERR; EXISTS(\"new.txt\")\n"
+        "OPEN \"keep.txt\" FOR INPUT AS #2: INPUT #2, a$: PRINT a$\nCLOSE\n"
+        "PRINT EOF(1): PRINT ERR\n" + KEEP + "CLOSE\n"
+        "ON ERROR RESUME NEXT: OPEN \"keep.txt\" FOR OUTPUT AS #1\n"
+        "PRINT #1, \"short\": CLOSE: PRINT ERR",
+        # Also if there was another mistake in between.
+        "ON ERROR GOTO x: " + KEEP + "CLOSE\nPRINT 1 / n: OPEN \"empty.txt\" "
+        "FOR OUTPUT AS #1: END\nx: PRINT ERR: IF ERR = 11 THEN n = 1: RESUME\n"
+        "RESUME NEXT",
+        "ON ERROR GOTO x: " + KEEP + "CLOSE\nPRINT \"saved\": END\n"
+        "x: PRINT ERR: KILL \"filler.bin\": RESUME"]
+    with with_a_full_disk(image, programs) as v:
+        assert v.cmd("basic 0.bas", 60) == FULL + \
+            "61keep.txt couldn't be saved.\nnot saved\n" + FULL
+        assert v.cmd("cat keep.txt") == "old\n"
+        assert v.cmd("basic 1.bas", 60) == f"{FULL}61\n{FULL}61-1\nold\n" \
+            f"52\n{FULL}0\n"
+        assert v.cmd("cat keep.txt") == "short\n"
+        assert v.cmd("basic 2.bas", 60) == FULL + "61\n11\n1\n"
+        assert v.cmd("basic 3.bas", 60) == FULL + "61\nsaved\n"
+        assert v.cmd("wc keep.txt").startswith("4000 ")
+
+
+def test_a_full_disk_at_the_end(image):
+    """The end saves all it can. What the program doesn't know of yet is a
+    mistake, and what it knows of is tried once more."""
+    programs = [
+        "ON ERROR GOTO x: " + KEEP + "PRINT \"end\"\nEND\n"
+        "x: n = n + 1: PRINT \"x\"; ERR; ERL\n"
+        "IF n < 3 THEN RESUME ELSE RESUME NEXT",
+        "ON ERROR GOTO x: " + KEEP + "END\nx: PRINT ERR: END",
+        # Nobody has asked for ERR, and there is no next statement.
+        "ON ERROR RESUME NEXT: OPEN \"empty.txt\" FOR OUTPUT AS #2\n" + KEEP +
+        "PRINT \"written\"",
+        # A CLOSE that doesn't work isn't in the way of the next one, and a
+        # KILL makes room, also of the old file.
+        "ON ERROR RESUME NEXT: OPEN \"new.txt\" FOR OUTPUT AS #2\n" + KEEP +
+        "CLOSE #1, #2: PRINT ERR; EXISTS(\"new.txt\")\nPRINT 1 / n\n"
+        "KILL \"keep.txt\": PRINT ERR: KILL \"filler.bin\""]
+    with with_a_full_disk(image, programs) as v:
+        assert v.cmd("basic 0.bas", 60) == "end\n" + 3 * (FULL + "x614\n") + \
+            FULL
+        assert v.cmd("basic 1.bas", 60) == FULL + "61\n" + FULL
+        assert v.cmd("basic 2.bas", 60) == "written\n" + FULL + \
+            wanted("Line 4: keep.txt couldn't be saved.")
+        assert v.cmd("cat empty.txt") == ""
+        assert v.cmd("cat keep.txt") == "old\n"
+        assert v.cmd("basic 3.bas", 60) == FULL + "61-1\n11\n"
+        assert v.cmd("wc keep.txt").startswith("4000 ")
 
 
 def test_too_little_memory_isnt_the_end(image):
@@ -1995,15 +2112,19 @@ IF ERL = 2 THEN RESUME NEXT
 FOR k = 1 TO i: t$(k) = "": NEXT: n = n + 1: PRINT i > 40; i < 110
 IF n < 4 THEN RESUME again
 """
+    # An array stays if a larger one doesn't fit, even without it.
+    larger = "ON ERROR RESUME NEXT: DIM a(5000), b(4000): a(1) = 7\n" \
+        "DIM a(9000): PRINT ERR; a(1): DIM a(6000): PRINT ERR; a(1); a(6000)"
     # Nothing is left for a handler here.
     hungry = "ON ERROR GOTO x: DIM t$(3000)\nDO: i = i + 1: t$(i) = \"x\" + " \
         "STR$(i): LOOP\nx: a$ = ERROR$ + STR$(ERR): PRINT a$"
     full = "there isn't enough memory for "
-    with with_programs(image, [text, hungry]) as v:
+    with with_programs(image, [text, hungry, larger]) as v:
         assert v.cmd("test/shapes.elf 0.bas 1000 100") == \
             f"7 {full}the array big.\n" + 4 * f"7 {full}this.\n-1-1\n"
         assert v.cmd("test/shapes.elf 1.bas 1000 80").startswith(
             f"3 Line 3: {full}this.")
+        assert v.cmd("test/shapes.elf 2.bas 1000 100") == "77\n700\n"
 
 
 def test_the_end_of_the_input(image):
@@ -2200,14 +2321,24 @@ def test_saving_something_as_in_the_readme(image):
 
 def test_handling_mistakes_as_in_the_readme(image):
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    program = re.search(r"```\n(' Show a file\n.*?)```", text, re.S)[1]
-    with with_programs(image, [program]) as v:
+    show = re.search(r"```\n(' Show a file\n.*?)```", text, re.S)[1]
+    save = re.search(r"```\n(ON ERROR RESUME NEXT\n.*?)```", text, re.S)[1]
+    programs = [show, "x" * 40000, save, save.replace("best.txt", "no/best.txt")]
+    with with_programs(image, programs) as v:
         v.send("basic 0.bas\r")
         v.expect("Which file? ")
-        v.send("gone.txt\r")
-        assert "there is no file gone.txt. " in v.expect("Which file? ")
+        # The second one goes wrong in the middle, when it is open.
+        for name, wrong in ("gone.txt", "there is no file gone.txt. "), \
+                ("1.bas", "1.bas has a longer one here."):
+            v.send(name + "\r")
+            assert wrong in v.expect("Which file? ")
         v.send("hello.txt\r")
         assert "Hello from the OctoOS filesystem!" in v.expect(PROMPT)
+        assert v.cmd("basic 2.bas") == ""
+        assert v.cmd("cat best.txt") == "0\n"
+        # The first reason counts, not that no file is open after it.
+        assert v.cmd("basic 3.bas").endswith(
+            "\nThis isn't saved: no/best.txt couldn't be saved.\n")
 
 
 def test_the_readme_knows_all_words(image):

@@ -38,6 +38,16 @@
 
 struct basic;
 
+/* The numbers of mistakes, as ERR has them: those of old BASICs. The
+ * README says what they mean. */
+enum {
+    NO_GOSUB = 3, NO_DATA, BAD_VALUE, TOO_BIG, NO_MEMORY, OUTSIDE = 9,
+    BY_ZERO = 11, WRONG_TYPE = 13, TOO_LONG = 15, NO_MISTAKE = 20,
+    TOO_DEEP = 28, NOT_OPEN = 52, NO_FILE, WRONG_WAY, IS_OPEN,
+    DISK_FULL = 61, NO_MORE, BAD_NAME = 64, NOT_ALLOWED = 70, DISK_ERROR,
+    NO_FOLDER = 76
+};
+
 /* ---- what a host has to offer ------------------------------------------- */
 
 struct basic_time {
@@ -103,8 +113,8 @@ enum {
  * basic_free, and must not call any of these. None may wait, or take longer
  * than some milliseconds, except for what the disk needs. Each gets `data`.
  * Those that return a text can fail: it is the sentence for the program's
- * mistake, and null if all is well. In front of it is the number for ERR, one
- * of those in the README: "53 there is no file tree.bmp." It is copied at once.
+ * mistake, and null if all is well. In front of it is its number, one of those
+ * above: "53 there is no file tree.bmp." It is copied at once.
  */
 struct basic_host {
     void *data;

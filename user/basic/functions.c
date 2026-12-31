@@ -490,6 +490,7 @@ static int do_print(struct basic *b, const struct step *s)
 {
     struct file *f = s->b ? file_to_write(b, s->b) : 0;
     const union number *n = &b->numbers[s->a];
+    const struct text *t;
     char text[NUMBER_TEXT];
     int cost;
     if (s->b && !f)
@@ -500,15 +501,20 @@ static int do_print(struct basic *b, const struct step *s)
     case DO_PRINT_NUMBER:
         number_text(text, n);
         print(b, f, text, (int)strlen(text));
-        return 10 + text_cost(n);
+        cost = 10 + text_cost(n);
+        break;
     case DO_PRINT_TEXT:
-        cost = print(b, f, chars_in(top_text(b)), bytes_of(top_text(b)));
-        drop_text(b);
-        return cost;
-    case DO_PRINT_COMMA: return next_column(b, f);
-    case DO_PRINT_TAB:   return go_to_column(b, f, whole_part(n));
+        t = b->stack[b->top - s->a];
+        cost = print(b, f, chars_in(t), bytes_of(t));
+        drop_texts(b, b->top - s->c);
+        break;
+    case DO_PRINT_COMMA: cost = next_column(b, f); break;
+    case DO_PRINT_TAB:   cost = go_to_column(b, f, whole_part(n)); break;
+    default:             cost = print(b, f, "\n", 1);
     }
-    return print(b, f, "\n", 1);
+    if (f && b->state == BASIC_MISTAKE)
+        undo(f);
+    return cost;
 }
 
 /* ---- INPUT -------------------------------------------------------------- */
@@ -619,6 +625,7 @@ static void forget_array(struct basic *b, struct array *a)
             release_text(b, ((struct text **)a->data)[i]);
     give_memory(b, a->data);
     a->data = 0;
+    a->count = 0;
     memset(a->size, 0, sizeof(a->size));
 }
 
@@ -628,6 +635,7 @@ static int dim(struct basic *b, const struct step *s)
     int at[3] = { s->b, 0, 0 };
     unsigned size[3] = { 0, 0, 0 };
     size_t each = a->is_text ? sizeof(struct text *) : sizeof(union number);
+    size_t others = 0;          /* what all else needs */
     double count = 1;
     char text[NUMBER_TEXT];
     if (s->x > 1) {
@@ -646,8 +654,12 @@ static int dim(struct basic *b, const struct step *s)
     }
 
     /* A second DIM makes a new array. The old one only goes first if there
-     * isn't enough memory for both. */
-    int fits = count * (double)each <= min(b->host.memory, 0x7FFFFFF);
+     * isn't enough memory for both, and if that can help. How much memory the
+     * texts in it have, nobody knows. */
+    if (!a->is_text)
+        others = b->used - (size_t)a->count * each;
+    int fits = count * (double)each + (double)others <=
+               min(b->host.memory, 0x7FFFFFF);
     void *data = fits ? take_memory(b, (size_t)count * each) : 0;
     if (fits)
         forget_array(b, a);
@@ -679,7 +691,7 @@ static const char *next_data(struct basic *b)
 static int read_data(struct basic *b, const struct step *s)
 {
     if (!s->x)
-        b->item_before = b->item;
+        set_whole(&b->numbers[s->b], b->item);
     const char *item = next_data(b);
     union number *to = &b->numbers[s->c];
     char text[40];
@@ -725,6 +737,8 @@ int do_function(struct basic *b, const struct step *s)
     case DO_READ_TEXT:    return read_data(b, s);
     case DO_RESTORE:
         b->item = s->a;
+        if (b->mistake.moved == &b->item)       /* RESUME begins there */
+            b->mistake.moved = 0;
         return 1;
 
     case DO_PRINT_NUMBER:
@@ -788,8 +802,8 @@ int do_function(struct basic *b, const struct step *s)
     case DO_CATCH:        return on_error(b, s);
     case DO_ERROR:        return cause_error(b, s);
     case DO_ERROR_TEXT:
-        push_text(b, text_of(b, b->message,
-                             b->number ? (int)strlen(b->message) : 0));
+        part = last_mistake(b);
+        push_text(b, text_of(b, part, (int)strlen(part)));
         return 10;
     }
     return calculate(b, s);
