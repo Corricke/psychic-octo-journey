@@ -202,8 +202,8 @@ struct basic *basic_new(const struct basic_host *host, const char *text,
  * give a program 10 ms, call this until so much time is over.
  *
  * It returns earlier if the program has to wait, also for a PAUSE of 0, and
- * with BASIC_RUNS if that asks for a key and there is none: a good moment to
- * look for events.
+ * with BASIC_RUNS if that asks for a key and there is none, or after a mistake
+ * that it handles itself: a good moment to look for events.
  */
 int basic_run(struct basic *b, int steps);
 

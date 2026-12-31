@@ -195,7 +195,7 @@ int end_call(struct basic *b, const struct step *s)
     const struct call *call;
     union number number;
     struct text *text = 0;
-    int left = leaves_handler(b);
+    int left = b->mistake.works && leaves_handler(b, s);
     if (!b->depth || (left && !b->mistake.under))
         return stop(b, NO_GOSUB, "there is no GOSUB for this RETURN.");
 

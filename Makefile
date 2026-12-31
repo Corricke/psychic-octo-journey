@@ -7,8 +7,8 @@
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
 # "make run" boots disk.img, a copy that keeps the files saved in it: only
-# the kernel, the programs in /bin and README.md are brought up to date, and
-# what is missing in /examples and /web is added.
+# the kernel, the programs in /bin, README.md and what nobody has changed in
+# /examples and /web are brought up to date.
 
 KERNEL_SECTORS := 256
 FAT_SECTORS    := 30720
@@ -185,15 +185,24 @@ TRY_DISK = echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
 
 is_there = mdir -i disk.img@@1M ::$1 > /dev/null 2>&1
 
-# Those of the files ($2) that the folder $1 of disk.img doesn't have. What is
-# there may be somebody's own by now, even if it isn't a folder.
+# Is the file $1 of disk.img an older version of $2?
+is_older = sum=$$(mcopy -i disk.img@@1M ::$1 - 2>/dev/null | md5sum) && \
+	   grep -q "^$${sum%% *}  $1$$" versions.md5 && \
+	   ! md5sum $2 | grep -q "^$${sum%% *} "
+
+# Those of the files ($2) that the folder $1 of disk.img doesn't have, or only
+# as an earlier OctoOS has brought them. All else that is there may be somebody's
+# own by now, even if it isn't a folder.
 define add_files
 mmd -D s -i disk.img@@1M ::$1 > /dev/null 2>&1 ; \
 	    if $(call is_there,$1/.) || ! $(call is_there,$1) ; then \
 	        for file in $2 ; do \
-	            $(call is_there,$1/$${file##*/}) || \
-	            mcopy -i disk.img@@1M $$file ::$1/ || \
-	            echo "There is no room for /$1/$${file##*/} on disk.img." ; \
+	            name=$1/$${file##*/} ; \
+	            if ! $(call is_there,$$name) || \
+	               { $(call is_older,$$name,$$file) ; } ; then \
+	                mcopy -D o -i disk.img@@1M $$file ::$1/ || \
+	                echo "There is no room for /$$name on disk.img." ; \
+	            fi ; \
 	        done ; \
 	    fi
 endef

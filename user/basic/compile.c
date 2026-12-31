@@ -73,10 +73,13 @@ static void whole_block(struct compiler *c, struct block *k)
     c->statement = 0;
 }
 
-/* END: there is nothing behind it. */
+/* END: there is nothing behind it. If a file couldn't be saved, RESUME NEXT
+ * leads there once more, and that file is given up then. */
 static void last_statement(struct compiler *c)
 {
-    emit(c, DO_END, 0, 0, 0, 0);
+    int step = emit(c, DO_END, 0, 0, 0, 0);
+    if (c->statement)
+        c->b->statements[c->statement - 1].behind = (unsigned short)step;
     c->statement = 0;
 }
 

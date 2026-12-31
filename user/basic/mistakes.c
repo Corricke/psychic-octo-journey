@@ -79,13 +79,13 @@ const char *basic_mistake(struct basic *b)
 
 /* ---- ON ERROR and ERROR ------------------------------------------------- */
 
-/* Is this in the handler itself, not in a routine that it has called? */
+/* A handler works: is this in there, and not in a routine that it calls? */
 static int in_handler(const struct basic *b)
 {
     int i = b->depth;
     while (i > b->mistake.depth && b->calls[i - 1].routine < 0)
         i--;
-    return b->mistake.works && i <= b->mistake.depth;
+    return i <= b->mistake.depth;
 }
 
 /* The handler doesn't know what to do either. */
@@ -106,7 +106,8 @@ static void set_variables(struct basic *b, int number, int line)
 
 int on_error(struct basic *b, const struct step *s)
 {
-    if (s->x == THE_SAME && in_handler(b) && b->handler.w.i > 0)
+    if (s->x == THE_SAME && b->mistake.works && in_handler(b) &&
+        b->handler.w.i > 0)
         return give_up(b);
     b->handler.w.i = s->x == THE_NEXT ? NEXT_ONE : s->c;
     b->handler.w.tag = s->a;
@@ -151,8 +152,8 @@ int cause_error(struct basic *b, const struct step *s)
     if (n < 1 || n > 255)
         return stop(b, BAD_VALUE, "ERROR goes from 1 to 255.");
     if (n == b->number)         /* ERROR ERR: the old sentence is better */
-        return in_handler(b) && b->handler.w.i != NEXT_ONE ? give_up(b) :
-                                                             stopped(b, n);
+        return b->mistake.works && in_handler(b) &&
+               b->handler.w.i != NEXT_ONE ? give_up(b) : stopped(b, n);
     for (unsigned i = 0; i < sizeof(usual) / sizeof(usual[0]); i++)
         if (usual[i].number == n)
             stop(b, n, "%s", usual[i].is);
@@ -188,9 +189,10 @@ static void undo_steps(struct basic *b, int last, int reading)
         else if (!reading && (op == DO_WRITE || (op >= DO_PRINT_NUMBER &&
                                                  op <= DO_PRINT_TAB)))
             place = step->b;
-        struct file *f = place ? numbered(b, place) : 0;
-        if (f && (f->way == FOR_INPUT) == reading)
-            undo(f);
+        int n = place ? whole_part(&b->numbers[place]) : 0;
+        if (n >= 1 && n <= FILES &&
+            (b->files[n - 1].way == FOR_INPUT) == reading)
+            undo(&b->files[n - 1]);
     }
 }
 
@@ -252,6 +254,12 @@ void go_on(struct basic *b)
     b->state = BASIC_RUNS;
 }
 
+/* A GOSUB of its own can also end with EXIT SUB. */
+int leaves_handler(const struct basic *b, const struct step *s)
+{
+    return s->op == DO_LEAVE ? in_handler(b) : b->depth <= b->mistake.depth;
+}
+
 /* What has waited for the handler is left, too, and all that waits for that. */
 void leave_handler(struct basic *b)
 {
@@ -268,8 +276,13 @@ int resume(struct basic *b, const struct step *s)
 {
     const struct statement *old = statement_of(b, b->mistake.step);
     const struct places *between = places_between(b);
-    if (!b->mistake.works)
-        return stop(b, NO_MISTAKE, "there is no mistake for this RESUME.");
+    if (!b->mistake.works) {
+        /* The program has run into its handler, and would do so again. */
+        b->handler.w.i = 0;
+        return stop(b, NO_MISTAKE, "there is no mistake for this RESUME. An "
+                                   "END in front of the handler keeps the "
+                                   "program out of it.");
+    }
     if (!in_handler(b))
         return stop(b, BAD_VALUE, "RESUME can't be in a SUB or FUNCTION that "
                                   "the handler calls.");
@@ -286,6 +299,8 @@ int resume(struct basic *b, const struct step *s)
     b->saved_top = b->mistake.saved_top;
     b->mistake.works = 0;
     b->step = s->x == THE_NEXT ? old->behind : old->start;
+    for (int i = 0; i < FILES && s->x == THE_SAME; i++)
+        b->files[i].unsaved = 0;        /* END tries it again */
     /* What was wrong in a file is passed over, or a loop that reads until EOF
      * might never end. But this time nothing was wrong with it. */
     if (s->x == THE_SAME && b->number == NO_MEMORY)

@@ -757,15 +757,84 @@ INPUT #1, name$, best
 A name is that of a file in the folder of the program (`/` if it isn't saved
 yet), or a whole path, such as `/notes/a.txt`. What is written is only in memory
 until `CLOSE`, or until the program comes to its end, which saves all that is
-still open. A mistake, *Stop* and closing the window don't: they leave the old
-file as it was. A file that is open is in memory as a whole, so it can't have
-more than about 500 KB in a window. And no program in BASIC can change what is
-in `/bin`, where the programs of OctoOS are.
+still open. *Stop*, closing the window and the end by a mistake don't: they
+leave the old file as it was. A file that is open is in memory as a whole, so it
+can't have more than about 500 KB in a window. And no program in BASIC can
+change what is in `/bin`, where the programs of OctoOS are.
 
-A mistake is told with its line, counted from the top of the text as an editor
-does it: `Line 12: there is no FOR for this NEXT.` In an old program the
-line's own number follows in brackets. Many are found before the program
-begins.
+**When something goes wrong.** A mistake is told with its line, counted from the
+top of the text as an editor does it: `Line 12: there is no FOR for this NEXT.`
+In an old program the line's own number follows in brackets. Many are found
+before the program begins. One that shows only while it runs is its end, unless
+it handles that itself. This program shows a file, and if there is no such file,
+it asks again:
+
+```
+' Show a file
+ON ERROR GOTO oops
+again:
+INPUT "Which file? "; name$
+OPEN name$ FOR INPUT AS #1
+DO UNTIL EOF(1)
+  LINE INPUT #1, a$
+  PRINT a$
+LOOP
+CLOSE #1
+END
+
+oops:
+PRINT ERROR$
+RESUME again
+```
+
+After `ON ERROR GOTO oops`, a mistake doesn't end the program, but leads to that
+label, to its *handler*. There, `ERROR$` is the sentence that you would have
+seen, and `RESUME again` says that the mistake is dealt with, and where it goes
+on. The `END` keeps the program out of the handler if all goes well. Often there
+is a shorter way: just go on, and look afterwards whether something was wrong.
+
+```
+ON ERROR RESUME NEXT
+OPEN "best.txt" FOR OUTPUT AS #1
+PRINT #1, best
+CLOSE #1
+IF ERR THEN PRINT "This isn't saved: "; ERROR$
+```
+
+| | |
+|---|---|
+| `ON ERROR GOTO oops` | after a mistake, go on at this label, or at the line with that number |
+| `ON ERROR RESUME NEXT` | after a mistake, go on with the next statement. `ERR` is 0 from here on until there is one |
+| `ON ERROR GOTO 0` | a mistake ends the program again. In a handler, so does the one that has led there |
+| `RESUME`, `RESUME NEXT`, `RESUME again` | the end of a handler: try the same statement once more, go on with the next one, or at that label. A mistake before that ends the program |
+| `ERR`, `ERL`, `ERROR$` | the last mistake: its number, its line (its own number, if it has one) and what was wrong |
+| `ERROR 200` | make a mistake with this number, from 1 to 255. In a handler, `ERROR ERR` is the same as `ON ERROR GOTO 0` |
+
+The next statement is what comes behind the whole loop if the mistake is in its
+first line, and in the same way behind the whole `IF`. A statement that has gone
+wrong gives no variable a new value, except for those that it had read already,
+and leaves nothing in a file. In a `SUB` or `FUNCTION`, `ON ERROR` holds until
+its end. Without one there, that of the caller does, and `RESUME` goes back into
+the `SUB`.
+
+If `CLOSE` can't save a file, because the disk is full, it stays open, and
+nothing is lost: `RESUME` or another `CLOSE` tries again. The next `OPEN` with
+the same number or name gives up on it, and so does the end of the program.
+
+The numbers are those of old BASICs, as far as they had one:
+
+| | | | |
+|---|---|---|---|
+| 3 | `RETURN` without a `GOSUB` | 28 | too many calls inside of each other |
+| 4 | no more `DATA` | 52 | no open file has this number |
+| 5 | a value that isn't possible there | 53 | no such file |
+| 6 | a number is too big | 54 | the file is open for something else |
+| 7 | not enough memory | 55 | the file is open already |
+| 9 | outside of the array | 61 | the disk is full |
+| 11 | a division by 0 | 62 | no more to read |
+| 13 | a text where a number is needed | 64 | no file can have this name |
+| 15 | a text is too long | 70, 71 | this can't be changed; the disk can't be read or written |
+| 20 | `RESUME` without a mistake | 76 | no such folder |
 
 A text can have up to 32767 bytes (a letter such as `é` takes two), calls of
 `SUB` and `FUNCTION` can go 10000 deep, and otherwise only the memory counts. In
@@ -778,7 +847,9 @@ needed, as for an index, it is rounded down.
 only. The names of files lead there from the current directory. What is printed
 can go into a file or a pipe, and `INPUT` and `INKEY$` can read from one.
 `INKEY$` gets keys only if what is printed is seen on the screen. Ctrl-C ends a
-program. BASIC needs a computer with a floating-point unit.
+program. `INPUT` at the end of what there is to read, or after Ctrl-D, is a
+mistake, which a program can handle once: the second one ends it. BASIC needs a
+computer with a floating-point unit.
 
 ### The terminal window
 
@@ -967,11 +1038,12 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel, the programs in `/bin` and this text
-on it (so notes of your own don't belong in `/README.md`), and adds the files
-that are missing in `/examples` and `/web`. Those that are there stay as they
-are, because you may have changed them: for the newest `bricks.bas`, delete the
-old one, shut OctoOS down and start it again. Delete `disk.img` to start afresh.
-Only one OctoOS at a time can run from it.
+on it (so notes of your own don't belong in `/README.md`), and in `/examples` and
+`/web` those files that are missing, or still are as an earlier OctoOS has
+brought them: `versions.md5` has a list. What you have changed there stays as it
+is. For the newest `bricks.bas`, delete yours, shut OctoOS down and start it
+again. Delete `disk.img` to start afresh. Only one OctoOS at a time can run from
+it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
@@ -1235,6 +1307,7 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 Makefile           builds the disk image, runs it and the tests
 examples/          programs in BASIC, for the folder /examples
 web/               the first page of Web, and one about writing pages
+versions.md5       what these files have been so far, for older disks
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
 container/         what it does when it starts, and its page: screen and sound
@@ -1304,7 +1377,8 @@ user/basic/        the interpreter for it, which knows nothing of the console:
   words.c          takes the text apart
   compile.c        makes steps of the statements; expression.c: of what has a
                    value
-  run.c            takes these steps
+  run.c            takes these steps; mistakes.c: how it goes on when something
+                   is wrong
   functions.c      the slower ones: functions, PRINT, INPUT, arrays
   files.c          OPEN and all that reads or writes; disk.c: the files for it
   picture.c        drawing and the mouse; sound.c: PLAY and all that takes time

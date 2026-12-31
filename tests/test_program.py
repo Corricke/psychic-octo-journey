@@ -1245,6 +1245,79 @@ def test_mistakes_with_files(image):
         check(v)
 
 
+HANDLED = """ON ERROR RESUME NEXT
+PICTURE "none.bmp", 1, 1: say
+PICTURE "handled.bas", 1, 1: say
+COLOR 16: say
+WINDOW 5, 5: say
+DIM big(200000): say
+OPEN "no/x" FOR OUTPUT AS #1: say
+OPEN "a?b" FOR OUTPUT AS #1: say
+OPEN "/examples" FOR OUTPUT AS #1: say
+OPEN "/bin/x" FOR OUTPUT AS #1: say
+OPEN "none" FOR INPUT AS #1: say
+OPEN "x" FOR OUTPUT AS #1: PRINT #1, 5
+CLOSE #1: say
+END
+SUB say: PRINT ERR; " "; ERROR$: END SUB
+"""
+
+
+def test_a_program_goes_on_after_mistakes(image):
+    """Also a game that can't save anything."""
+    def setup(v):
+        put(v, ("handled", HANDLED))
+        fill(v, 0)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "handled")
+        program = run(v, "handled")
+        ended(v, "handled")
+        said = [
+            "53 there is no file none.bmp.",
+            "71 handled.bas isn't a picture that Paint can read.",
+            "5 COLOR goes from 0 to 15.",
+            "5 WINDOW goes from 64, 64 to 480, 300.",
+            "7 there isn't enough memory for the array big.",
+            "76 there is no folder no.",
+            "64 a name can't contain \" * : < > ? \\ | or end with a dot or a "
+            "space.",
+            "70 there is a folder examples already.",
+            "70 programs in BASIC can't change what is in /bin.",
+            "53 there is no file none. EXISTS(\"none\") tells whether there is "
+            "one.",
+            "61 x couldn't be saved. The disk is full, or something is wrong "
+            "with it."]
+        program.says(*(line[i:i + 63] for line in said
+                       for i in range(0, len(line), 63)))
+        close(v, 2)
+
+        click_icon(v, "examples", 2)
+        open_program(v, "bricks")
+        program = run(v, "bricks")
+
+        def says(*texts):
+            picture = v.picture()
+            return all(SYSTEM.find(picture, text) for text in texts)
+        v.wait_for(lambda: says("Click to throw the ball."))
+        assert not says("The best result couldn't be saved.")
+        for balls in 2, 1:              # beside the ball, so that it is lost
+            def throw():
+                v.click(*program.at(180, 200))
+                return not says("Click")
+            v.wait_for(throw)
+            v.click(*program.at(1, 200))
+            v.wait_for(lambda: says(f"Balls: {balls}", "Click to throw the "
+                                    "ball.", "The best result couldn't be "
+                                    "saved."), 60)
+        assert v.disk_file("/examples/bricks.txt") is None
+        v.press("ctrl-w", "ctrl-w")
+        v.settle()
+        check(v)
+
+
 # ---- limits -----------------------------------------------------------------
 
 def test_a_computer_with_little_memory(image):

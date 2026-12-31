@@ -255,7 +255,7 @@ struct file {
     int column;                 /* PRINT: see below */
     /* The same before the last statement that uses it. */
     int size_before, column_before, at_before;
-    int unsaved;                /* CLOSE couldn't do it */
+    int unsaved;                /* CLOSE or END couldn't do it */
 };
 #define FILES 8
 
@@ -267,7 +267,7 @@ struct line {                   /* that begins with this step */
 /* Only for programs with an ON ERROR in them. */
 struct statement {
     unsigned short start;       /* its first step, */
-    unsigned short behind;      /* and the one for RESUME NEXT, or 0 */
+    unsigned short behind;      /* and the one for RESUME NEXT */
 };
 
 struct basic {
@@ -388,12 +388,9 @@ int cause_error(struct basic *b, const struct step *s);
 /* RESUME: then b->step is where it goes on. 0 and a mistake if there is nothing
  * to go back to. */
 int resume(struct basic *b, const struct step *s);
-/* Does a RETURN here leave the handler? Then it is over, and so is what waits
- * for it. */
-static inline int leaves_handler(const struct basic *b)
-{
-    return b->mistake.works && b->depth <= b->mistake.depth;
-}
+/* While a handler works: does this RETURN or the like leave it? Then it is
+ * over, and so is all that waits for it. */
+int leaves_handler(const struct basic *b, const struct step *s);
 void leave_handler(struct basic *b);
 
 /* Room for so many more texts on the stack, or numbers in `saved`. 0 and a
@@ -430,10 +427,8 @@ int do_file(struct basic *b, const struct step *s);
 int do_picture(struct basic *b, const struct step *s);
 int do_sound(struct basic *b, const struct step *s);
 
-/* The file whose number is at this place, open or not. Null and a mistake if
- * there is no such number. */
-struct file *numbered(struct basic *b, int place);
-/* The same, but only if it is open to be written. */
+/* The file whose number is at this place, if it is open to be written. Else
+ * null and a mistake. */
 struct file *file_to_write(struct basic *b, int place);
 /* At its end. 0 if there is no memory for that. */
 int add_to_file(struct basic *b, struct file *f, const char *s, int n);

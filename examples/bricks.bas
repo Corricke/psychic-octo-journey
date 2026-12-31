@@ -108,13 +108,16 @@ SUB play
 END SUB
 
 ' After each ball: so nothing is lost if somebody closes the
-' window in the middle of a game.
+' window in the middle of a game. If the disk is full, the game
+' goes on without that, and `message` says so.
 SUB remember
   record = 1
   best = points
+  ON ERROR RESUME NEXT
   OPEN "bricks.txt" FOR OUTPUT AS #1
   PRINT #1, best
   CLOSE #1
+  unsaved = ERR
 END SUB
 
 ' Where the middle of the paddle is.
@@ -145,6 +148,7 @@ END SUB
 
 SUB message(a$)
   TEXT WIDTH / 2 - LEN(a$) * 3, 150, a$, 1
+  IF unsaved THEN TEXT 90, 170, "The best result couldn't be saved.", 1
 END SUB
 
 SUB waitforclick

@@ -683,12 +683,13 @@ static int read_data(struct basic *b, const struct step *s)
     const char *item = next_data(b);
     union number *to = &b->numbers[s->c];
     char text[40];
-    int length = item ? (int)strlen(item) : 0, cost = 10 + length / 8;
-    if (s->op == DO_READ_NUMBER && item)
+    if (!item)
+        return 0;
+    int length = (int)strlen(item), cost = 10 + length / 8;
+    if (s->op == DO_READ_NUMBER)
         cost += reading_cost(item, length);
     if (s->op == DO_READ_TEXT) {
-        if (item)
-            push_text(b, length > TEXT_MOST ? 0 : text_of(b, item, length));
+        push_text(b, length > TEXT_MOST ? 0 : text_of(b, item, length));
         if (length > TEXT_MOST)
             too_long(b);
     } else if (!length) {
@@ -711,10 +712,8 @@ int do_function(struct basic *b, const struct step *s)
     switch (s->op) {
     case DO_JOIN:         return join(b);
     case DO_COMPARE:      return compare(b, s);
-    case DO_END:
-        /* What is still open is saved first. If that is a mistake, and the
-         * program goes on behind it, that is with the first step of all. */
-        if (b->step && close_next(b, 1)) {
+    case DO_END:                /* what is still open is saved first */
+        if (close_next(b, 1)) {
             b->again = 1;
             return OTHERS_TURN;
         }

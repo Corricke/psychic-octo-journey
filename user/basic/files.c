@@ -35,7 +35,8 @@ static int number_of(const struct basic *b, const struct file *f)
     return (int)(f - b->files) + 1;
 }
 
-struct file *numbered(struct basic *b, int place)
+/* The one with the number at this place, open or not. */
+static struct file *numbered(struct basic *b, int place)
 {
     int i = whole_part(&b->numbers[place]);
     char text[NUMBER_TEXT];
@@ -201,14 +202,14 @@ static int open_file(struct basic *b, const struct step *s)
 
 /* If it can't be saved it stays open, and nothing is lost: the program can try
  * again. */
-static int close_file(struct basic *b, struct file *f, int at_end)
+static int close_file(struct basic *b, struct file *f)
 {
     if (f->way > FOR_INPUT &&
         failed(b, f->name->s,
                b->host.write(b->host.data, f->name->s,
                              f->bytes ? f->bytes : "", f->size,
                              f->way == FOR_APPEND)))
-        f->unsaved = !at_end;
+        f->unsaved = 1;
     else
         forget_file(b, f);
     return OTHERS_TURN;
@@ -223,7 +224,7 @@ int close_next(struct basic *b, int at_end)
             forget_file(b, f);
         if (!f->way)
             continue;
-        close_file(b, f, at_end);
+        close_file(b, f);
         if (b->state != BASIC_MISTAKE)
             return 1;
     }
@@ -239,7 +240,7 @@ static int close_files(struct basic *b, const struct step *s)
         return OTHERS_TURN;
     }
     f = numbered(b, s->a);
-    return f && f->way ? close_file(b, f, 0) : 1;
+    return f && f->way ? close_file(b, f) : 1;
 }
 
 static int remove_file(struct basic *b)
