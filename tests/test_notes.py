@@ -798,17 +798,26 @@ def test_little_memory(image):
         v.click(*note.at(17, ""))
         v.move_to(*AWAY)
 
-        # Paste until there is no more room.
-        v.press("ctrl-a", "ctrl-c")
-        for n in range(60):
-            v.press("ctrl-v")
-            if says(v, "This text would get too long. It can") or \
-                    says(v, "There isn't enough memory for this."):
-                break
-        else:
+        def paste():
+            """Until there is no more room. Returns how often that went."""
+            for n in range(60):
+                v.press("ctrl-v")
+                if says(v, "This text would get too long. It can") or \
+                        says(v, "There isn't enough memory for this."):
+                    v.press("ret")
+                    return n
             assert False, "there was always room"
-        assert n > 5
-        v.press("ret", "ctrl-a", "ctrl-c")
+
+        v.press("ctrl-a", "ctrl-c")
+        long = paste()
+        assert long > 5
+        # What is left can still be enough for a copy of all that, so another
+        # text takes it. That one is much shorter.
+        v.press("ctrl-n")
+        assert paste() < long
+        v.press("ctrl-e")
+        assert place(v, "• some.txt")
+        v.press("ctrl-a", "ctrl-c")
         assert says(v, "There isn't enough memory for the")
         v.press("ret", "x")
         assert says(v, "There isn't enough memory to undo")

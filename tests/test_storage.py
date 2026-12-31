@@ -43,11 +43,16 @@ def check(v):
     assert clean, report
 
 
+def free_bytes(v):
+    """How much room there is on the disk, as mtools count it."""
+    out = v.mtools("mdir", "::").decode()
+    return int(out.splitlines()[-2].replace("bytes free", "")
+               .replace(" ", ""))
+
+
 def fill(v, leave):
     """Fill the disk until only about `leave` bytes are free."""
-    out = v.mtools("mdir", "::").decode()
-    free = int(out.splitlines()[-2].replace("bytes free", "").replace(" ", ""))
-    v.put("/FILLER.BIN", bytes(free - leave))
+    v.put("/FILLER.BIN", bytes(free_bytes(v) - leave))
 
 
 def test_failed_overwrite_keeps_the_old_file(image):
@@ -1425,6 +1430,7 @@ def test_writing_that_is_given_up(image):
     Until then it may take the room of others, but not after that."""
     def setup(v):
         v.put("/keep", b"precious")
+        v.put("/others", bytes(280_000))
         fill(v, 300_000)
 
     with VM(image, setup=setup) as v:
@@ -1436,7 +1442,7 @@ def test_writing_that_is_given_up(image):
             text = v.expect(f"keep has {size} bytes\r\n")
             v.cmd("")
             if size == 250_000:
-                assert "disk full" in v.cmd("cp bin/desktop.elf x")
+                assert "disk full" in v.cmd("cp others x")
             start = len(v.out)
             if what == "drop":
                 v.cmd(f"echo > go{n}")
@@ -1448,7 +1454,7 @@ def test_writing_that_is_given_up(image):
                            v.out[start:])
             v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
             assert v.cmd("cat keep") == "precious", (what, size)
-            assert v.cmd("cp bin/desktop.elf x").endswith("bytes copied\n")
+            assert v.cmd("cp others x") == "280000 bytes copied\n"
             v.cmd("rm x")
         check(v)
 
