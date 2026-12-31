@@ -201,14 +201,17 @@ def test_the_roots_on_the_disk(image):
         "letter": roots().replace(b"\nMII", b"\nM-I", 1),
         "size": roots().replace(b"\nMII", b"\nMIJ", 1),
         "last": roots()[:-1],           # its last line doesn't end
-        "both": real + pem("root")}
+        "both": real + roots(),
+        "full": pem("stranger") * 248 + roots(),
+        "more": pem("stranger") * 249 + roots()}
 
     def setup(v):
         for name, text in files.items():
             v.put("/" + name, text)
 
     cant = "broken: OctoOS can't check its certificate"
-    with secure(image, {443: Site(context=context())}, trusted=real,
+    with secure(image, {443: Site(context=context()),
+                        444: Site(context=context("ec"))}, trusted=real,
                 setup=setup) as v:
         assert ask(v, 443)[1] == came(b"", NOBODY)
         v.cmd("rm /bin/roots.pem")
@@ -217,9 +220,12 @@ def test_the_roots_on_the_disk(image):
         for name in files:
             v.cmd(f"cp /{name} /bin/roots.pem", 30)
             assert ask(v, 443)[1] == (
-                came(b"hello\n") if name in ("last", "both") else came(
+                came(b"hello\n") if name in ("last", "both", "full") else came(
                     b"", cant + ", as the file /bin/roots.pem is broken")), \
                 name
+        # Some want one of them while others want another one.
+        v.cmd("cp /both /bin/roots.pem", 30)
+        assert set(ask(v, *[443, 444] * 4).values()) == {came(b"hello\n")}
 
 
 def test_a_clock_that_is_wrong(image):
