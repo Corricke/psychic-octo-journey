@@ -593,7 +593,7 @@ static void end_measuring(struct page *p, struct measured *c)
     if (c->column == NO_COLUMN || c->cell < 0)
         return;
     unsigned char *flags = contents_at(p, c->cell);
-    if (*flags == TALL || c->flags & TALL)
+    if (*flags & TALL)
         return;
     int new = (*flags & ACROSS) | (c->now > LONG_WIDTH ? LONG : 0);
     p->measured |= new != *flags;
@@ -624,7 +624,6 @@ static void measure_piece(struct page *p, const struct piece *got)
             return;
         end_measuring(p, c);
         c->column = data[2];
-        c->flags = data[3];
         c->cell = p->cursor.at - 1;
         c->now = c->indent = 0;
         return;

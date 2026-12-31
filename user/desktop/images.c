@@ -97,9 +97,14 @@ static void compare_boxes(struct page *p, int file)
 
 static void lose(struct images *m, int file, const char *problem)
 {
-    m->page->files[file].lost = 1;
+    struct page *p = m->page;
+    if (!p->is_picture) {               /* there it can still be saved */
+        free(p->files[file].bytes);
+        p->files[file].bytes = 0;
+    }
+    p->files[file].lost = 1;
     m->problem = problem;
-    compare_boxes(m->page, file);
+    compare_boxes(p, file);
 }
 
 /* ---- what comes --------------------------------------------------------- */
@@ -202,7 +207,7 @@ static int collect(struct images *m, struct coming *c)
     struct file *f = &m->page->files[c->file];
     if (c->size == c->room && !grow(m, c))
         return 1;
-    int n = min(c->room - c->size, PIECE), known;
+    int n = min(c->room - c->size, PIECE), known = 0;
     n = c->http ? http_read(c->http, c->bytes + c->size, n)
                 : read(c->fd, c->bytes + c->size, n);
     if (n == HTTP_LATER)
@@ -210,7 +215,8 @@ static int collect(struct images *m, struct coming *c)
     if (n > 0) {
         c->size += n;
         const struct http_info *info = c->http ? http_info(c->http) : 0;
-        known = f->w ? 1 : picture_size(c->bytes, c->size, &f->w, &f->h);
+        if (!f->w)
+            known = picture_size(c->bytes, c->size, &f->w, &f->h);
         if (known > 0) {
             f->nothing = f->w <= 2 && f->h <= 2;
             compare_boxes(m->page, c->file);

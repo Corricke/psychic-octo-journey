@@ -67,6 +67,9 @@ struct web {
     int count, here;            /* here is -1 before the first one */
     struct goal goal;           /* to scroll there as soon as there are enough
                                  * lines. Until then, nothing is drawn */
+    struct goal meant;          /* the last one, and how far that was: it stays
+                                 * the same place when pictures come */
+    int meant_at;
     int all;                    /* the page has all its lines */
     unsigned told;              /* when w->total was said to be so high */
 
@@ -236,9 +239,14 @@ static int height_of(const struct page *p, const struct goal *g, int h,
                      int all)
 {
     int top = html_top_of(p, g->place);
+    int y = max(top + g->below, 0);
     if (top < 0 || (!all && html_height(p) < top + g->below + h))
         return -1;
-    return max(top + g->below, 0);
+    /* That was in a large picture, which isn't there yet: it has to be seen, or
+     * it would never come. */
+    if (g->below > 0 && html_place(p, y) != html_place(p, top))
+        y = max(html_end_of(p, g->place) - 1, top);
+    return y;
 }
 
 static void to_goal(struct window *w)
@@ -249,10 +257,12 @@ static void to_goal(struct window *w)
                         web->all || html_has_old(web->page));
     if (y < 0)
         return;
+    web->meant = web->goal;
     web->goal.place = -1;
     web->x = LOOK_AGAIN;
     set_total(w, html_height(web->page));
     scroll_to(w, y);
+    web->meant_at = w->scroll;
     redraw(w);
 }
 
@@ -262,7 +272,11 @@ static struct goal reading_now(const struct window *w)
 {
     const struct web *web = w->data;
     struct goal g = goal_now(w);
-    if (web->goal.place < 0 && w->scroll > 0) {
+    if (web->goal.place >= 0 || !web->page)
+        return g;
+    if (web->meant.place >= 0 && w->scroll == web->meant_at)
+        return web->meant;
+    if (w->scroll > 0) {
         g.place = html_text_at(web->page, w->scroll, w->scroll + w->h);
         g.below = w->scroll - html_top_of(web->page, g.place);
     }
@@ -297,6 +311,7 @@ static void drop_page(struct web *web)
         web->typing = NOWHERE;
     web->from = web->to = 0;
     web->goal.place = web->held = web->over.link = web->over.control = -1;
+    web->meant.place = -1;
     web->x = LOOK_AGAIN;
     web->arrived++;
 }
@@ -845,7 +860,7 @@ static void open_next(struct window *w)
 static void open_again(struct window *w)
 {
     struct web *web = w->data;
-    web->visits[web->here].goal = goal_now(w);
+    web->visits[web->here].goal = reading_now(w);
     drop_page(web);
     html_free(web->next.page);
     web->next.page = 0;
@@ -901,7 +916,7 @@ static void arrive(struct window *w, int all)
 {
     struct web *web = w->data;
     if (web->page && web->next.visit != web->here)
-        web->visits[web->here].goal = goal_now(w);
+        web->visits[web->here].goal = reading_now(w);
     drop_page(web);
     stop_reading(web);                  /* no more of it can be shown */
     web->page = web->next.page;
@@ -1120,7 +1135,7 @@ static void go(struct window *w, const char *address)
     char *copy;
     if (is_here(web, address) && strchr(address, '#') &&
         (copy = copy_of(address))) {
-        web->visits[web->here].goal = goal_now(w);
+        web->visits[web->here].goal = reading_now(w);
         add_visit(web, copy);
         web->goal = goal_of(web->page, copy);
         redraw(w);
@@ -1139,7 +1154,7 @@ static void go_to_visit(struct window *w, int i)
         load(w, v->address, i, v->goal, 0);
         return;
     }
-    web->visits[web->here].goal = goal_now(w);
+    web->visits[web->here].goal = reading_now(w);
     web->here = i;
     web->goal = v->goal;
     redraw(w);
@@ -1232,7 +1247,7 @@ static void press_button(struct window *w, int button)
         else if (is_busy(web))
             images_pause(&web->images, 1);
         else
-            load(w, address_now(web), web->here, goal_now(w), 0);
+            load(w, address_now(web), web->here, reading_now(w), 0);
         redraw(w);
         break;
     }
@@ -1938,5 +1953,5 @@ void open_page(const char *path)
     if (web->next.address)              /* it is coming already */
         load(w, written, web->next.visit, web->next.goal, 0);
     else
-        load(w, written, web->here, goal_now(w), 0);
+        load(w, written, web->here, reading_now(w), 0);
 }

@@ -140,7 +140,7 @@ struct measured {
     short wide[COLUMNS], thing;
     int column, last;           /* of the cell that is open, or NO_COLUMN; and
                                  * of the table */
-    int cell, flags;            /* its last byte in the contents */
+    int cell;                   /* its last byte in the contents, or -1 */
     int now, indent;
 };
 

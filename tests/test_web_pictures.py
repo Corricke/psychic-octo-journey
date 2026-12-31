@@ -462,6 +462,33 @@ def test_stop(image):
         assert len(places(v, rows)) == 2
 
 
+def test_the_way_back(image):
+    """It leads to the same place, though the pictures aren't there at
+    first."""
+    tall, first = noise(120, 900), noise(100, 150)
+    with web(image, {
+            "/page": page(b"<title>Tall</title><p><img src=first.gif><p>Above"
+                          b"<p><img src=tall.gif><p>" +
+                          b"".join(b"<p>Below %d" % i for i in range(40)),
+                          HTML),
+            "/first.gif": page(gif(first)), "/tall.gif": page(gif(tall)),
+            "/other": page(b"<title>Other</title>", HTML)}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        visit(v, "/page", "Tall")
+        for keys in ["pgdn"] * 3, ["pgdn"] * 2:         # in the middle of the
+            v.press(*keys)                              # picture, and below it
+            v.settle()
+            there = [row[X:X + WIDTH] for row in v.picture()[Y:Y + HEIGHT]]
+            assert bool(SMALL.find(v.picture(), "Below")) == (len(keys) == 2)
+            visit(v, "/other", "Other")
+            v.press("backspace")
+            comes(v, "Tall")
+            all_there(v)
+            assert [row[X:X + WIDTH] for row in
+                    v.picture()[Y:Y + HEIGHT]] == there
+
+
 def test_another_width(image):
     """What was made smaller is made again, from the file that is there
     already."""
