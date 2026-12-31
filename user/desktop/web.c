@@ -24,6 +24,7 @@
 #define LONG     65536          /* bytes: this may take a moment */
 #define SOON     5              /* ticks that nobody notices */
 #define NOT_SOON 30
+#define LATER    2              /* ticks: then more may have come */
 #define SAVED_IN "/Downloads"
 
 enum { BACK, FORWARD, HOME, RELOAD, BUTTONS };
@@ -534,8 +535,9 @@ static int begin(struct window *w, const char *bytes, int n)
     web->next.is_text = format == TEXT;
     if (info->status >= 300 && !is_page) {
         snprintf(text, sizeof(text), "%s", info->reason);
-        problem(w, "There is no such page", "“%” can't be loaded.<p>The server "
-                "says: $", address, text);
+        problem(w, info->status == 404 || info->status == 410
+                ? "There is no such page" : "This page can't be loaded",
+                "“%” can't be loaded.<p>The server says: $", address, text);
     } else if (web->next.save && info->status < 300) {
         begin_saving(w);
         return web->next.out >= 0;
@@ -546,14 +548,14 @@ static int begin(struct window *w, const char *bytes, int n)
         name_in(text, address);
         size_text(size, (info->length + 1023) / 1024);
         show_instead(w, NO_PAGE, "This isn't a page", info->length
-                     ? "“%” ($) isn't a page. Save it in the folder Downloads?"
-                       "<p><form><button>Save</button></form>"
-                     : "“%” isn't a page. Save it in the folder Downloads?"
-                       "<p><form><button>Save</button></form>", text, size);
+                     ? "“%” ($) isn't a page. It can be saved in the folder "
+                       "Downloads.<p><form><button>Save</button></form>"
+                     : "“%” isn't a page. It can be saved in the folder "
+                       "Downloads.<p><form><button>Save</button></form>",
+                     text, size);
     } else if (!is_page) {
-        problem(w, "This page can't be shown", "“%” comes in a compressed form "
-                "that OctoOS can't read, although it has said so.", address,
-                0);
+        problem(w, "This page can't be shown", "“%” is compressed, and OctoOS "
+                "can't read that.", address, 0);
     } else if (!(web->next.page = html_new(format == TEXT))) {
         stop_reading(web);
     } else {
@@ -728,10 +730,10 @@ static unsigned come(struct window *w)
     int more = !is_reading(web) || read_some(w);
     struct page *p = web->next.page;
     if (!p && is_reading(web))
-        return !more;
+        return more ? 0 : LATER;
     enum page_state state = p ? html_work(p) : HTML_FAILED;
     if (state == HTML_WAITS)
-        return !more;
+        return more ? 0 : LATER;
     if (state == HTML_FAILED && web->next.what == PAGE) {
         if (web->page)
             open_again(w);

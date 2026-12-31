@@ -516,8 +516,7 @@ static void show_page(struct window *w)
 {
     struct paper *p = &((struct note *)w->data)->paper;
     char text[400];
-    snprintf(text, sizeof(text), "“%s” has changes that aren't saved yet. Save "
-             "them, to show them in Web?", p->name);
+    snprintf(text, sizeof(text), "Save changes to “%s” first?", p->name);
     if (!is_changed(w) ||
         (ask(NOTE, text, "Save|Cancel") == 0 && paper_save(p)))
         open_page(p->path);
