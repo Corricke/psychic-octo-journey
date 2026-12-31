@@ -21,7 +21,7 @@
  *   both GROUP                       two with random keys: the same secret?
  *   ecdsa GROUP PUBLIC DIGEST SIGNATURE        right or wrong
  *   rsa MODULUS EXPONENT N DIGEST PADDING SIGNATURE   the same
- *   time NAME                        how long that takes
+ *   time                             how long all of this takes
  */
 
 #define FIELDS 8
@@ -228,6 +228,145 @@ static void about_signatures(void)
     printf("%s", r != check_step(&k) ? "?" : r ? "right" : "wrong");
 }
 
+/* ---- time --------------------------------------------------------------- */
+
+static uint64_t clocks(void)
+{
+    uint32_t low, high;
+    __asm__ volatile ("rdtsc" : "=a"(low), "=d"(high));
+    return (uint64_t)high << 32 | low;
+}
+
+static unsigned per_us;         /* clocks in a microsecond */
+
+/* n / per_us, for a time of less than an hour. */
+static unsigned us(uint64_t n)
+{
+    unsigned all = 0, shift = 0;
+    for (; n >> 32; n >>= 1)
+        shift++;
+    all = (unsigned)n / per_us;
+    return all << shift;
+}
+
+static uint64_t began, last, longest;
+static int all_steps;
+
+static void start(void)
+{
+    longest = 0;
+    all_steps = 0;
+    began = last = clocks();
+}
+
+static void step(void)
+{
+    uint64_t now = clocks();
+    if (now - last > longest)
+        longest = now - last;
+    all_steps++;
+    last = clocks();
+}
+
+static void stop(const char *name)
+{
+    printf("%s: %u us in %d steps, the longest %u us\n", name,
+           us(last - began), all_steps, us(longest));
+}
+
+static void time_all(void)
+{
+    static const struct { const char *name; int group; } groups[] = {
+        { "x25519", GROUP_X25519 }, { "p256", GROUP_P256 },
+        { "p384", GROUP_P384 }
+    };
+    static unsigned char bytes[16384], tag[16], digest[HASH_MAX];
+    static unsigned char signature[] = {
+        0x30, 0x06, 0x02, 0x01, 0x05, 0x02, 0x01, 0x07
+    };
+    static struct exchange e;
+    static struct check k;
+    static struct cipher c;
+    struct hash h;
+    char name[32];
+
+    unsigned from = ticks();
+    while (ticks() == from)
+        ;
+    from = ticks();
+    uint64_t at = clocks();
+    while (ticks() - from < 50)
+        ;
+    per_us = (unsigned)((clocks() - at) >> 5) / (500000 >> 5);
+    printf("%u clocks in a microsecond\n", per_us);
+
+    for (int which = HASH_256; which <= HASH_384; which += 16) {
+        start();
+        hash_begin(&h, which);
+        for (int i = 0; i < 16384; i += 1024) {
+            hash_add(&h, bytes + i, 1024);
+            step();
+        }
+        hash_end(&h, digest);
+        snprintf(name, sizeof(name), "sha%d, 16 KB", which * 8);
+        stop(name);
+    }
+    for (int which = CIPHER_AES_128_GCM; which <= CIPHER_CHACHA20_POLY1305;
+         which++) {
+        start();
+        cipher_begin(&c, which, bytes);
+        step();
+        snprintf(name, sizeof(name), "%x key", (unsigned)which);
+        stop(name);
+        start();
+        unseal_begin(&c, bytes, bytes, 5);
+        for (int i = 0; i < 16384; i += 1024) {
+            unseal_add(&c, bytes + i, 1024);
+            step();
+        }
+        unseal_end(&c, tag);
+        snprintf(name, sizeof(name), "%x, 16 KB", (unsigned)which);
+        stop(name);
+    }
+    for (int i = 0; i < 3; i++) {
+        start();
+        exchange_begin(&e, groups[i].group);
+        do
+            step();
+        while (exchange_step(&e) == CRYPTO_BUSY);
+        step();
+        snprintf(name, sizeof(name), "%s", groups[i].name);
+        stop(name);
+        if (!i)
+            continue;
+        start();
+        check_ecdsa(&k, groups[i].group, e.ours, (size_t)e.ours_size, digest,
+                    32, signature, sizeof(signature));
+        do
+            step();
+        while (check_step(&k) == CRYPTO_BUSY);
+        step();
+        snprintf(name, sizeof(name), "ecdsa %s", groups[i].name);
+        stop(name);
+    }
+    memset(bytes, 0xFF, 1024);
+    bytes[512] = 0x7F;
+    for (int bits = 2048; bits <= 4096; bits += 1024)
+        for (int padding = PADDING_PKCS1; padding <= PADDING_PSS; padding++) {
+            start();
+            check_rsa(&k, bytes, (size_t)bits / 8, 65537, HASH_256, digest,
+                      padding, bytes + 512, (size_t)bits / 8);
+            do
+                step();
+            while (check_step(&k) == CRYPTO_BUSY);
+            step();
+            snprintf(name, sizeof(name), "rsa %d", bits);
+            stop(name);
+        }
+    printf("%u bytes for an exchange, %u for a check, %u for a cipher\n",
+           (unsigned)sizeof(e), (unsigned)sizeof(k), (unsigned)sizeof(c));
+}
+
 int main(const char *args)
 {
     static struct reader in;
@@ -248,6 +387,8 @@ int main(const char *args)
             about_exchanges();
         else if (is("ecdsa") || is("rsa"))
             about_signatures();
+        else if (is("time"))
+            time_all();
         else
             about_hashes();
         printf("\n");

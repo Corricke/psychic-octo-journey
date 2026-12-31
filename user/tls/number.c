@@ -97,36 +97,39 @@ void mod_sub(uint32_t *r, const uint32_t *a, const uint32_t *b,
     }
 }
 
-/* r = (r + a * b + as many m as it takes) / 2^32, where r has one more bit on
- * top. Returns the new one. */
-static uint32_t add_times(uint32_t *r, uint32_t top, const uint32_t *b,
-                          uint32_t a, const struct modulus *m)
+/* r = x + a * b + carry, for x and b of n words; returns what doesn't fit. This
+ * is where all the time goes. */
+static uint32_t add_times(uint32_t *r, const uint32_t *x, const uint32_t *b,
+                          uint32_t a, uint32_t carry, int n)
 {
-    int n = m->size;
-    uint64_t one = (uint64_t)a * b[0] + r[0];
-    /* So many m that the lowest word of all is 0, and can go. */
-    uint32_t times = (uint32_t)one * m->inverse;
-    uint64_t two = (uint64_t)times * m->m[0] + (uint32_t)one;
-    for (int i = 1; i < n; i++) {
-        one = (uint64_t)a * b[i] + r[i] + (uint32_t)(one >> 32);
-        two = (uint64_t)times * m->m[i] + (uint32_t)one +
-              (uint32_t)(two >> 32);
-        r[i - 1] = (uint32_t)two;
+    for (int i = 0; i < n; i++) {
+        uint64_t sum = (uint64_t)a * b[i] + x[i] + carry;
+        r[i] = (uint32_t)sum;
+        carry = (uint32_t)(sum >> 32);
     }
-    one = (one >> 32) + (two >> 32) + top;
-    r[n - 1] = (uint32_t)one;
-    return (uint32_t)(one >> 32);
+    return carry;
 }
 
 void mod_mul(uint32_t *r, const uint32_t *a, const uint32_t *b,
              const struct modulus *m)
 {
     uint32_t top = 0;
+    int n = m->size;
 
-    for (int i = 0; i < m->size; i++)
+    for (int i = 0; i < n; i++)
         r[i] = 0;
-    for (int i = 0; i < m->size; i++)
-        top = add_times(r, top, b, a[i], m);
+    /* r is always less than 2 * m, with one bit more on top of it. Each word of
+     * a times b is added, and then so many m that the lowest word is 0 and all
+     * others can move down by one. */
+    for (int i = 0; i < n; i++) {
+        uint64_t sum = add_times(r, r, b, a[i], 0, n);
+        uint32_t times = r[0] * m->inverse, lowest;
+        uint32_t carry = add_times(&lowest, r, m->m, times, 0, 1);
+        sum += add_times(r, r + 1, m->m + 1, times, carry, n - 1);
+        sum += top;
+        r[n - 1] = (uint32_t)sum;
+        top = (uint32_t)(sum >> 32);
+    }
     reduce(r, top, m);
 }
 
