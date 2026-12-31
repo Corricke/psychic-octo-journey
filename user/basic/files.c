@@ -35,8 +35,7 @@ static int number_of(const struct basic *b, const struct file *f)
     return (int)(f - b->files) + 1;
 }
 
-/* The one with the number at this place, open or not. */
-static struct file *numbered(struct basic *b, int place)
+struct file *numbered(struct basic *b, int place)
 {
     int i = whole_part(&b->numbers[place]);
     char text[NUMBER_TEXT];
@@ -149,20 +148,19 @@ int basic_take(struct basic *b, const char *bytes, int n)
     return add_to_file(b, b->taking, bytes, n);
 }
 
-void begin_writing(struct file *f)
+void begin_with(struct file *f)
 {
     f->size_before = f->size;
     f->column_before = f->column;
+    f->at_before = f->at;
 }
 
-void undo_writing(struct basic *b, int place)
+void undo(struct file *f)
 {
-    struct file *f = numbered(b, place);
-    if (f && f->way > FOR_INPUT && f->bytes) {
-        f->size = f->size_before;
-        f->bytes[f->size] = '\0';
-        f->column = f->column_before;
-    }
+    f->at = f->at_before;
+    f->column = f->column_before;
+    if (f->way > FOR_INPUT && f->bytes)
+        f->bytes[f->size = f->size_before] = '\0';
 }
 
 /* ---- OPEN, CLOSE and KILL ----------------------------------------------- */
@@ -203,14 +201,14 @@ static int open_file(struct basic *b, const struct step *s)
 
 /* If it can't be saved it stays open, and nothing is lost: the program can try
  * again. */
-static int close_file(struct basic *b, struct file *f)
+static int close_file(struct basic *b, struct file *f, int at_end)
 {
     if (f->way > FOR_INPUT &&
         failed(b, f->name->s,
                b->host.write(b->host.data, f->name->s,
                              f->bytes ? f->bytes : "", f->size,
                              f->way == FOR_APPEND)))
-        f->unsaved = 1;
+        f->unsaved = !at_end;
     else
         forget_file(b, f);
     return OTHERS_TURN;
@@ -225,7 +223,7 @@ int close_next(struct basic *b, int at_end)
             forget_file(b, f);
         if (!f->way)
             continue;
-        close_file(b, f);
+        close_file(b, f, at_end);
         if (b->state != BASIC_MISTAKE)
             return 1;
     }
@@ -241,7 +239,7 @@ static int close_files(struct basic *b, const struct step *s)
         return OTHERS_TURN;
     }
     f = numbered(b, s->a);
-    return f && f->way ? close_file(b, f) : 1;
+    return f && f->way ? close_file(b, f, 0) : 1;
 }
 
 static int remove_file(struct basic *b)
@@ -280,7 +278,7 @@ static int write_value(struct basic *b, const struct step *s)
     if (s->x)
         add_to_file(b, f, ",", 1);
     else
-        begin_writing(f);
+        begin_with(f);
     if (s->c == NUMBERS) {
         exact_text(text, n);
         add_to_file(b, f, text, (int)strlen(text));
@@ -442,6 +440,8 @@ static int push_bytes(struct basic *b, const struct file *f, const char *s,
 static int read_value(struct basic *b, const struct step *s)
 {
     struct file *f = file_to_read(b, s->a);
+    if (f && !s->x)
+        begin_with(f);
     if (!f || !has_more(b, s, f))
         return 0;
     if (s->op == DO_FILE_NUMBER)

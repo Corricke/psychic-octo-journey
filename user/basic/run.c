@@ -86,7 +86,7 @@ static int bits_of(const union number *n, int *bits)
 
 /* ---- calls -------------------------------------------------------------- */
 
-int need_texts(struct basic *b, int count)
+int more_texts(struct basic *b, int count)
 {
     while (b->top + count > b->stack_room)
         if (!grow_list(b, &b->stack, &b->stack_room, b->stack_room,
@@ -95,7 +95,7 @@ int need_texts(struct basic *b, int count)
     return 1;
 }
 
-int need_numbers(struct basic *b, int count)
+int more_numbers(struct basic *b, int count)
 {
     while (b->saved_top + count > b->saved_room)
         if (!grow_list(b, &b->saved, &b->saved_room, b->saved_room,
@@ -172,8 +172,8 @@ static int begin_call(struct basic *b, const struct step *s)
     return 1;
 }
 
-/* A routine is over: bring back what was in its places. */
-static void put_back(struct basic *b, const struct routine *r)
+/* A routine is over: what was in its places before comes back. */
+static inline void put_back(struct basic *b, const struct routine *r)
 {
     if (r->catches)
         copy_number(&b->handler, &b->saved[--b->saved_top]);
@@ -187,8 +187,10 @@ static void put_back(struct basic *b, const struct routine *r)
     }
 }
 
-/* RETURN, or the end of a routine. Returns where to go on, or 0. */
-static int end_call(struct basic *b, const struct step *s)
+/* RETURN, or the end of a routine. Returns where to go on, or 0. If this were a
+ * part of take_steps, all other steps there would get slower. */
+static __attribute__((noinline))
+int end_call(struct basic *b, const struct step *s)
 {
     const struct call *call;
     union number number;
@@ -226,24 +228,21 @@ void drop_texts(struct basic *b, int top)
         release_text(b, b->stack[--b->top]);
 }
 
+void break_off_call(struct basic *b)
+{
+    const struct call *call = &b->calls[--b->depth];
+    if (call->routine < 0)
+        return;
+    drop_texts(b, call->top);
+    put_back(b, &b->routines[call->routine]);
+}
+
 int first_text(const struct basic *b)
 {
     int i = b->depth;
     while (i && b->calls[i - 1].routine < 0)
         i--;
     return i ? b->calls[i - 1].top : 0;
-}
-
-void leave_calls(struct basic *b, int depth)
-{
-    while (b->depth > depth) {
-        const struct call *call = &b->calls[--b->depth];
-        if (call->routine < 0)
-            continue;
-        drop_texts(b, call->top);
-        put_back(b, &b->routines[call->routine]);
-    }
-    drop_texts(b, first_text(b));
 }
 
 /* ---- arrays ------------------------------------------------------------- */
@@ -286,8 +285,7 @@ static int place_in(struct basic *b, const struct step *s)
     (is_whole(a) && is_whole(o) ? a->w.i sign o->w.i : is_so(a, o, which))
 #define SAME (a->w.i == o->w.i && a->w.tag == o->w.tag)
 
-/* Returns how many are left. */
-static int take_steps(struct basic *b, int left)
+static void take_steps(struct basic *b, int left)
 {
     union number *const numbers = b->numbers;
     const struct step *const code = b->code;
@@ -361,7 +359,7 @@ static int take_steps(struct basic *b, int left)
                 continue;
             b->step = (int)(s - code);
             no_result(b, s);
-            return left;
+            return;
 
         case DO_NOT:
         case DO_AND:
@@ -371,7 +369,7 @@ static int take_steps(struct basic *b, int left)
             if (!bits_of(a, &x) || (s->op != DO_NOT && !bits_of(o, &y))) {
                 b->step = (int)(s - code);
                 no_result(b, s);
-                return left;
+                return;
             }
             set_whole(to, s->op == DO_NOT ? ~x : s->op == DO_AND ? x & y :
                           s->op == DO_OR ? x | y : x ^ y);
@@ -433,7 +431,7 @@ static int take_steps(struct basic *b, int left)
                 } else if (!calculate(DO_ADD, count, step, count)) {
                     b->step = (int)(s - code);
                     no_result(b, s);
-                    return left;
+                    return;
                 }
             } else if (!is_whole(step) && floor(step->d) != step->d) {
                 /* FOR x = 0 TO 0.3 STEP 0.1 ends with 0.3, although the sum
@@ -466,7 +464,7 @@ static int take_steps(struct basic *b, int left)
                 b->step = (int)(s - code);
                 place = place_in(b, s);
                 if (place < 0)
-                    return left;
+                    return;
                 next += s->x > 1;
             }
             union number *element = (union number *)array->data + place;
@@ -481,7 +479,7 @@ static int take_steps(struct basic *b, int left)
             b->step = (int)(s - code);
             place = place_in(b, s);
             if (place < 0)
-                return left;
+                return;
             next += s->x > 1;
             text = ((struct text **)b->arrays[s->a].data)[place];
             b->stack[b->top++] = hold(text);
@@ -490,7 +488,7 @@ static int take_steps(struct basic *b, int left)
             b->step = (int)(s - code);
             place = place_in(b, s);
             if (place < 0)
-                return left;
+                return;
             next += s->x > 1;
             struct text **element =
                 (struct text **)b->arrays[s->a].data + place;
@@ -512,21 +510,26 @@ static int take_steps(struct basic *b, int left)
         case DO_RETURN:
         case DO_LEAVE:
             b->step = (int)(s - code);
+            if (s->op == DO_RETURN && b->depth && !b->mistake.works &&
+                b->calls[b->depth - 1].routine < 0) {
+                next = code + b->calls[--b->depth].back;
+                continue;
+            }
             i = end_call(b, s);
             if (!i)
-                return left;
+                return;
             next = code + i;
             continue;
         case DO_RESUME:
             b->step = (int)(s - code);
             if (!resume(b, s))
-                return left;
+                return;
             next = code + b->step;
             continue;
         case DO_GOSUB:
             b->step = (int)(s - code);
             if (!go_down(b, -1, (int)(next - code), 0))
-                return left;
+                return;
             next = code + s->c;
             continue;
         case DO_ON:
@@ -536,7 +539,7 @@ static int take_steps(struct basic *b, int left)
                 continue;
             b->step = (int)(s - code);
             if (s->x && !go_down(b, -1, (int)(next - code), 0))
-                return left;
+                return;
             next = code + s[i].c;
             continue;
         case DO_CALL:
@@ -545,7 +548,7 @@ static int take_steps(struct basic *b, int left)
                     b->routines[s->a].text_count;
             b->step = (int)(s - code);
             if (!begin_call(b, s))
-                return left;
+                return;
             next = code + b->routines[s->a].start;
             continue;
 
@@ -556,14 +559,13 @@ static int take_steps(struct basic *b, int left)
                 s->op >= DO_SOUND ? do_sound(b, s) :
                 s->op >= DO_OPEN ? do_file(b, s) : do_function(b, s);
             if (b->state == BASIC_MISTAKE)
-                return left;
+                return;
             next -= b->again;
             b->again = 0;
             left = i == PAUSED ? 0 : left - i;
         }
     }
     b->step = (int)(next - code);
-    return left;
 }
 
 /* ---- for the host ------------------------------------------------------- */
@@ -617,12 +619,10 @@ int basic_run(struct basic *b, int steps)
             silence(b);
         b->quiet_then = 0;
     }
-    while (b->state == BASIC_RUNS && steps > 0) {
-        steps = take_steps(b, steps);
-        if (b->state == BASIC_MISTAKE) {
+    if (b->state == BASIC_RUNS) {
+        take_steps(b, steps);
+        if (b->state == BASIC_MISTAKE)
             go_on(b);
-            steps -= 100 + b->depth / 4;
-        }
     }
     if (b->state >= BASIC_ENDED)        /* perhaps in basic_answer already */
         silence(b);

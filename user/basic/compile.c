@@ -1135,6 +1135,7 @@ static void input(struct compiler *c, int whole_line)
 
 static void read_statement(struct compiler *c)
 {
+    int more = 0;
     do {
         next_token(c);
         if (c->now.kind == '#')
@@ -1144,12 +1145,13 @@ static void read_statement(struct compiler *c)
         if (c->gave_up)
             return;
         if (t.type == TEXTS) {
-            emit(c, DO_READ_TEXT, 0, 0, 0, 0);
+            emit(c, DO_READ_TEXT, more, 0, 0, 0);
             push_text(c);
         } else {
-            push_number(c, DO_READ_NUMBER, 0, 0, 0);
+            push_number(c, DO_READ_NUMBER, more, 0, 0);
         }
         store(c, &t);
+        more = 1;
     } while (c->now.kind == ',');
 }
 

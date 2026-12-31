@@ -174,17 +174,24 @@ static const struct statement *statement_of(const struct basic *b, int step)
     return &b->statements[low];
 }
 
-/* Nothing of the statement stays that could be mistaken for all of it. */
-static void clean_up(struct basic *b, const struct statement *s)
+/* The statement with this step hasn't come to its end. Nothing it has written
+ * into a file, or read, counts. */
+static void undo_steps(struct basic *b, int last, int reading)
 {
-    for (int i = s->start; i <= b->step; i++) {
+    for (int i = statement_of(b, last)->start; i <= last; i++) {
         const struct step *step = &b->code[i];
-        if (step->b && (step->op == DO_WRITE || (step->op >= DO_PRINT_NUMBER &&
-                                                 step->op <= DO_PRINT_TAB)))
-            undo_writing(b, step->b);
+        int op = step->op, place = 0;
+        if (reading && op >= DO_FILE_NUMBER && op <= DO_FILE_LINE)
+            place = step->a;
+        else if (reading && (op == DO_READ_NUMBER || op == DO_READ_TEXT))
+            b->item = b->item_before;
+        else if (!reading && (op == DO_WRITE || (op >= DO_PRINT_NUMBER &&
+                                                 op <= DO_PRINT_TAB)))
+            place = step->b;
+        struct file *f = place ? numbered(b, place) : 0;
+        if (f && (f->way == FOR_INPUT) == reading)
+            undo(f);
     }
-    drop_texts(b, first_text(b));
-    b->again = b->done = 0;
 }
 
 static const struct places *places_between(const struct basic *b)
@@ -199,7 +206,7 @@ static const struct places *places_between(const struct basic *b)
  * numbers in places that the handler needs itself. So these are put away. 0 if
  * there is no memory for that.
  */
-static int begin_handler(struct basic *b, const struct statement *s)
+static int begin_handler(struct basic *b)
 {
     int whose = (int)b->handler.w.tag, under = b->depth;
     for (int i = b->depth; i; i--) {
@@ -210,7 +217,7 @@ static int begin_handler(struct basic *b, const struct statement *s)
         under = i - 1;
     }
     b->mistake.whose = whose;
-    b->mistake.statement = (int)(s - b->statements);
+    b->mistake.step = b->step;
     b->mistake.depth = b->depth;
     b->mistake.under = under;
     b->mistake.saved_top = b->saved_top;
@@ -234,8 +241,10 @@ void go_on(struct basic *b)
     if (!to || (b->mistake.works && to != NEXT_ONE))
         return;
     const struct statement *s = statement_of(b, b->step);
-    clean_up(b, s);
-    if (to != NEXT_ONE && !begin_handler(b, s))
+    undo_steps(b, b->step, 0);
+    drop_texts(b, first_text(b));
+    b->again = b->done = 0;
+    if (to != NEXT_ONE && !begin_handler(b))
         return;
     set_variables(b, b->number,
                   b->line_number < 0 ? b->line : b->line_number);
@@ -243,21 +252,21 @@ void go_on(struct basic *b)
     b->state = BASIC_RUNS;
 }
 
-int leaves_handler(const struct basic *b)
-{
-    return b->mistake.works && b->depth <= b->mistake.depth;
-}
-
+/* What has waited for the handler is left, too, and all that waits for that. */
 void leave_handler(struct basic *b)
 {
     b->saved_top = b->mistake.saved_top;
-    leave_calls(b, b->mistake.under);
+    while (b->depth > b->mistake.under) {
+        break_off_call(b);
+        undo_steps(b, b->calls[b->depth].back - 1, 0);
+    }
+    drop_texts(b, first_text(b));
     b->mistake.works = 0;
 }
 
 int resume(struct basic *b, const struct step *s)
 {
-    const struct statement *old = &b->statements[b->mistake.statement];
+    const struct statement *old = statement_of(b, b->mistake.step);
     const struct places *between = places_between(b);
     if (!b->mistake.works)
         return stop(b, NO_MISTAKE, "there is no mistake for this RESUME.");
@@ -277,5 +286,9 @@ int resume(struct basic *b, const struct step *s)
     b->saved_top = b->mistake.saved_top;
     b->mistake.works = 0;
     b->step = s->x == THE_NEXT ? old->behind : old->start;
+    /* What was wrong in a file is passed over, or a loop that reads until EOF
+     * might never end. But this time nothing was wrong with it. */
+    if (s->x == THE_SAME && b->number == NO_MEMORY)
+        undo_steps(b, b->mistake.step, 1);
     return 1;
 }

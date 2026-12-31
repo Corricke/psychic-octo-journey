@@ -177,7 +177,7 @@ enum op {
     DO_RANDOMIZE, DO_PAUSE, DO_CLS, DO_LOCATE,
     DO_CATCH, DO_ERROR, DO_ERROR_TEXT,
     /* From here on, files.c. For WRITE # and INPUT #, x is 1 if this isn't the
-     * first value of the statement, and for PRINT as well. */
+     * first value of the statement, and for PRINT and READ as well. */
     DO_OPEN, DO_CLOSE, DO_KILL, DO_EXISTS, DO_EOF, DO_WRITE, DO_FILE_NUMBER,
     DO_FILE_TEXT, DO_FILE_LINE,
     /* From here on, sound.c. */
@@ -253,7 +253,8 @@ struct file {
     int size, room;
     int at;                     /* INPUT: the next one to be read */
     int column;                 /* PRINT: see below */
-    int size_before, column_before;     /* the last PRINT # or WRITE # */
+    /* The same before the last statement that uses it. */
+    int size_before, column_before, at_before;
     int unsaved;                /* CLOSE couldn't do it */
 };
 #define FILES 8
@@ -294,7 +295,8 @@ struct basic {
     char *names;                /* one after another, each with its NUL */
     char *data;                 /* what is in DATA, in the same way */
     int *items;                 /* where they begin */
-    int item_count, item;       /* the next one for READ */
+    int item_count, item;       /* the next one for READ, */
+    int item_before;            /* and that of the last READ */
 
     /* Where it is. */
     int step;
@@ -328,7 +330,7 @@ struct basic {
     struct {
         int works;
         int whose;              /* as above */
-        int statement;          /* the one with the mistake */
+        int step;               /* that went wrong */
         int depth;              /* so many calls there were then, */
         int under;              /* and from this one on they came later than
                                  * the last one of the handler's routine */
@@ -388,19 +390,30 @@ int cause_error(struct basic *b, const struct step *s);
 int resume(struct basic *b, const struct step *s);
 /* Does a RETURN here leave the handler? Then it is over, and so is what waits
  * for it. */
-int leaves_handler(const struct basic *b);
+static inline int leaves_handler(const struct basic *b)
+{
+    return b->mistake.works && b->depth <= b->mistake.depth;
+}
 void leave_handler(struct basic *b);
 
 /* Room for so many more texts on the stack, or numbers in `saved`. 0 and a
  * mistake if there is no memory for that. */
-int need_texts(struct basic *b, int count);
-int need_numbers(struct basic *b, int count);
+int more_texts(struct basic *b, int count);
+int more_numbers(struct basic *b, int count);
+static inline int need_texts(struct basic *b, int count)
+{
+    return b->top + count <= b->stack_room || more_texts(b, count);
+}
+static inline int need_numbers(struct basic *b, int count)
+{
+    return b->saved_top + count <= b->saved_room || more_numbers(b, count);
+}
 /* All texts on the stack from this one on are over. */
 void drop_texts(struct basic *b, int top);
 /* Where those of the routine begin that runs now. */
 int first_text(const struct basic *b);
-/* Come back from all calls but so many, as if each had been left. */
-void leave_calls(struct basic *b, int depth);
+/* The last call is over, wherever it is now. */
+void break_off_call(struct basic *b);
 
 /* The program from the text; b->state tells whether that went well. */
 void compile(struct basic *b, const char *text, int size);
@@ -417,15 +430,17 @@ int do_file(struct basic *b, const struct step *s);
 int do_picture(struct basic *b, const struct step *s);
 int do_sound(struct basic *b, const struct step *s);
 
-/* The file whose number is at this place, if it is open to be written. Else
- * null and a mistake. */
+/* The file whose number is at this place, open or not. Null and a mistake if
+ * there is no such number. */
+struct file *numbered(struct basic *b, int place);
+/* The same, but only if it is open to be written. */
 struct file *file_to_write(struct basic *b, int place);
 /* At its end. 0 if there is no memory for that. */
 int add_to_file(struct basic *b, struct file *f, const char *s, int n);
-/* This statement begins to write into it, and this one hasn't come to its end:
- * then nothing of it stays. The place is that of the number of the file. */
-void begin_writing(struct file *f);
-void undo_writing(struct basic *b, int place);
+/* A statement begins to read or write there. If it doesn't come to its end, the
+ * file is to be as it was. */
+void begin_with(struct file *f);
+void undo(struct file *f);
 /* Close one of those that are still open. 0 if there is none any more, or
  * after a mistake. At the end of the program, what couldn't be saved before is
  * given up. */

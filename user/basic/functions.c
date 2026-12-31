@@ -495,7 +495,7 @@ static int do_print(struct basic *b, const struct step *s)
     if (s->b && !f)
         return 0;
     if (f && !s->x)
-        begin_writing(f);
+        begin_with(f);
     switch (s->op) {
     case DO_PRINT_NUMBER:
         number_text(text, n);
@@ -678,6 +678,8 @@ static const char *next_data(struct basic *b)
 
 static int read_data(struct basic *b, const struct step *s)
 {
+    if (!s->x)
+        b->item_before = b->item;
     const char *item = next_data(b);
     union number *to = &b->numbers[s->c];
     char text[40];
