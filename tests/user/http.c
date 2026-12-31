@@ -1,12 +1,13 @@
 #include "lib.h"
 #include "http.h"
+#include "left.h"
 
 /*
- * http [-n N] BASE LINK...
+ * http [-n N] [-m N] BASE LINK...
  *     Ask for all of these addresses at once, in one loop that reads up to N
  *     bytes at a time, and show what each gives. The key 1 closes the first of
- *     them, whatever it is doing then, and so on. At the end, show if something
- *     is left of them all.
+ *     them, whatever it is doing then, and so on. With -m, only N KB of memory
+ *     are left for them. At the end, show if something is left of them all.
  * http -
  *     Each line of the input is a base, or - for none, a space and a link: show
  *     the address, or why there is none.
@@ -33,21 +34,6 @@ static int join_lines(void)
     return 0;
 }
 
-/* How much memory the program has, when nothing is in use. */
-static char *top(void)
-{
-    free(malloc(100000));       /* so much is given back to the kernel */
-    return sbrk(0);
-}
-
-/* The next thing that can be opened gets the lowest number that is free. */
-static int lowest(void)
-{
-    int fd = open("/hello.txt", O_RDONLY);
-    close(fd);
-    return fd;
-}
-
 static void show(int i, int n)
 {
     const struct http *h = all[i];
@@ -69,19 +55,21 @@ int main(const char *args)
 {
     static char url[URL_MAX], buf[4096], base[ARGS_MAX];
     char word[ARGS_MAX];
-    int size = sizeof(buf), count = 0, open = 0;
+    int size = sizeof(buf), count = 0, open = 0, room = -1;
 
     args = next_word(args, word, sizeof(word));
     if (strcmp(word, "-") == 0)
         return join_lines();
-    if (strcmp(word, "-n") == 0) {
+    while (*word == '-') {
+        char option = word[1];
         args = next_word(args, word, sizeof(word));
-        size = parse_count(word);
+        *(option == 'n' ? &size : &room) = parse_count(word);
         args = next_word(args, word, sizeof(word));
     }
     memcpy(base, word, sizeof(base));
     char *before = top();
     int fd = lowest();
+    void *taken = room < 0 ? 0 : take_all(room * 1024 + 1);
     for (; *args && count < MANY; count++) {
         args = next_word(args, word, sizeof(word));
         all[count] = http_open(url_join(url, base, word) ? word : url);
@@ -127,6 +115,7 @@ int main(const char *args)
         }
     }
     conmode(0);
+    give_back(taken);
     printf("left over: %d files, %d bytes\n", lowest() - fd,
            (int)(top() - before));
     return 0;

@@ -11,6 +11,7 @@ from desktop import AWAY, SMALL, choose, place, see, start, type_text
 from netpeer import Bridge, Stream
 from octo import PROMPT
 from test_desktop import RTC
+from test_files import click as click_icon
 from test_fetch import FAILED, TEXT, chunks, page
 from test_http import came, results
 from test_make import ROOT
@@ -50,11 +51,12 @@ def test_fetch(image):
         "a.many.test/y?z": moved("last"),
         "a.many.test/last": page(b"at last\n"),
     }
-    site = Site(safe, context())
+    site, other = Site(safe, context()), Site(page(TEXT), context())
     others = {444: Site(context=context("ended")),
               445: Site(context=context("lost")),
               446: Site(context=context(versions=("TLSv1", "TLSv1_1")))}
-    with secure(image, {443: site, **others}, ["a.many.test", "bad.test"],
+    with secure(image, {443: site, 8443: other, **others},
+                ["a.many.test", "bad.test"],
                 setup=lambda v: fill(v, 6_000_000)) as v:
         v.peer.servers[80] = plain({
             "good.test/": moved(GOOD + "/"),
@@ -68,6 +70,8 @@ def test_fetch(image):
                         "OctoOS\r\nAccept: */*\r\nAccept-Encoding: identity"
                         "\r\nConnection: close\r\n\r\n")
         assert site.said[0][2] == "http/1.1"
+        assert v.cmd("fetch https://good.test:8443/", 30) == TEXT.decode()
+        assert "\r\nHost: good.test:8443\r\n" in other.asked[0]
         # From one to the other, and to another host with the same.
         assert v.cmd("fetch good.test", 30) == TEXT.decode()
         assert v.cmd(f"fetch {GOOD}/down", 30) == "without\n"
@@ -225,6 +229,27 @@ def test_servers_that_keep_us_waiting(image):
             5: f"{GOOD}:447/, 200 OK, length 14, {came(TEXT[:-4])}, {silent}"
         }, said
     over.set()
+
+
+def test_without_enough_memory(image):
+    """However little there is: it works, or it says why not. And never does it
+    ask without encryption."""
+    site = Site(page(TEXT), context())
+    with secure(image, {443: site}) as v:
+        seen = set()
+        for room in (*range(12, 60, 6), 100):
+            said = v.cmd(f"test/http.elf -m {room} {GOOD}/ a", 60)
+            if said.startswith("0 open"):   # not even for the request
+                continue
+            why = results(said)[1].split(", ", 2)[-1]
+            assert why in (
+                f"length 14, {came(TEXT)}, end",
+                "there isn't enough memory for the encryption",
+                "good.test: there isn't enough memory",
+                "good.test: there isn't enough memory to check its "
+                "certificate"), (room, said)
+            seen.add(why)
+        assert why.endswith("end") and len(seen) == 4, seen
 
 
 def test_closing_in_every_phase(image):
@@ -459,6 +484,52 @@ def test_who_it_is(image):
         go(v, "good.test")
         comes(v, proof)
         assert has_address(v, "http://good.test/")
+
+
+def test_nine_windows(image):
+    """All of them talk to their server at the same time, and the rest of the
+    desktop goes on."""
+    end = threading.Event()
+
+    def later(s):
+        end.wait(120)
+        s.sendall(page(b"<title>Later</title><p>There it is.", HTML))
+        s.unwrap()
+
+    site = Site(later, context())
+    with secure(image, {443: site}, args=RTC) as v:
+        v.cmd("net", 30)
+        v.cmd("mkdir many")
+        for i in range(9):
+            v.cmd(f"write many/{i}.html <p>Page {i}. <a href={GOOD}/{i}>Go</a>")
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "many", 2)
+        v.press("ctrl-a", "ctrl-o")
+        v.settle(timeout=60)
+        for i in reversed(range(9)):    # Ctrl-E leads to the one before it
+            x, y = place(v, f"Page {i}.", SMALL)
+            v.click(x + 25, y)
+            v.move_to(*AWAY)
+            v.press("ctrl-e")
+        v.wait_for(lambda: len(site.asked) == 9, 60)
+        choose(v, "OctoOS", "Notes")
+        type_text(v, "text")
+        v.press("ctrl-s")
+        v.settle()
+        type_text(v, "/note\n")
+        v.settle()
+        assert v.cmd("cat note.txt") == "text"
+        v.press("ctrl-w", "ctrl-w", "ctrl-w")   # and two folders
+        v.settle()
+        end.set()
+        for _ in range(9):
+            comes(v, "Later")
+            v.press("ctrl-w")
+            v.settle()
+        assert not see(v, "There it is.", SMALL)
+        assert {head.split()[1] for head in site.asked} == \
+            {f"/{i}" for i in range(9)}
 
 
 def test_files_and_pages_that_break_off(image):

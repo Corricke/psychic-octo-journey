@@ -44,6 +44,11 @@ KINDS = {
     "mid-old": ("P-256", "root", ca(), {"end": "20260401000000Z"}),
     "mid-below": ("P-256", "mid", ca()),
     "mid-mail": ("P-256", "root", ca("extendedKeyUsage=emailProtection")),
+    "mid-odd": ("P-256", "root", ca("1.2.3.4=critical,ASN1:NULL")),
+    # It may sign, but not certificates; and one that says only by the way that
+    # it is a CA.
+    "mid-idle": ("P-256", "root", ca().replace("keyCertSign", "cRLSign")),
+    "mid-soft": ("P-256", "root", ca().replace("critical,CA", "CA")),
     "mid-few": ("P-256", "root", ca(
         "nameConstraints=critical,permitted;DNS:few.test,"
         "excluded;DNS:not.few.test")),
@@ -56,21 +61,31 @@ KINDS = {
               {"end": "20261201120000Z"}),
     "future": ("P-256", "mid", site("DNS:good.test"),
                {"begin": "20270110000000Z"}),
+    "tomorrow": ("P-256", "mid", site("DNS:good.test"),
+                 {"begin": "20261230010000Z"}),
     "today": ("P-256", "mid", site("DNS:good.test"),
               {"end": "20261229040000Z"}),
     "lost": ("P-256", "stranger", site("DNS:good.test")),
     "alone": ("P-256", None, site("DNS:good.test")),
     "old-mid": ("P-256", "mid-old", site("DNS:good.test")),
     "too-deep": ("P-256", "mid-below", site("DNS:good.test")),
-    "by-site": ("P-256", "good", site("DNS:good.test")),
+    "by-site": ("P-256", "ec", site("DNS:good.test")),
+    "by-odd": ("P-256", "mid-odd", site("DNS:good.test")),
+    "by-idle": ("P-256", "mid-idle", site("DNS:good.test")),
+    "by-soft": ("P-256", "mid-soft", site("DNS:good.test")),
     "by-mail": ("P-256", "mid-mail", site("DNS:good.test")),
     "few": ("P-256", "mid-few", site("DNS:www.few.test")),
     "more": ("P-256", "mid-few", site("DNS:good.test,DNS:www.few.test")),
     "not-few": ("P-256", "mid-few", site("DNS:www.not.few.test")),
+    "all": ("P-256", "mid", site("DNS:*.test")),
     "nameless": ("P-256", "mid", "keyUsage=digitalSignature"),
     "client": ("P-256", "mid", "extendedKeyUsage=clientAuth\n"
                                "subjectAltName=DNS:good.test"),
     "authority": ("P-256", "mid-ec", ca("subjectAltName=DNS:good.test")),
+    "both": ("P-256", "mid-ec", ca("subjectAltName=DNS:good.test").replace(
+        "keyCertSign", "keyCertSign,digitalSignature")),
+    "encrypts": ("P-256", "mid", "keyUsage=keyEncipherment\n"
+                                 "subjectAltName=DNS:good.test"),
     "odd": ("P-256", "mid", site("DNS:good.test",
                                  "1.2.3.4=critical,ASN1:NULL")),
     "p521": ("P-521", "mid", site("DNS:good.test")),

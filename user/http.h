@@ -26,7 +26,8 @@
  *
  * The network starts by itself with the first request. No call takes longer
  * than about a millisecond. (Except for the very first one since OctoOS was
- * started: some network cards need 50 for that.)
+ * started, as some network cards need 50 for that, and for a few with https
+ * that read /bin/roots.pem, which takes up to 10.)
  */
 
 /* ---- addresses ---------------------------------------------------------- */
@@ -95,7 +96,7 @@ enum tls_trouble http_trouble(const struct http *h);
 /* After HTTP_LATER: what to wait for with net_wait, together with other things
  * perhaps. 0 if only time helps, as while the network comes up: try it again
  * a few ticks later. HTTP_BUSY: there is something to compute, so call it again
- * as soon as everybody else has had his turn (net_wait returns at once then). A
+ * as soon as everybody else has had his turn (net_wait doesn't wait then). A
  * program that can't use net_wait, because it sleeps until something else
  * happens, can otherwise just look at every tick or two: an http_read that
  * finds nothing takes a few microseconds. */

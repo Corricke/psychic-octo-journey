@@ -1,6 +1,7 @@
 #include "lib.h"
 #include "http.h"
 #include "tls/tls.h"
+#include "left.h"
 
 /*
  * tls [-n N] [-w N] [-r N] [-m N] [-c N] [-t] [-e] [-k] HOST:PORT...
@@ -44,29 +45,6 @@ static unsigned long long clock(void)
     return (unsigned long long)high << 32 | low;
 }
 
-/* Take all memory but so much. Returns the first of the blocks: each has the
- * address of the next one. */
-static void *take_all(int leave)
-{
-    void **first = 0, **block, *kept = malloc((size_t)leave);
-    for (size_t n = 65536; n >= 16; n /= 2)
-        while ((block = malloc(n))) {
-            *block = first;
-            first = block;
-        }
-    free(kept);
-    return first;
-}
-
-static void give_back(void **block)
-{
-    while (block) {
-        void **next = *block;
-        free(block);
-        block = next;
-    }
-}
-
 /* What the clock counts in a millisecond. */
 static unsigned speed(void)
 {
@@ -78,19 +56,6 @@ static unsigned speed(void)
         ;
     /* There is no division of 64 bits: that is good for up to 20 GHz. */
     return (unsigned)(clock() - from) / 200;
-}
-
-static char *top(void)
-{
-    free(malloc(100000));       /* so much is given back to the kernel */
-    return sbrk(0);
-}
-
-static int lowest(void)
-{
-    int fd = open("/hello.txt", O_RDONLY);
-    close(fd);
-    return fd;
 }
 
 static int port_of(char *host)

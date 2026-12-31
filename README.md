@@ -1392,7 +1392,8 @@ user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/desktop.py   finds texts on the desktop's screen, and clicks there
 tests/netpeer.py   the other end of the network cable, for the tests
-tests/certificates.py  sites with https, and certificates for them
+tests/certificates.py  sites with https, and certificates for them; insider.py:
+                   somebody in between who can even change what is encrypted
 tests/run.py       test runner
 tests/container.py starts the container, looks at its page and listens to it
 tests/test_*.py    the tests

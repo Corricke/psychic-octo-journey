@@ -11,6 +11,8 @@ from contextlib import contextmanager
 
 from certificates import (Site, certificates, chain, context, pem, roots,
                           secure, sign)
+from insider import (CERTIFICATE, DATA, EXTENSIONS, FINISHED, HANDSHAKE, PROOF,
+                     REQUEST, UPDATE, Insider, message)
 from netpeer import Bridge
 from octo import PROMPT
 from test_make import ROOT
@@ -48,7 +50,8 @@ SITES = {
     "good": "end",
     "ec": "end",
     "rsa": "end",
-    "today": "end",             # that day isn't over everywhere
+    "today": "end",             # that day isn't over everywhere,
+    "tomorrow": "end",          # and this one has begun somewhere
     "more": "unproven: whoever vouches for its certificate may not do that "
             "for this name",
     "few": "unproven: its certificate is for www.few.test",
@@ -63,10 +66,17 @@ SITES = {
     "too-deep": "unproven: whoever vouches for its certificate may not do "
                 "that",
     "by-site": "unproven: whoever vouches for its certificate may not do that",
+    "by-odd": "unproven: a certificate that vouches for it has something that "
+              "OctoOS doesn't know",
+    "by-idle": NOBODY,
+    "by-soft": NOBODY,
     "by-mail": "unproven: whoever vouches for its certificate may not do that",
+    "all": "unproven: its certificate is for *.test",
     "nameless": "unproven: its certificate is for somebody else",
     "client": "unproven: its certificate isn't one for a server",
     "authority": "unproven: its certificate isn't one for a server",
+    "both": "unproven: its certificate isn't one for a server",
+    "encrypts": "unproven: its certificate isn't one for a server",
     "odd": "unproven: its certificate has a condition that OctoOS doesn't "
            "know",
     "p521": "foreign: it has no encryption that OctoOS has, too",
@@ -96,7 +106,8 @@ def test_certificates(image):
 def test_names(image):
     hosts = {"good.test": True, "GOOD.test": None, "a.many.test": True,
              "many.test": False, "a.b.many.test": False, "10.9.0.1": True,
-             "10.9.0.3": False, "test": False, "agood.test": False}
+             "10.9.0.3": False, "test": False, "agood.test": False,
+             "good.test.many.test": False}
     sites = {443: Site(context=context()),
              444: Site(context=context("few")),
              445: Site(context=context("not-few"))}
@@ -131,9 +142,14 @@ def test_chains(image):
     sign(certificates(), "mid", "stranger", "mid-other.pem")
     sign(certificates(), "root", "stranger", "root-other.pem",
          end="20260401000000Z")
+    sign(certificates(), "mid", None, "mid-self.pem")
     good, mid = pem("good"), pem("mid")
     broken = bytearray(ssl_bytes(mid))
     broken[-1] ^= 1
+    # Inside, it says that it is signed with SHA-256.
+    inside, outside, rest = ssl_bytes(mid).rpartition(
+        bytes.fromhex("2a864886f70d01010b"))
+    twofold = inside + outside[:-1] + b"\x0c" + rest
     sends = {
         "backwards, with others": good + pem("mid-ec", "root", "mid"),
         "a root that somebody vouches for": good + mid + pem("root-other"),
@@ -143,6 +159,9 @@ def test_chains(image):
         "none in between": good,
         "one in between that is changed": good + ssl_text(broken),
         "only one to nobody": good + pem("mid-other", "stranger"),
+        "one that vouches for itself, again and again":
+            good + pem("mid-self") * 15,
+        "one that says two things": good + ssl_text(twofold),
     }
     sites = {443 + i: Site(context=context(sends=what))
              for i, what in enumerate(sends.values())}
@@ -153,6 +172,9 @@ def test_chains(image):
             if n == 7:
                 want = came(b"", "unproven: a signature on its certificate is "
                                  "wrong")
+            if n == 9:
+                want = came(b"", "unproven: it has too many certificates to "
+                                 "check")
             assert said == want, (what, said)
 
 
@@ -455,6 +477,31 @@ def test_somebody_changes_the_greeting(image):
     older.close()
 
 
+def certificates_of(name):
+    """The message of 1.2 that shows them."""
+    ders = [ssl_bytes(b"-----BEGIN" + one) for one in
+            chain(name).split(b"-----BEGIN")[1:]]
+    all_of_them = b"".join(struct.pack(">I", len(der))[1:] + der
+                           for der in ders)
+    return message(CERTIFICATE, struct.pack(">I", len(all_of_them))[1:] +
+                   all_of_them)
+
+
+def test_a_certificate_of_somebody_else(image):
+    """Everybody can have a copy of it. He shows that one in the place of his
+    own, but then he would have to sign with a key that he hasn't."""
+    def shown(n, one):
+        return one if n != 1 else record(22, certificates_of("good"))
+
+    site = Site(context=context("alone", versions=("TLSv1_2",) * 2))
+    with secure(image, {443: site, 444: Between(site.port, shown).site}) as v:
+        assert ask(v, 443, 444) == {
+            1: came(b"", NOBODY),
+            2: came(b"", "unproven: it can't prove that the certificate is its "
+                         "own")}
+        assert not site.asked
+
+
 def test_somebody_wants_older_encryption(image):
     """He takes 1.3 out of what we say. The server notices nothing, but leaves a
     mark for us."""
@@ -479,6 +526,232 @@ def test_somebody_wants_older_encryption(image):
             b"", "unproven: somebody in between wants us to use older "
                  "encryption than both of us know")
     site.close()
+
+
+# ---- somebody in between who knows the keys ----------------------------------
+
+
+def said_about(v, ways):
+    """Each is an Insider, and how what we hear about him begins."""
+    for i in range(0, len(ways), 9):
+        some = list(ways.items())[i:i + 9]
+        for port, (_, (one, _)) in enumerate(some, 443):
+            v.peer.servers[port] = Bridge.to(one.site.port)
+        found = ask(v, *range(443, 443 + len(some)))
+        for n, (what, (one, want)) in enumerate(some, 1):
+            assert found[n].startswith(want), (what, found[n])
+
+
+TURN, SENSE, LONG, ASKED, TWICE, ZEROS, OFFER, NOT_OURS, CHANGED, OUT = (
+    RULES + f"({how})" for how in (
+        "a message out of turn", "a message that makes no sense",
+        "a message that is too long", "something we haven't asked for",
+        "it says something twice", "a record that makes no sense",
+        "a signature that we haven't offered",
+        "it chooses what we haven't offered",
+        "somebody has changed what we said",
+        "somebody has changed what it said"))
+
+
+def test_a_greeting_that_is_encrypted(image):
+    """Each is wrong in one way, and all else is as it should be: also the
+    signature and the last message, which would show any other change."""
+    def plain(one, m):
+        return [m[0], m[1], (PROOF, one.proof("good")),
+                (FINISHED, one.finished)]
+
+    def instead(i, *new):
+        """Of message number i. Two dots stand for what was there."""
+        def change(one, m):
+            m = plain(one, m)
+            m[i:i + 1] = [m[i] if x is ... else x for x in new]
+            return m
+        return change
+
+    def extra(number, data=b""):
+        text = struct.pack(">HH", number, len(data)) + data
+        return instead(0, (EXTENSIONS, struct.pack(">H", len(text)) + text))
+
+    def record_of(kind, text):
+        """In the place of the second message, and then a warning."""
+        return lambda one, m: [
+            m[0], lambda before: one.mine.write(kind, text) +
+            one.mine.write(21, b"\1\x5a")]
+
+    def more(one, m):
+        """An extension behind the first certificate."""
+        body = m[1][1]
+        entry = body[4:7 + int.from_bytes(body[4:7], "big")] + \
+            b"\0\4\0\5\0\0"
+        return [m[0], (CERTIFICATE, struct.pack(">I", len(entry)) + entry)]
+
+    def and_more(one, m):
+        *first, (kind, end) = plain(one, m)
+        return [*first, lambda before: one.mine.write(
+            HANDSHAKE, message(kind, end(before)) + message(4, bytes(13)))]
+
+    question = REQUEST, b"\0\0\x08\0\x0d\0\4\0\2\4\3"
+    ways = {
+        # The guest believes it, but the server doesn't know of the signature.
+        "nothing": (plain, OUT),
+        "a wrong end": (instead(3, (FINISHED, bytes(32))), CHANGED),
+        "a short end": (instead(3, (FINISHED, b"")), SENSE),
+        "a long end": (instead(3, (FINISHED, bytes(65))), LONG),
+        "something behind the end": (and_more, TURN),
+        "signed by somebody else": (
+            instead(2, (PROOF, Insider.proof("lost"))),
+            "unproven: it can't prove that the certificate is its own"),
+        "a signature that belongs to another curve": (
+            instead(2, (PROOF, Insider.proof("good", 0x0503, "sha384"))),
+            OFFER),
+        "no signature": (instead(2), TURN),
+        "no certificate": (instead(1), TURN),
+        "neither": (lambda one, m: [m[0], (FINISHED, one.finished)], TURN),
+        "no extensions": (instead(0), TURN),
+        "two questions": (instead(1, question, question, ...), TURN),
+        "a question out of place": (
+            instead(1, (REQUEST, b"\1x" + question[1][1:]), ...),
+            RULES + "(a question out of place)"),
+        "a question that leaves something out": (
+            instead(1, (REQUEST, b"\0\0\0"), ...),
+            RULES + "(it leaves something out)"),
+        "an answer out of place": (
+            lambda one, m: [m[0], (CERTIFICATE, b"\1x" + m[1][1][1:])],
+            RULES + "(an answer out of place)"),
+        "a certificate that says more": (more, ASKED),
+        "nothing in it": (instead(1, (CERTIFICATE, bytes(4))),
+                          "unproven: it has no certificate"),
+        "another protocol": (extra(16, b"\0\3\2h2"), ASKED),
+        "our name with something in it": (extra(0, b"x"), SENSE),
+        "a share out of place": (extra(51, b"\0\x1d\0\1x"), ASKED),
+        "something unknown": (extra(0x1234), ASKED),
+        "something twice": (
+            instead(0, (EXTENSIONS, b"\0\x08" + bytes(8))), TWICE),
+        "something behind": (
+            instead(0, (EXTENSIONS, b"\0\0x")), SENSE),
+        "one that isn't encrypted": (
+            lambda one, m: [m[0], lambda before: record(22, b"\x0b")],
+            RULES + "(a record that isn't encrypted)"),
+        "data before the end": (record_of(DATA, b"early"), TURN),
+        "an empty record": (record_of(HANDSHAKE, b""),
+                            RULES + "(a record with nothing in it)"),
+        "no kind": (record_of(b"", b""),
+                    RULES + "(a record that is too short)"),
+        "only zeros": (record_of(b"\0" * 5, b""), ZEROS),
+        "an odd kind": (record_of(24, b"x"), ZEROS),
+        "a change inside": (record_of(20, b"\1"), ZEROS),
+        "too much": (record_of(HANDSHAKE, bytes(16385)),
+                     RULES + "(a record that is too long)"),
+        "a warning in the middle of a message": (
+            record_of(HANDSHAKE, b"\x0b\0"), TURN),
+    }
+    tried = {what: (Insider(change), came(b"", want))
+             for what, (change, want) in ways.items()}
+    tried["an old signature"] = Insider(lambda one, m: [
+        *m[:2], (PROOF, one.proof("rsa", 0x0401))], name="rsa"), \
+        came(b"", OFFER)
+    tried["what the server says"] = Insider(), came(b"hello\n")
+    with secure(image, {}) as v:
+        said_about(v, tried)
+    assert [what for what, (one, _) in tried.items() if one.real.asked] == \
+        ["what the server says"]
+
+
+def test_after_the_greeting(image):
+    """New keys, and what else may come between the data, or may not."""
+    def saying(*what):
+        """After the first line. Between two things the key can change."""
+        def later(flow, rest):
+            yield flow.write(DATA, b"one\n")
+            for one in what:
+                if one == "new key":
+                    flow = flow.next()
+                else:
+                    yield flow.write(*one)
+        return later
+
+    def update(*body):
+        return HANDSHAKE, message(UPDATE, bytes(body))
+
+    two, bye = (DATA, b"two\n"), (21, b"\1\0")
+    ticket = HANDSHAKE, message(4, bytes(8) + b"\0\0\5hello\0\0")
+    both, first = came(b"one\ntwo\n"), came(b"one\n", "")
+    ways = {
+        "new keys": (saying(update(0), "new key", two, bye), both),
+        "a wish for new keys, twice": (saying(
+            update(1), "new key", update(1), "new key", two, bye), both),
+        "a ticket": (saying(ticket, two, bye), both),
+        "nothing, but often": (saying(*[(DATA, b"")] * 40, two, bye), both),
+        "a warning that means nothing": (saying((21, b"\1\x5a"), two, bye),
+                                         both),
+        "data after the end": (saying(bye, two), came(b"one\n")),
+        "the old key once more": (saying(update(0), two), first + OUT),
+        "no such wish": (saying(update(2), "new key", two), first + SENSE),
+        "a wish and more": (saying(
+            (HANDSHAKE, update(0)[1] + b"\4"), two), first + TURN),
+        "a ticket for nothing": (saying(
+            (HANDSHAKE, message(4, bytes(13))), two), first + SENSE),
+        "a greeting": (saying((HANDSHAKE, message(1, bytes(50))), two),
+                       first + TURN),
+        "data in the middle of a message": (saying(
+            (HANDSHAKE, ticket[1][:9]), two), first + TURN),
+        "too many warnings": (saying(*[(21, b"\1\x5a")] * 5, two),
+                              first + RULES + "(a warning too many)"),
+        "half a warning": (saying((21, b"\1"), two), first + TURN),
+    }
+
+    def change(flow, rest):
+        yield flow.write(DATA, b"one\n")
+        yield record(20, b"\1")
+
+    tried = {what: (Insider(later=later), want)
+             for what, (later, want) in ways.items()}
+    tried["a change of 1.2"] = Insider(later=change), first + TURN
+    with secure(image, {}) as v:
+        said_about(v, tried)
+
+
+def test_a_greeting_of_older_encryption(image):
+    """In 1.2 most of it can be read by anybody, and so changed."""
+    def only(i, change):
+        site = Site(context=context(versions=("TLSv1_2",) * 2,
+                                    ciphers="ECDHE+CHACHA20"))
+        return Between(site.port, lambda n, one: one if n != i else
+                       record(22, change(one[5:])))
+
+    def key(at, *new):
+        """In the message about the key: 4 bytes, the kind, the group, a size
+        and the number."""
+        return only(2, lambda m: m[:at] + bytes(new) + m[at + len(new):])
+
+    def end(*new):
+        return Insider(lambda one, m: [*new], old=True)
+
+    ways = {
+        "a kind of curve": (key(4, 1), NOT_OURS),
+        "a curve that we don't have": (key(5, 0, 25), NOT_OURS),
+        "another number": (key(20, 0, 0), "unproven: it can't prove that the "
+                                          "certificate is its own"),
+        "no number": (only(2, lambda m: message(12, b"\3\0\x1d\0" +
+                                                m[8 + m[7]:])), NOT_OURS),
+        "the certificate of an RSA key": (
+            only(1, lambda m: certificates_of("rsa")), NOT_OURS),
+        "no certificate": (only(1, lambda m: message(11, bytes(3))),
+                           "unproven: it has no certificate"),
+        "no message about the key": (only(2, lambda m: message(14, b"")),
+                                     TURN),
+        "a last word with something in it": (
+            only(3, lambda m: message(14, b"x")), LONG),
+        "a wrong end": (end((FINISHED, bytes(12))), CHANGED),
+        "a short end": (end((FINISHED, bytes(11))), SENSE),
+        "another end": (end((UPDATE, b"\0")), TURN),
+    }
+    with secure(image, {}) as v:
+        said_about(v, {what: (one, came(b"", want))
+                       for what, (one, want) in ways.items()})
+        site = Insider(lambda one, m: m, old=True)
+        v.peer.servers[443] = Bridge.to(site.site.port)
+        assert ask(v, 443)[1] == came(b"hello\n")
 
 
 # ---- servers that are no good ------------------------------------------------
@@ -551,10 +824,13 @@ def test_nonsense(image):
                b"DOWNGRD\0"), "unproven: somebody in between"),
         (hello(suite=0xC02B, more=SAFE), offer),        # our session
         (hello(session=b"", suite=0xC013, more=SAFE), offer),
+        (hello(session=b"", suite=0xC02B, more=SAFE, random=RETRY), offer),
         (hello(session=b"", suite=0x1301, more=SAFE), offer),
         (hello(session=b"", suite=0xC02B, more=SAFE + SAFE),
          RULES + "(it says something twice)"),
         (hello(session=b"", suite=0xC02B, more=SAFE + b"\0\5\0\0"), asked),
+        (hello(session=b"", suite=0xC02B, more=b"\xff\1\0\2\1x"),
+         RULES + "(it goes on with something old)"),
         (hello(more=NEW + SHARE + b"\0\x10\0\0"), asked),
         (hello(more=NEW), RULES + "(it leaves something out)"),
         (hello(more=NEW + SHARE[:-32] + bytes(32)), key),
@@ -576,6 +852,9 @@ def test_nonsense(image):
             s, more=NEW + b"\0\x33\0\2\0\x17", random=RETRY)) +
          record(20, b"\1") + record(22, server_hello(
              s, more=NEW + b"\0\x33\0\2\0\x18", random=RETRY)), turn),
+        (lambda s: record(22, server_hello(
+            s, more=NEW + b"\0\x33\0\2\0\x17", random=RETRY)) +
+         record(22, server_hello(s, suite=0x1303, more=NEW + SHARE)), offer),
     ]
 
     def server(what):

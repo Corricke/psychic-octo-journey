@@ -885,7 +885,7 @@ static int read_some(struct window *w)
     struct web *web = w->data;
     int n = web->next.http ? http_read(web->next.http, bytes, PIECE)
                            : read(web->next.fd, bytes, PIECE);
-    if (n == HTTP_LATER)                /* or it is busy with encryption */
+    if (n == HTTP_LATER && web->next.http)  /* or it is busy with encryption */
         return http_wants(web->next.http) == HTTP_BUSY;
     if (n < 0 && web->next.http) {
         lose(w);
