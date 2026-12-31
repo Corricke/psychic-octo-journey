@@ -1,6 +1,7 @@
 #include "lib.h"
 #include "screen.h"
 #include "basic/basic.h"
+#include "basic/disk.h"
 
 /* basic <file>: run a program in BASIC, with text on the console. The
  * interpreter is in user/basic; this gives it a screen, keys and sound. */
@@ -203,6 +204,40 @@ static void wait_until(unsigned time)
         sleep((unsigned)left);
 }
 
+/* ---- files -------------------------------------------------------------- */
+
+/* A name leads there from the current directory, as for all programs. If the
+ * kernel has something to say, that comes behind what is printed. */
+
+static int exists(void *data, const char *name)
+{
+    (void)data;
+    flush();
+    return disk_exists(name);
+}
+
+static const char *read_file(void *data, const char *name, struct basic *b)
+{
+    (void)data;
+    flush();
+    return disk_read(name, name, b);
+}
+
+static const char *write_file(void *data, const char *name, const char *bytes,
+                              int n, int add)
+{
+    (void)data;
+    flush();
+    return disk_write(name, name, bytes, n, add);
+}
+
+static const char *remove_file(void *data, const char *name)
+{
+    (void)data;
+    flush();
+    return disk_remove(name, name);
+}
+
 /* ---- the program -------------------------------------------------------- */
 
 /* All of a file, with a NUL behind it. */
@@ -262,6 +297,8 @@ int main(const char *args)
         .memory = 1u << 30,     /* whatever there is */
         .print = print, .cls = cls, .locate = locate, .cols = cols,
         .ticks = now_ticks, .now = now, .key = key, .tone = sound,
+        .exists = exists, .read = read_file, .write = write_file,
+        .remove = remove_file,
     };
     char path[ARGS_MAX], none;
     const char *rest = next_word(args, path, sizeof(path));

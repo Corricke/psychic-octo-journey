@@ -430,23 +430,27 @@ static void store(struct compiler *c, const struct target *t)
         emit(c, DO_COPY, 0, v.at, 0, t->at);
 }
 
+/* Most languages do without the $, so many people forget it. */
+static void no_dollar(struct compiler *c, const struct token *name)
+{
+    char text[NAME_SIZE];
+    name_text(c, name->start, name->length, text);
+    mistake(c, "%s is for a number. The name for a text ends with $: %s$",
+            text, text);
+}
+
 static void assign(struct compiler *c)
 {
     struct token name = c->now;
     struct target t = get_target(c);
-    char text[NAME_SIZE];
     if (!c->gave_up && !accept(c, '=')) {
         out_of_place(c);
         return;
     }
     expression(c);
-    /* Most languages do without the $, so many people forget it. */
     if (t.type == NUMBERS && c->value_count &&
-        c->values[c->value_count - 1].type == TEXTS) {
-        name_text(c, name.start, name.length, text);
-        mistake(c, "%s is for a number. The name for a text ends with $: "
-                "%s$", text, text);
-    }
+        c->values[c->value_count - 1].type == TEXTS)
+        no_dollar(c, &name);
     store(c, &t);
 }
 
@@ -894,18 +898,45 @@ static void call_word(struct compiler *c)
 
 /* ---- PRINT, INPUT and DATA ---------------------------------------------- */
 
+/* The number of a file, with or without its #. */
+static void file_number(struct compiler *c, const char *name,
+                        const char *form)
+{
+    accept(c, '#');
+    if (at_end(c) || (expression(c) && c->values[0].type == TEXTS))
+        show_use(c, name, form);
+}
+
+/* PRINT #1, and the like. The number is the first value of the statement, and
+ * stays that until this is over. */
+static void begin_file(struct compiler *c, const char *name, const char *form)
+{
+    file_number(c, name, form);
+    if (!accept(c, ',') && !at_end(c))
+        show_use(c, name, form);
+}
+
+/* Where it is now, as a FUNCTION in the statement can have moved it. 0 if this
+ * isn't about a file. */
+static int file_place(const struct compiler *c, int is_file)
+{
+    return is_file ? c->values[0].at : 0;
+}
+
 static void print(struct compiler *c)
 {
     int new_line = 1, was_text = 0;     /* the last thing was "..." */
+    int to_file;
     next_token(c);
+    to_file = c->now.kind == '#';
+    if (to_file)
+        begin_file(c, "PRINT #", "PRINT #1, a; b$");
     while (!at_end(c)) {
         int is_text = c->now.kind == TEXT;
-        if (c->now.kind == '#') {
-            mistake(c, "this BASIC can't use files.");
-        } else if (accept(c, ';')) {
+        if (accept(c, ';')) {
             new_line = was_text = 0;
         } else if (accept(c, ',')) {
-            emit(c, DO_PRINT_COMMA, 0, 0, 0, 0);
+            emit(c, DO_PRINT_COMMA, 0, 0, file_place(c, to_file), 0);
             new_line = was_text = 0;
         } else {
             /* Old programs leave out the ; beside a text in quotes. */
@@ -919,22 +950,72 @@ static void print(struct compiler *c)
             int type = c->values[c->value_count - 1].type;
             struct value v = take_value(c, tab ? NUMBERS : type);
             emit(c, tab ? DO_PRINT_TAB :
-                 type == TEXTS ? DO_PRINT_TEXT : DO_PRINT_NUMBER, 0, v.at, 0,
-                 0);
+                 type == TEXTS ? DO_PRINT_TEXT : DO_PRINT_NUMBER, 0, v.at,
+                 file_place(c, to_file), 0);
             new_line = 2;
             was_text = is_text || tab;
         }
     }
     if (new_line)
-        emit(c, DO_PRINT_LINE, 0, 0, 0, 0);
+        emit(c, DO_PRINT_LINE, 0, 0, file_place(c, to_file), 0);
 }
 
-static void input(struct compiler *c)
+static void write_statement(struct compiler *c, const struct word *w)
 {
+    if (c->now.kind != '#') {
+        show_form(c, w);
+        return;
+    }
+    begin_file(c, w->name, w->form);
+    for (int comma = 0; !at_end(c); comma = 1) {
+        if (comma && !accept(c, ',') && !accept(c, ';')) {
+            out_of_place(c);
+            return;
+        }
+        if (!expression(c))
+            return;
+        int type = c->values[c->value_count - 1].type;
+        struct value v = take_value(c, type);
+        emit(c, DO_WRITE, comma, v.at, file_place(c, 1), type);
+    }
+    emit(c, DO_PRINT_LINE, 0, 0, file_place(c, 1), 0);
+}
+
+/* INPUT #1, a, b$ and LINE INPUT #1, a$ */
+static void input_from_file(struct compiler *c, int whole_line)
+{
+    const char *form = whole_line ? "LINE INPUT #1, a$" : "INPUT #1, a, b$";
+    const char *name = whole_line ? "LINE INPUT" : "INPUT #";
+    int has_sign = c->now.kind == '#';
+    begin_file(c, name, form);
+    if (at_end(c) || !has_sign)
+        show_use(c, name, form);
+    do {
+        struct token wanted = c->now;
+        struct target t = get_target(c);
+        if (c->gave_up)
+            return;
+        if (t.type == TEXTS) {
+            emit(c, whole_line ? DO_FILE_LINE : DO_FILE_TEXT, 0,
+                 file_place(c, 1), 0, 0);
+            push_text(c);
+        } else if (whole_line) {
+            no_dollar(c, &wanted);
+        } else {
+            push_number(c, DO_FILE_NUMBER, 0, file_place(c, 1), 0);
+        }
+        store(c, &t);
+    } while (!whole_line && accept(c, ','));
+}
+
+static void input(struct compiler *c, int whole_line)
+{
+    const char *form = whole_line ? "LINE INPUT \"Text? \"; a$" : INPUT_FORM;
+    const char *name = whole_line ? "LINE INPUT" : "INPUT";
     int question = 0, mark = 1, count = 0, types = 0, last = 0;
     next_token(c);
-    if (c->now.kind == '#') {
-        mistake(c, "this BASIC can't use files.");
+    if (c->now.kind == '#' || c->now.kind == NUMBER) {
+        input_from_file(c, whole_line);
         return;
     }
     if (c->now.kind == TEXT) {
@@ -942,16 +1023,19 @@ static void input(struct compiler *c)
         next_token(c);
         mark = c->now.kind == ';';
         if (!accept(c, ';') && !accept(c, ',')) {
-            show_input(c);
+            show_use(c, name, form);
             return;
         }
     } else if (c->now.kind == '(') {
-        show_input(c);
+        show_use(c, name, form);
         return;
     }
     int step = emit(c, DO_INPUT, mark, question, 0, 0);
     do {
+        struct token wanted = c->now;
         struct target t = get_target(c);
+        if (whole_line && t.type == NUMBERS)
+            no_dollar(c, &wanted);
         if (c->gave_up)
             return;
         if (count == MOST_ARGS) {
@@ -966,8 +1050,9 @@ static void input(struct compiler *c)
             last = push_number(c, DO_INPUT_NUMBER, 0, 0, 0);
         }
         store(c, &t);
-    } while (accept(c, ','));
-    c->b->code[last].x = 1;     /* it gets all that is left */
+    } while (!whole_line && accept(c, ','));
+    /* It gets all that is left, also spaces in front if it's a whole line. */
+    c->b->code[last].x = (unsigned char)(whole_line ? WHOLE_LINE : THE_REST);
     c->b->code[step].b = (unsigned short)count;
     c->b->code[step].c = (unsigned short)types;
 }
@@ -976,6 +1061,9 @@ static void read_statement(struct compiler *c)
 {
     do {
         next_token(c);
+        if (c->now.kind == '#')
+            mistake(c, "READ takes what is in DATA. This reads from a file: "
+                       "INPUT #1, a, b$");
         struct target t = get_target(c);
         if (c->gave_up)
             return;
@@ -1018,6 +1106,50 @@ static void data(struct compiler *c)
     } while (more);
 }
 
+/* ---- files -------------------------------------------------------------- */
+
+/* PRINT # and the others that read and write are above. */
+
+static void open_statement(struct compiler *c, const struct word *w)
+{
+    int way = 0;
+    if (at_end(c) || c->now.kind == '#') {
+        show_form(c, w);
+        return;
+    }
+    if (!expression(c))
+        return;
+    take_value(c, TEXTS);
+    if (accept_word(c, FOR))
+        way = is_word(c, INPUT) ? FOR_INPUT :
+              is_called(c, "OUTPUT") ? FOR_OUTPUT :
+              is_called(c, "APPEND") ? FOR_APPEND : 0;
+    if (!way) {
+        mistake(c, "OPEN needs FOR INPUT, OUTPUT or APPEND: %s", w->form);
+        return;
+    }
+    next_token(c);
+    if (!is_called(c, "AS")) {
+        show_form(c, w);
+        return;
+    }
+    next_token(c);
+    file_number(c, w->name, w->form);
+    emit(c, DO_OPEN, way, take_value(c, NUMBERS).at, 0, 0);
+}
+
+static void close_statement(struct compiler *c, const struct word *w)
+{
+    if (at_end(c)) {
+        emit(c, DO_CLOSE, 0, 0, 0, 0);
+        return;
+    }
+    do {
+        file_number(c, w->name, w->form);
+        emit(c, DO_CLOSE, 1, take_value(c, NUMBERS).at, 0, 0);
+    } while (accept(c, ','));
+}
+
 /* ---- the others --------------------------------------------------------- */
 
 static void on(struct compiler *c)
@@ -1040,20 +1172,39 @@ static void on(struct compiler *c)
 }
 
 /* BOX 1, 2, 3, 4 and the like. */
-static void action(struct compiler *c)
+static void usual_action(struct compiler *c, const struct word *w)
 {
-    const struct word *w = c->now.word;
     int base = c->value_count;
     c->action = w;
-    next_token(c);
-    if (w->op == DO_LINE && is_word(c, INPUT))
-        mistake(c, "this BASIC has no LINE INPUT: INPUT does it.");
     if (!at_end(c))
         while (expression(c) && accept(c, ','))
             ;
     c->action = 0;
     if (!c->gave_up)
         finish_word(c, w, base);
+}
+
+static void action(struct compiler *c)
+{
+    const struct word *w = c->now.word;
+    next_token(c);
+    if (w->op == DO_LINE && is_word(c, INPUT))
+        input(c, 1);
+    else if (w->op == DO_OPEN)
+        open_statement(c, w);
+    else if (w->op == DO_CLOSE)
+        close_statement(c, w);
+    else if (w->op == DO_WRITE)
+        write_statement(c, w);
+    else
+        usual_action(c, w);
+}
+
+/* These came later than all others, so OPEN = 1 can be from a program that is
+ * older. */
+static int is_about_files(const struct word *w)
+{
+    return w->op >= DO_OPEN && w->op < DO_SOUND;
 }
 
 /* A statement that begins with a name, or with a word of BASIC that can be
@@ -1065,7 +1216,7 @@ static void named(struct compiler *c)
     const struct symbol *s = find_symbol(c, ROUTINE, 0, &c->now);
     name_text(c, c->now.start, c->now.length, text);
     if (behind == '=' && w && w->kind == AN_ACTION && !s &&
-        !c->is_name[w->op]) {
+        !c->is_name[w->op] && !is_about_files(w)) {
         show_form(c, w);        /* COLOR = 3 would do nothing at all */
     } else if (behind == '=' ||
                (behind == '(' && find_symbol(c, ARRAY, 0, &c->now))) {
@@ -1077,7 +1228,8 @@ static void named(struct compiler *c)
     } else if (w) {
         mistake(c, "%s gives a value: use it in PRINT or behind =.",
                 w->name);
-    } else if (!is_variable(c, &c->now) && absent(c, &c->now)) {
+    } else if (!is_variable(c, &c->now) &&
+               (behind == '#' || absent(c, &c->now))) {
         not_here(c, &c->now);
     } else if (behind == '(') {
         not_known(c, &c->now, "SUB");
@@ -1125,7 +1277,7 @@ static void statement(struct compiler *c)
         refer(c, emit(c, kind == GOSUB ? DO_GOSUB : DO_JUMP, 0, 0, 0, 0));
         break;
     case IF:       if_statement(c); break;
-    case INPUT:    input(c); break;
+    case INPUT:    input(c, 0); break;
     case LET:
         next_token(c);
         assign(c);
@@ -1169,7 +1321,8 @@ static void statement(struct compiler *c)
 /* ---- the text ----------------------------------------------------------- */
 
 /* Is this word a label? DATA: is one, but CLS: is not, as something can come
- * behind it, nor is LOOP: unless it is all there is in the line. */
+ * behind it, nor is LOOP: unless it is all there is in the line. CLOSE: is one
+ * if there is a GOTO or GOSUB for it: see is_about_files. */
 static int is_label(struct compiler *c)
 {
     static const unsigned char alone[] = {
@@ -1194,6 +1347,8 @@ static int is_label(struct compiler *c)
     for (unsigned i = 0; i < sizeof(alone); i++)
         if (w->kind == alone[i])
             return 0;
+    if (w->op == DO_CLOSE)
+        return c->close_is_label;
     return w->kind != AN_ACTION || (*w->args && *w->args != '|');
 }
 
@@ -1383,6 +1538,7 @@ static void first_look(struct compiler *c)
 {
     int fresh = 1;              /* a statement can begin here, */
     int list = 0, name = 0;     /* or the name of a variable: READ a, b */
+    int label = 0;              /* or a label: ON n GOTO a, b */
     int depth = 0;              /* but not in brackets */
     int start, length;
     next_token(c);
@@ -1402,6 +1558,8 @@ static void first_look(struct compiler *c)
         } else {
             if (!fresh)
                 note_name(c);
+            if (label && t.word && t.word->op == DO_CLOSE)
+                c->close_is_label = 1;
             if (((fresh && behind == '=') || (name && behind != '(')) &&
                 (kind == A_FUNCTION || kind == AN_ACTION || absent(c, &t)))
                 variable(c, &t);
@@ -1410,9 +1568,11 @@ static void first_look(struct compiler *c)
         if (t.kind == LINE_END || t.kind == ':' || kind == THEN ||
             kind == ELSE || kind == LET || (fresh && t.kind == NUMBER)) {
             fresh = 1;
-            list = name = depth = 0;
+            list = name = label = depth = 0;
         } else {
             fresh = 0;
+            label |= kind == GOTO || kind == GOSUB || kind == GO ||
+                     kind == RESTORE;
             depth += (t.kind == '(') - (t.kind == ')');
             if (kind == READ || kind == INPUT || kind == SWAP)
                 list = name = 1;

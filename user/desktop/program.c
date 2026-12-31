@@ -1,4 +1,5 @@
 #include "../basic/basic.h"
+#include "../basic/disk.h"
 #include "bmp.h"
 #include "paper.h"
 #include "program.h"
@@ -113,20 +114,27 @@ static const char *new_picture(void *data, int w, int h)
     return 0;
 }
 
-/* Its file, or `name` in the folder of the program. */
+/* Where the file with this name is: a whole path, or in the folder of the
+ * program. 0 if that is too long. */
+static int find_file(const struct program *p, const char *name,
+                     char path[PATH_SIZE])
+{
+    char folder[PATH_SIZE];
+    folder_around(folder, p->note ? ((struct paper *)p->note->data)->path
+                                  : p->path);
+    if (*name != '/')
+        return join(path, folder, name);
+    snprintf(path, PATH_SIZE, "%s", name);
+    return strlen(name) < PATH_SIZE;
+}
+
 static const char *open_bitmap(const struct program *p, const char *name,
                                struct bitmap *b)
 {
     static char path[PATH_SIZE], wrong[PATH_SIZE + 80];
     char folder[PATH_SIZE];
     const char *problem = "can't be read.";
-    int fd = -1, fits = strlen(name) < PATH_SIZE, exact;
-    folder_around(folder, p->note ? ((struct paper *)p->note->data)->path
-                                  : p->path);
-    if (*name != '/')
-        fits = join(path, folder, name);
-    else if (fits)
-        snprintf(path, sizeof(path), "%s", name);
+    int fd = -1, fits = find_file(p, name, path), exact;
     if (fits)
         fd = open(path, O_TRY);
     if (fd >= 0) {
@@ -518,6 +526,79 @@ static void sound(void *data, unsigned hz)
     }
 }
 
+/* ---- files -------------------------------------------------------------- */
+
+static char file_path[PATH_SIZE];       /* what these are about */
+
+/* With the reason, in the words of the desktop. */
+static const char *explain(const char *wrong)
+{
+    static char text[300];
+    const char *reason = kernel_says();
+    if (!wrong || !*reason)
+        return wrong;
+    snprintf(text, sizeof(text), "%s %s", wrong, reason);
+    return text;
+}
+
+static int exists(void *data, const char *name)
+{
+    int found = find_file(data, name, file_path) && disk_exists(file_path);
+    forget();
+    return found;
+}
+
+static const char *read_file(void *data, const char *name, struct basic *b)
+{
+    find_file(data, name, file_path);   /* it exists */
+    return explain(disk_read(file_path, name, b));
+}
+
+static const char *about(const char *before, const char *path,
+                         const char *after)
+{
+    static char text[120];
+    char name[48];              /* it can be longer than that */
+    snprintf(name, sizeof(name), "%s", name_of(path));
+    snprintf(text, sizeof(text), "%s%s%s", before, name, after);
+    return text;
+}
+
+/* Why there can't be a file with this path, if the kernel's words for it don't
+ * help much. */
+static const char *no_place(const char *path)
+{
+    char folder[PATH_SIZE];
+    folder_around(folder, path);
+    if (!is_name(name_of(path)))
+        return "a name can't contain \" * : < > ? \\ | or end with a dot.";
+    if (is_for_trash(path))
+        return about("only the trash can be called ", path, ".");
+    if (folder_exists(path) > 0)
+        return about("there is a folder ", path, " already.");
+    if (folder_exists(folder) == 0)
+        return about("there is no folder ", folder, ".");
+    forget();
+    return 0;
+}
+
+static const char *write_file(void *data, const char *name, const char *bytes,
+                              int n, int add)
+{
+    const char *wrong;
+    if (!find_file(data, name, file_path))
+        return "the name of this file is too long.";
+    wrong = bytes ? 0 : no_place(file_path);
+    return wrong ? wrong :
+           explain(disk_write(file_path, name, bytes, n, add));
+}
+
+static const char *remove_file(void *data, const char *name)
+{
+    find_file(data, name, file_path);
+    return explain(disk_remove(file_path, name));
+}
+
 /* ---- running ------------------------------------------------------------ */
 
 /* The title says how it stands, and in the menu of this window is Stop or Run.
@@ -608,7 +689,8 @@ static struct basic *compile(struct program *p)
     struct basic_host host = {
         .data = p, .memory = MEMORY, .print = print, .cls = clear,
         .locate = locate, .cols = cols, .ticks = get_ticks, .now = now,
-        .key = next_key, .tone = sound, .window = new_picture,
+        .key = next_key, .tone = sound, .exists = exists, .read = read_file,
+        .write = write_file, .remove = remove_file, .window = new_picture,
         .draw = draw_shape, .point = point, .mouse = mouse,
     };
     return basic_new(&host, p->text, p->size);

@@ -14,6 +14,7 @@ static const struct word words[] = {
     { "CALL", CALL, 0, 0, 0, 0 },
     { "CHR$", A_FUNCTION, DO_CHR, 0, "n", "CHR$(n)" },
     { "CIRCLE", AN_ACTION, DO_CIRCLE, 1, "nnn", "CIRCLE x, y, r" },
+    { "CLOSE", AN_ACTION, DO_CLOSE, 0, "|n", "CLOSE #1" },
     { "CLS", AN_ACTION, DO_CLS, 0, "", "CLS" },
     { "COLOR", AN_ACTION, DO_COLOR, 1, "n", "COLOR n" },
     { "COS", A_FUNCTION, DO_COS, 0, "n", "COS(x)" },
@@ -25,6 +26,8 @@ static const struct word words[] = {
     { "ELSEIF", ELSEIF, 0, 0, 0, 0 },
     { "END", END, 0, 0, 0, 0 },
     { "ENDIF", ENDIF, 0, 0, 0, 0 },
+    { "EOF", A_FUNCTION, DO_EOF, 0, "n", "EOF(1)" },
+    { "EXISTS", A_FUNCTION, DO_EXISTS, 0, "t", "EXISTS(\"a.txt\")" },
     { "EXIT", EXIT, 0, 0, 0, 0 },
     { "EXP", A_FUNCTION, DO_EXP, 0, "n", "EXP(x)" },
     { "FALSE", A_FUNCTION, DO_MORE, 0, "", "FALSE" },   /* a constant */
@@ -44,6 +47,7 @@ static const struct word words[] = {
     { "INPUT", INPUT, 0, 0, 0, 0 },
     { "INSTR", A_FUNCTION, DO_INSTR, 0, "tt", "INSTR(from, a$, b$)" },
     { "INT", A_FUNCTION, DO_INT, 0, "n", "INT(x)" },
+    { "KILL", AN_ACTION, DO_KILL, 0, "t", "KILL \"a.txt\"" },
     { "LEFT$", A_FUNCTION, DO_LEFT, 0, "tn", "LEFT$(a$, n)" },
     { "LEN", A_FUNCTION, DO_LEN, 0, "t", "LEN(a$)" },
     { "LET", LET, 0, 0, 0, 0 },
@@ -63,6 +67,8 @@ static const struct word words[] = {
     { "NEXT", NEXT, 0, 0, 0, 0 },
     { "NOT", NOT, 0, 0, 0, 0 },
     { "ON", ON, 0, 0, 0, 0 },
+    { "OPEN", AN_ACTION, DO_OPEN, 0, "tn",
+      "OPEN \"a.txt\" FOR INPUT AS #1" },
     { "OR", OR, 0, 0, 0, 0 },
     { "OVAL", AN_ACTION, DO_OVAL, 1, "nnnn", "OVAL x, y, w, h" },
     { "PAINT", AN_ACTION, DO_PAINT, 1, "nn", "PAINT x, y" },
@@ -108,6 +114,7 @@ static const struct word words[] = {
     { "WHILE", WHILE, 0, 0, 0, 0 },
     { "WIDTH", A_FUNCTION, DO_WIDTH, 1, "", "WIDTH" },
     { "WINDOW", AN_ACTION, DO_WINDOW, 1, "nn", "WINDOW w, h" },
+    { "WRITE", AN_ACTION, DO_WRITE, 0, "x", "WRITE #1, a, b$" },
     { "XOR", XOR, 0, 0, 0, 0 },
 };
 #define WORDS ((int)(sizeof(words) / sizeof(words[0])))
@@ -117,16 +124,18 @@ static const struct {
     const char *name, *instead;
 } others[] = {
     { "BREAK", "EXIT does it" }, { "CASE", "IF and ELSEIF do it" },
-    { "CLOSE", "" }, { "COLOUR", "COLOR does it" },
+    { "CHDIR", "" }, { "COLOUR", "COLOR does it" },
     { "CONST", "LET does it" }, { "CONTINUE", "GOTO does it" },
     { "DEF", "FUNCTION does it" },
     { "DRAW", "LINE does it" }, { "ERROR", "" },
+    { "FREEFILE", "a number from 1 to 8 does it" },
     { "GET", "INKEY$ does it" }, { "INPUT$", "INKEY$ does it" },
     { "LCASE$", "LOWER$ does it" },
-    { "LN", "LOG does it" }, { "LPRINT", "PRINT does it" }, { "OPEN", "" },
+    { "LN", "LOG does it" }, { "LOF", "EOF does it" },
+    { "LPRINT", "PRINT does it" }, { "MKDIR", "" },
     { "PEEK", "" }, { "POKE", "" }, { "PRESET", "PLOT does it" },
     { "PSET", "PLOT does it" }, { "PUT", "PICTURE does it" },
-    { "REPEAT", "DO does it" }, { "RUN", "" },
+    { "REPEAT", "DO does it" }, { "RMDIR", "" }, { "RUN", "" },
     { "SCREEN", "WINDOW does it" }, { "SELECT", "IF and ELSEIF do it" },
     { "SLEEP", "PAUSE does it" }, { "SPC", "SPACE$ does it" },
     { "SQRT", "SQR does it" }, { "UCASE$", "UPPER$ does it" },
@@ -152,8 +161,7 @@ static const struct {
     { "--", "a = a - 1 does it" }, { "-=", "a = a - 1 does it" },
     { "*=", "a = a * 2 does it" }, { "/=", "a = a / 2 does it" },
     { "&H", "" }, { "&", "+ does it" }, { "!", "NOT does it" },
-    { "%", "MOD does it" }, { "#", "' begins a comment" },
-    { "[", "( does it" },
+    { "%", "MOD does it" }, { "[", "( does it" }, { "#", "' begins a comment" },
 };
 
 /* ---- letters ------------------------------------------------------------ */
@@ -242,9 +250,14 @@ int out_of_place(struct compiler *c)
     if (*s == ',' && start && is_digit(s[-1]) && is_digit(s[1]))
         return mistake(c, ", doesn't belong here. In a number there is a "
                        "point: 3.5");
+    if (*s == '.' && start && is_letter(s[-1]) && is_letter(s[1]))
+        return mistake(c, ". doesn't belong here. A text, such as the name of "
+                       "a file, stands between two \".");
     for (unsigned i = 0; i < sizeof(signs) / sizeof(signs[0]); i++) {
         const char *sign = signs[i].sign;
         size_t n = strlen(sign);
+        if (*sign == '#' && is_digit(s[1]))
+            break;              /* that of a file, in a wrong place */
         /* As in a == 5, it may be the second one that can't be here. */
         if (memcmp(s, sign, n) == 0 ||
             (n == 2 && start && memcmp(s - 1, sign, n) == 0))
@@ -303,7 +316,11 @@ const char *absent(const struct compiler *c, const struct token *t)
 int not_here(struct compiler *c, const struct token *t)
 {
     char text[NAME_SIZE];
-    return no_such(c, name_text(c, t->start, t->length, text), absent(c, t));
+    name_text(c, t->start, t->length, text);
+    if (peek(c) == '#')         /* GET #1, and others for a file */
+        return mistake(c, "this BASIC has no %s #: INPUT # and WRITE # do it.",
+                       text);
+    return no_such(c, text, absent(c, t));
 }
 
 /* ---- the next token ----------------------------------------------------- */
@@ -429,6 +446,11 @@ char peek(const struct compiler *c)
 int is_word(const struct compiler *c, enum word_kind kind)
 {
     return c->now.kind == WORD && c->now.word->kind == kind;
+}
+
+int is_called(const struct compiler *c, const char *name)
+{
+    return c->now.kind == NAME && compare(c, &c->now, name) == 0;
 }
 
 int accept(struct compiler *c, int kind)

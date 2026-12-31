@@ -5,6 +5,7 @@ import math
 import os
 import random
 import re
+import struct
 import tempfile
 from contextlib import contextmanager
 
@@ -12,6 +13,7 @@ from octo import PROMPT, VM, utf8
 from test_float import NO_FPU
 from test_games import heard
 from test_make import ROOT
+from test_storage import check, fill
 from test_time import speaker
 from test_tools import CTRL_C, CTRL_D
 
@@ -507,6 +509,291 @@ def test_input(image):
         v.expect(PROMPT)
 
 
+# ---- files -----------------------------------------------------------------
+
+def test_files(image):
+    """What is written, and what can be read, each time in the file s."""
+    show = "DO UNTIL EOF(1): INPUT #1, a$: PRINT \"<\"; a$; \">\";: LOOP"
+    read = "OPEN \"s\" FOR INPUT AS #1\n"
+    # A program, what was in the file before, what it prints and what is in
+    # the file then.
+    cases = [
+        ("OPEN \"s\" FOR OUTPUT AS #1\nPRINT #1, \"Ada\"; 5, \"x\"\n"
+         "?#1, TAB(5); 1/3; : PRINT #1, 7\nPRINT #1,\nPRINT #1\nCLOSE #1",
+         b"old", "", b"Ada5            x\n    0.3333333337\n\n\n"),
+        ("n = 4: OPEN \"s\" FOR OUTPUT AS n\nWRITE #n, 5, \"a, \"\"b\"\"\"; "
+         "1/3, 0.1, -2.5e-300, \"\"\nWRITE #n: PRINT \"x\", 1", None,
+         "x               1\n",
+         b'5,"a, ""b""",0.3333333333333333,0.1,-2.5e-300,""\n\n'),
+        # More at the end, and a file that isn't there yet.
+        ("OPEN \"s\" FOR APPEND AS #1: PRINT #1, \"b\": CLOSE\n"
+         "OPEN \"s\" FOR APPEND AS #2: PRINT #2, \"c\"", b"a\n", "",
+         b"a\nb\nc\n"),
+        ("OPEN \"s\" FOR APPEND AS #1: CLOSE: PRINT EXISTS(\"s\"): " + read +
+         "PRINT EOF(1)", None, "-1\n-1\n", b""),
+        # What is still open is saved by the end, and by STOP and END.
+        ("OPEN \"s\" FOR OUTPUT AS #1\nPRINT #1, \"x\"\nSUB a: STOP: END SUB\n"
+         "a\nPRINT #1, \"y\"", b"old", "", b"x\n"),
+        ("FOR i = 1 TO 8: OPEN \"f\" + STR$(i) FOR OUTPUT AS #i: PRINT #i, i: "
+         "NEXT\nOPEN \"f8\" FOR INPUT AS #1", None,
+         "Line 2: f1 is open already: CLOSE #1 comes first.\nexit code 1\n",
+         None),
+        ("FOR i = 1 TO 8: OPEN \"f\" + STR$(i) FOR OUTPUT AS #i: PRINT #i, i: "
+         "NEXT\nCLOSE 3, #4: CLOSE\nFOR i = 1 TO 8: OPEN \"f\" + STR$(i) FOR "
+         "INPUT AS #i: INPUT #i, a: PRINT a;: KILL \"f\" + STR$(i): NEXT\n"
+         "PRINT EXISTS(\"f1\"); EOF(#8)", None, "123456780-1\n", None),
+        # A mistake leaves the file as it was.
+        ("OPEN \"s\" FOR OUTPUT AS #1: PRINT #1, \"x\"\nPRINT 1/0", b"old",
+         "Line 2: 1 / 0 has no result.\nexit code 1\n", b"old"),
+        # The same program reads it and writes it again, also at once.
+        (read + "OPEN \"s\" FOR OUTPUT AS #2\nDO UNTIL EOF(1): INPUT #1, a: "
+         "PRINT #2, a * 2: LOOP", b"1\n2\n3", "", b"2\n4\n6\n"),
+        # Values end at a comma or with their line, numbers also at a space.
+        (read + "DO UNTIL EOF(1): INPUT #1, a: PRINT a; \"|\";: LOOP",
+         b"1,2 -3.5e2\r\n\r\n4 , \t\"5\"\n\n  6 7,,8", "1|2|-350|4|5|6|7|0|8|",
+         None),
+        # If EOF says that there is more, there is always one more value.
+        (read + "DO UNTIL EOF(1): INPUT #1, a: PRINT a; \"|\";: LOOP",
+         b"5\n \n\n", "5|0|", None),
+        (read + show, b"5\n \n\n", "<5><><>", None),
+        (read + show, b' a b , c\r\n\r\n"x, ""y""" , "two\nlines" z\n""\r\n"d"',
+         '<a b ><c><><x, "y"><two\nlines><z><><d>', None),
+        # A quotation mark that is missing ends with its line.
+        (read + show, b'a, "no ""end"", b\r\nc\n', '<a><no "end", b><c>', None),
+        # A mark that some systems write in front of a text.
+        (read + show, "\ufefföl\n".encode(), "<öl>", None),
+        (read + "INPUT #1, n, a$, b: PRINT n; a$; b", b"5 Ada, 7\n", "5Ada7\n",
+         None),
+        # Whole lines, with all that is in them.
+        (read + "DO UNTIL EOF(1): LINE INPUT #1, a$: PRINT \"<\"; a$; \">\";: "
+         "LOOP", b' "a", b \r\n\n\tc\rd\ne', '< "a", b ><><\tc\rd><e>', None),
+        ("LINE INPUT \"Text? \"; a$: PRINT \"<\"; a$; \">\"\nLINE INPUT a$: "
+         "PRINT \"<\"; a$; \">\"\nLINE INPUT \"No mark\", a$: PRINT a$", None,
+         "Text? \n<  a, \"b\" >\n? \n<>\nNo mark\nx\n", None),
+        # In a FUNCTION for one file another is written, and the number of the
+        # first can change.
+        ("n = 1: OPEN \"s\" FOR OUTPUT AS #1: OPEN \"t\" FOR OUTPUT AS #2\n"
+         "PRINT #n, f(1); \"a\"; f(2)\nWRITE #n - 1, f(3)\nCLOSE\n"
+         "OPEN \"t\" FOR INPUT AS #2: LINE INPUT #2, a$: PRINT a$: KILL \"t\"\n"
+         "FUNCTION f(x): PRINT \"f\";: PRINT #2, x;: n = 2: RETURN x * 2\n"
+         "END FUNCTION", None, "fff123\n", b"2a4\n6\n"),
+        # Names with small and capital letters lead to the same file.
+        ("PRINT EXISTS(\"S\"); EXISTS(\"./s\"); EXISTS(\"t\"); EXISTS(\"\")\n"
+         "KILL \"S\": PRINT EXISTS(\"s\")", b"x", "-1-100\n0\n", None),
+    ]
+
+    def setup(v):               # a directory for each of them
+        v.put("/in.txt", b'  a, "b" \n\nx\n')
+        for i, (text, before, _, _) in enumerate(cases):
+            v.mtools("mmd", f"::/{i}")
+            v.put(f"/{i}/p.bas", text.encode())
+            if before is not None:
+                v.put(f"/{i}/s", before)
+
+    with VM(image, setup=setup) as v:
+        for i, (text, _, says, _) in enumerate(cases):
+            v.cmd(f"cd /{i}")
+            asks = " < /in.txt" if "LINE INPUT a$" in text else ""
+            out = v.cmd("basic p.bas" + asks, 30)
+            assert out == utf8(says).replace("\r", ""), (text, out, says)
+        check(v)
+        for i, (text, _, _, after) in enumerate(cases):
+            if after is not None:
+                assert v.disk_file(f"/{i}/s") == after, text
+
+
+def test_what_is_written_can_be_read(image):
+    """INPUT # gets exactly what WRITE # was given."""
+    rnd = random.Random(3)
+    numbers = [struct.unpack("<d", rnd.randbytes(8))[0] for _ in range(300)]
+    numbers = [n for n in numbers if math.isfinite(n)] + [
+        rnd.random() for _ in range(300)] + [
+        rnd.randrange(-10**6, 10**6) / 100 for _ in range(100)] + [
+        2**53 + 2.0, 1e15, 1.7976931348623157e308, 5e-324, -2147483649.0]
+    parts = ['"', '""', ",", "\n", "\r", "\r\n", " ", "é", "€", "a", "x y",
+             "\0", "\t", "'", "#", "0"]
+    texts = ["".join(rnd.choice(parts) for _ in range(rnd.randrange(12)))
+             for _ in range(300)] + [32767 * '"', 32767 * "x"]
+    copy = "OPEN \"{1}.in\" FOR INPUT AS #1\n" \
+        "OPEN \"{1}.out\" FOR OUTPUT AS #2\n" \
+        "DO UNTIL EOF(1): INPUT #1, a{0}: WRITE #2, a{0}: LOOP\n"
+    written = "".join('"' + t.replace('"', '""') + '"\n' for t in texts)
+
+    def setup(v):
+        for name, text, contents in (
+                ("n", "", "\n".join(map(repr, numbers))), ("t", "$", written)):
+            v.put(f"/{name}.in", contents.encode())
+            v.put(f"/{name}.bas", copy.format(text, name).encode())
+
+    with VM(image, setup=setup) as v:
+        assert v.cmd("basic n.bas", 60) + v.cmd("basic t.bas", 60) == ""
+        check(v)
+        assert [float(n) for n in v.disk_file("/n.out").split()] == numbers
+        assert v.disk_file("/t.out") == written.encode()
+
+
+def test_words_for_files_as_names(image):
+    """In older programs, all these words can be names."""
+    prints(image, [
+        ("open = 1: close = 2: write = 3: kill = 4: eof = 5: exists = 6\n"
+         "output = 7: append = 8: as = 9\nPRINT open; close; write; kill; eof; "
+         "exists; output; append; as\nIF eof THEN eof = 0\nIF exists = 6 AND "
+         "NOT eof THEN PRINT close * write\nFOR kill = 1 TO 3: write = write + "
+         "kill: NEXT kill: PRINT write\nSWAP open, close: READ eof, as\nPRINT "
+         "open; close; eof; as\nDATA 8, 9", "123456789\n6\n9\n2189\n"),
+        ("open = 1: PRINT \"x\"", "x\n"), ("LET close = 1: PRINT \"x\"", "x\n"),
+        ("DIM open(5), close$(3), write(2, 2), eof(9), exists(2)\n"
+         "open(1) = 5: close$(2) = \"x\": write(1, 1) = 3: eof(3) = open(1)\n"
+         "PRINT open(1); close$(2); write(1, 1); eof(3); exists(1)", "5x350\n"),
+        ("open \"x\": close: kill 5: write 1, \"z\"\n"
+         "PRINT eof(3); exists(\"a\")\n"
+         "CALL open(\"y\"): IF 1 THEN close ELSE kill 3\n"
+         "SUB open(a$): PRINT \"open \"; a$: END SUB\n"
+         "SUB close: PRINT \"close\": END SUB\nSUB kill(n): PRINT n: END SUB\n"
+         "SUB write(a, b$): PRINT a; b$: END SUB\n"
+         "FUNCTION eof(n): RETURN n + 1: END FUNCTION\n"
+         "FUNCTION exists(a$): RETURN LEN(a$): END FUNCTION",
+         "open x\nclose\n5\n1z\n41\nopen y\nclose\n"),
+        ("n = 2: GOSUB open: GOSUB close: ON n GOTO kill, write\n"
+         "open: PRINT 1: RETURN\nclose: PRINT 2: RETURN\nkill: PRINT 3\n"
+         "write: PRINT 4", "1\n2\n4\n"),
+        ("GO TO close\nPRINT \"no\"\nclose: PRINT \"yes\"", "yes\n"),
+        ("s 1, 2: PRINT open\nSUB s(open, close): LOCAL eof: eof = open + close"
+         ": PRINT eof: open = 9: END SUB", "3\n0\n"),
+        # But this is no label, as nothing leads there.
+        ("OPEN \"s\" FOR OUTPUT AS #1: PRINT #1, 5\n"
+         "CLOSE: OPEN \"s\" FOR INPUT AS #1\nINPUT #1, a: PRINT a", "5\n"),
+    ])
+
+
+def test_where_files_are(image):
+    """A name leads there from the current directory, and /bin is safe,
+    whatever way leads to it."""
+    bin_only = "programs in BASIC can't change what is in /bin."
+    ways = ["/bin/x", "/BIN/hello.elf", "bin/x", "//bin//x", "./bin/./x",
+            "/examples/../bin/x", "examples/../bin/deep/er/x"]
+    # The kernel says what is wrong, and then the program where.
+    refused = [("no/x", "no such directory in the path: /no/x"),
+               ("examples", "/examples is a directory"),
+               ("old", "/old is read-only"),
+               ("C:\\X.TXT", "a name can't contain \"*:<>?\\| or what can't be "
+                "typed, or end in a dot or a space: /C:\\X.TXT")]
+    save = "OPEN \"{}\" FOR {} AS #1: PRINT #1, \"bad\""
+
+    programs = [
+        *(save.format(way, how) for way in ways
+          for how in ("OUTPUT", "APPEND")),
+        *(save.format(name, "OUTPUT") for name, _ in refused),
+        "KILL \"bin/HELLO.ELF\"", "KILL \"old\"",
+        "OPEN \"x\" FOR OUTPUT AS #1: PRINT #1, \"good\"",
+        "OPEN \"/bin/hello.elf\" FOR INPUT AS #1: PRINT EOF(1)"]
+
+    def setup(v):
+        v.mtools("mmd", "::/bin/deep", "::/bin/deep/er")
+        v.put("/old", b"old")
+        v.mtools("mattrib", "+r", "::/old")
+        for i, text in enumerate(programs):
+            v.put(f"/{i}.bas", text.encode())
+
+    with VM(image, setup=setup) as v:
+        said = [f"Line 1: {bin_only}\n"] * 2 * len(ways) + [
+            f"{why}\nLine 1: {name} couldn't be saved.\n"
+            for name, why in refused] + [
+            f"Line 1: {bin_only}\n",
+            "cannot remove /old: read-only\nLine 1: old couldn't be deleted.\n"]
+        for i, want in enumerate(said):
+            out = v.cmd(f"basic {i}.bas")
+            assert out == utf8(want) + "exit code 1\n", (i, out)
+        n = len(said)
+        assert v.cmd(f"basic {n + 1}.bas") == "0\n"
+        v.cmd("cd bin")
+        assert v.cmd(f"basic /{n}.bas") == f"Line 1: {bin_only}\nexit code 1\n"
+        v.cmd("cd /examples")
+        assert v.cmd(f"basic /{n}.bas") == ""
+        assert v.cmd("cat x") == "good\n"
+        assert v.cmd("cat /bin/x") + v.cmd("cat /x") == \
+            "no such file or directory: /bin/x\n" \
+            "no such file or directory: /x\n"
+        assert v.cmd("cat /old") == "old"
+        check(v)
+
+
+def test_all_of_a_file_or_nothing(image):
+    """What was there stays unless all of the new one is on the disk."""
+    lines = "FOR i = 1 TO 4000: PRINT #1, \"a line for the disk \"; i: NEXT\n"
+    keep = "OPEN \"keep.txt\" FOR {} AS #1\n"
+    programs = [
+        keep.format("OUTPUT") + lines + "PRINT \"now\": PAUSE 1000",
+        keep.format("OUTPUT") + lines + "PRINT \"now\"\nCLOSE\nPRINT 5",
+        keep.format("APPEND") + lines + "PRINT \"now\"",
+        "OPEN \"big.txt\" FOR INPUT AS #1: PRINT \"read\"",
+        "OPEN \"s\" FOR OUTPUT AS #1\nDO: PRINT #1, \"0123456789\": LOOP"]
+
+    def setup(v):
+        v.put("/keep.txt", b"old\n")
+        v.put("/big.txt", 3000000 * b"x")
+        for i, text in enumerate(programs):
+            v.put(f"/{i}.bas", text.encode())
+        fill(v, 50000)
+
+    with VM(image, setup=setup, args=["-m", "4"]) as v:
+        v.send("basic 0.bas\r")
+        v.expect("\nnow\r\n", 60)
+        v.send(CTRL_C)
+        v.expect("^C\r\n")
+        v.expect(PROMPT)
+        assert v.cmd("cat keep.txt") == "old\n"
+        full = "Line 1: {} is too large: there isn't enough memory for it.\n" \
+            "exit code 1\n"
+        assert v.cmd("basic 3.bas", 60) == full.format("big.txt")
+        assert v.cmd("basic 4.bas", 90) == \
+            full.format("s").replace("Line 1", "Line 2")
+        for i, line in (1, 4), (2, 3):
+            assert v.cmd(f"basic {i}.bas", 60) == \
+                "now\ndisk full or write error: /keep.txt not saved\n" \
+                f"Line {line}: keep.txt couldn't be saved.\nexit code 1\n"
+            assert v.cmd("cat keep.txt") == "old\n"
+        assert v.cmd("cat s") == "no such file or directory: /s\n"
+        check(v)
+
+
+def test_hostile_files(image):
+    """Whatever is in a file: a program reads it, or says why not."""
+    rnd = random.Random(5)
+    bits = [b'"', b'""', b",", b"\n", b"\r\n", b"\r", b" ", b"\0", b"\xff",
+            b"5", b"\xc3", b"\xef\xbb\xbf", b"1e999", b"-", b".", b"\x1b[2J",
+            b"x"]
+    files = [rnd.randbytes(5000), 10000 * b"7", b'"' + 40000 * b"x",
+             b'"' + 3000 * b"no end\n", 300000 * b",", 300000 * b"\n",
+             300000 * b'"', 100000 * b"1 ", 40000 * b"\0", b"\xef\xbb",
+             b"1." + 9990 * b"3" + b"\n" + 330 * b"9", 200000 * b" "]
+    files += [b"".join(rnd.choice(bits) for _ in range(400)) for _ in range(8)]
+    # With few steps at a time, and not much memory.
+    kinds = ["LINE INPUT #1, a$: n = n + LEN(a$)", "INPUT #1, a$: n = n + 1",
+             "INPUT #1, a: n = n + 1"]
+    programs = [f"OPEN \"f{i}\" FOR INPUT AS #1\n"
+                f"DO UNTIL EOF(1): {kind}: LOOP\nPRINT \"all\""
+                for i in range(len(files)) for kind in kinds]
+
+    def setup(v):
+        for i, contents in enumerate(files):
+            v.put(f"/f{i}", contents)
+        for i, text in enumerate(programs):
+            v.put(f"/{i}.bas", text.encode())
+
+    with VM(image, setup=setup) as v:
+        read = 0
+        for i, text in enumerate(programs):
+            out = v.cmd(f"basic {i}.bas" if i % 2 else
+                        f"test/shapes.elf {i}.bas 500 200", 60)
+            read += out.endswith("all\n")
+            assert out.endswith("all\n") or re.search(
+                r"Line [12]: (this INPUT needs a number|a text can't have "
+                r"more|f\d+ is too large)", out), (text, out[-300:])
+        assert 20 < read < len(programs) - 20, read
+        assert "fault" not in v.tail(100000)
+
+
 KEYS = """PRINT "ready"
 DO
   k$ = INKEY$
@@ -800,6 +1087,15 @@ QUOTE = "something is missing in front of the '. It begins a comment, and a " \
         'text stands between two ".'
 INPUT = 'INPUT is written like this: INPUT "Your name? "; n$'
 
+OPEN = 'OPEN is written like this: OPEN "a.txt" FOR INPUT AS #1'
+WAYS = 'OPEN needs FOR INPUT, OUTPUT or APPEND: OPEN "a.txt" FOR INPUT AS #1'
+PRINT_FILE = "PRINT # is written like this: PRINT #1, a; b$"
+WRITE_FILE = "WRITE is written like this: WRITE #1, a, b$"
+INPUT_FILE = "INPUT # is written like this: INPUT #1, a, b$"
+LINE_INPUT = 'LINE INPUT is written like this: LINE INPUT "Text? "; a$'
+LINE_FILE = "LINE INPUT is written like this: LINE INPUT #1, a$"
+NUMBERS = "a file has a number from 1 to 8, not "
+
 MISTAKES = [
     ("PRNIT 5", "PRNIT isn't known."), ("x", "x isn't known."),
     ("PRNIT -5", "PRNIT isn't known."),
@@ -1039,6 +1335,67 @@ MISTAKES = [
      "a text can't have more than 32767 bytes."),
     ("a$ = STRING$(20000, \"a\"): a$ = a$ + a$",
      "a text can't have more than 32767 bytes."),
+    # Files.
+    ("OPEN", OPEN), ("OPEN #1, \"x\"", OPEN), ("OPEN \"x\"", WAYS),
+    ("OPEN \"x\" FOR INPUT", OPEN), ("OPEN \"x\" FOR INPUT #1", OPEN),
+    ("OPEN \"x\" FOR INPUT AS", OPEN),
+    ("OPEN \"x\" FOR INPUT AS \"y\"", OPEN),
+    ("OPEN \"x\" FOR WRITE AS #1", WAYS),
+    ("OPEN \"x\" FOR RANDOM AS #1 LEN = 20", WAYS),
+    ("OPEN \"x\" AS #1 LEN = 20", WAYS), ("OPEN \"I\", #1, \"x\"", WAYS),
+    ("OPEN x.txt FOR INPUT AS #1",
+     "x is for a number. For a text, write \"x\" or STR$(x)."),
+    ("PRINT EXISTS(x.txt)", ". doesn't belong here. A text, such as the name "
+     "of a file, stands between two \"."),
+    ("PRINT #", PRINT_FILE), ("PRINT #1 5", PRINT_FILE),
+    ("PRINT #\"x\", 5", PRINT_FILE), ("PRINT 5 #1", "# doesn't belong here."),
+    ("WRITE 5", WRITE_FILE), ("WRITE #1 5", WRITE_FILE),
+    ("WRITE #1, 5 6", "6 doesn't belong here."),
+    ("INPUT #1", INPUT_FILE), ("INPUT #1 a", INPUT_FILE),
+    ("INPUT 1, a$", INPUT_FILE), ("LINE INPUT \"x\"", LINE_INPUT),
+    ("LINE INPUT #1", LINE_FILE), ("LINE INPUT #1, a$, b$",
+                                   ", doesn't belong here."),
+    *((line, "a is for a number. The name for a text ends with $: a$")
+      for line in ("LINE INPUT a", "LINE INPUT #1, a")),
+    ("READ #1, a", "READ takes what is in DATA. This reads from a file: "
+     "INPUT #1, a, b$"),
+    ("CLOSE \"x\"", "CLOSE is written like this: CLOSE #1"),
+    ("PRINT EOF", "EOF needs a bracket: EOF(1)"),
+    ("PRINT EOF(\"x\")", "EOF is written like this: EOF(1)"),
+    ("KILL 5", "KILL is written like this: KILL \"a.txt\""),
+    ("OPEN \"x\" FOR OUTPUT AS #0", NUMBERS + "0."),
+    ("PRINT #n, 5", NUMBERS + "0."), ("CLOSE 9", NUMBERS + "9."),
+    ("PRINT EOF(8.99); EOF(1e9)", "file #8 isn't open."),
+    ("PRINT EOF(-1.5)", NUMBERS + "-1.5."),
+    ("OPEN n$ FOR OUTPUT AS #1", "the name of this file is empty."),
+    *((line, "there is no file gone.txt. EXISTS(\"gone.txt\") tells whether "
+       "there is one.") for line in ("OPEN \"gone.txt\" FOR INPUT AS #1",
+                                     "KILL \"gone.txt\"")),
+    ("OPEN STRING$(48, \"n\") FOR INPUT AS #1",
+     f"there is no file {44 * 'n'}.... EXISTS(\"{44 * 'n'}...\") tells whether "
+     "there is one."),
+    *((line, "file #1 isn't open.") for line in (
+        "PRINT #1, 5", "WRITE #1, 5", "INPUT #1, a$", "LINE INPUT #1, a$",
+        "PRINT EOF(1)")),
+    *(("OPEN \"hello.txt\" FOR INPUT AS #2: " + line, "file #2 is open for "
+       "INPUT, so nothing can be written to it.") for line in (
+           "PRINT #2, 5", "WRITE #2, 5")),
+    *((f"OPEN \"x\" FOR {way} AS #3: {line}", f"file #3 is open for {way}, so "
+       "nothing can be read from it.") for way, line in (
+           ("OUTPUT", "INPUT #3, a"), ("APPEND", "PRINT EOF(3)"))),
+    *((f"OPEN \"x\" FOR OUTPUT AS #1\n{line}",
+       "Line 2: x is open already: CLOSE #1 comes first.") for line in (
+           "OPEN \"X\" FOR INPUT AS #2", "OPEN \"y\" FOR OUTPUT AS #1",
+           "KILL \"x\"")),
+    ("OPEN \"hello.txt\" FOR INPUT AS #1\nLINE INPUT #1, a$\n"
+     "LINE INPUT #1, a$",
+     "Line 3: there is no more to read in hello.txt. EOF(1) tells when."),
+    ("OPEN \"hello.txt\" FOR INPUT AS #1: INPUT #1, n",
+     "this INPUT needs a number, but hello.txt has \"Hello\" here."),
+    *(("a$ = STRING$(30000, \"x\"): OPEN \"x\" FOR OUTPUT AS #1\n"
+       "PRINT #1, a$; a$: CLOSE: OPEN \"x\" FOR INPUT AS #1\n"
+       f"{line} #1, a$", "Line 3: a text can't have more than 32767 bytes, "
+       "but x has a longer one here.") for line in ("INPUT", "LINE INPUT")),
     # The rest.
     ("RETURN", "there is no GOSUB for this RETURN."),
     ("10 GOSUB 10", "Line 1 (10): there are too many GOSUBs without a "
@@ -1055,10 +1412,13 @@ MISTAKES = [
     ("PLAY \"O8 >\"", "PLAY has octaves from 1 to 8 only."),
     # What isn't there, on purpose.
     ("PRINT PEEK(5)", "this BASIC has no PEEK."),
-    ("OPEN \"x\" FOR INPUT AS #1", "this BASIC has no OPEN."),
-    ("PRINT #1, 5", "this BASIC can't use files."),
-    ("INPUT #1, a$", "this BASIC can't use files."),
-    ("LINE INPUT a$", "this BASIC has no LINE INPUT: INPUT does it."),
+    ("GET #1, 5", "this BASIC has no GET #: INPUT # and WRITE # do it."),
+    ("FIELD #1, 20 AS a$",
+     "this BASIC has no FIELD #: INPUT # and WRITE # do it."),
+    ("n = FREEFILE",
+     "this BASIC has no FREEFILE: a number from 1 to 8 does it."),
+    ("PRINT LOF(1)", "this BASIC has no LOF: EOF does it."),
+    ("MKDIR \"x\"", "this BASIC has no MKDIR."),
     ("ON ERROR GOTO 10", "this BASIC has no ERROR."),
     ("DEF FNA(x) = 2", "this BASIC has no DEF: FUNCTION does it."),
     ("PRINT USING \"##\"; 5", "this BASIC has no USING: ROUND does it."),

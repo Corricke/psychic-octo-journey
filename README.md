@@ -706,6 +706,50 @@ After `COLOR 0`, a picture that is drawn once more where it was goes away again.
 And if the wall shouldn't be seen through the man, draw his shape, all in black,
 as another picture, and show that one in white first.
 
+**Saving something.** What a program should remember when it runs again, such as
+the best result of a game, goes into a file. This one counts how often it has
+been started:
+
+```
+' How often?
+IF EXISTS("count.txt") THEN
+  OPEN "count.txt" FOR INPUT AS #1
+  INPUT #1, n
+  CLOSE #1
+END IF
+n = n + 1
+PRINT "This program has run "; n; " times."
+OPEN "count.txt" FOR OUTPUT AS #1
+PRINT #1, n
+CLOSE #1
+```
+
+The first time there is no such file, and `n` is 0. A file that is open has a
+number, here 1, by which the others know it. `count.txt` is a text as any other:
+it is in the folder of the program, and Notes can show and change it.
+
+| | |
+|---|---|
+| `EXISTS("a.txt")` | `TRUE` if there is such a file |
+| `OPEN "a.txt" FOR INPUT AS #1` | to read it from its beginning. The number is one from 1 to 8 |
+| `OPEN "a.txt" FOR OUTPUT AS #1` | to write a new file. If there is one of that name, the new one takes its place |
+| `OPEN "a.txt" FOR APPEND AS #1` | to write more at its end, or a new one if there is none |
+| `CLOSE #1`, `CLOSE` | what was written is saved now, and the number is free again. Without a number, that is so for all that are open |
+| `PRINT #1, a; b$` | as `PRINT`, but into the file |
+| `WRITE #1, a, b$` | values for `INPUT #`, which gets back exactly the same: there are commas between them, texts are in quotes, and numbers have all their digits |
+| `INPUT #1, a, b$` | the next values. Each ends with its line or at a comma, a number also at a space, and a text in quotes only behind them. An empty one is 0 or an empty text |
+| `LINE INPUT #1, a$` | the next line, with all that is in it. `LINE INPUT "Text? "; a$` does the same for what somebody types |
+| `EOF(1)` | `TRUE` if there is no more to read: `DO UNTIL EOF(1)` … `LOOP` |
+| `KILL "a.txt"` | delete it |
+
+A name is that of a file in the folder of the program (`/` if it isn't saved
+yet), or a whole path, such as `/notes/a.txt`. What is written is only in memory
+until `CLOSE`, or until the program comes to its end, which saves all that is
+still open. A mistake, *Stop* and closing the window don't: they leave the old
+file as it was. A file that is open is in memory as a whole, so it can't have
+more than about 500 KB in a window. And no program in BASIC can change what is
+in `/bin`, where the programs of OctoOS are.
+
 A mistake is told with its line, counted from the top of the text as an editor
 does it: `Line 12: there is no FOR for this NEXT.` In an old program the
 line's own number follows in brackets. Many are found before the program
@@ -713,16 +757,16 @@ begins.
 
 A text can have up to 32767 bytes (a letter such as `é` takes two), calls of
 `SUB` and `FUNCTION` can go 10000 deep, and otherwise only the memory counts. In
-a window, a program can use 1 MB: an array of 100,000 numbers fits. Reading and
-writing files, `PEEK` and `POKE`, `DEF FN` and variables such as `n%` are not
-there, on purpose. Where a whole number is needed, as for an index, it is
-rounded down.
+a window, a program can use 1 MB: an array of 100,000 numbers fits. `GET #` and
+`PUT #` for a place in the middle of a file, `PEEK` and `POKE`, `DEF FN` and
+variables such as `n%` are not there, on purpose. Where a whole number is
+needed, as for an index, it is rounded down.
 
 **On the command line**, `basic /examples/guess.bas` runs a program with text
-only. What is printed can go into a file or a pipe, and `INPUT`
-and `INKEY$` can read from one. `INKEY$` gets keys only if what is printed is
-seen on the screen. Ctrl-C ends a program. BASIC needs a computer with a
-floating-point unit.
+only. The names of files lead there from the current directory. What is printed
+can go into a file or a pipe, and `INPUT` and `INKEY$` can read from one.
+`INKEY$` gets keys only if what is printed is seen on the screen. Ctrl-C ends a
+program. BASIC needs a computer with a floating-point unit.
 
 ### The terminal window
 
@@ -1151,6 +1195,7 @@ user/basic/        the interpreter for it, which knows nothing of the console:
                    value
   run.c            takes these steps
   functions.c      the slower ones: functions, PRINT, INPUT, arrays
+  files.c          OPEN and all that reads or writes; disk.c: the files for it
   picture.c        drawing and the mouse; sound.c: PLAY and all that takes time
   number.c         numbers and how they are written
   memory.c         the memory of a program, and its texts

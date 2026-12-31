@@ -547,7 +547,8 @@ static void take_steps(struct basic *b, int left)
             /* What is slower is somewhere else. */
             b->step = (int)(s - code);
             i = s->op >= DO_WINDOW ? do_picture(b, s) :
-                s->op >= DO_SOUND ? do_sound(b, s) : do_function(b, s);
+                s->op >= DO_SOUND ? do_sound(b, s) :
+                s->op >= DO_OPEN ? do_file(b, s) : do_function(b, s);
             if (b->state == BASIC_MISTAKE)
                 return;
             next -= b->again;

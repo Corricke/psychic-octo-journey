@@ -306,17 +306,14 @@ static void need(struct compiler *c, int type, int i)
         wrong_type(c, &c->values[i]);
 }
 
-int show_form(struct compiler *c, const struct word *w)
+int show_use(struct compiler *c, const char *name, const char *form)
 {
-    return mistake(c, "%s is written like this: %s", w->name, w->form);
+    return mistake(c, "%s is written like this: %s", name, form);
 }
 
-int show_input(struct compiler *c)
+int show_form(struct compiler *c, const struct word *w)
 {
-    static const struct word word = {
-        .name = "INPUT", .form = "INPUT \"Your name? \"; n$"
-    };
-    return show_form(c, &word);
+    return show_use(c, w->name, w->form);
 }
 
 static void forget_values(struct compiler *c, int base)
@@ -355,10 +352,11 @@ void finish_word(struct compiler *c, const struct word *w, int base)
         }
         if (*args == '+')
             args--;
-        /* The order may be wrong. But a name is a text without its quotes. */
+        /* The order may be wrong. But a name is a text without its quotes.
+         * And EOF has the number of a file, not its name. */
         int type = *args == 't' ? TEXTS : *args == 'n' ? NUMBERS : v[i].type;
         if (v[i].type != type && v[i].origin != A_VARIABLE &&
-            (w->kind == AN_ACTION || w->args[1]))
+            (w->kind == AN_ACTION || w->args[1] || w->op == DO_EOF))
             show_form(c, w);
         need(c, type, base + i);
         if (v[i].type == NUMBERS && count < 4)
@@ -610,6 +608,8 @@ static int open_bracket(struct compiler *c, int kind, const struct word *word,
 {
     next_token(c);
     next_token(c);
+    if (word && word->op == DO_EOF)
+        accept(c, '#');
     wait_with(c, kind, word, index);
     if (!accept(c, ')'))
         return 0;
@@ -665,7 +665,7 @@ static int named(struct compiler *c)
     }
 
     if (w->kind == INPUT)       /* n$ = INPUT("Your name? ") */
-        return show_input(c);
+        return show_use(c, "INPUT", INPUT_FORM);
     if (w->kind != A_FUNCTION)
         return out_of_place(c);
     if (bracket)

@@ -1,5 +1,6 @@
 #include "lib.h"
 #include "basic/basic.h"
+#include "basic/disk.h"
 
 /* shapes <file> [steps] [KB]: a host for BASIC whose picture consists of
  * words. It gives a program so many steps at a time and so much memory. */
@@ -54,6 +55,35 @@ static void sound(void *data, unsigned hz)
     printf("tone %u\n", hz);
 }
 
+static int exists(void *data, const char *name)
+{
+    (void)data;
+    printf("exists %s\n", name);
+    return disk_exists(name);
+}
+
+static const char *read_file(void *data, const char *name, struct basic *b)
+{
+    (void)data;
+    printf("read %s\n", name);
+    return disk_read(name, name, b);
+}
+
+static const char *write_file(void *data, const char *name, const char *bytes,
+                              int n, int add)
+{
+    (void)data;
+    printf("%s %s %d\n", !bytes ? "try" : add ? "add" : "write", name, n);
+    return disk_write(name, name, bytes, n, add);
+}
+
+static const char *remove_file(void *data, const char *name)
+{
+    (void)data;
+    printf("remove %s\n", name);
+    return disk_remove(name, name);
+}
+
 static const char *window(void *data, int w, int h)
 {
     (void)data;
@@ -98,7 +128,7 @@ int main(const char *args)
     static char text[40000];
     struct basic_host host = {
         0, 1 << 20, print, cls, locate, cols, now_ticks, now, key, sound,
-        window, draw, point, mouse
+        exists, read_file, write_file, remove_file, window, draw, point, mouse
     };
     char path[ARGS_MAX], number[ARGS_MAX];
     int size = 0, n, state, steps = 1000;
