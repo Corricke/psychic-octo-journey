@@ -459,7 +459,7 @@ static int finish_point(struct exchange *e, const struct curve *c)
     return 1;
 }
 
-int exchange_step(struct exchange *e)
+static __attribute__((noinline)) int step_exchange(struct exchange *e)
 {
     int ladder = e->group == GROUP_X25519;
     const struct curve *c = curve_of(e->group);
@@ -483,6 +483,23 @@ int exchange_step(struct exchange *e)
                                                                     : REFUSED;
     }
     return e->state == DONE;
+}
+
+/* What a step has left on the stack says something about the key. This one has
+ * the same place there, and more of it than all the functions above need. (That
+ * is so because the compiler may not put either of the two into exchange_step.)
+ */
+static __attribute__((noinline)) void wipe_stack(void)
+{
+    unsigned char used[2048];
+    wipe(used, sizeof(used));
+}
+
+int exchange_step(struct exchange *e)
+{
+    int r = step_exchange(e);
+    wipe_stack();
+    return r;
 }
 
 /* ---- ECDSA -------------------------------------------------------------- */
