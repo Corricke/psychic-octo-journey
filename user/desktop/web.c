@@ -1015,8 +1015,8 @@ static unsigned come(struct window *w)
     return 0;
 }
 
-/* A few more lines of the page that is shown. Returns in how many ticks there is
- * more to do: FOREVER if it has all of them. */
+/* A few more lines of the page that is shown. Returns in how many ticks there
+ * is more to do: FOREVER if it has all of them. */
 static unsigned go_on(struct window *w)
 {
     struct web *web = w->data;

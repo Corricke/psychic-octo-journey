@@ -8,10 +8,11 @@
  * a little at each call. Only those in the window and shortly below it are
  * asked for, and others when somebody scrolls there.
  *
- * What was loaded stays as long as there is room: the dots, and the file in case
- * the window gets another width. All pages together may take 1 MB for that, or
- * half of what is free on a small computer. If it is more, what hasn't been seen
- * for the longest time goes, and is loaded once more if it is needed again.
+ * What was loaded stays as long as there is room: the dots, and the file in
+ * case the window gets another width. All pages together may take 1 MB for
+ * that, or half of what is free on a small computer. If it is more, what hasn't
+ * been seen for the longest time goes, and is loaded once more if it is needed
+ * again.
  */
 
 #define AT_ONCE 4               /* so many come at a time */
@@ -25,7 +26,7 @@ struct images {
         char *bytes;            /* so far; or null */
         int size, room;
     } coming[AT_ONCE];
-    int alone;                  /* there isn't enough memory for more than one */
+    int alone;                  /* there isn't enough memory for two */
     int stopped;                /* nobody wants more of them */
     int top, bottom;            /* these lines were looked at last, */
     int fitted;                 /* when the pictures had these sizes, */

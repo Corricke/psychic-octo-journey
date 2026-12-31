@@ -105,7 +105,8 @@ width=1 height=40><img src=one.gif height=2>
 <img src=piece.gif> <img src=piece.gif><br>Below""",
             "large.html": """<title>Large</title><center>
 <img src="two.png" width=48> <img src="two.png" height="32"> <img src=two.png
-width=16 height=32> <img src=two.png width=16></center><p><img src=one.gif width=5000>"""})) as v:
+width=16 height=32> <img src=two.png width=16></center>
+<p><img src=one.gif width=5000>"""})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/stand.html")
@@ -298,8 +299,8 @@ def test_what_is_under_the_mouse_stays(image):
     slow, rows = Slow(), noise(150, 90)
     with web(image, {
             "/page": page(b"<title>Page</title><p><img src=a.gif><p>"
-                          b"<a href=first>First of all links</a><p><a href=other>Other</a>"
-                          b"<p>" + b"More words. " * 300, HTML),
+                          b"<a href=first>First of all links</a><p>" +
+                          b"More words. " * 300, HTML),
             "/a.gif": slow, "/first": page(b"<title>First</title>", HTML)},
              RTC) as v:
         start(v)
@@ -345,8 +346,8 @@ def test_which_are_asked_for(image):
         first = sorted((slow.call() for _ in range(4)),
                        key=lambda call: call.path)
         assert [call.path for call in first] == names[:4]
-        assert all("\r\nAccept: image/png, image/jpeg, image/gif, image/bmp\r\n"
-                   in head for head in v.asked[1:])
+        accept = "Accept: image/png, image/jpeg, image/gif, image/bmp"
+        assert all(accept in head.split("\r\n") for head in v.asked[1:])
         v.run_for(0.5)
         assert len(v.asked) == 5
         # When one is there, it is the turn of the next one.
@@ -423,8 +424,8 @@ def test_stop(image):
         third = slow.call()
         assert (again.path, third.path) == ("/b.gif", "/c.gif")
 
-        # While another page comes, the pictures wait. If it is stopped, they go
-        # on.
+        # While another page comes, the pictures wait. If it is stopped, they
+        # go on.
         v.press("home")
         follow(v, "Other")
         other = slow.call()
@@ -546,7 +547,7 @@ def test_a_picture_alone(image):
              setup=lambda v: (v.put("/web/drawing.bmp", bmp(third)),
                               v.put("/web/photo.jpeg", photo),
                               v.put("/web/unknown", png(second)),
-                              v.put("/web/words.gif", b"These are words."))) as v:
+                              v.put("/web/words.gif", b"Some words."))) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         for path, title, rows in ("/a", "a", first), ("/b.txt", "b.txt",
@@ -654,8 +655,8 @@ def test_in_a_table(image):
             "/long": page(b"""<title>Long</title>
 <table><tr><td>Two<br>lines<td><img src=wide.gif width=150> and some words
 <td>Next</table>""", HTML),
-            "/wide": page(b"<title>Wide</title><table><tr><td>A few words, more "
-                          b"than that<td><img src=wide.gif></table>", HTML),
+            "/wide": page(b"<title>Wide</title><table><tr><td>A few words, "
+                          b"more than that<td><img src=wide.gif></table>", HTML),
             "/wide.gif": page(gif(wide))}, RTC) as v:
         start(v)
         choose(v, "OctoOS", "Web")

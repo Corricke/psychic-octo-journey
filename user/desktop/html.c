@@ -1213,8 +1213,8 @@ static void begin_select(struct page *p, const struct attributes *a)
     p->group = 0;
 }
 
-/* A tag in such a list. If it can't be in there, the end of the list is missing,
- * and that is here: 0. */
+/* A tag in such a list. If it can't be in there, the end of the list is
+ * missing, and that is here: 0. */
 static int tag_in_select(struct page *p, int tag, int ends,
                          const struct attributes *a)
 {

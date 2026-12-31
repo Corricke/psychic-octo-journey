@@ -140,8 +140,8 @@ static int count_all(void)
     return n;
 }
 
-/* There isn't enough memory for one that comes. If it isn't the only one, it can
- * be tried again when the others are done. */
+/* There isn't enough memory for one that comes. If it isn't the only one, it
+ * can be tried again when the others are done. */
 static int can_wait(struct images *m)
 {
     m->alone = 1;

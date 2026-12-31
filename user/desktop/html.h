@@ -26,9 +26,9 @@ struct page;
                                          * out, and the page says so */
 #define LINK_SIZE   2048                /* of a link's address, with its NUL */
 
-/* Null if there isn't enough memory. The source needn't be HTML: a text is shown
- * as it is, in the terminal's font, and there can be a page with nothing else
- * than a picture. */
+/* Null if there isn't enough memory. The source needn't be HTML: a text is
+ * shown as it is, in the terminal's font, and there can be a page with nothing
+ * else than a picture. */
 enum source { SOURCE_HTML, SOURCE_TEXT, SOURCE_PICTURE };
 #define PICTURE_MOST (2 * 1024 * 1024)  /* bytes, for the last one */
 struct page *html_new(enum source kind);

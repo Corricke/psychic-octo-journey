@@ -275,8 +275,8 @@ def test_with_the_keys(image):
 def test_as_people_write_them(image):
     """With slips. What follows isn't lost."""
     with VM(image, args=RTC, setup=pages({
-            "no end.html": "<title>No end</title><form action=x><select name=a>"
-                           "<option>First<option>  Sec<b>on</b>d &lt; third "
+            "no end.html": "<title>No end</title><form action=x>"
+                           "<select name=a><option>First<option>  Sec<b>on</b>d &lt; third "
                            "<p>Text after it. <select name=b><option>Other"
                            "<input name=c value=field><select name=d><option "
                            "disabled selected>Not yet</form>",
@@ -298,7 +298,8 @@ def test_as_people_write_them(image):
         v.settle()
         assert has_address(v, "/web/x?a=Second+%3C+third&b=Other&c=field")
         go(v, "/web/empty.html")
-        assert shows(v, "Here", "Next") and see(v, "In a cell") and see(v, "Last")
+        assert shows(v, "Here", "Next")
+        assert see(v, "In a cell") and see(v, "Last")
         v.click(*corner(v, "Last"))
         v.settle()
         assert row_of(v, "Last")
