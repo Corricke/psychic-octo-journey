@@ -146,10 +146,12 @@ void *realloc(void *ptr, size_t size)
 
 void *memcpy(void *dst, const void *src, size_t n)
 {
-    char *d = dst;
-    const char *s = src;
-    while (n--)
-        *d++ = *s++;
+    void *to = dst;
+    size_t fours = n / 4, rest = n % 4;
+    __asm__ volatile ("rep movsl" : "+D"(to), "+S"(src), "+c"(fours)
+                      : : "memory");
+    __asm__ volatile ("rep movsb" : "+D"(to), "+S"(src), "+c"(rest)
+                      : : "memory");
     return dst;
 }
 
@@ -166,9 +168,12 @@ void *memmove(void *dst, const void *src, size_t n)
 
 void *memset(void *dst, int c, size_t n)
 {
-    char *d = dst;
-    while (n--)
-        *d++ = (char)c;
+    void *to = dst;
+    size_t fours = n / 4, rest = n % 4;
+    __asm__ volatile ("rep stosl" : "+D"(to), "+c"(fours)
+                      : "a"((unsigned char)c * 0x01010101u) : "memory");
+    __asm__ volatile ("rep stosb" : "+D"(to), "+c"(rest)
+                      : "a"((unsigned char)c) : "memory");
     return dst;
 }
 
