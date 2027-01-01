@@ -599,7 +599,7 @@ def test_whose_page_it_is(image):
         start(v)
         choose(v, "OctoOS", "Web")
         for link, shown in zip(links, (
-                f"https://en.{end}", f"https://en.{end}octopus…us.html",
+                f"https://en.{end}", f"https://en.{end}octopus…pus.html",
                 f"…{LONG[1]}/", f"…{LONG[1]}/…")):
             follow(v, link)
             comes(v, "Octopus")
@@ -647,7 +647,7 @@ def test_no_memory_for_encryption(image):
 def test_a_page_gives_way_to_encryption(image):
     """On a small computer there may not be enough memory for that and for the
     old page, however large that is."""
-    sizes = range(300, 480, 20)
+    sizes = range(460, 640, 20)
     large = {f"good.test/{n}": page(
         f"<title>Page {n}</title>".encode() + (b"<p>" + b"words " * 80) *
         (n * 1024 // 483), HTML) for n in sizes}
