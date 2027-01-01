@@ -103,7 +103,8 @@ void random_stir(uint32_t x)
  * takes to answer is never quite the same. The CPU and what it waits for have
  * clocks of their own, and in a virtual machine it is a program that answers.
  * One such time was worth 2 bits usually, and 0.4 on the quietest of 20 starts,
- * so this takes many of them.
+ * so this takes many of them. No test can see whether this is done: the numbers
+ * look the same without it.
  */
 #define CHANGES 1024
 #define PATIENCE 8192

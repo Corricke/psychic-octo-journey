@@ -27,6 +27,10 @@ def results(text):
     return found
 
 
+def asks_for_a_name(frame):
+    return frame[23] == 17 and frame[36:38] == b"\0\x35"
+
+
 # ---- addresses -------------------------------------------------------------
 
 NO_HTTP = "only addresses with http:// or https:// work"
@@ -303,9 +307,6 @@ def test_closing_in_every_phase(image):
             v.expect(NOTHING.strip())
             v.expect(PROMPT)
 
-        def asks_for_a_name(f):
-            return f[23] == 17 and f[36:38] == b"\0\x35"
-
         p.servers[81] = Stream.server(answer)
         p.listen(80)
 
@@ -384,6 +385,26 @@ def test_nobody_on_the_way(image):
             4: f"http://10.9.0.1/:81, 200 OK, length 14, {came(TEXT)}, end",
             5: "10.9.0.1: no answer",
             6: "10.9.0.255: that address can't be reached"}
+
+
+def test_nine_names_at_once(image):
+    """Web may look for so many. Nobody gets an answer before all have asked."""
+    names, asked = {}, set()
+
+    def ask(question):
+        asked.add(p.dns_name(question)[0])
+        if len(asked) == 9:
+            names.update(dict.fromkeys(names, p.IP))
+            for frame in filter(asks_for_a_name, list(p.frames)):
+                p.handle(frame)
+
+    names.update((f"{i}.test", ask) for i in range(1, 10))
+    with machine(image, names=names) as (p, v):
+        p.servers[80] = Stream.server(lambda request: page(TEXT))
+        urls = [f"http://{name}/" for name in names]
+        said = results(v.cmd(f"test/http.elf {urls[0]} " + " ".join(urls), 60))
+        assert said == {i: f"{url}, 200 OK, length 14, {came(TEXT)}, end"
+                        for i, url in enumerate(urls, 1)}
 
 
 def test_silent_servers(image):
