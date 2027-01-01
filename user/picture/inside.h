@@ -9,6 +9,9 @@
  * Each format is a file of its own, whose rows of grey go to dots.c. That makes
  * them smaller or larger and then black and white. All of it works in small
  * steps: picture_work makes as many of them as fit in a millisecond or two.
+ *
+ * Paint reads its files itself, as they can be large, but what becomes black in
+ * them is decided here as well: see user/desktop/bmp.c.
  */
 
 /* ---- dots.c ------------------------------------------------------------- */
