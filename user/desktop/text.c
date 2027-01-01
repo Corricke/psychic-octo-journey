@@ -5,8 +5,8 @@
 /* No font has more rows than the system font, and none has a character wider
  * than 15 dots. */
 #define ROWS       16
-#define CHARACTERS 960          /* of all fonts together (they have 957), and */
-#define OTHERS     120          /* so many of one that aren't in latin[] */
+#define CHARACTERS 960          /* of all fonts together, and so many */
+#define OTHERS     120          /* of one that aren't in latin[] */
 
 struct glyph {
     unsigned short code, width;         /* with the free dot at the right */
@@ -96,6 +96,11 @@ static int place(const struct font *f, unsigned c)
 static struct glyph *add(struct font *f, unsigned code, int width)
 {
     struct glyph *g = &f->glyphs[++f->count];
+    if (g == glyphs + CHARACTERS || (code >= 0x180 && f->more == OTHERS)) {
+        puts("the desktop can't start: its fonts have got more characters, and "
+             "text.c needs more room for them\n");
+        exit(1);
+    }
     g->code = (unsigned short)code;
     g->width = (unsigned short)width;
     if (code < 0x180) {
