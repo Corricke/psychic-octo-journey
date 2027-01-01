@@ -356,7 +356,6 @@ static void put_letter(struct page *p, unsigned c)
         return;
     p->length += utf8_put(c, (char *)contents_at(p, p->length));
     p->filled |= is_seen_letter(c);
-    p->width_now += letter_width(p->now_style, c);
 }
 
 static void set_style(struct page *p, int style, int link)
@@ -392,7 +391,6 @@ static void put_block(struct page *p, int lines, int gap, int left, int align)
     p->now_left = left;
     p->now_right = p->right;
     p->now_align = align;
-    p->width_now = 0;
     nothing_waits(p);
 }
 
@@ -413,7 +411,6 @@ static void begin_cell(struct page *p, struct table *t)
     if (p->left || align || gap)        /* the gap only counts if it isn't in a
                                          * line with others */
         put_block(p, 1, gap, p->left, align);
-    p->width_now = p->left;
     nothing_waits(p);
 }
 
@@ -433,7 +430,6 @@ static void begin(struct page *p)
         if (!p->block && !blank && p->left == p->now_left &&
             p->right == p->now_right && align == p->now_align) {
             PUT(p, C_BREAK, 0);
-            p->width_now = 0;
             nothing_waits(p);
         } else {
             put_block(p, 1 + blank, p->gap, p->left, align);
@@ -450,7 +446,6 @@ static void begin(struct page *p)
             put_letter(p, c);
         }
         PUT(p, C_SPACE, MARK_GAP);
-        p->width_now = p->now_left;     /* it is outside of the block */
         p->mark[0] = '\0';
     }
     if (p->space) {
@@ -558,7 +553,6 @@ static int put_object(struct page *p, int control, int image, const char *text,
     if (control >= 0 && more(p, 1 + code_length[C_OBJECT]))
         p->controls[control].at = p->length;
     PUT(p, C_OBJECT, i, i >> 8);
-    p->width_now += object_width(p, o);
     p->filled = 1;
     return i;
 }
@@ -582,11 +576,8 @@ static int frame_width(const char *text)
 
 static void name_object(struct page *p, int i, const char *text)
 {
-    struct object *o = &p->objects[i];
-    int text_at = keep(p, text), before = object_width(p, o);
-    o->text = text_at;
-    o->wide = (short)frame_width(text);
-    p->width_now += object_width(p, o) - before;
+    p->objects[i].text = keep(p, text);
+    p->objects[i].wide = (short)frame_width(text);
 }
 
 /* ---- open elements ------------------------------------------------------ */
@@ -638,17 +629,12 @@ static void end_cell(struct page *p)
 {
     struct table *t = table_now(p);
     if (t->begun) {
-        int wide = min(p->width_now, 30000);
-        short *widest = t->in[0].wide;
         /* One across several columns may be the last one of its row. */
         if (t->is_tall && t->column != NO_COLUMN)
             t->tall = (unsigned char)min(t->tall, t->column + t->span - 1);
-        else if (t->column < COLUMNS && t->span == 1)
-            widest[t->column] = (short)max(widest[t->column], wide);
-        if (t->cell >= 0)
+        if (t->cell >= 0)               /* page.c sees whether it is LONG */
             *contents_at(p, t->cell) = (unsigned char)(
-                (t->is_tall ? TALL : wide > LONG_WIDTH ? LONG : 0) |
-                (t->span == 1 ? 0 : ACROSS));
+                (t->is_tall ? TALL : 0) | (t->span == 1 ? 0 : ACROSS));
         nothing_waits(p);
     }
     t->column = NO_COLUMN;
@@ -901,9 +887,9 @@ static void add_picture(struct page *p, const struct attributes *a)
     memset(&m, 0, sizeof(m));
     m.want_w = (short)size_of(p, a, "width");
     m.want_h = (short)max(size_of(p, a, "height"), 0);
-    /* Nobody would see that. Such pictures make some room, or count who has
-     * been here. */
-    if ((m.want_w > 0 && m.want_w <= 2) || (m.want_h > 0 && m.want_h <= 2))
+    /* Nobody would see that: such pictures count who has been here. */
+    int w = number_of(p, a, "width", 9), h = number_of(p, a, "height", 9);
+    if (!w || !h || (w <= 2 && h <= 2))
         return;
     int around = is_link(p, p->link) ? 2 : 0;   /* its frame */
     for (int i = 0; i < p->depth; i++)
@@ -1113,7 +1099,7 @@ static void add_input(struct page *p, const struct attributes *a)
 /* The text of the last item is there. */
 static void end_option(struct page *p)
 {
-    char label[sizeof(p->option)];
+    static char label[sizeof(p->option)];
     int n = p->option_length;
     if (n < 0 || p->failed)
         return;
@@ -1208,13 +1194,14 @@ static void begin_select(struct page *p, const struct attributes *a)
     c->grey = attribute(p, a, "disabled", no, sizeof(no));
     c->on = number_of(p, a, "size", 1) > 1;     /* see end_select */
     p->picking = i;
-    p->pick_wide = 40;
+    p->pick_wide = 14;                  /* two digits */
     p->option_length = -1;
     p->group = 0;
 }
 
 /* A tag in such a list. If it can't be in there, the end of the list is
- * missing, and that is here: 0. */
+ * missing, and that is here. Returns 0 for that, and for what is to be left out
+ * in the same way as elsewhere. */
 static int tag_in_select(struct page *p, int tag, int ends,
                          const struct attributes *a)
 {
@@ -1228,9 +1215,9 @@ static int tag_in_select(struct page *p, int tag, int ends,
     else if (kind == GROUP)
         p->group = 0;
     else if (kind != STYLED && kind != FONT && kind != LINE_BREAK &&
-             kind != RULE && kind != SKIPPED)
+             kind != RULE && kind != PICTURE && kind != SKIPPED)
         end_select(p);
-    return p->picking >= 0;
+    return p->picking >= 0 && kind != SKIPPED;
 }
 
 /* ---- tags --------------------------------------------------------------- */

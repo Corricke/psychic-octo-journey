@@ -3,6 +3,9 @@ computer. How a file becomes dots is tested in test_pictures.py: here most of
 them are black and white, and stay as they are."""
 
 import random
+import struct
+import threading
+import zlib
 
 from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
                      place, see, start, type_text)
@@ -13,7 +16,7 @@ from test_files import click as click_icon
 from test_net import nothing_leaked, used
 from test_paint import make_bmp
 from test_pictures import make_gif, make_jpeg, make_png
-from test_web import (HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD, WIDTH, X, Y,
+from test_web import (ADDRESS, HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD, WIDTH, X, Y,
                       Slow, at, comes, follow, free_frames, go, pages, press,
                       shows)
 
@@ -88,8 +91,8 @@ SPACE = 4                       # and each letter has a free dot behind it
 
 
 def test_where_they_stand(image):
-    """All in one page from the disk. Two of them touch only if they do so in
-    the source."""
+    """All in one page from the disk. Two of them touch if they do so in the
+    source, but not a picture and a letter."""
     one, two, wide, piece = noise(20, 30), noise(16, 16), noise(200, 12), \
         noise(30, 10)
     with VM(image, args=OFFLINE, setup=pages({
@@ -99,7 +102,7 @@ def test_where_they_stand(image):
 <p>In <img src="one.gif"> text, <a href="x">a <img src="two.png"></a>link.
 <p>Three<img src=two.png><img src=two.png>times
 <p><img src=dot.gif>No<img src=dot.gif alt="nothing">dots<img src=one.gif
-width=1 height=40><img src=one.gif height=2>
+width=1 height=2><img src=one.gif width=0 height=0><img src=one.gif width="0">
 <p>Beside <img src=wide.bmp alt="Wide"> it
 <p><img src=piece.gif><br><img src=piece.gif><br>
 <img src=piece.gif> <img src=piece.gif><br>Below""",
@@ -116,14 +119,15 @@ width=16 height=32> <img src=two.png width=16></center>
         assert spot(v, one) == (LEFT + width("In") + 1 + SPACE, y + FOOT - 30)
         # In a link with a line around it, without its dot of room.
         x, y = at(v, "link.")
-        assert places(v, around(two)) == [(x - 19, y + FOOT - 18)]
+        assert places(v, around(two)) == [(x - SPACE - 18, y + FOOT - 18)]
         # What touches.
         x, y = at(v, "Three")
-        x += width("Three") + 1
+        x += width("Three") + 1 + SPACE
         assert (x, y + FOOT - 16) in places(v, two)
         assert (x + 16, y + FOOT - 16) in places(v, two)
-        assert at(v, "times") == (x + 33, y)
-        # Those of one dot are nothing, and nor do they make a line high.
+        assert at(v, "times") == (x + 32 + SPACE, y)
+        # Those of one dot or none are nothing, and nor do they make a line
+        # high.
         assert shows(v, "Nodots")
         y = at(v, "Nodots")[1]
         assert y - at(v, "times")[1] == 13 + 7
@@ -146,14 +150,74 @@ width=16 height=32> <img src=two.png width=16></center>
         assert spots == [(left, 8), (left + 48 + SPACE, 24),
                          (left + 48 + 32 + 2 * SPACE, 24),
                          (left + 48 + 32 + 16 + 3 * SPACE, 40)]
-        # Never wider than a text can be there: 380 dots for 5000.
+        # Never wider than a text can be there.
         columns = "".join(row[X + LEFT] for row in v.picture()[Y + 60:])
         assert "#" * (HEIGHT - 63 - 8) in columns
         v.press("end")
         v.settle()
         rows = [row[X:X + WIDTH] for row in v.picture()[Y:Y + HEIGHT]]
-        assert rows[-11] == "." * LEFT + "#" * 380 + "." * LEFT
+        assert rows[-11] == "." * LEFT + "#" * (WIDTH - 2 * LEFT) + "." * LEFT
         assert set("".join(rows[-10:])) == {"."}
+
+
+def test_what_can_be_seen(image):
+    """A dot makes bars and lines. But what is only white is its text."""
+    dot, line, white = gif(["#"]), gif(["#" * 200] * 2), gif(["." * 60] * 20)
+    with VM(image, args=OFFLINE, setup=pages({
+            "dot.gif": dot, "line.gif": line, "white.gif": white,
+            "clear.gif": gif(["."]), "seen.html": """<title>Seen</title>
+<p>May <img src=dot.gif width=50 height=9> 50
+<p><img src=line.gif width=200 height=2><p>Be<img src=clear.gif width=90
+height=40>low<p>By <img src=white.gif alt="Our firm"> and <a href=x><img
+src=white.gif width=60 height=20></a>""",
+            "drawing.bmp": bmp(noise(384, 256)),
+            "link.html": "<title>Link</title><a href=x>"
+                         "<img src=drawing.bmp></a>"})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/seen.html")
+        all_there(v)
+        x, y = at(v, "May")
+        x += width("May") + 1 + SPACE
+        bar = ["." + "#" * 50 + "."]
+        assert (x - 1, y + FOOT - 10) in places(
+            v, ["." * 52, *bar * 9, "." * 52])
+        assert at(v, "50") == (x + 50 + SPACE, y)
+        # The line on its own, and no room for what only makes some.
+        y += 10 + 7
+        assert (LEFT - 1, y) in places(v, ["." + "#" * 200 + "."] * 2 +
+                                       ["." * 202])
+        assert at(v, "Below") == (LEFT, y + 2 + 7 + 3)
+        # There would only be a white place.
+        x, y = at(v, "Our firm")
+        w = width("Our firm") + 8
+        assert (x - 4, y - 3) in places(v, ["#" * w, "#" + "." * (w - 2) + "#"])
+        assert at(v, "picture")[1] == y
+
+        # A whole drawing from Paint fits into a new window as it is, also if
+        # it is a link.
+        drawing = noise(384, 256)
+        go(v, "/web/drawing.bmp")
+        all_there(v)
+        assert spot(v, drawing[:HEIGHT - 8]) == (LEFT, 8)
+        go(v, "/web/link.html")
+        all_there(v)
+        assert spot(v, around(drawing)[:HEIGHT - 8]) == (LEFT, 8)
+
+        # As long as the button is down, it is inverted, and nothing else.
+        v.move_to(X + 100, Y + 100)
+        v.settle()
+        before = v.picture()
+        v.button(1)
+        v.settle()
+        now = v.picture()
+        assert all((a == b) == (not (X + LEFT <= x < X + LEFT + 386 and
+                                     Y + 8 <= y < Y + HEIGHT))
+                   for y, rows in enumerate(zip(before, now))
+                   for x, (a, b) in enumerate(zip(*rows))
+                   if not (90 < x - X < 120 and 90 < y - Y < 120))
+        v.move_to(*AWAY)
+        v.button(0)
 
 
 def is_coming(v):
@@ -252,7 +316,7 @@ def test_the_text_stays(image):
             calls[name].send(page(gif(rows[name])))
             calls[name].hang_up()
 
-        # Room with the text in it, and a small frame where nobody knows how
+        # Room with the text in it, and a small sign where nobody knows how
         # large it is.
         x, y = at(v, "Above")
         top = y + 9 + 1 + 7
@@ -267,9 +331,9 @@ def test_the_text_stays(image):
         assert at(v, "Words 0 to read.")[1] == before
 
         # The second one needs more, but the text stays in the window, though
-        # a part of its frame can still be seen above that.
+        # a part of its sign can still be seen above that.
         v.press(*["down"] * 6)
-        assert places(v, ["#" + "." * 11 + "#"] * 2 + ["#" * 13])
+        assert places(v, ["#" * 14] * 2 + ["." * 14] * 3)
         there = {i: at(v, f"Words {i} to read.") for i in (4, 7, 9)}
         assert is_coming(v)
         bring("/two.gif")
@@ -324,6 +388,31 @@ def test_what_is_under_the_mouse_stays(image):
         assert place(v, "links", LINK) == (x, y + 90 - 16)
         follow(v, "links")
         comes(v, "First")
+
+
+def test_the_line_with_the_picture_stays(image):
+    """Also if that is the first one in the window."""
+    slow = Slow()
+    with web(image, {
+            "/page": page(b"<title>Line</title><p>One<p>Two<p>Three<p>Four<p>"
+                          b"Reading this <img src=late.gif> now." +
+                          b"".join(b"<p>Line %d" % i for i in range(30)), HTML),
+            "/late.gif": slow}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/page")
+        comes(v, "Line")
+        call = slow.call()
+        v.press("down", "down", "down")
+        texts = "Reading this", "now."
+        there = [at(v, text) for text in texts]
+        assert 0 <= there[0][1] < 20
+        call.send(page(gif(noise(60, 50))))
+        call.hang_up()
+        all_there(v)
+        now = [at(v, text) for text in texts]
+        assert [y for _, y in now] == [y for _, y in there]
+        assert spot(v, noise(60, 50)[50 - there[0][1] - FOOT:])[1] == 0
 
 
 def path_of(head):
@@ -411,7 +500,8 @@ def test_stop(image):
             else:
                 press(v, RELOAD)
             assert call.is_ended()
-            assert not is_coming(v) and at(v, "Second") and spot(v, rows)
+            v.wait_for(lambda: not is_coming(v))
+            assert at(v, "Second") and spot(v, rows)
             n = len(v.asked)
             v.press("end")
             v.settle(ticks=5)
@@ -513,8 +603,8 @@ def test_another_width(image):
         choose(v, "OctoOS", "Web")
         visit(v, "/page", "Large")
         last = X + WIDTH + 8
-        for wide, corner in (380, X + WIDTH + 8), (280, X + 308), \
-                (380, X + WIDTH + 8):
+        all_of_it = WIDTH - 2 * LEFT, X + WIDTH + 8
+        for wide, corner in all_of_it, (280, X + 308), all_of_it:
             drag(v, last, Y + 232, corner, Y + 232)
             last = corner
             all_there(v)
@@ -527,7 +617,7 @@ def test_another_width(image):
             all_there(v)
             half = (wide - 40) // 2
             y = spot(v, small)[1] + 30 + 7
-            assert is_black(v, LEFT + 20, y, half, half // 2)
+            assert is_black(v, LEFT + 20, y, half, (half + 1) // 2)
         assert len(v.asked) == 3
 
 
@@ -645,7 +735,7 @@ loading=lazy></picture>
 def test_in_a_table(image):
     """Its columns are as wide as its pictures are in the end."""
     slow, small, large = Slow(), noise(20, 20), noise(70, 40)
-    wide = noise(330, 20)
+    wide, face = noise(330, 20), noise(50, 60)
     with web(image, {
             "/page": page(b"""<title>Table</title>
 <table><tr><th>What<th>Name<th>Price
@@ -657,7 +747,13 @@ def test_in_a_table(image):
 <td>Next</table>""", HTML),
             "/wide": page(b"<title>Wide</title><table><tr><td>A few words, "
                           b"more than that<td><img src=wide.gif></table>", HTML),
-            "/wide.gif": page(gif(wide))}, RTC) as v:
+            "/wide.gif": page(gif(wide)),
+            "/six": page(b"<title>Six</title><table><tr>" +
+                          b"<td><img src=ship.gif>" * 6 + b"</table><table><tr>"
+                          b"<td><img src=face.gif><td>Her name<br>Her room"
+                          b"</table>", HTML),
+            "/ship.gif": page(gif(large)), "/face.gif": page(gif(face))},
+             RTC) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, v.url[7:] + "/page")
@@ -680,6 +776,16 @@ def test_in_a_table(image):
         # what is long is known only now.
         visit(v, "/long", "Long")
         assert at(v, "Next") == (LEFT, at(v, "and some words")[1] + 13)
+        # Where there is no room for the next cell, it doesn't touch the
+        # pictures in those above it. A text beside a picture would begin at its
+        # foot, so it is below that.
+        visit(v, "/six", "Six")
+        y = 8 + 40 + 7
+        found = places(v, large)
+        assert found == [*((LEFT + 84 * i, 8) for i in range(4)),
+                         *((LEFT + 84 * i, y) for i in range(2))]
+        x, y = spot(v, face)
+        assert x == LEFT and at(v, "Her name") == (LEFT, y + 60 + 7 + 3)
         # A picture that has no room beside the first column is below that.
         visit(v, "/wide", "Wide")
         x, y = at(v, "A few words, more than that")
@@ -710,13 +816,13 @@ def test_little_memory(image):
         start(v)
         choose(v, "OctoOS", "Web")
         visit(v, "/page", "Gallery")
-        for i in range(60):
-            top = [(LEFT, 0 if i else 8)]
-            assert places(v, rows[i % 3][:30]) or i, top
-            if i % 3 == 2:
-                v.press("pgdn", "pgdn", "pgdn")
-                all_there(v)
-                assert not SMALL.find(v.picture(), "No ")
+        for _ in range(20):
+            # Of the one or two in the window, some part this high is there.
+            assert any(places(v, r[top:top + 30]) for r in rows
+                       for top in range(0, 180, 30))
+            assert not SMALL.find(v.picture(), "No ")
+            v.press("pgdn", "pgdn", "pgdn")
+            all_there(v)
         assert len(v.asked) >= 61
         v.press("home")
         all_there(v)
@@ -734,6 +840,135 @@ def test_little_memory(image):
         type_text(v, "still there")
         v.settle()
         assert see(v, "still there", SMALL)
+
+
+def open_another(v, path, title):
+    """In a window of its own, while the desktop may have much to do."""
+    v.press("ctrl-n")
+    v.wait_for(lambda: see(v, "Start"))
+    v.press("tab")
+    type_text(v, v.url[7:] + path + "\n")
+    v.wait_for(lambda: see(v, title), 60)
+
+
+def test_others_have_memory_too(image):
+    """Small pictures take little of it, however many there are, and what a
+    server only promises takes none. What is there already is given back if
+    somebody else needs it, and not loaded again for the sake of a large one."""
+    slow, size = Slow(), 1_720_000
+    small, parts = noise(9, 9), [noise(50, 50, seed) for seed in range(4)]
+    large = gif(noise(60, 60)) + bytes(1_300_000)
+    with web(image, {
+            "/icons": page(b"<title>Icons</title>" + b"".join(
+                b"<img src=i%d.gif width=9 height=9> " % i
+                for i in range(400)), HTML),
+            **{f"/i{i}.gif": page(gif(small)) for i in range(400)},
+            "/long": page(b"<title>Long</title>" +
+                          b"<p>Many words that fill a page." * 24000, HTML),
+            "/four": page(b"<title>Four</title>" + b"".join(
+                b"<img src=p%d.gif width=50 height=50> " % i
+                for i in range(4)), HTML),
+            **{f"/p{i}.gif": slow for i in range(4)},
+            "/end": page(b"<title>End</title>" + b"".join(
+                b"<img src=s%d.gif> " % i for i in range(8)) +
+                b"<p>Words" * 60 + b"<p><img src=large.gif>", HTML),
+            **{f"/s{i}.gif": page(gif(parts[0])) for i in range(8)},
+            "/large.gif": page(large)}, RTC,
+             setup=lambda v: v.put("/text.txt", b"A line of it.\n" * 15000)
+             ) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        visit(v, "/icons", "Icons")
+        assert len(v.asked) == 401
+        open_another(v, "/long", "Long")        # 700 KB
+        v.press("ctrl-w")
+        v.settle()
+
+        # Four that say that they are large, and then hardly anything comes.
+        visit(v, "/end", "End")         # first, as all else is over then
+        n = len(v.asked)
+        v.press("end")
+        v.wait_for(lambda: places(v, noise(60, 60)[:20]), 60)
+        v.press("home")
+        all_there(v)
+        assert len(places(v, parts[0])) == 8 and len(v.asked) == n + 1
+        go(v, v.url[7:] + "/four")
+        comes(v, "Four")
+        calls = [slow.call() for _ in range(4)]
+        for call in calls:
+            part = gif(parts[int(call.path[2])]).ljust(size, b"\0")
+            call.rest = page(part)[10000:]
+            call.send(page(part)[:10000])
+        open_another(v, "/long", "Long")
+        v.press("ctrl-w")
+        v.settle()
+        click_icon(v, "OctoOS", 2)
+        click_icon(v, "text.txt", 2)
+        comes(v, "text.txt")
+        assert not see(v, "needs more memory")
+        v.press("ctrl-w", "ctrl-w")
+        v.settle()
+        # Then all of them come at once, and have to wait for each other.
+        threads = [threading.Thread(target=call.send, args=(call.rest,))
+                   for call in calls]
+        for thread in threads:
+            thread.start()
+        all_there(v, 60)
+        assert [len(places(v, part)) for part in parts] == [1] * 4
+        assert len([1 for head in v.asked if "/p" in path_of(head)]) == 4
+        for call, thread in zip(calls, threads):
+            call.hang_up()
+            thread.join()
+
+
+def test_reading_takes_turns(image):
+    """A page whose pictures take long to read doesn't keep those of another one
+    waiting. And those that come meanwhile don't make it begin again."""
+    slow, rows = Slow(), noise(40, 30)
+    many = [f"/{i}.gif" for i in range(60)]
+
+    def black(w, h):
+        data = zlib.compress(bytes((w // 8 + 1) * h), 9)
+        return b"\x89PNG\r\n\x1a\n" + b"".join(
+            struct.pack(">I", len(data)) + name + data +
+            struct.pack(">I", zlib.crc32(name + data)) for name, data in (
+                (b"IHDR", struct.pack(">IIBBBBB", w, h, 1, 0, 0, 0, 0)),
+                (b"IDAT", data), (b"IEND", b"")))
+    with web(image, {
+            "/first": page(b"<title>First</title><p><img src=photo.png "
+                           b"width=300 height=100><p>" + b"".join(
+                               b"<img src=%d.gif> " % i for i in range(60)),
+                           HTML),
+            "/photo.png": page(black(4000, 4000)),
+            **dict.fromkeys(many, slow),
+            "/sizes": page(b"<title>Sizes</title>" + b"".join(
+                b"<img src=large.png width=%d height=9> " % (20 + i)
+                for i in range(100)), HTML),
+            "/large.png": page(black(6000, 6600)),
+            "/other": page(b"<title>Other</title><img src=small.gif>", HTML),
+            "/small.gif": page(gif(rows))}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/first")
+        v.wait_for(lambda: see(v, "First"))
+        photo = ["#" * 300] * 50
+        for i in range(60):
+            if places(v, photo):
+                break
+            call = slow.call()
+            call.send(page(gif(rows)))
+            call.hang_up()
+            v.wait_for(lambda: places(v, photo) or len(places(v, rows)) > i)
+        assert i < 59, "the photo came last"
+        v.click(*ADDRESS)               # it won't rest for long
+        type_text(v, v.url[7:] + "/sizes\n")
+        v.wait_for(lambda: see(v, "Sizes"))
+        v.wait_for(lambda: places(v, ["#" * 20] * 9))
+        open_another(v, "/other", "Other")
+        v.wait_for(lambda: places(v, rows), 30)
+        v.press("ctrl-w")
+        v.wait_for(lambda: not see(v, "Other"))
+        assert is_coming(v)             # there is much more to do
 
 
 def test_pages_come_first(image):

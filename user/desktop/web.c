@@ -15,7 +15,8 @@
  * which goes the same way.
  */
 
-#define WIDTH    400            /* of a new window */
+#define WIDTH    406            /* of a new window: enough for a whole picture
+                                 * from Paint, also as a link */
 #define HEIGHT   240
 #define HEADER   23             /* with the line below it */
 #define BUTTON_W 23             /* with the line beside it */
@@ -41,6 +42,9 @@ enum { BACK, FORWARD, HOME, RELOAD, BUTTONS };
  * far below the top of its line. */
 struct goal {
     int place, below;
+    int by_foot;                /* or how far below the foot of its letters:
+                                 * there they stay when a picture comes into the
+                                 * line and makes it higher */
 };
 
 struct visit {
@@ -218,6 +222,7 @@ static struct goal goal_now(const struct window *w)
     if (g.place < 0 && web->page) {
         g.place = html_place(web->page, w->scroll);
         g.below = w->scroll - html_top_of(web->page, g.place);
+        g.by_foot = 0;
     }
     return g;
 }
@@ -226,7 +231,7 @@ static struct goal goal_now(const struct window *w)
 static struct goal goal_of(const struct page *p, const char *address)
 {
     const char *name = strchr(address, '#');
-    struct goal g = { 0, -8 };
+    struct goal g = { 0, -8, 0 };
     if (name && (g.place = html_name(p, name + 1)) < 0) {
         decode(whole, name + 1);
         g.place = max(html_name(p, whole), 0);
@@ -238,7 +243,8 @@ static struct goal goal_of(const struct page *p, const char *address)
 static int height_of(const struct page *p, const struct goal *g, int h,
                      int all)
 {
-    int top = html_top_of(p, g->place);
+    int top = g->by_foot ? html_foot_of(p, g->place)
+                         : html_top_of(p, g->place);
     int y = max(top + g->below, 0);
     if (top < 0 || (!all && html_height(p) < top + g->below + h))
         return -1;
@@ -277,8 +283,10 @@ static struct goal reading_now(const struct window *w)
     if (web->meant.place >= 0 && w->scroll == web->meant_at)
         return web->meant;
     if (w->scroll > 0) {
-        g.place = html_text_at(web->page, w->scroll, w->scroll + w->h);
-        g.below = w->scroll - html_top_of(web->page, g.place);
+        g.place = html_text_at(web->page, w->scroll, w->scroll + w->h,
+                               &g.by_foot);
+        g.below = w->scroll - (g.by_foot ? html_foot_of(web->page, g.place)
+                                         : html_top_of(web->page, g.place));
     }
     return g;
 }
@@ -908,7 +916,7 @@ static void add_visit(struct web *web, char *address)
                 --web->count * sizeof(web->visits[0]));
     }
     web->here = web->count++;
-    web->visits[web->here] = (struct visit){ address, { 0, -8 } };
+    web->visits[web->here] = (struct visit){ address, { 0, -8, 0 } };
 }
 
 /* There is enough of the new page to show it, or no memory for any. */
@@ -1021,7 +1029,7 @@ static unsigned go_on(struct window *w)
 {
     struct web *web = w->data;
     struct page *p = web->page;
-    struct goal here = { -1, 0 };
+    struct goal here = { -1, 0, 0 };
     int x, y;
     if (p && web->all && html_is_changed(p)) {
         html_again(p);
@@ -1120,7 +1128,7 @@ static unsigned bring_pictures(struct window *w)
 
 /* ---- going somewhere ---------------------------------------------------- */
 
-static const struct goal anywhere = { -1, 0 };
+static const struct goal anywhere = { -1, 0, 0 };
 
 /* Is this only another place in the page that is shown? */
 static int is_here(const struct web *web, const char *address)
@@ -1823,7 +1831,11 @@ static unsigned run(struct window *w)
     if (web->wait)
         return FOREVER;
     unsigned next = web->next.address ? come(w) : FOREVER;
-    unsigned lines = go_on(w), pictures = lines ? bring_pictures(w) : 0;
+    unsigned lines = go_on(w), pictures = FOREVER;
+    /* While all lines are made again because of some pictures, others come: so
+     * that isn't done for each of them. */
+    if (lines || (web->page && html_has_old(web->page)))
+        pictures = bring_pictures(w);
     lines = lines < pictures ? lines : pictures;
     return lines < next ? lines : next;
 }

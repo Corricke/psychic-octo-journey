@@ -117,13 +117,17 @@ static int rows_of(const struct menu *m)
     return window_count ? m->count + window_count : 1;  /* without a line */
 }
 
+static struct choice choice_at(int row)
+{
+    struct choice c = { "", 0, 0, 0 };
+    list.get(list.data, row, &c);
+    return c;
+}
+
 static struct item item_at(const struct menu *m, int row)
 {
-    if (m == &list_menu) {
-        struct choice c = { "", 0, 0, 0 };
-        list.get(list.data, row, &c);
-        return (struct item){ c.name, 0, DO_NOTHING };
-    }
+    if (m == &list_menu)
+        return (struct item){ choice_at(row).name, 0, DO_NOTHING };
     if (row < m->count && m->items[row].command == DO_RUN &&
         possible(DO_STOP))
         return (struct item){ "Stop", m->items[row].key, DO_STOP };
@@ -136,10 +140,9 @@ static struct item item_at(const struct menu *m, int row)
 /* 0, 1 or CHECKED. */
 static int can_choose(const struct menu *m, int row)
 {
-    struct choice c = { "", 0, 0, 0 };
     if (m != &list_menu)
         return possible(item_at(m, row).command);
-    list.get(list.data, row, &c);
+    struct choice c = choice_at(row);
     return c.grey || c.is_title ? 0 : c.on ? CHECKED : 1;
 }
 
@@ -204,14 +207,6 @@ static int row_at(int x, int y)
     return row;
 }
 
-/* Is this row of the list only a name for what follows? */
-static int is_title(int row)
-{
-    struct choice c = { "", 0, 0, 0 };
-    list.get(list.data, row, &c);
-    return c.is_title;
-}
-
 /* ---- drawing ------------------------------------------------------------ */
 
 static void draw_open_menu(void)
@@ -233,8 +228,9 @@ static void draw_open_menu(void)
             fill(r.x + 1, y + ROW / 2 - 1, r.w - 2, 1, GREY);
             continue;
         }
-        if (lit == &list_menu && is_title(i)) {
-            margin = 5;                 /* it stands out */
+        if (lit == &list_menu && choice_at(i).is_title) {
+            margin = 5;                 /* a name for what follows stands
+                                         * out */
             color = BLACK;
         }
         if (can == CHECKED)

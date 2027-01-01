@@ -318,7 +318,7 @@ def test_opening(image):
         for name in "music.mp3", "unknown":
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.",
-                 "OctoOS only knows texts, pages, pictures")
+                 "OctoOS only knows texts, pages,", "and .bmp).")
         # Each of these two has a window of its own.
         for name in "big", "small":
             v.press("t", "right", *["right"] * (name == "small"), "ret")
@@ -922,7 +922,7 @@ def test_many_files_in_little_memory(image):
         for name in "music.mp3", "film.xyz":
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.",
-                 "OctoOS only knows texts, pages, pictures")
+                 "OctoOS only knows texts, pages,", "and .bmp).")
         click(v, "story", 2)
         says(v, "“story” is too long. A text can have")
         click(v, "many", 2)

@@ -88,9 +88,11 @@ int html_height(const struct page *p);
 int html_place(const struct page *p, int y);
 int html_top_of(const struct page *p, int place);
 int html_end_of(const struct page *p, int place);
+/* The foot of its letters. */
+int html_foot_of(const struct page *p, int place);
 /* What somebody reads who looks at these lines: the first one with a letter
- * that begins between two heights, or else the one at y. */
-int html_text_at(const struct page *p, int y, int bottom);
+ * that begins between two heights, or else, without is_text, the one at y. */
+int html_text_at(const struct page *p, int y, int bottom, int *is_text);
 /* The place that a link with #name leads to, or -1. */
 int html_name(const struct page *p, const char *name);
 

@@ -124,24 +124,14 @@ struct table {
     unsigned char new_row, is_tall;
     int cell;                   /* its code */
 
-    struct {
+    struct columns {
         short wide[COLUMNS];    /* the widest cell of each */
         short thing;            /* the widest picture in the last one */
-        /* For the present width: */
         unsigned char aligned, gap;     /* and so much between two cells */
         short left;             /* where it begins */
         short around;           /* and the area that it is in */
         unsigned char around_aligned;
     } in[SETS];
-};
-/* The same, while its lines are made: pictures may have changed the width of
- * its cells. */
-struct measured {
-    short wide[COLUMNS], thing;
-    int column, last;           /* of the cell that is open, or NO_COLUMN; and
-                                 * of the table */
-    int cell;                   /* its last byte in the contents, or -1 */
-    int now, indent;
 };
 
 struct line {
@@ -244,12 +234,11 @@ struct page {
                                  * the words for it call it */
     /* What the contents have now. */
     int now_style, now_link, now_left, now_right, now_align;
-    int width_now;              /* of what is in this line */
     int form;                   /* that is open, or -1 */
     int picking;                /* the same for a list to choose from: its
                                  * control */
     int pick_wide;
-    char option[200];           /* and the text of its last item so far, */
+    char option[LINK_SIZE];     /* and the text of its last item so far, */
     int option_length;          /* or -1 if there is none */
     int group;                  /* the state of all in this group */
 
@@ -286,15 +275,14 @@ struct page {
     int shown, making;          /* one of these each. Mostly they are the
                                  * same */
     int laid_out;               /* all of them are there */
-    int changed;                /* pictures or columns have another size than
-                                 * in these lines, */
-    int measured;               /* and there are such columns in the other
-                                 * one, */
-    int measured_to;            /* so far in the contents */
+    int changed;                /* pictures have another size than in these
+                                 * lines */
     int fitted;                 /* goes up when the pictures get sizes */
-    int second;                 /* that has been seen to */
-    struct measured cells[DEEPEST];     /* for the tables that are open, */
-    int tables_open;            /* and so many are */
+    int is_measured;            /* the columns of all tables are, as they have
+                                 * to be before there are lines. Or it is */
+    struct cursor ruler;        /* here, */
+    int cell;                   /* in the cell whose code ends there, or -1 */
+    int thing;                  /* and this is the widest one in it so far */
     int stopped, is_short;      /* the rest isn't shown; for want of memory */
     struct cursor cursor, first, bend;  /* now; at the line's beginning; and
                                          * after its last space */
@@ -367,10 +355,6 @@ int next_letter(const char *s, int n, int windows, unsigned *c);
  * be bent are the same, but for tabs and line ends. */
 unsigned plain_letter(unsigned c);
 
-/* With the free dot at its right. */
-int letter_width(int style, unsigned c);
-/* A control, a picture or a frame. */
-int object_width(const struct page *p, const struct object *o);
 /* So wide is the room for one, if `around` of it is for something else. */
 int widest_image(const struct page *p, int around);
 /* How large this picture is, as far as somebody knows. */

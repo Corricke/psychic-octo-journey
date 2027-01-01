@@ -871,14 +871,16 @@ Web reads GIF (the first picture of one that moves), PNG, JPEG, and BMP as Paint
 writes it, all in black and white: grey becomes a pattern of dots. What is wider
 than the window gets smaller, and with the window it changes its size. A picture
 that is a link has a line around it; the parts of one that lead somewhere are
-links with their names, below it. One that can't be had is only its text, or
-nothing if it has none. That is also so for files of more than 2 MB, and for
-what this computer has no memory for: together, the pictures of all windows take
-up to 1 MB, and what you haven't seen for the longest time is loaded once more
-when you go back there.
+links with their names, beside or below it. One that can't be had is only its
+text in a frame, or nothing if it has none, or the word "picture" if it is a
+link. So is one that would be all white, such as white letters for a black
+page, one in a file of more than 2 MB, and one that this computer has no memory
+for. What you have seen stays for when you go back there, up to 1 MB for all
+windows together, as long as nothing else needs that memory. Then what you
+haven't seen for the longest time goes, and is loaded once more when you do.
 
 The address of a picture itself is a page with nothing else, and *Save As* saves
-its file. For one that Paint can read, *Edit* leads there.
+its file. For one on the disk that Paint can read, *Edit* leads there.
 
 What isn't a page, such as a `.zip` file, can be saved: that goes into the
 folder `/Downloads`, with a number behind its name if there is one like it

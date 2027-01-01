@@ -899,6 +899,20 @@ static const char *const stop_sign[] = {
     0
 };
 
+static const char *const picture_sign[] = {
+    "##############",
+    "#            #",
+    "#        ##  #",
+    "#       #### #",
+    "#   #    ##  #",
+    "#  ###       #",
+    "# #####    # #",
+    "######### ####",
+    "##############",
+    "##############",
+    0
+};
+
 /* ---- small icons, for lists --------------------------------------------- */
 
 static const char *const small_folder[] = {
@@ -1151,6 +1165,7 @@ static const char *const *const drawings[PICTURES] = {
     [HOME_SIGN] = home_sign,
     [RELOAD_SIGN] = reload_sign,
     [STOP_SIGN] = stop_sign,
+    [PICTURE_SIGN] = picture_sign,
     [ARROW] = arrow,
     [BEAM] = beam,
     [WAIT] = wait,

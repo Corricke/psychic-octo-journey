@@ -4,8 +4,9 @@ from desktop import (AWAY, SMALL, SYSTEM, choose, inverted, is_grey, place,
                      see, start, type_text)
 from octo import VM
 from test_desktop import RTC
-from test_web import (LEFT, OFFLINE, WIDTH, X, Y, at, go, has_address, pages,
-                      press, shows)
+from test_fetch import page, web
+from test_web import (BOLD, LEFT, OFFLINE, WIDTH, X, Y, at, comes, go,
+                      has_address, pages, press, shows)
 
 FORM = """<title>Form</title><form action="found.html">
 <p>In: <select name="in"><option value="a">All</option>
@@ -202,7 +203,7 @@ def test_a_long_one(image):
         # It stops there: the last row isn't an arrow any more.
         assert see(v, "982") and not see(v, "981")
         v.move_to(left + 30, top + 9)
-        v.wait_for(lambda: see(v, "900"), 30)
+        v.wait_for(lambda: not SYSTEM.find(v.picture(), "982"), 30)
         v.move_to(left + 30, top + 60)
         v.settle()
         chosen = v.picture()[top + 53:top + 69]
@@ -284,6 +285,12 @@ def test_as_people_write_them(image):
                           "<select name=y><optgroup label=Only></select> it is"
                           "<table><tr><td><select><option>In a cell<td>Next"
                           "</table><select><option>Last",
+            "years.html": """<title>Years</title><form action=x><select name=a>
+<script>for (i = 1; i < 9; i++) document.write("<option>" + i + "</option>");
+</script><option>Green<option>Blue</select> <select name=b><option>Red<script>
+document.write("<option>From a script");</script><option>Black</select>
+<select name=c><option><img src=it.gif> Italy<option><img src=fr.gif> France
+</select> <select name=d><option>Up<option>In</select> <b>End</b></form>""",
             "wide.html": "<title>Wide</title><select><option>" +
                          "very long " * 30 + "</select> <b>Behind</b>"})) as v:
         start(v)
@@ -304,6 +311,23 @@ def test_as_people_write_them(image):
         v.settle()
         assert row_of(v, "Last")
         v.press("esc")
+        # Scripts aren't items, and pictures in them are left out.
+        go(v, "/web/years.html")
+        assert shows(v, "End", font=BOLD)
+        for text in "Green", "Red", "Italy", "Up":
+            assert see(v, text), text
+        v.click(*corner(v, "Red"))
+        v.settle()
+        assert box_around(v, "Black")[3] == 2 * 16 + 2
+        v.press("esc")
+        # No wider than its longest item.
+        x, y = see(v, "Up")
+        w = 8 + len(SYSTEM.draw("Up")[0]) + 1 + 26
+        assert v.picture()[y + 13][x - 9:x - 8 + w + 1] == \
+            "." + "#" * w + "."
+        v.press("tab", "ret")
+        v.settle()
+        assert has_address(v, "/web/x?a=Green&b=Red&c=Italy&d=Up")
         # As wide as there is room, and the list on the screen as well.
         go(v, "/web/wide.html")
         rows = [row[X + LEFT:X + WIDTH - LEFT] for row in v.picture()]
@@ -313,3 +337,21 @@ def test_as_people_write_them(image):
         picture = v.picture()
         assert any("#" * 400 in row for row in picture[Y:Y + 40])
         v.press("esc")
+
+
+def test_a_long_item(image):
+    """What is sent is all of it."""
+    text = " ".join(f"word{i}" for i in range(200))
+    with web(image, {
+            "/form": page(f"""<title>Form</title><form action=found><select
+name=a><option>{text}<option>Short</select> <button>Look</button>""".encode(),
+                          "Content-Type: text/html"),
+            "/found?a=" + text.replace(" ", "+"):
+                page(b"<title>Found</title>", "Content-Type: text/html")},
+             RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/form")
+        comes(v, "Form")
+        press(v, place(v, "Look"))
+        comes(v, "Found")

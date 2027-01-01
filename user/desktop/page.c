@@ -1,3 +1,4 @@
+#include "art.h"
 #include "page.h"
 #include "../picture/picture.h"
 
@@ -14,6 +15,7 @@
 #define LEAST_GAP  5            /* for columns that are below each other */
 #define TALL_GAP   7            /* where the cells of a row are below each */
 #define ROW_GAP    10           /* other; and between such rows */
+#define BESIDE     40           /* a text isn't beside what is taller */
 #define LAST_CELL  130          /* so much is enough for the last column: it
                                  * can have several lines */
 #define WIDER      6            /* a text with 80 columns fits into the largest
@@ -49,7 +51,8 @@ static int style_font(int style)
     return style & CODE ? TERMINAL : style & BIG ? SYSTEM : SMALL;
 }
 
-int letter_width(int style, unsigned c)
+/* With the free dot at its right. */
+static int letter_width(int style, unsigned c)
 {
     int font = style_font(style);
     return char_width(font, c) + (style & THICK && font != TERMINAL);
@@ -76,20 +79,24 @@ void fit_image(struct page *p, struct image *m, int set)
     const struct file *f = &p->files[m->file];
     int widest = widest_image(p, m->around);
     int w = f->w, h = f->h, want_w = m->want_w;
+    int why = f->nothing ? NOTHING : f->lost ? LOST : COMES;
     if (want_w < 0)
         want_w = max(-want_w * widest / 100, 1);
     if (!w && want_w && m->want_h)
         w = h = 1;                      /* the page knows all about it */
-    if (!w || f->lost || f->nothing) {
+    if (why != COMES)
         w = 0;
-        h = f->nothing ? NOTHING : f->lost ? LOST : COMES;
-    } else {
+    if (w) {
         picture_fit(&w, &h, want_w, m->want_h, widest);
         if (h > TALLEST)
             picture_fit(&w, &h, 0, TALLEST, widest);
+        if (w <= 2 && h <= 2) {         /* nobody would see that */
+            why = NOTHING;
+            w = 0;
+        }
     }
     m->box[set].w = (short)w;
-    m->box[set].h = (short)h;
+    m->box[set].h = (short)(w ? h : why);
 }
 
 /* How much room a thing has in its line, in this set of lines. */
@@ -117,13 +124,6 @@ static void measure(const struct page *p, const struct object *o, int linked,
         if (!e->framed)
             e->w = e->above = e->below = 0;
     }
-}
-
-int object_width(const struct page *p, const struct object *o)
-{
-    struct extent e;
-    measure(p, o, is_link(p, p->link), p->making, &e);
-    return e.w;
 }
 
 /* Where a column begins, from the left of its table. */
@@ -217,13 +217,11 @@ static void next_piece(const struct page *p, int set, struct cursor *c,
         c->x += s[1];
         break;
     }
-    /* A text in a frame would look like a part of what it touches. And a letter
-     * has its free dot only at the right. */
+    /* Letters touch, and so do pictures, as some are cut into pieces. All else
+     * would look like a part of its neighbour. */
     if (touch > A_SPACE && c->touch > A_SPACE &&
-        (touch == A_FRAME || c->touch == A_FRAME))
+        (touch != (int)c->touch || touch == A_FRAME))
         c->x += TOUCH_GAP;
-    else if (touch == A_LETTER && c->touch == A_PICTURE)
-        c->x++;
     got->x = c->x;
     c->x += got->w;
     if (!got->code || got->w) {
@@ -261,7 +259,7 @@ void start_lines(struct page *p)
     l->count = l->end = 0;
     p->laid_out = p->stopped = p->is_short = 0;
     p->can_bend = p->own_line = p->has_image = 0;
-    p->cell_before = p->tables_open = 0;
+    p->cell_before = 0;
     p->aligned = 0;
     p->first = p->cursor;
     p->first_x = p->above = p->below = 0;
@@ -270,7 +268,9 @@ void start_lines(struct page *p)
     p->area = MARGIN;
     p->indent = p->centred = 0;
     p->edge = p->width - MARGIN;
-    p->measured = p->measured_to = p->second = 0;
+    p->is_measured = !p->table_list.count;
+    p->ruler = p->cursor;
+    p->cell = -1;
     /* If the page has been cut, only the end of it may be left. */
     if (p->table_list.count)
         p->tables[0].in[p->making].around = MARGIN;
@@ -322,10 +322,7 @@ int html_is_changed(const struct page *p)
 
 void html_again(struct page *p)
 {
-    int from = p->shown, to = 1 - from;
-    for (int i = 0; i < p->table_list.count && !p->measured; i++)
-        p->tables[i].in[to] = p->tables[i].in[from];
-    p->making = to;
+    p->making = 1 - p->shown;
     fit_images(p);
     start_lines(p);
 }
@@ -339,7 +336,6 @@ void html_replace(struct page *p)
 {
     free_lines(p, p->shown);
     p->shown = p->making;
-    p->measured = 0;
     drop_dots(p);
 }
 
@@ -395,15 +391,28 @@ static void end_line(struct page *p, const struct cursor *next, int x)
     p->can_bend = p->own_line = p->has_image = 0;
 }
 
+/* A gap above the next line, but only the largest of all that come together,
+ * and none at the top of the page. */
+static void add_gap(struct page *p, int gap)
+{
+    if (lines_made(p)->count && gap > p->gap_done) {
+        p->y += gap - p->gap_done;
+        p->gap_done = gap;
+    }
+}
+
 /* The next word goes to a new line, or if there is only one in this line, what
  * is left of it. */
 static void bend_line(struct page *p, const struct cursor *here)
 {
     if (p->can_bend) {
         struct cursor next = p->bend;
+        int gap = p->bend.fresh && p->has_image ? TALL_GAP : 0;
         p->above = p->bend_above;
         p->below = p->bend_below;
         end_line(p, &next, p->bend_x);
+        add_gap(p, gap);                /* a picture in another cell isn't the
+                                         * next piece of this one */
     } else {
         end_line(p, here, here->x);
     }
@@ -474,16 +483,6 @@ static void add_piece(struct page *p, const struct cursor *before,
         may_bend(p, &p->cursor, space ? got->x : p->cursor.x);
 }
 
-/* A gap above the next line, but only the largest of all that come together,
- * and none at the top of the page. */
-static void add_gap(struct page *p, int gap)
-{
-    if (lines_made(p)->count && gap > p->gap_done) {
-        p->y += gap - p->gap_done;
-        p->gap_done = gap;
-    }
-}
-
 static void begin_block(struct page *p, const struct cursor *before,
                         const unsigned char *data)
 {
@@ -507,7 +506,7 @@ static void begin_table(struct page *p, const unsigned char *data)
 {
     struct table *table = &p->tables[number(data)];
     int set = p->making, last = table->columns - 1, room, wide;
-    __typeof__(table->in[0]) *t = &table->in[set];
+    struct columns *t = &table->in[set];
     t->around = (short)p->area;
     t->around_aligned = (unsigned char)p->aligned;
     room = p->width - MARGIN - p->area;
@@ -536,6 +535,9 @@ static void begin_cell(struct page *p, const struct cursor *before,
     int now = data[3] & (TALL | LONG), aligned = t->in[p->making].aligned;
     int own_line = now || data[2] == NO_COLUMN || p->cell_before;
     int gap = now == TALL || p->cell_before == TALL;
+    /* A text with several lines would only begin at the foot of a picture. */
+    if (now == TALL && before->begun && p->above > BESIDE)
+        aligned = 0;
     p->aligned = aligned && data[2] != NO_COLUMN;
     p->area = t->in[p->making].left +
               (p->aligned ? column_x(t, p->making, data[2]) : 0);
@@ -572,106 +574,68 @@ static void stop_here(struct page *p)
     p->stopped = 1;
     p->first = p->cursor = line_start(l);
     p->above = p->below = p->gap_done = 0;
-    p->can_bend = p->own_line = p->has_image = p->measured = 0;
+    p->can_bend = p->own_line = p->has_image = 0;
     p->y = l->y;
     cut_contents(p, l);
 }
 
-/* ---- the columns of tables with pictures -------------------------------- */
+/* ---- the columns of tables ---------------------------------------------- */
 
-/* html.c has measured them already, but with what was known about the pictures
- * then. So this is done once more while the lines are made, in the same way. If
- * it comes out differently, they have to be made again. */
-
-static struct measured *cells_now(struct page *p)
+/* The ruler has come through a cell that is so wide. If that has several lines,
+ * it doesn't matter. */
+static void end_cell(struct page *p, int wide)
 {
-    return p->tables_open ? &p->cells[p->tables_open - 1] : 0;
-}
-
-static void end_measuring(struct page *p, struct measured *c)
-{
-    if (c->column == NO_COLUMN || c->cell < 0)
+    if (p->cell < 0)
         return;
-    unsigned char *flags = contents_at(p, c->cell);
+    unsigned char *flags = contents_at(p, p->cell);
+    struct table *table = &p->tables[number(flags - 3)];
+    struct columns *t = &table->in[p->making];
+    int column = flags[-1];
+    p->cell = -1;
+    if (column == table->columns - 1)
+        t->thing = (short)max(t->thing, p->thing);
     if (*flags & TALL)
         return;
-    int new = (*flags & ACROSS) | (c->now > LONG_WIDTH ? LONG : 0);
-    p->measured |= new != *flags;
-    *flags = (unsigned char)new;
-    if (c->column < COLUMNS && !(new & ACROSS))
-        c->wide[c->column] = (short)max(c->wide[c->column],
-                                        min(c->now, 30000));
+    *flags = (unsigned char)((*flags & ACROSS) |
+                             (wide > LONG_WIDTH ? LONG : 0));
+    if (column < COLUMNS && !(*flags & ACROSS))
+        t->wide[column] = (short)max(t->wide[column], min(wide, 30000));
 }
 
-static void measure_piece(struct page *p, const struct piece *got)
+/* Before there are any lines: go through the contents, and see how wide all
+ * cells are with the pictures as they are now. */
+static void measure_tables(struct page *p)
 {
-    struct measured *c = cells_now(p);
-    const unsigned char *data = got->data;
-    switch (got->code) {
-    case C_TABLE:
-        /* What is around it has several lines now. */
-        if (c)
-            c->cell = -1;
-        if (p->tables_open < DEEPEST)
-            p->tables_open++;
-        c = cells_now(p);
-        memset(c, 0, sizeof(*c));
-        c->cell = -1;
-        c->last = p->tables[number(data)].columns - 1;
-        return;
-    case C_CELL:
-        if (!c)
-            return;
-        end_measuring(p, c);
-        c->column = data[2];
-        c->cell = p->cursor.at - 1;
-        c->now = c->indent = 0;
-        return;
-    case C_BLOCK:
-        if (c && !c->now)
-            c->now = c->indent = data[2];
-        return;
-    case C_SPACE:                       /* a mark is outside of the block */
-        if (c)
-            c->now = c->indent;
-        return;
-    case C_END_TABLE:
-        if (!c)
-            return;
-        end_measuring(p, c);
-        p->tables_open--;
-        break;
-    default:
-        if (!c || got->code == C_RULE)
-            return;
-        c->now += got->w;
-        if (got->code == C_OBJECT && c->column == c->last)
-            c->thing = (short)max(c->thing, got->w);
-        return;
+    struct cursor *c = &p->ruler;
+    struct columns *t;
+    struct piece got;
+    for (int left = STEP; left > 0 && c->at < p->length; left--) {
+        int wide = c->x;
+        next_piece(p, p->making, c, &got);
+        switch (got.code) {
+        case C_TABLE:
+            p->cell = -1;               /* the one around it is tall */
+            t = &p->tables[number(got.data)].in[p->making];
+            memset(t->wide, 0, sizeof(t->wide));
+            t->thing = 0;
+            break;
+        case C_CELL:
+        case C_END_TABLE:
+            end_cell(p, wide);
+            if (got.code == C_CELL)
+                p->cell = c->at - 1;
+            p->thing = c->x = 0;
+            c->begun = 1;               /* so that its indent counts */
+            break;
+        case C_RULE:
+            c->x = got.x;               /* it takes what is left */
+            break;
+        case C_OBJECT:
+            p->thing = max(p->thing, got.w);
+            break;
+        }
     }
-
-    /* If the present lines are shown already, they need what they were made
-     * with. */
-    struct table *t = &p->tables[number(data)];
-    int to = p->making == p->shown ? 1 - p->making : p->making;
-    p->measured |= c->thing != t->in[p->making].thing ||
-                   memcmp(c->wide, t->in[p->making].wide, sizeof(c->wide));
-    memcpy(t->in[to].wide, c->wide, sizeof(c->wide));
-    t->in[to].thing = c->thing;
-}
-
-/* All lines are there. 0 if they have to be made once more. */
-static int is_final(struct page *p)
-{
-    if (!p->measured || p->second)
-        return 1;
-    if (p->making == p->shown) {
-        p->changed = 1;
-        return 1;
-    }
-    start_lines(p);
-    p->second = 1;
-    return 0;
+    p->is_measured = c->at >= p->length;
 }
 
 /* ---- some more lines ---------------------------------------------------- */
@@ -679,7 +643,10 @@ static int is_final(struct page *p)
 void make_lines(struct page *p)
 {
     struct piece got;
-    int measures = p->image_list.count && !p->stopped;
+    if (!p->is_measured) {
+        measure_tables(p);
+        return;
+    }
     for (int left = STEP; left > 0 && !p->failed; left--) {
         struct cursor before = p->cursor;
         if (before.at >= p->length) {
@@ -689,15 +656,10 @@ void make_lines(struct page *p)
                 break;
             p->y += BOTTOM;
             lines_made(p)->height = p->y;
-            p->laid_out = is_final(p);
+            p->laid_out = 1;
             return;
         }
         next_piece(p, p->making, &p->cursor, &got);
-        /* What goes to the next line is read twice. */
-        if (measures && before.at >= p->measured_to) {
-            p->measured_to = p->cursor.at;
-            measure_piece(p, &got);
-        }
         switch (got.code) {
         case 0:
         case C_OBJECT:
@@ -802,6 +764,13 @@ int html_top_of(const struct page *p, int place)
     return line_at(lines_shown(p), i)->y;
 }
 
+int html_foot_of(const struct page *p, int place)
+{
+    int i = line_with(p, place, 0), top = html_top_of(p, place);
+    return i < 0 || top < 0 ? top
+                            : top + (int)line_at(lines_shown(p), i)->above;
+}
+
 int html_end_of(const struct page *p, int place)
 {
     int i = line_with(p, place, 0);
@@ -842,13 +811,16 @@ static int has_letter(const struct page *p, int line)
     return 0;
 }
 
-int html_text_at(const struct page *p, int y, int bottom)
+int html_text_at(const struct page *p, int y, int bottom, int *is_text)
 {
     const struct lines *l = lines_shown(p);
     for (int i = max(line_with(p, -1, y), 0);
          i < l->count && line_at(l, i)->y < bottom; i++)
-        if (line_at(l, i)->y >= y && has_letter(p, i))
+        if (line_at(l, i)->y >= y && has_letter(p, i)) {
+            *is_text = 1;
             return line_at(l, i)->at;
+        }
+    *is_text = 0;
     return html_place(p, y);
 }
 
@@ -1065,8 +1037,12 @@ static void draw_image(const struct image *m, int set, int x, int y,
         draw_bitmap(&m->dots, x, y);
         return;
     }
+    if (w <= 2 || h <= 2)               /* perhaps it is white */
+        return;
     if (!linked)
         frame(x, y, w, h);
+    if (!*text && w > 20 && h > 18)
+        draw_picture(&art[PICTURE_SIGN], x + 4, y + 4, 0);
     struct rect in = { x + 4, y + 2, w - 8, h - 4 };
     if (in.w >= 10 && in.h >= SMALL_HEIGHT - 2) {
         struct rect before = clip_to(&in);
@@ -1121,6 +1097,10 @@ static void draw_object(const struct page *p, const struct piece *got,
     if (o->control < 0) {
         int y = foot - text_frame.above + 1, w = got->w - 1;
         int h = text_frame.above + text_frame.below - 2;
+        if (!*text) {
+            draw_picture(&art[PICTURE_SIGN], got->x, y, 0);
+            return;
+        }
         frame(got->x, y, w, h);
         draw_text_in(SMALL, got->x + 4, foot - 9, w - 7, text, BLACK, LEFT);
         if (link)                       /* a shadow, as on a button */
@@ -1171,13 +1151,17 @@ static void draw_object(const struct page *p, const struct piece *got,
  * the foot of its letters. */
 struct part {
     int from, to, above, below;
+    int first, letters;         /* is the first of it a letter, or any? */
 };
 
 static void make_longer(struct part *part, const struct piece *got, int style)
 {
     int font = style_font(style);
-    if (!part->to)
+    if (!part->to) {
         part->from = got->x;
+        part->first = !got->code;
+    }
+    part->letters |= !got->code;
     part->to = got->x + got->w;
     part->above = max(part->above, got->code ? got->room.above
                                              : fonts[font].above);
@@ -1189,7 +1173,8 @@ static void make_longer(struct part *part, const struct piece *got, int style)
 static void invert(const struct part *part, int y, int h)
 {
     if (part->to)
-        fill(part->from - 1, y, part->to - part->from + 1, h, INVERTED);
+        fill(part->from - part->first, y,
+             part->to - part->from + part->first, h, INVERTED);
 }
 
 static void draw_line_of(const struct page *p, int i, const struct marks *m)
@@ -1198,7 +1183,7 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
     struct cursor c = line_start(l);
     struct run r = { 0, 0, 0, 0, 0 };
     struct piece got;
-    struct part selected = { 0, 0, 0, 0 }, held = selected;
+    struct part selected = { 0 }, held = { 0 };
     int end = end_of(p, i), foot = l->y + (int)l->above;
     /* Any number of spaces can go on outside of the window. */
     while (c.at < end && c.x < p->width) {
@@ -1232,7 +1217,7 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
     draw_run(&r, l);
     invert(&selected, l->y, height_of(l));
     /* The line below "gypy" is further down than others. */
-    invert(&held, foot - held.above, held.above + held.below + 1);
+    invert(&held, foot - held.above, held.above + held.below + held.letters);
 }
 
 void html_draw(const struct page *p, int top, int bottom,

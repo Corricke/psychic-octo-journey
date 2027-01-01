@@ -23,7 +23,7 @@ from test_storage import FAULTY, check, fail_to_read, fill
 OFFLINE = *RTC, "-nic", "none"
 
 X, Y = 24, 73                   # where the page is in the first window, and
-WIDTH, HEIGHT = 400, 240        # how large
+WIDTH, HEIGHT = 406, 240        # how large
 ADDRESS = X + 110, Y - 12       # in the header
 BACK, FORWARD, HOME, RELOAD = ((X + 11 + 23 * i, Y - 12) for i in range(4))
 LEFT = 10                       # the margin
