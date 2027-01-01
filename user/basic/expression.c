@@ -215,7 +215,7 @@ int emit(struct compiler *c, enum op op, int x, int a, int b, int to)
 /* Where the value of this number goes, if it isn't a variable. */
 int between(struct compiler *c, int i)
 {
-    if (i >= MOST_VALUES)
+    if (i > MOST_VALUES)
         return mistake(c, "this is nested too deeply.");
     if (!c->between[i])
         c->between[i] = (unsigned short)own_number(c);
@@ -241,6 +241,19 @@ int push_number(struct compiler *c, enum op op, int x, int a, int b)
     int at = between(c, c->value_count), step = emit(c, op, x, a, b, at);
     push(c, NUMBERS, BETWEEN, at);
     return step;
+}
+
+void keep_values(struct compiler *c, int count)
+{
+    for (int i = 0; i < count && i < c->value_count; i++) {
+        struct value *v = &c->values[i];
+        if (v->type == NUMBERS && v->origin == A_VARIABLE) {
+            int to = between(c, i);
+            emit(c, DO_COPY, 0, v->at, 0, to);
+            v->at = (unsigned short)to;
+            v->origin = BETWEEN;
+        }
+    }
 }
 
 void push_constant(struct compiler *c, double v)
@@ -456,15 +469,7 @@ void finish_call(struct compiler *c, int routine, int base)
 
     /* The routine may change a variable whose value belongs to this
      * expression and hasn't been used yet. */
-    for (int i = 0; i < base; i++) {
-        struct value *v = &c->values[i];
-        if (v->type == NUMBERS && v->origin == A_VARIABLE) {
-            int to = between(c, i);
-            emit(c, DO_COPY, 0, v->at, 0, to);
-            v->at = (unsigned short)to;
-            v->origin = BETWEEN;
-        }
-    }
+    keep_values(c, base);
 
     emit(c, DO_CALL, 0, routine, 0, between(c, base));
     int more[3] = { 0, 0, 0 }, count = 0;

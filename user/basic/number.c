@@ -158,9 +158,13 @@ int read_number(const char *s, const char **end, union number *n)
 int is_number(const char *s, int length, union number *n)
 {
     const char *end;
-    if (!length || !read_number(s, &end, n) || end == s)
+    union number all;
+    if (!length || !read_number(s, &end, &all) || end == s)
         return 0;
     while (end < s + length && (*end == ' ' || *end == '\t'))
         end++;
-    return end == s + length;
+    if (end != s + length)
+        return 0;
+    copy_number(n, &all);
+    return 1;
 }

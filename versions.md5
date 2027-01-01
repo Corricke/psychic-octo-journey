@@ -1,0 +1,26 @@
+# All versions that the files in examples/ and web/ have had, and as the last
+# one of each the file as it is now. If an older disk has one of the others,
+# nobody has changed it, and "make disk" replaces it by the newest. So whoever
+# changes a file adds what it is then: md5sum examples/life.bas
+0a44a9a406582501db1877a30fa623ab  examples/bricks.bas
+03a9f85df92f7a1523f24ab1fe75a381  examples/bricks.bas
+61449d5ef46959d0a8ee2c3d6b25b787  examples/bricks.bas
+99e4330ff6b7f26b2f837ad71f88cf40  examples/bricks.bas
+1ed25b148d0828f2b44591f13d28523c  examples/bricks.bas
+e308c69b129a8f744d0a4ca1a5c850fc  examples/curves.bas
+92be50ab0231266479cfbf4af1ccef8c  examples/curves.bas
+748986a5bc7b3d644eb24dae3645d827  examples/guess.bas
+23f24aec4ebae7dd0a28da82c6b54605  examples/life.bas
+aac214f047e2a9ae83b2092dace2b16c  examples/life.bas
+71e1782603b9cfe98a1d26b2f5a8feec  examples/mirror.bas
+bb097131d505489e2733bdde7359aac4  examples/shopping.bas
+0d6de47b5bfb5e259ffe31cd5ae1dc32  examples/shopping.bas
+784fa0819b9d2e600847e953e234c602  examples/tune.bas
+6b40869c35df5326eda2d2a72a5a553f  examples/tune.bas
+3a78418adc33f56ade2b39b77b2f9c98  examples/tune.bas
+500ae54d1091ec71eb74038f87bc3b41  web/page.html
+853a58adfc4f3789973d290f09b01916  web/page.html
+1eb21513d3c7ab0ee9149ea141cdcd5b  web/page.html
+92e1187b2365489d640517b065bbc268  web/start.html
+86359be5f09d55c6167fdda744ec0cee  web/start.html
+615851c17b471c3b5d3b824b2d425b31  web/start.html

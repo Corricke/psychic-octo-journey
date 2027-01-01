@@ -78,6 +78,8 @@ struct block {
     int leave;                  /* steps that jump behind it, */
     int skip;                   /* and to the next ELSE: see jump() */
     int after;                  /* FOR: the step after a NEXT behind THEN */
+    int heads;                  /* statements that are over with all of it:
+                                 * see whole_block() */
     int had_else;
     unsigned short variable, limit, step;
 };
@@ -102,6 +104,7 @@ struct waiting {
     int base;                   /* the first of its values */
 };
 #define MOST_VALUES 100         /* at once */
+#define MOST_PARTS  50          /* of a PRINT # that wait for the others */
 
 struct compiler {
     struct basic *b;
@@ -137,13 +140,18 @@ struct compiler {
 
     struct value values[MOST_VALUES];
     int value_count, text_values;
+    unsigned char parts[MOST_PARTS];    /* see add_part(): their steps, */
+    int part_count, written;            /* and how many are done already */
     int text_need;              /* the most of these at once */
     struct waiting waiting[MOST_VALUES];
     int waiting_count;
     const struct word *action;  /* its values are being compiled */
     char is_name[OPS];          /* a statement, by its step, that the program
-                                 * also has as the name of a variable */
-    int close_is_label;         /* something jumps to it */
+                                 * also has as the name of a variable, */
+    char is_goal[OPS];          /* or that something jumps to */
+    int catches;                /* there is an ON ERROR in the program */
+    int statement;              /* 1 + the number of this one, if there is */
+    int statement_room;
 
     struct block blocks[MOST_BLOCKS];
     int block_count;
@@ -155,8 +163,9 @@ struct compiler {
     int scope, around;          /* the jump around it */
     unsigned short *own_numbers, *own_texts;    /* its places */
     int own_number_count, own_number_room, own_text_count, own_text_room;
-    /* For the value with the same number in `values`; here and outside. */
-    unsigned short between[MOST_VALUES], outside[MOST_VALUES];
+    /* For the value with the same number in `values`, and at the end one for
+     * mark(); here and outside. */
+    unsigned short between[MOST_VALUES + 1], outside[MOST_VALUES + 1];
     int text_need_outside;
 };
 
@@ -164,7 +173,7 @@ struct compiler {
 
 /* Something is wrong in the current line. The rest of the text is skipped, so
  * everybody is done soon. Always returns 0. */
-#define mistake(c, ...) (stop((c)->b, __VA_ARGS__), give_up(c))
+#define mistake(c, ...) (stop((c)->b, 0, __VA_ARGS__), give_up(c))
 int give_up(struct compiler *c);
 /* The current token can't be here. */
 int out_of_place(struct compiler *c);
@@ -229,6 +238,9 @@ void push_constant(struct compiler *c, double v);
 struct value take_value(struct compiler *c, int type);
 /* Where the number of value i goes, if it is worked out. */
 int between(struct compiler *c, int i);
+/* The first values, so many, are still needed, but if they are variables these
+ * may change now. */
+void keep_values(struct compiler *c, int count);
 
 /* Compile an expression: its result is one more value. Returns 0 if there is
  * something wrong. */

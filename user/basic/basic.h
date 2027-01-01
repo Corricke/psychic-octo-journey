@@ -22,7 +22,8 @@
  *         case BASIC_ASKS:       show the picture, let somebody type a line,
  *                                and give it to basic_answer
  *         case BASIC_ENDED:      it is over
- *         case BASIC_MISTAKE:    and why, says basic_mistake
+ *         case BASIC_MISTAKE:    and why, says basic_mistake. What the program
+ *                                handles itself, nobody else hears of
  *         }
  *     }
  *     basic_free(b);
@@ -36,6 +37,16 @@
  */
 
 struct basic;
+
+/* The numbers of mistakes, as ERR has them: those of old BASICs. The
+ * README says what they mean. */
+enum {
+    NO_GOSUB = 3, NO_DATA, BAD_VALUE, TOO_BIG, NO_MEMORY, OUTSIDE = 9,
+    BY_ZERO = 11, WRONG_TYPE = 13, TOO_LONG = 15, NO_MISTAKE = 20,
+    TOO_DEEP = 28, NOT_OPEN = 52, NO_FILE, WRONG_WAY, IS_OPEN,
+    DISK_FULL = 61, NO_MORE, BAD_NAME = 64, NOT_ALLOWED = 70, DISK_ERROR,
+    NO_FOLDER = 76
+};
 
 /* ---- what a host has to offer ------------------------------------------- */
 
@@ -102,8 +113,8 @@ enum {
  * basic_free, and must not call any of these. None may wait, or take longer
  * than some milliseconds, except for what the disk needs. Each gets `data`.
  * Those that return a text can fail: it is the sentence for the program's
- * mistake, such as "there is no file tree.bmp.", and null if all is well. It is
- * copied at once.
+ * mistake, and null if all is well. In front of it is its number, one of those
+ * above: "53 there is no file tree.bmp." It is copied at once.
  */
 struct basic_host {
     void *data;
@@ -201,8 +212,8 @@ struct basic *basic_new(const struct basic_host *host, const char *text,
  * give a program 10 ms, call this until so much time is over.
  *
  * It returns earlier if the program has to wait, also for a PAUSE of 0, and
- * with BASIC_RUNS if that asks for a key and there is none: a good moment to
- * look for events.
+ * with BASIC_RUNS if that asks for a key and there is none, or after a mistake
+ * that it handles itself: a good moment to look for events.
  */
 int basic_run(struct basic *b, int steps);
 

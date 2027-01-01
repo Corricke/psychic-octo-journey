@@ -52,8 +52,8 @@ static void change(struct basic *b, char letter, int *what, int low, int high)
 {
     int n = number_there(b, -1);
     if (n < low || n > high)
-        stop(b, "%c in PLAY needs a number from %d to %d.", letter, low,
-             high);
+        stop(b, BAD_VALUE, "%c in PLAY needs a number from %d to %d.", letter,
+             low, high);
     else
         *what = n;
 }
@@ -84,7 +84,7 @@ static int next_note(struct basic *b, struct note *note)
         case '>':
             b->octave += c == '<' ? -1 : 1;
             if (b->octave < 1 || b->octave > 8)
-                stop(b, "PLAY has octaves from 1 to 8 only.");
+                stop(b, BAD_VALUE, "PLAY has octaves from 1 to 8 only.");
             break;
         case 'P':
         case 'R':
@@ -94,7 +94,8 @@ static int next_note(struct basic *b, struct note *note)
                 tone += s[b->tune_at] == '-' ? -1 : 1;
             note->length = number_there(b, b->length);
             if (note->length < 1 || note->length > 64) {
-                stop(b, "a note in PLAY has a length from 1 to 64.");
+                stop(b, BAD_VALUE, "a note in PLAY has a length from 1 to "
+                                   "64.");
                 return 0;
             }
             for (note->dots = 0; s[b->tune_at] == '.'; b->tune_at++)
@@ -106,9 +107,10 @@ static int next_note(struct basic *b, struct note *note)
             return 1;
         default:
             if (c > ' ' && c < 127)
-                stop(b, "PLAY doesn't know %c.", c);
+                stop(b, BAD_VALUE, "PLAY doesn't know %c.", c);
             else
-                stop(b, "PLAY only knows notes such as C D E F G A B.");
+                stop(b, BAD_VALUE, "PLAY only knows notes such as C D E F G A "
+                                   "B.");
         }
         if (b->state == BASIC_MISTAKE)
             return 0;
@@ -165,11 +167,14 @@ static int play(struct basic *b)
     b->tune_at = 0;
     while (next_note(b, &note))
         ;
-    if (b->state == BASIC_MISTAKE)
-        return 0;
     b->tempo = tempo;
     b->octave = octave;
     b->length = length;
+    if (b->state == BASIC_MISTAKE) {
+        release_text(b, b->tune);
+        b->tune = 0;
+        return 0;
+    }
 
     b->tune_at = 0;
     b->tune_time = 0;
@@ -196,7 +201,8 @@ int do_sound(struct basic *b, const struct step *s)
 
     int whole = whole_part(hz);
     if (whole && (whole < 20 || whole > 20000))
-        return stop(b, "SOUND goes from 20 to 20000, and 0 is silence.");
+        return stop(b, BAD_VALUE, "SOUND goes from 20 to 20000, and 0 is "
+                                  "silence.");
     if (s->x == 1) {            /* until another one */
         if (whole)
             sound(b, (unsigned)whole);

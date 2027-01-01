@@ -5,6 +5,7 @@ import re
 import shutil
 import struct
 import subprocess
+from hashlib import md5
 from pathlib import Path
 
 from octo import FAT_OFFSET, QEMU, VM
@@ -21,7 +22,7 @@ class Project:
         self.dir = v.dir + "/project"
         self.disk = v.img
         os.mkdir(self.dir)
-        for file in "Makefile", "README.md":
+        for file in "Makefile", "README.md", "versions.md5":
             shutil.copy(ROOT / file, self.dir)
         for folder in "examples", "web":
             shutil.copytree(ROOT / folder, f"{self.dir}/{folder}")
@@ -141,6 +142,67 @@ def test_what_a_disk_of_an_older_version_gets(image):
         assert p.make_disk() == (True, "")
         assert v.disk_file("/examples/guess.bas") == guess
         assert v.fsck()[0], v.fsck()[1]
+
+
+def test_an_older_disk_gets_what_nobody_has_changed(image):
+    """Files as an earlier version has brought them are replaced, all others
+    in these folders stay."""
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        old = b"' an older version\n"
+        with open(p.dir + "/versions.md5", "a") as f:
+            for name in "examples/life.bas", "examples/tune.bas", \
+                    "web/start.html":
+                f.write(f"{md5(old).hexdigest()}  {name}\n")
+        others = {"/examples/tune.bas": old + b"' changed\n",
+                  "/examples/guess.bas": old,       # this never was one
+                  "/examples/mine.bas": old, "/web/page.html": b""}
+        for name in "/examples/life.bas", "/web/start.html":
+            v.put(name, old)
+        for name, text in others.items():
+            v.put(name, text)
+        for _ in range(2):
+            assert p.make_disk() == (True, "")
+            for name in "/examples/life.bas", "/web/start.html":
+                assert v.disk_file(name) == (ROOT / name[1:]).read_bytes()
+            for name, text in others.items():
+                assert v.disk_file(name) == text, name
+
+        # Without room for the newest one the old one stays, and as it was.
+        old += b"\n\n"
+        with open(p.dir + "/versions.md5", "a") as f:
+            f.write(f"{md5(old).hexdigest()}  examples/life.bas\n")
+        v.put("/examples/life.bas", old)
+        with open(p.dir + "/examples/life.bas", "ab") as f:
+            f.write(bytes(9000))
+        free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
+        v.put("/BIG", bytes(int(free[1].replace(b" ", b""))))
+        no_room = "There is no room for /examples/life.bas on disk.img."
+        for _ in range(2):
+            ok, said = p.make_disk()
+            assert ok and no_room in said, said
+            assert v.disk_file("/examples/life.bas") == old
+        v.mtools("mdel", "::BIG")
+        assert p.make_disk() == (True, "")
+        with open(p.dir + "/examples/life.bas", "rb") as f:
+            assert v.disk_file("/examples/life.bas") == f.read()
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_all_versions_are_known(image):
+    """Who changes an example or a page has to tell versions.md5."""
+    lines = (ROOT / "versions.md5").read_text().splitlines()
+    newest = {name: sum for sum, name in (line.split() for line in lines
+                                          if not line.startswith("#"))}
+    files = [*(ROOT / "examples").glob("*.bas"),
+             *(ROOT / "web").glob("*.html")]
+    assert files
+    for f in files:
+        name = f"{f.parent.name}/{f.name}"
+        line = f"{md5(f.read_bytes()).hexdigest()}  {name}"
+        assert newest.get(name) == line.split()[0], \
+            f"add this line behind the others of this file: {line}"
 
 
 def test_updating_programs_on_a_full_disk(image):

@@ -8,7 +8,7 @@
 static int give_number(struct basic *b, const struct step *s, double v)
 {
     if (!set_number(&b->numbers[s->c], v))
-        stop(b, "the result is too big.");
+        stop(b, TOO_BIG, "the result is too big.");
     return 5;
 }
 
@@ -109,7 +109,7 @@ static int no_value(struct basic *b, const char *name, const union number *n)
 {
     char text[NUMBER_TEXT];
     number_text(text, n);
-    return stop(b, "%s(%s) has no result.", name, text);
+    return stop(b, BAD_VALUE, "%s(%s) has no result.", name, text);
 }
 
 static int calculate(struct basic *b, const struct step *s)
@@ -162,7 +162,8 @@ static int calculate(struct basic *b, const struct step *s)
 
 static int too_long(struct basic *b)
 {
-    return stop(b, "a text can't have more than %d bytes.", TEXT_MOST);
+    return stop(b, TOO_LONG, "a text can't have more than %d bytes.",
+                TEXT_MOST);
 }
 
 /* So many characters of the last text, from this one on, counted from 0. */
@@ -184,7 +185,8 @@ static int middle(struct basic *b, const struct step *s)
 {
     int from = whole_part(&b->numbers[s->a]);
     if (from < 1)
-        return stop(b, "MID$ counts the letters from 1, not from %d.", from);
+        return stop(b, BAD_VALUE, "MID$ counts the letters from 1, not from "
+                                  "%d.", from);
     return part_of_top(b, from - 1, whole_part(&b->numbers[s->b]));
 }
 
@@ -193,7 +195,7 @@ static int character(struct basic *b, const struct step *s)
     int c = whole_part(&b->numbers[s->a]);
     char text[8];
     if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000))
-        return stop(b, "CHR$(%d) isn't a letter.", c);
+        return stop(b, BAD_VALUE, "CHR$(%d) isn't a letter.", c);
     push_text(b, text_of(b, text, utf8_put((uint32_t)c, text)));
     return 3;
 }
@@ -220,7 +222,7 @@ static int value_of_text(struct basic *b, const struct step *s)
 {
     const char *text = chars_in(top_text(b)), *end;
     if (!read_number(text, &end, &b->numbers[s->c]))
-        stop(b, "the number in this text is too big.");
+        stop(b, TOO_BIG, "the number in this text is too big.");
     int cost = reading_cost(text, (int)(end - text));
     drop_text(b);
     return cost;
@@ -334,7 +336,8 @@ static int search(struct basic *b, const struct step *s)
     int from = whole_part(&b->numbers[s->a]), at = b->done, found = 0;
     int length = bytes_of(what), last = bytes_of(in) - length, tried = 0;
     if (from < 1)
-        return stop(b, "INSTR counts the letters from 1, not from %d.", from);
+        return stop(b, BAD_VALUE, "INSTR counts the letters from 1, not from "
+                                  "%d.", from);
     if (!at)
         at = byte_of_char(in, from - 1);
 
@@ -487,23 +490,31 @@ static int do_print(struct basic *b, const struct step *s)
 {
     struct file *f = s->b ? file_to_write(b, s->b) : 0;
     const union number *n = &b->numbers[s->a];
+    const struct text *t;
     char text[NUMBER_TEXT];
     int cost;
     if (s->b && !f)
         return 0;
+    if (f && !s->x)
+        begin_with(f);
     switch (s->op) {
     case DO_PRINT_NUMBER:
         number_text(text, n);
         print(b, f, text, (int)strlen(text));
-        return 10 + text_cost(n);
+        cost = 10 + text_cost(n);
+        break;
     case DO_PRINT_TEXT:
-        cost = print(b, f, chars_in(top_text(b)), bytes_of(top_text(b)));
-        drop_text(b);
-        return cost;
-    case DO_PRINT_COMMA: return next_column(b, f);
-    case DO_PRINT_TAB:   return go_to_column(b, f, whole_part(n));
+        t = b->stack[b->top - s->a];
+        cost = print(b, f, chars_in(t), bytes_of(t));
+        drop_texts(b, b->top - s->c);
+        break;
+    case DO_PRINT_COMMA: cost = next_column(b, f); break;
+    case DO_PRINT_TAB:   cost = go_to_column(b, f, whole_part(n)); break;
+    default:             cost = print(b, f, "\n", 1);
     }
-    return print(b, f, "\n", 1);
+    if (f && b->state == BASIC_MISTAKE)
+        undo(f);
+    return cost;
 }
 
 /* ---- INPUT -------------------------------------------------------------- */
@@ -564,12 +575,17 @@ void basic_answer(struct basic *b, const char *line, int n)
     b->column = 0;
     b->step = b->asks;          /* for a mistake */
     n = min(n, TEXT_MOST);
-    if (!line)
-        stop(b, "there is no more to read for this INPUT.");
-    else if (!(b->answer = take_memory(b, (size_t)n + 1)))
+    if (!line) {
+        stop(b, NO_MORE, "there is no more to read for this INPUT.");
+        if (b->no_answers++)    /* RESUME would ask again and again */
+            b->handler.w.i = 0;
+    } else if (!(b->answer = take_memory(b, (size_t)n + 1))) {
         memory_is_full(b);
-    if (b->state == BASIC_MISTAKE)
+    }
+    if (b->state == BASIC_MISTAKE) {
+        go_on(b);
         return;
+    }
     memcpy(b->answer, line, (size_t)n);
     b->answer[n] = '\0';
 
@@ -602,12 +618,24 @@ void basic_answer(struct basic *b, const char *line, int n)
 
 /* ---- DIM, READ ---------------------------------------------------------- */
 
+static void forget_array(struct basic *b, struct array *a)
+{
+    if (a->data && a->is_text)
+        for (int i = 0; i < a->count; i++)
+            release_text(b, ((struct text **)a->data)[i]);
+    give_memory(b, a->data);
+    a->data = 0;
+    a->count = 0;
+    memset(a->size, 0, sizeof(a->size));
+}
+
 static int dim(struct basic *b, const struct step *s)
 {
     struct array *a = &b->arrays[s->a];
     int at[3] = { s->b, 0, 0 };
     unsigned size[3] = { 0, 0, 0 };
     size_t each = a->is_text ? sizeof(struct text *) : sizeof(union number);
+    size_t others = 0;          /* what all else needs */
     double count = 1;
     char text[NUMBER_TEXT];
     if (s->x > 1) {
@@ -618,25 +646,29 @@ static int dim(struct basic *b, const struct step *s)
         int most = whole_part(&b->numbers[at[i]]);
         if (most < 0) {
             number_text(text, &b->numbers[at[i]]);
-            return stop(b, "%s can't be the largest index of an array.",
-                        text);
+            return stop(b, OUTSIDE, "%s can't be the largest index of an "
+                                    "array.", text);
         }
         size[i] = (unsigned)most + 1;
         count *= size[i];
     }
 
-    /* A second DIM makes a new array. */
-    if (a->data && a->is_text)
-        for (int i = 0; i < a->count; i++)
-            release_text(b, ((struct text **)a->data)[i]);
-    give_memory(b, a->data);
-    a->data = 0;
-    memset(a->size, 0, sizeof(a->size));
-    if (count * (double)each <= 0x7FFFFFF)
-        a->data = take_memory(b, (size_t)count * each);
-    if (!a->data)
-        return stop(b, "there isn't enough memory for the array %s.",
-                    b->names + a->name);
+    /* A second DIM makes a new array. The old one only goes first if there
+     * isn't enough memory for both, and if that can help. How much memory the
+     * texts in it have, nobody knows. */
+    if (!a->is_text)
+        others = b->used - (size_t)a->count * each;
+    int fits = count * (double)each + (double)others <=
+               min(b->host.memory, 0x7FFFFFF);
+    void *data = fits ? take_memory(b, (size_t)count * each) : 0;
+    if (fits)
+        forget_array(b, a);
+    if (fits && !data)
+        data = take_memory(b, (size_t)count * each);
+    if (!data)
+        return stop(b, NO_MEMORY, "there isn't enough memory for the array "
+                                  "%s.", b->names + a->name);
+    a->data = data;
     a->count = (int)count;
     memcpy(a->size, size, sizeof(size));
     for (int i = 0; i < a->count; i++) {
@@ -652,28 +684,32 @@ static const char *next_data(struct basic *b)
 {
     if (b->item < b->item_count)
         return b->data + b->items[b->item++];
-    stop(b, "there is no more DATA to READ.");
+    stop(b, NO_DATA, "there is no more DATA to READ.");
     return 0;
 }
 
 static int read_data(struct basic *b, const struct step *s)
 {
+    if (!s->x)
+        set_whole(&b->numbers[s->b], b->item);
     const char *item = next_data(b);
     union number *to = &b->numbers[s->c];
     char text[40];
-    int length = item ? (int)strlen(item) : 0, cost = 10 + length / 8;
-    if (s->op == DO_READ_NUMBER && item)
+    if (!item)
+        return 0;
+    int length = (int)strlen(item), cost = 10 + length / 8;
+    if (s->op == DO_READ_NUMBER)
         cost += reading_cost(item, length);
     if (s->op == DO_READ_TEXT) {
-        if (item)
-            push_text(b, length > TEXT_MOST ? 0 : text_of(b, item, length));
+        push_text(b, length > TEXT_MOST ? 0 : text_of(b, item, length));
         if (length > TEXT_MOST)
             too_long(b);
     } else if (!length) {
         set_whole(to, 0);
     } else if (!is_number(item, length, to)) {
         snprintf(text, sizeof(text), "%s", item);
-        stop(b, "this READ needs a number, but the DATA is %s.", text);
+        stop(b, WRONG_TYPE, "this READ needs a number, but the DATA is %s.",
+             text);
     }
     return cost;
 }
@@ -689,17 +725,20 @@ int do_function(struct basic *b, const struct step *s)
     case DO_JOIN:         return join(b);
     case DO_COMPARE:      return compare(b, s);
     case DO_END:                /* what is still open is saved first */
-        if (close_next(b)) {
+        if (close_next(b, 1)) {
             b->again = 1;
             return OTHERS_TURN;
         }
-        b->state = BASIC_ENDED;
+        if (b->state != BASIC_MISTAKE)
+            b->state = BASIC_ENDED;
         return PAUSED;
     case DO_DIM:          return dim(b, s);
     case DO_READ_NUMBER:
     case DO_READ_TEXT:    return read_data(b, s);
     case DO_RESTORE:
         b->item = s->a;
+        if (b->mistake.moved == &b->item)       /* RESUME begins there */
+            b->mistake.moved = 0;
         return 1;
 
     case DO_PRINT_NUMBER:
@@ -759,6 +798,12 @@ int do_function(struct basic *b, const struct step *s)
         b->host.locate(b->host.data, min(max(whole_part(n), 1), 10000),
                        count);
         b->column = min(count, cols_of(b, 0)) - 1;
+        return 10;
+    case DO_CATCH:        return on_error(b, s);
+    case DO_ERROR:        return cause_error(b, s);
+    case DO_ERROR_TEXT:
+        part = last_mistake(b);
+        push_text(b, text_of(b, part, (int)strlen(part)));
         return 10;
     }
     return calculate(b, s);
