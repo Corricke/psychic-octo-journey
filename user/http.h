@@ -79,7 +79,8 @@ struct http *http_open(const char *url);
  * It gives up when the server has said nothing for 30 seconds, or when it has
  * sent no whole head a minute after the question. How long the data takes, and
  * how much there is of it, is only the caller's business. He may also take his
- * time: then the server has to wait.
+ * time: then the server has to wait, and if nobody has called this for some
+ * seconds, its time begins anew.
  */
 #define HTTP_LATER (-2)
 int http_read(struct http *h, void *buf, int n);
@@ -90,7 +91,9 @@ const char *http_error(const struct http *h);
 
 /* Did the encryption fail? TLS_UNPROVEN: it isn't certain who the server is.
  * TLS_FOREIGN: it has no encryption that we have. TLS_NO_MEMORY: it needs some
- * 50 KB. All others are nothing special. */
+ * 50 KB. TLS_CUT: perhaps all of the data has come, but the server has neither
+ * told how much there is nor that this is the end. All others are nothing
+ * special. */
 enum tls_trouble http_trouble(const struct http *h);
 
 /* After HTTP_LATER: what to wait for with net_wait, together with other things

@@ -8,6 +8,7 @@
 #define PATIENCE  (30 * SECOND) /* without a single byte */
 #define HEAD_TIME (60 * SECOND) /* from the request to the data, and before
                                  * that, for the greeting of the encryption */
+#define AWAY      (3 * SECOND)  /* the caller has done something else */
 #define HEAD_MAX  65536         /* bytes of that, from one server */
 #define REDIRECTS 5
 
@@ -179,7 +180,6 @@ const char *url_join(char to[URL_MAX], const char *base, const char *link)
 #define ALL 0xFFFFFFFFu         /* of the data: until they hang up */
 
 static const char no_sense[] = "its answer makes no sense";
-static const char too_early[] = "the connection ended too early";
 
 struct http {
     enum {
@@ -201,7 +201,8 @@ struct http {
     struct tls *tls;            /* what goes through that, or null */
     enum tls_trouble trouble;
     unsigned began;             /* when: all of it, */
-    unsigned asked, heard;      /* the request, and the last byte */
+    unsigned asked, heard;      /* the request, and the last byte, */
+    unsigned read;              /* and the last call of http_read */
     int hops;                   /* how often we have been sent elsewhere */
 
     int pos, end;               /* what is still to be read of in[], and
@@ -333,20 +334,18 @@ static void begin_to_ask(struct http *h)
     }
 }
 
-/* Has it gone on for too long? If this program itself had no time to look,
- * there may be something that the kernel only sees when somebody waits for it.
- * Returns 1 if that is the end. */
+/* Has it gone on for too long? Then that is the end, and 1. Also if there is
+ * always something to do: a server can see to that. */
 static int is_late(struct http *h)
 {
     if (h->tls && (int)(tls_heard(h->tls) - h->heard) > 0)
         h->heard = tls_heard(h->tls);
     int silent = ticks() - h->heard > PATIENCE;
     int late = h->state <= HEAD && ticks() - h->asked > HEAD_TIME;
-    if ((!silent && !late) || net_wait(http_wants(h), 1))
-        return 0;
-    host_fails(h, silent ? "it has stopped answering"
-                         : "it takes too long to answer");
-    return 1;
+    if (silent || late)
+        host_fails(h, silent ? "it has stopped answering"
+                             : "it takes too long to answer");
+    return silent || late;
 }
 
 /* Send the request, or what is left of it. 0 if that has to wait. */
@@ -438,10 +437,13 @@ static int fill(struct http *h)
         host_fails(h, h->info.status
                       ? "it hung up in the middle of its answer"
                       : "it hung up without an answer");
-    } else if (h->state == DATA && h->left == ALL && !cut) {
-        h->state = DONE;
+    } else if (h->state != DATA || h->left != ALL) {
+        host_fails(h, "the connection ended too early");
+    } else if (cut) {
+        h->trouble = TLS_CUT;
+        host_fails(h, "it hung up without saying whether this is all");
     } else {
-        host_fails(h, too_early);
+        h->state = DONE;
     }
     return 1;
 }
@@ -592,7 +594,12 @@ static void take_line(struct http *h)
 
 int http_read(struct http *h, void *buf, int n)
 {
+    unsigned now = ticks();
     int got = 0, looked = 0;
+    /* If nobody has waited for the server meanwhile, its time begins anew. */
+    if (now - h->read > AWAY)
+        h->asked = h->heard = now;
+    h->read = now;
     for (;;) {
         if (h->state == DONE || h->state == FAILED) {
             if (got)
