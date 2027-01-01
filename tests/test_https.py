@@ -6,8 +6,9 @@ import re
 import socket
 import threading
 
-from certificates import Site, context, pem, roots, secure
-from desktop import AWAY, SMALL, choose, place, see, start, type_text
+from certificates import LONG, Site, context, pem, roots, secure
+from desktop import (AWAY, SMALL, choose, drag, place, see, start,
+                     type_text)
 from netpeer import Bridge, Stream
 from octo import PROMPT
 from test_desktop import RTC
@@ -17,8 +18,8 @@ from test_http import came, results
 from test_make import ROOT
 from test_net import nothing_leaked, used
 from test_storage import fill
-from test_web import (BACK, HTML, LINK, RELOAD, address, comes, follow, go,
-                      has_address, press, shows)
+from test_web import (BACK, HEIGHT, HTML, LINK, RELOAD, WIDTH, X, Y, address,
+                      comes, follow, go, has_address, press, shows)
 
 GOOD = "https://good.test"
 NOBODY = "nobody whom OctoOS knows vouches for its certificate"
@@ -177,7 +178,8 @@ def test_answers_that_are_cut(image):
     data = came(TEXT)
     ways = [
         (cut(head, TEXT, bye=True), f"200 OK, length 0, {data}, end"),
-        (cut(head, TEXT), f"200 OK, length 0, {data}, {early}"),
+        (cut(head, TEXT), f"200 OK, length 0, {data}, good.test: it hung up "
+         "without saying whether this is all"),
         (cut(page(TEXT)), f"200 OK, length 14, {data}, end"),
         (cut(page(TEXT)[:-1], bye=True),
          f"200 OK, length 14, {came(TEXT[:-1])}, {early}"),
@@ -219,22 +221,27 @@ def test_servers_that_keep_us_waiting(image):
         while not over.wait(2):
             s.sendall(b"x")
 
+    def busy(s):
+        """Records that mean nothing, as many as can be."""
+        while not over.wait(0.002):
+            s.sendall(b"\x14\3\3\0\1\1" * 3000)
+
     def asked(s):
         s.sendall(page(TEXT)[:-4])
         over.wait(120)
 
     sites = {443: Site(after(0)), 444: Site(after(1)), 445: Site(drip),
              446: Site(lambda s: over.wait(120), context()),
-             447: Site(asked, context())}
+             447: Site(asked, context()), 448: Site(busy)}
     with secure(image, sites) as v:
         said = results(v.cmd("test/http.elf " + " ".join(
             f"{GOOD}:{port}/" for port in [443, *sites]), 150))
         silent = "good.test: it has stopped answering"
+        slow = "good.test: it takes too long to answer"
         assert said == {
-            1: silent, 2: silent, 3: "good.test: it takes too long to answer",
-            4: silent,
-            5: f"{GOOD}:447/, 200 OK, length 14, {came(TEXT[:-4])}, {silent}"
-        }, said
+            1: silent, 2: silent, 3: slow, 4: silent,
+            5: f"{GOOD}:447/, 200 OK, length 14, {came(TEXT[:-4])}, {silent}",
+            6: slow}, said
     over.set()
 
 
@@ -404,16 +411,22 @@ def test_who_it_is(image):
              444: Site(FRONT, context("ended")),
              445: Site(FRONT, context("alone")),
              446: Site(FRONT, context(versions=("TLSv1", "TLSv1_1"))),
+             447: Site(FRONT, context("ec")),
+             448: Site(lambda s: s.recv(4096)),
              8443: Site(FRONT, context())}
-    names = ["bad.test", "weak.test", "only.many.test", "quiet.many.test"]
-    with secure(image, sites, names, args=RTC) as v:
+    names = ["bad.test", "weak.test", "old.test", "only.many.test",
+             "quiet.many.test"]
+    with secure(image, sites, names, args=RTC, setup=lambda v: v.put(
+            "/more.pem", b"# One line more\n" + roots())) as v:
         v.peer.names["weak.test"] = "10.9.0.7"
         v.peer.names["quiet.many.test"] = "10.9.0.8"
+        v.peer.names["old.test"] = "10.9.0.9"
         good, tcp = v.peer.servers[443], v.peer.handle_tcp
 
         def by_address(*args):
-            return Bridge.to(sites[446].port)(*args) \
-                if args[-1] == "10.9.0.7" else good(*args)
+            other = {"10.9.0.7": 446, "10.9.0.9": 448}.get(args[-1])
+            return Bridge.to(sites[other].port)(*args) if other else \
+                good(*args)
 
         def not_all(dst, data):
             """Nobody answers there."""
@@ -435,6 +448,11 @@ def test_who_it_is(image):
         v.cmd("mv /roots.pem /bin/roots.pem")
         press(v, RELOAD)
         comes(v, "Boats")
+        # The list can be another one later.
+        v.cmd("cp /more.pem /bin/roots.pem")
+        go(v, GOOD + ":447/")
+        comes(v, "Boats")
+        assert has_lock(v)
 
         for where, why in (
                 (GOOD + ":444/", "good.test: its certificate ended on "
@@ -465,6 +483,12 @@ def test_who_it_is(image):
         follow(v, "http://weak.test/a?b#c")
         comes(v, "There is no web server")
         assert has_address(v, "http://weak.test/a?b#c")
+        # Some have nothing to say about it.
+        go(v, "https://old.test")
+        comes(v, "This page can't be loaded")
+        assert shows(v, "old.test: it hung up before the encryption was there.",
+                     "Perhaps it works without encryption:")
+        assert see(v, "http://old.test/", LINK)
 
         go(v, "only.many.test")
         comes(v, "There is no web server")
@@ -489,17 +513,81 @@ def test_who_it_is(image):
         assert shows(v, "Perhaps it answers with encryption:")
         assert see(v, "https://quiet.many.test/x", LINK)
 
-        # Whoever sends us from one to the other doesn't have it.
+        # Whoever sends us from one to the other doesn't have it. The page is
+        # about the address where that has led.
         v.peer.servers[80] = plain({
             "weak.test/": moved("https://weak.test/"),
             "good.test/": moved(GOOD + ":444/")})
         go(v, "weak.test")
         comes(v, "This page can't be loaded")
-        assert has_address(v, "http://weak.test/")
+        assert has_address(v, "https://weak.test/")
+        assert shows(v, "“https://weak.test/” can't be loaded.")
         assert not see(v, "Perhaps", SMALL)
         go(v, "good.test")
         comes(v, proof)
-        assert has_address(v, "http://good.test/")
+        assert has_address(v, GOOD + ":444/")
+        assert SMALL.find(v.picture(), f"show “{GOOD}:444/”.")
+
+
+
+def test_whose_page_it_is(image):
+    """An address that is too long keeps the end of the site's name, which says
+    whose it is: the beginning can be anything."""
+    way = "octopus/life-and-food-of-the-octopus.html"
+    links = {f"Number {i}": f"https://{name}/{path}" for i, (name, path) in
+             enumerate((name, path) for name in LONG for path in ("", way))}
+    first = "".join(f"<p><a href={to}>{text}</a>" for text, to in links.items())
+    site = Site({to[8:]: page(b"<title>Octopus</title>Here", HTML)
+                 for to in links.values()}, context("long"))
+    end = "wikipedia.org.wiki.octopus.somebody.test/"
+    with secure(image, {443: site}, LONG, args=RTC, setup=lambda v: v.put(
+            "/web/start.html", first.encode())) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        for link, shown in zip(links, (
+                f"https://en.{end}", f"https://en.{end}octopus…us.html",
+                f"…{LONG[1]}/", f"…{LONG[1]}/…")):
+            follow(v, link)
+            comes(v, "Octopus")
+            assert has_address(v, shown) and has_lock(v), shown
+            press(v, BACK)
+        v.move_to(*place(v, "Number 3", LINK))
+        assert has_address(v, f"…{LONG[1]}/…")
+        drag(v, X + WIDTH + 8, Y + HEIGHT - 8, X + 300, Y + 200)
+        for link, shown in ("Number 0", f"…n.{end}"), ("Number 1", f"…{end}…"):
+            follow(v, link)
+            comes(v, "Octopus")
+            assert shows(v, shown)
+            press(v, BACK)
+
+
+def test_no_memory_for_encryption(image):
+    """Not even without the old page. Nobody knows then how large the new one
+    is, or whether there is one."""
+    end = threading.Event()
+
+    def hold(s):
+        s.recv(4096)
+        end.wait(120)
+
+    site = Site(hold, context())
+    with secure(image, {443: site, 80: Site(hold)},
+                args=(*RTC, "-m", "4M")) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        # That takes all of the computer's memory that is left.
+        v.send("test/http.elf -m 40 http://good.test/ a &\r")
+        v.expect("1 open", 30)
+        for asked in range(5):
+            go(v, GOOD)
+            v.wait_for(lambda: len(site.asked) > asked or
+                       see(v, "This page can't be loaded"), 30)
+            if len(site.asked) == asked:
+                break
+            v.press("ctrl-n")
+            v.settle()
+        assert shows(v, f"There isn't enough memory to load “{GOOD}/”.")
+        end.set()
 
 
 def test_a_page_gives_way_to_encryption(image):
@@ -581,6 +669,10 @@ def test_files_and_pages_that_break_off(image):
                        length=False))
         s.shutdown(socket.SHUT_WR)
 
+    def less(s):
+        s.sendall(page(b"<title>Less</title><p>Some of it.", HTML)[:-3])
+        s.unwrap()
+
     def slow(s):
         whole = page(data, "Content-Type: application/zip")
         s.sendall(whole[:200_000])
@@ -592,7 +684,8 @@ def test_files_and_pages_that_break_off(image):
         s.sendall(page(data, "Content-Type: application/zip")[:200_000])
         s.shutdown(socket.SHUT_WR)
 
-    site = Site({"good.test/half": cut, "good.test/boats.zip": slow,
+    site = Site({"good.test/half": cut, "good.test/less": less,
+                 "good.test/boats.zip": slow,
                  "good.test/silent": lambda s: go_on.wait(60),
                  "good.test/broken.zip": broken}, context())
     with secure(image, {443: site}, args=RTC) as v:
@@ -601,15 +694,19 @@ def test_files_and_pages_that_break_off(image):
         go(v, GOOD + "/half")
         comes(v, "Half")
         assert has_lock(v) and shows(v, "Some of it.")
+        assert SMALL.find(v.picture(), "Perhaps there is more of this page. "
+                          "good.test: it hung up")
+        go(v, GOOD + "/less")
+        comes(v, "Less")
         assert SMALL.find(v.picture(), "The rest of this page hasn't come. "
                           "good.test: the connection ended too early.")
         # What comes has its address there already, but no lock yet.
         go(v, GOOD + "/silent")
-        v.wait_for(lambda: len(site.asked) == 2, 30)
+        v.wait_for(lambda: len(site.asked) == 3, 30)
         assert has_address(v, GOOD + "/silent") and not has_lock(v)
-        assert see(v, "Half")
+        assert see(v, "Less")
         v.press("esc")
-        assert has_address(v, GOOD + "/half") and has_lock(v)
+        assert has_address(v, GOOD + "/less") and has_lock(v)
 
         go(v, GOOD + "/boats.zip")
         comes(v, "This isn't a page")

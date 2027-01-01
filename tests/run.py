@@ -25,7 +25,8 @@ net.download_on_a_bad_line fetch.big_files usb.an_odd_bios
 robust.disk_survives_concurrent_writers fetch.a_server_falls_silent
 net.lease_is_extended_and_lost http.silent_servers
 http.nobody_on_the_way https.servers_that_keep_us_waiting
-usb.a_stick_that_refuses_to_write complete.random_lines complete.more_random_lines net.nonsense""".split()
+usb.a_stick_that_refuses_to_write complete.random_lines
+complete.more_random_lines net.nonsense""".split()
 
 
 def annotate(kind, title, text):

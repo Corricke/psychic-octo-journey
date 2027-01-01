@@ -32,6 +32,9 @@ def site(names, more=""):
     return SITE + names + "\n" + more
 
 
+LONG = ("en.wikipedia.org.wiki.octopus.somebody.test",
+        "en.wikipedia.org.wiki.the-octopus-and-what-it-eats.somebody.test")
+
 # Each has a kind of key, somebody who has signed it (nobody: itself), what is
 # in it, and perhaps other days and another hash.
 KINDS = {
@@ -52,9 +55,20 @@ KINDS = {
     "mid-few": ("P-256", "root", ca(
         "nameConstraints=critical,permitted;DNS:few.test,"
         "excluded;DNS:not.few.test")),
+    # Some addresses only, and names as many as that; and one where nobody can
+    # say what is meant.
+    "mid-net": ("P-256", "root", ca(
+        "nameConstraints=critical,permitted;IP:10.8.0.0/255.254.0.0,"
+        "excluded;IP:10.9.128.0/255.255.128.0" +
+        "".join(f",permitted;DNS:n{i}.test" for i in range(80)) +
+        ",permitted;DNS:good.test")),
+    "mid-mask": ("P-256", "root", ca(
+        "nameConstraints=critical,excluded;IP:172.0.0.0/255.0.255.0")),
 
     "good": ("P-256", "mid", site("DNS:good.test,DNS:*.many.test,"
                                   "IP:10.9.0.1")),
+    # Two sites of somebody.test.
+    "long": ("P-256", "mid", site(",".join("DNS:" + name for name in LONG))),
     "ec": ("P-384", "mid-ec", site("DNS:good.test"), {"hash": "sha384"}),
     "rsa": ("rsa:2048", "mid-rsa", site("DNS:good.test")),
     "ended": ("P-256", "mid", site("DNS:good.test"),
@@ -77,6 +91,11 @@ KINDS = {
     "few": ("P-256", "mid-few", site("DNS:www.few.test")),
     "more": ("P-256", "mid-few", site("DNS:good.test,DNS:www.few.test")),
     "not-few": ("P-256", "mid-few", site("DNS:www.not.few.test")),
+    "net": ("P-256", "mid-net", site("DNS:good.test,IP:10.9.0.1" + "".join(
+        f",DNS:www.n{i}.test" for i in range(80)))),
+    "not-net": ("P-256", "mid-net", site("DNS:good.test,IP:10.10.0.1")),
+    "no-net": ("P-256", "mid-net", site("DNS:good.test,IP:10.9.129.1")),
+    "by-mask": ("P-256", "mid-mask", site("DNS:good.test")),
     "all": ("P-256", "mid", site("DNS:*.test")),
     "nameless": ("P-256", "mid", "keyUsage=digitalSignature"),
     "client": ("P-256", "mid", "extendedKeyUsage=clientAuth\n"

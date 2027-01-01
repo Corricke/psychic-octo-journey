@@ -205,8 +205,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   of those that it knows is used.
 - **Random numbers**, for the keys of encrypted connections, too: from the clock
   of the CPU at each interrupt, from how long the hardware takes to answer, and
-  from the CPU's own (`rdrand`) if it has some, which `make run` sees to in QEMU.
-  All of that is mixed with ChaCha20.
+  from the CPU's own (`rdrand`) if it has some. In QEMU, `make run` sees to
+  that. All of it is mixed with ChaCha20.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
@@ -825,8 +825,8 @@ double click on a `.html` or `.htm` file opens that; if it is in a window
 already, it is read again. *File → New Web Window* gives another window, and
 each loads its own pages.
 
-It isn't a browser for today's web. It gets pages from nearly any site, with
-[`https`](#who-is-this-site), too, but most of them are made for others. These
+It isn't a browser for today's web. It gets pages from most sites, with
+[`https`](#who-is-this-site), too, but many of them are made for others. These
 things are missing:
 
 - Pictures: there is the text that describes one, in a frame. The parts of one
@@ -853,7 +853,8 @@ shown when all of it has come. Until then, the old one can still be used, and
 the header says how much of the next one there is; if that is stopped, the old
 one stays. If a page can't be loaded, another one says why, and the address
 stays for a correction. If the connection breaks before its end, the page is
-shown, and its last line says so.
+shown, and its last line says so. Some old servers never tell where the end is:
+then that line says that there may be more.
 
 | | |
 |---|---|
@@ -906,16 +907,20 @@ computer with 4 MB of memory, about 300 KB are the most.
 Most sites want `https` today: then all that goes over the wire is encrypted,
 and the site has to prove first who it is. A small lock before the address says
 that the page has come so. It tells nothing about what is in the page, only that
-it is from this address, and that nobody on the way has read or changed it.
+it is from this address, and that nobody on the way has read or changed it. What
+counts in an address is how the name of the site ends: whoever has `example.com`
+can put anything in front of that, such as the name of another site. So if an
+address is too long for the window, the end of the name stays.
 
 To prove that, a site shows a certificate: somebody whom OctoOS knows vouches
 for the name of the site, until a certain day. If that isn't all as it should
 be, because the day is over, it is for another name, or nobody known vouches for
 it, a page says so, and Web shows nothing from there: somebody could be in
 between. There is no button to go on all the same. If a site only has old
-encryption that isn't safe any more, it can't be had with `https` either; the
+encryption that isn't safe any more, it can't be had with `https` either. The
 page about that offers the same address with `http`, which everybody on the way
-can read. `fetch` says the reason in one line.
+can read, unless the site itself has sent you from there to `https`. `fetch`
+says the reason in one line.
 
 What you should know before you rely on it:
 
@@ -926,6 +931,11 @@ What you should know before you rely on it:
 - Whether somebody has taken a certificate back before its day isn't checked,
   and neither are the public lists of all certificates (Certificate
   Transparency). Other browsers do some of that.
+- Some sites, mostly small ones, forget to send one of the certificates that
+  lead from theirs to somebody who is known. Other browsers get it from
+  elsewhere, so their owners don't notice. OctoOS doesn't do that, and says that
+  nobody known vouches for the site. Then it is a mistake, and no attack; but
+  from here they look the same.
 - OctoOS knows those whom Mozilla accepts for its browser, 113 of them. They are
   in the file `/bin/roots.pem`, which is as old as your OctoOS, and whoever
   changes it changes whom OctoOS believes. Some of them may vouch only for sites

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 
 from certificates import (Site, certificates, chain, context, pem, roots,
                           secure, sign)
-from insider import (CERTIFICATE, DATA, EXTENSIONS, FINISHED, HANDSHAKE, PROOF,
+from insider import (AGAIN, CERTIFICATE, DATA, EXTENSIONS, FINISHED, HANDSHAKE, PROOF,
                      REQUEST, UPDATE, Insider, message)
 from netpeer import Bridge
 from octo import PROMPT
@@ -71,6 +71,13 @@ SITES = {
     "by-idle": NOBODY,
     "by-soft": NOBODY,
     "by-mail": "unproven: whoever vouches for its certificate may not do that",
+    "net": "end",
+    "not-net": "unproven: whoever vouches for its certificate may not do that "
+               "for this name",
+    "no-net": "unproven: whoever vouches for its certificate may not do that "
+              "for this name",
+    "by-mask": "unproven: whoever vouches for its certificate may not do that "
+               "for this name",
     "all": "unproven: its certificate is for *.test",
     "nameless": "unproven: its certificate is for somebody else",
     "client": "unproven: its certificate isn't one for a server",
@@ -79,7 +86,7 @@ SITES = {
     "encrypts": "unproven: its certificate isn't one for a server",
     "odd": "unproven: its certificate has a condition that OctoOS doesn't "
            "know",
-    "p521": "foreign: it has no encryption that OctoOS has, too",
+    "p521": "foreign: it knows no encryption that OctoOS knows",
     "short": "unproven: its certificate has a key that is too short, or of a "
              "kind that OctoOS doesn't know",
     "sha1": "unproven: a certificate is signed in a way that OctoOS doesn't "
@@ -315,7 +322,7 @@ def test_servers_without_our_ciphers(image):
         446: Site(context=context(versions=("TLSv1_3",) * 2,
                                   curve="secp521r1")),
     }
-    nothing = "foreign: it has no encryption that OctoOS has, too"
+    nothing = "foreign: it knows no encryption that OctoOS knows"
     with secure(image, sites) as v:
         found = ask(v, *sites)
         assert found == {
@@ -721,6 +728,40 @@ def test_after_the_greeting(image):
         said_about(v, tried)
 
 
+def test_a_change_that_means_nothing(image):
+    """In 1.3 it can come at any time, also before the server has said that it
+    is 1.3."""
+    site = Site(context=context())
+    early = Between(site.port, lambda n, one: record(20, b"\1") + one if n == 0
+                    else one).site
+    with secure(image, {443: early}) as v:
+        assert ask(v, 443)[1] == came(b"hello\n")
+    site.close()
+
+
+def test_a_server_that_wants_to_begin_anew(image):
+    """In 1.2 it may ask for that at any time, and we may say no."""
+    def asking(times, end):
+        def later(flow, rest):
+            yield flow.write(DATA, b"one\n")
+            for _ in range(times):
+                yield flow.write(HANDSHAKE, message(AGAIN, b""))
+            yield flow.write(DATA, b"two\n")
+            yield flow.write(21, end)
+        return later
+
+    both, first = came(b"one\ntwo\n", ""), came(b"one\n", "")
+    ways = {}
+    for times, end, want in (
+            (1, b"\1\0", both + "end"), (4, b"\1\0", both + "end"),
+            (5, b"\1\0", first + RULES + "(a question too many)"),
+            (1, b"\2\x28", both + "broken: it insists on beginning the "
+             "encryption anew, and OctoOS doesn't do that")):
+        ways[times, end] = Insider(later=asking(times, end), old=True), want
+    with secure(image, {}) as v:
+        said_about(v, ways)
+
+
 def test_a_greeting_of_older_encryption(image):
     """In 1.2 most of it can be read by anybody, and so changed."""
     def only(i, change, kind=HANDSHAKE):
@@ -803,9 +844,10 @@ def test_nonsense(image):
     asked = RULES + "(something we haven't asked for)"
     key = RULES + "(a wrong number for the key)"
     old = "foreign: it only has old encryption that isn't safe"
-    none = "foreign: it has no encryption that OctoOS has, too"
-    https = "broken: what it says isn't encryption: is it a server for https?"
-    early = "broken: it hung up before the encryption was there"
+    none = "foreign: it knows no encryption that OctoOS knows"
+    https = "foreign: what it says isn't encryption"
+    early = "it hung up before the encryption was there"
+    silent = "foreign: " + early
 
     def hello(**more):
         return lambda session: record(22, server_hello(
@@ -814,17 +856,18 @@ def test_nonsense(image):
     ways = [
         (b"HTTP/1.1 400 Bad Request\r\n\r\n", https),
         (b"SSH-2.0-OpenSSH_9.6\r\n", https),
-        (b"", early),
-        (b"\x16\3\3\0", early),
+        (b"", silent),
+        (b"\x16\3\3\0", silent),
         (record(21, b"\2\x28"), none),
         (record(21, b"\2\x46"), old),
         (record(21, b"\2\x70"), "broken: it doesn't know this name"),
         (record(21, b"\2\x50"),
          "broken: it has broken off the encryption (alert 80)"),
-        (record(21, b"\1\0"), early),
+        (record(21, b"\1\0"), silent),
         (record(21, b"\1\x70") * 6, RULES + "(a warning too many)"),
         (record(21, b"\2"), turn),
-        (record(20, b"\1"), turn),
+        (record(20, b"\1") * 9, silent),                # it means nothing
+        (record(20, b"\2"), turn),
         (record(23, b"data"), turn),
         (record(22, b""), RULES + "(a record with nothing in it)"),
         (record(22, b"\x0b\0\0\0"), turn),              # a certificate
@@ -867,6 +910,9 @@ def test_nonsense(image):
         (lambda s: record(22, server_hello(
             s, more=NEW + b"\0\x33\0\2\0\x17", random=RETRY)) +
          record(22, server_hello(s, suite=0x1303, more=NEW + SHARE)), offer),
+        (lambda s: record(22, server_hello(
+            s, more=NEW + b"\0\x33\0\2\0\x17", random=RETRY)),
+         "broken: " + early),
     ]
 
     def server(what):

@@ -15,8 +15,8 @@ import time
 
 from certificates import Site, certificates, context
 
-HELLO, EXTENSIONS, CERTIFICATE, REQUEST, PROOF, FINISHED, UPDATE = \
-    2, 8, 11, 13, 15, 20, 24
+AGAIN, HELLO, EXTENSIONS, CERTIFICATE, REQUEST, PROOF, FINISHED, UPDATE = \
+    0, 2, 8, 11, 13, 15, 20, 24
 HANDSHAKE, DATA = 22, 23
 
 
@@ -232,7 +232,9 @@ class Insider:
         guest.sendall(self.made(self.greeting(self, said) if self.greeting
                                 else said))
         secret = self.secret("SERVER_TRAFFIC_SECRET_0")
-        theirs, mine = Flow(secret), Flow(secret)
+        self.serve_rest(guest, records, Flow(secret), Flow(secret))
+
+    def serve_rest(self, guest, records, theirs, mine):
         rest = (theirs.read(one) for one in records)
         for data in self.later(mine, rest) if self.later else \
                 (mine.write(*one) for one in rest):
@@ -249,10 +251,11 @@ class Insider:
         how = {"key": keys[32:64], "iv": keys[76:88]}
         theirs, mine = Flow(**how), Flow(**how)
         kind, text = theirs.read(next(records))
-        [text] = self.greeting(self, split(text))
-        guest.sendall(mine.write(kind, message(*text)))
-        for one in records:
-            guest.sendall(mine.write(*theirs.read(one)))
+        if self.greeting:
+            [(what, body)] = self.greeting(self, split(text))
+            text = message(what, body)
+        guest.sendall(mine.write(kind, text))
+        self.serve_rest(guest, records, theirs, mine)
 
     @staticmethod
     def record(f):
