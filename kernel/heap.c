@@ -7,8 +7,9 @@
  * First-fit kernel heap at the start of the largest usable E820 region
  * above 1 MiB (everything below 1 MiB is the kernel image, stacks, BIOS
  * and MMIO areas). Programs get the rest of the region, so on a small
- * machine the heap takes no more than half. Blocks carry a header and form
- * a singly linked list; adjacent free blocks are coalesced on free.
+ * machine the heap takes no more than two fifths: the desktop needs more than
+ * all connections and files that it has. Blocks carry a header and form a
+ * singly linked list; adjacent free blocks are coalesced on free.
  */
 
 #define HEAP_MAX_SIZE  (8u * 1024 * 1024)
@@ -49,7 +50,7 @@ void heap_init(void)
     }
     rest_end = best_base + best_len;
     best_base = ALIGN_UP(best_base);
-    heap_total = (best_len / 2) & ~7u;
+    heap_total = (best_len / 5 * 2) & ~7u;
     if (heap_total > HEAP_MAX_SIZE)
         heap_total = HEAP_MAX_SIZE;
     rest_start = best_base + heap_total;
