@@ -318,26 +318,34 @@ static void quarter(uint32_t *s, int a, int b, int c, int d)
     s[c] += s[d]; s[b] = rotate(s[b] ^ s[c], 7);
 }
 
+/* What each block of the stream begins with, which is added to its end once
+ * more. There is no copy of it that would have to be wiped. */
+static void add_start(const struct cipher *c, uint32_t s[16])
+{
+    static const uint32_t words[4] = {
+        0x61707865, 0x3320646E, 0x79622D32, 0x6B206574
+    };
+    for (int i = 0; i < 4; i++) {
+        s[i] += words[i];
+        s[12 + i] += c->counter[(i + 3) % 4];
+    }
+    for (int i = 0; i < 8; i++)
+        s[4 + i] += c->key[i];
+}
+
 /* The next 64 bytes of the stream. */
 static void chacha_stream(struct cipher *c, uint32_t out[16])
 {
-    uint32_t first[16] = { 0x61707865, 0x3320646E, 0x79622D32, 0x6B206574 };
-
-    for (int i = 0; i < 8; i++)
-        first[4 + i] = c->key[i];
-    for (int i = 0; i < 4; i++)
-        first[12 + i] = c->counter[(i + 3) % 4];
-    c->counter[3]++;
-    for (int i = 0; i < 16; i++)
-        out[i] = first[i];
+    memset(out, 0, 64);
+    add_start(c, out);
     for (int i = 0; i < 10; i++) {
         for (int j = 0; j < 4; j++)
             quarter(out, j, j + 4, j + 8, j + 12);
         for (int j = 0; j < 4; j++)
             quarter(out, j, (j + 1) % 4 + 4, (j + 2) % 4 + 8, (j + 3) % 4 + 12);
     }
-    for (int i = 0; i < 16; i++)
-        out[i] += first[i];
+    add_start(c, out);
+    c->counter[3]++;
 }
 
 /* sum = (sum + the block + 2^128) * r modulo 2^130 - 5, but it can be a little

@@ -26,17 +26,28 @@ static void quarter(uint32_t *s, int a, int b, int c, int d)
     s[c] += s[d]; s[b] = rotate(s[b] ^ s[c], 7);
 }
 
+/* What the numbers in s begin with. It is added to the end of them, too. */
+static void add_start(const uint32_t k[8], const uint32_t other[4],
+                      uint32_t s[16])
+{
+    static const uint32_t words[4] = {
+        0x61707865, 0x3320646E, 0x79622D32, 0x6B206574
+    };
+    for (int i = 0; i < 4; i++) {
+        s[i] += words[i];
+        s[12 + i] += other[i];
+    }
+    for (int i = 0; i < 8; i++)
+        s[4 + i] += k[i];
+}
+
 /* ChaCha20 (RFC 8439): makes a key of 8 numbers and 4 others into 16 that say
  * nothing about the key. */
 static void chacha(const uint32_t k[8], const uint32_t other[4],
-                   uint32_t out[16])
+                   uint32_t s[16])
 {
-    uint32_t in[16] = { 0x61707865, 0x3320646E, 0x79622D32, 0x6B206574 };
-    uint32_t *s = out;
-
-    memcpy(in + 4, k, 8 * sizeof(*k));
-    memcpy(in + 12, other, 4 * sizeof(*other));
-    memcpy(s, in, sizeof(in));
+    memset(s, 0, 16 * sizeof(*s));
+    add_start(k, other, s);
     for (int i = 0; i < 10; i++) {
         quarter(s, 0, 4, 8, 12);
         quarter(s, 1, 5, 9, 13);
@@ -47,31 +58,35 @@ static void chacha(const uint32_t k[8], const uint32_t other[4],
         quarter(s, 2, 7, 8, 13);
         quarter(s, 3, 4, 9, 14);
     }
-    for (int i = 0; i < 16; i++)
-        s[i] += in[i];
+    add_start(k, other, s);
 }
 
 /* With interrupts off: the samples go into the key. The first half of what
  * comes out is the next key: nobody who learns that finds out the one before,
- * nor what it was used for. The other half can be handed out. */
-static void mix(uint32_t out[16], const uint32_t other[4])
+ * nor what it was used for. The other half is `numbers`, if that isn't null. */
+static void mix(const uint32_t other[4], uint32_t *numbers)
 {
+    uint32_t out[16];
+
     for (int i = 0; i < SAMPLES; i++)
         key[i] ^= sample[i];
     chacha(key, other, out);
     memcpy(key, out, sizeof(key));
+    if (numbers)
+        memcpy(numbers, out + 8, 8 * sizeof(*numbers));
     samples = 0;
+    memset(out, 0, sizeof(out));        /* no copy stays on the stack: the */
+    __asm__ volatile ("" : : "r"(out) : "memory");  /* compiler can't know why */
 }
 
 static void add(uint32_t x)
 {
     static const uint32_t none[4];
-    uint32_t out[16];
 
     uint32_t flags = irq_save();
     sample[samples++] = x;
     if (samples == SAMPLES)
-        mix(out, none);
+        mix(none, 0);
     irq_restore(flags);
 }
 
@@ -128,16 +143,15 @@ uint32_t random_u32(void)
     static int gathered;
 
     if (!left) {
-        uint32_t other[4], out[16];
+        uint32_t other[4];
         if (!gathered)
             gather();
         gathered = 1;
         random_stir(0);
         ask_cpu(other);
         uint32_t flags = irq_save();
-        mix(out, other);
+        mix(other, ready);
         irq_restore(flags);
-        memcpy(ready, out + 8, sizeof(ready));
         left = 8;
     }
     uint32_t x = ready[--left];
