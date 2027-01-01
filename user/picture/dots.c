@@ -6,7 +6,7 @@
 /* A yellow sun or a light grey arrow would only be some loose dots. So a picture
  * with no more dots than this, an icon, gets darker until the darkest of them
  * is DARK, but not more than MOST times as dark. */
-#define SMALL 4096
+#define ICON  4096
 #define DARK  170
 #define MOST  4
 
@@ -48,7 +48,7 @@ int dots_begin(struct picture_reader *r, const struct side *x,
     int w = r->want_w, h = r->want_h;
     if (!axis_begin(r, &d->x, x, w) || !axis_begin(r, &d->y, y, h))
         return 0;
-    d->all = !in_order || w * h <= SMALL;
+    d->all = !in_order || w * h <= ICON;
     d->times = UNIT;
     unsigned rows = d->all ? (unsigned)d->y.grid : 2;
     /* One more, for the last dot of the file: it gives nothing to what comes
@@ -191,7 +191,7 @@ int dots_make(struct dots *d)
 {
     int w = d->x.screen, y = d->next++;
     unsigned char *last = d->near[0];
-    if (y == 0 && w * d->y.screen <= SMALL)
+    if (y == 0 && w * d->y.screen <= ICON)
         find_times(d);
     d->near[0] = d->near[1];
     d->near[1] = d->near[2];
