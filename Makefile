@@ -194,25 +194,59 @@ TRY_DISK = echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
 
 is_there = mdir -i disk.img@@1M ::$1 > /dev/null 2>&1
 
-# Is the file $1 of disk.img an older version of $2? $$old is its text, with a
-# point behind it, as the shell drops empty lines at the end.
+# How many KB are missing on disk.img for this OctoOS, which may be larger than
+# the one there? mcopy deletes the old file before it writes the new one, and
+# the disk has clusters of 2 KB. What gets smaller doesn't count, as it may come
+# after one that gets larger.
+clusters = ($$($1 | wc -c) + 2047) / 2048
+define find_missing
+missing=0 ; \
+	    for file in README.md $(USER_BINS) $(ROOTS) ; do \
+	        name=bin/$${file##*/} ; [ $$file != README.md ] || name=$$file ; \
+	        more=$$(( $(call clusters,cat $$file) - $(call clusters, \
+	            mcopy -i disk.img@@1M ::$$name - 2>/dev/null) )) ; \
+	        [ $$more -le 0 ] || missing=$$((missing + 2 * more)) ; \
+	    done ; \
+	    free=$$(mdir -i disk.img@@1M :: | tail -n 2 | tr -dc 0-9) ; \
+	    missing=$$((missing - free / 1024))
+endef
+
+# What "Keep This Page" in Web adds to the start page is such a line.
+LINK := /^<li><a href="[^"]*">.*<\/a>$$/
+
+# Is the file $1 of disk.img an older version of $2, apart from such lines? They
+# are in $$kept then. $$old is its text, with a point behind it, as the shell
+# drops empty lines at the end.
 is_older = old=$$(mcopy -i disk.img@@1M ::$1 - 2>/dev/null ; echo .) ; \
-	   sum=$$(printf %s "$${old%.}" | md5sum) && \
+	   kept=$$(printf %s "$$old" | LC_ALL=C sed -n '$(LINK)p') ; \
+	   sum=$$(printf %s "$${old%.}" | LC_ALL=C sed '$(LINK)d' | md5sum) && \
 	   grep -q "^$${sum%% *}  $1$$" versions.md5 && \
 	   ! md5sum $2 | grep -q "^$${sum%% *} "
+
+# The file $1, with $$kept at the end of its first list.
+with_kept = sed '/^<\/ul>/,$$d' $1 ; \
+	    printf '%s\n' "$$kept" ; \
+	    sed -n '/^<\/ul>/,$$p' $1
 
 # Those of the files ($2) that the folder $1 of disk.img doesn't have, or only
 # as an earlier OctoOS has brought them: such a one comes back if there is no
 # room for the newest. All else that is there may be somebody's own by now, even
-# if it isn't a folder.
+# if it isn't a folder. When mcopy reads from a pipe, only its words tell that
+# something has gone wrong.
 define add_files
 mmd -D s -i disk.img@@1M ::$1 > /dev/null 2>&1 ; \
 	    if $(call is_there,$1/.) || ! $(call is_there,$1) ; then \
 	        for file in $2 ; do \
-	            name=$1/$${file##*/} ; old= ; \
+	            name=$1/$${file##*/} ; old= ; kept= ; \
 	            if ! $(call is_there,$$name) || \
 	               { $(call is_older,$$name,$$file) ; } ; then \
-	                mcopy -D o -i disk.img@@1M $$file ::$1/ || { \
+	                if [ ! "$$kept" ] ; then \
+	                    mcopy -D o -i disk.img@@1M $$file ::$1/ ; \
+	                else \
+	                    ! { $(call with_kept,$$file) ; } | \
+	                        mcopy -D o -i disk.img@@1M - ::$$name 2>&1 | \
+	                        grep . ; \
+	                fi || { \
 	                    echo "There is no room for /$$name on disk.img." ; \
 	                    [ ! "$$old" ] || printf %s "$${old%.}" | \
 	                        mcopy -D o -i disk.img@@1M - ::$$name ; \
@@ -234,15 +268,19 @@ disk: os.img
 	        exit 1 ; \
 	    } ; \
 	    export MTOOLS_SKIP_CHECK=1 ; \
+	    $(find_missing) ; \
+	    if [ $$missing -gt 0 ] ; then \
+	        echo "disk.img has $$missing KB too little room for the new" \
+	             "OctoOS, so the one on it stays as it is. Delete something" \
+	             "there, empty the trash, shut down and start it again." ; \
+	        exit ; \
+	    fi ; \
 	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
 	        status=none && \
 	    { mmd -D s -i disk.img@@1M ::bin 2>/dev/null || true; } && \
-	    { mcopy -D o -i disk.img@@1M $(USER_BINS) $(ROOTS) ::bin/ && \
-	      mcopy -D o -i disk.img@@1M README.md :: || \
-	      echo "Not all of /bin and README.md on disk.img could be updated," \
-	           "and one may be missing now. If the disk is full, remove" \
-	           "something in OctoOS, shut down and start it again." ; \
-	    } ; \
+	    mcopy -D o -i disk.img@@1M $(USER_BINS) $(ROOTS) ::bin/ && \
+	    mcopy -D o -i disk.img@@1M README.md :: || \
+	        echo "Not all of /bin and README.md on disk.img could be updated." ; \
 	    $(call add_files,examples,$(EXAMPLES)) ; \
 	    $(call add_files,web,$(PAGES)) ; \
 	else \

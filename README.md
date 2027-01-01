@@ -1136,8 +1136,10 @@ it (so notes of your own don't belong in `/README.md`), and in `/examples` and
 `/web` those files that are missing, or still are as an earlier OctoOS has
 brought them: `versions.md5` has a list. What you have changed there stays as it
 is. For the newest `bricks.bas`, delete yours, shut OctoOS down and start it
-again. Delete `disk.img` to start afresh. Only one OctoOS at a time can run from
-it.
+again. Links that *Keep This Page* has put into the first page of Web are no
+change: the newest page gets them, too. If there isn't enough room for a newer
+OctoOS, all on the disk stays as it is, and you are told how much is missing.
+Delete `disk.img` to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
