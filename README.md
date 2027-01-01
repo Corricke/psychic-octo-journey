@@ -125,7 +125,7 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   types is never dropped: it is told how much there was room for.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
-  half the region). Processes get the rest, up to 64 MiB.
+  two fifths of the region). Processes get the rest, up to 64 MiB.
 - **Storage**: only the disk that OctoOS was started from is ever used. If
   it is the primary master ATA drive, that has a driver (polled PIO,
   LBA28 read/write + cache flush). For any other, such as a USB stick, the
@@ -1007,7 +1007,7 @@ don't have is a box.
 Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
 part is shown: its end says so then. As all windows together have less than
 4 MB, a second one of that size may not fit: then a page says that instead. On a
-computer with 4 MB of memory, about 300 KB are the most.
+computer with 4 MB of memory, about 500 KB are the most.
 
 #### Who is this site?
 
