@@ -1164,11 +1164,11 @@ static int is_busy(const struct web *web)
 static unsigned bring_pictures(struct window *w)
 {
     struct web *web = w->data;
-    if (!web->images.page || web->next.address || web->goal.place >= 0)
+    if (!web->images.page || web->goal.place >= 0)
         return FOREVER;
     unsigned next = images_work(&web->images, base_of(web), w->scroll,
-                                w->scroll + 2 * w->h,
-                                MOST - FOR_PAGES - in_use(w));
+                                w->scroll + 2 * w->h, web->next.address
+                                ? NOT_NOW : MOST - FOR_PAGES - in_use(w));
     if (web->images.arrived)
         redraw_part(w, 0, w->scroll, w->w, w->h);
     web->images.arrived = 0;

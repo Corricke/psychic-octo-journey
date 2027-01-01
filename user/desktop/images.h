@@ -58,9 +58,11 @@ void images_end(struct images *m);
 
 /*
  * Do a little for the lines from top to bottom. The links in the page begin at
- * `base`, and so many more files and connections may be opened now. Returns in
- * how many ticks there is more to do.
+ * `base`, and so many more files and connections may be opened now, or with
+ * NOT_NOW none, and nobody waits for that. Returns in how many ticks there is
+ * more to do.
  */
+#define NOT_NOW (-1000)
 unsigned images_work(struct images *m, const char *base, int top, int bottom,
                      int most);
 

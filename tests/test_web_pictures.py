@@ -648,6 +648,13 @@ def test_another_width(image):
         drag(v, last, Y + 232, X + 308, Y + 232)
         assert is_black(v, LEFT, top, 280, 140)
         assert len(v.asked) == 6 and not is_coming(v)
+        # Or while another page is on its way.
+        go(v, v.url[7:] + "/slow.gif")
+        call = slow.call()
+        drag(v, X + 308, Y + 232, last, Y + 232)
+        assert see(v, "Stop") and is_black(v, LEFT, top, 386, 193)
+        v.press("esc")
+        assert call.is_ended() and len(v.asked) == 7
 
 
 def test_a_picture_alone(image):

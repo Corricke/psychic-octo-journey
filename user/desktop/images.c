@@ -521,8 +521,10 @@ static int look(struct images *m, const char *base, int most)
     found.image = -1;
     found.count = 0;
     each_image(p, m->top, m->bottom, look_at_image);
-    if (m->stopped)                     /* what is here can still be read */
+    if (m->stopped || most == NOT_NOW) {        /* what is here can be read */
+        m->look = !m->stopped;
         found.count = 0;
+    }
 
     /* Nobody waits any more for what has been scrolled out of the window. */
     for (int i = 0, n = count_coming(m); i < AT_ONCE; i++) {
