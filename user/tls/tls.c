@@ -1,5 +1,5 @@
 #include "../lib.h"
-#include "../http.h"             /* HOST_MAX */
+#include "../http.h"             /* HOST_MAX, and net_address */
 #include "../screen.h"
 #include "certificate.h"
 #include "cipher.h"
@@ -516,6 +516,7 @@ static void send_hello(struct tls *t)
     unsigned char *p = message + MESSAGE_HEAD;
     size_t host = strlen(t->host);
     int share = s->share.ours_size;
+    unsigned ip;
     if (host && t->host[host - 1] == '.')
         host--;
 
@@ -531,7 +532,7 @@ static void send_hello(struct tls *t)
 
     list = p;
     p += 2;
-    if (!host_is_address(t->host)) {
+    if (!net_address(t->host, &ip)) {
         p = add_extension(p, 0, (unsigned)host + 5);    /* server_name */
         p = add_16(p, (unsigned)host + 3);
         *p++ = 0;

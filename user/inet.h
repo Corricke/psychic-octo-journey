@@ -65,6 +65,8 @@ unsigned net_lookup_wants(const struct net_lookup *l);
 
 /* "10.0.2.2" in text; returns text. */
 char *net_text(unsigned ip, char text[16]);
+/* The other way round. 0 if it is anything else, such as a name. */
+int net_address(const char *text, unsigned *ip);
 
 struct net_info {               /* also in kernel/net.h */
     char card[32];

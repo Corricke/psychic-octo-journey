@@ -347,7 +347,6 @@ int certificate_read(struct certificate *c, const void *bytes, size_t n)
     memset(c, 0, sizeof(*c));
     c->path = c->usage = -1;
     c->for_servers = 1;
-    c->whole = all;
     if (!take_a(SEQUENCE, &all, &in) || all.size ||
         !take_whole(SEQUENCE, &in, &c->signed_part) ||
         !take_a(SEQUENCE, &in, &kind) || !take_bits(&in, &c->signature) ||
@@ -423,38 +422,23 @@ static int same_letters(const unsigned char *a, const unsigned char *b,
     return 1;
 }
 
-static int read_address(const char *s, unsigned char ip[4])
+static unsigned address_in(const struct bytes *b)
 {
-    for (int i = 0; i < 4; i++) {
-        unsigned n = 0, digits = 0;
-        for (; *s >= '0' && *s <= '9' && digits < 4; s++, digits++)
-            n = n * 10 + (unsigned)(*s - '0');
-        if (!digits || digits > 3 || n > 255 || *s != (i < 3 ? '.' : '\0'))
-            return 0;
-        s++;
-        ip[i] = (unsigned char)n;
-    }
-    return 1;
-}
-
-int host_is_address(const char *host)
-{
-    unsigned char ip[4];
-    return read_address(host, ip);
+    return (unsigned)b->at[0] << 24 | b->at[1] << 16 | b->at[2] << 8 | b->at[3];
 }
 
 int certificate_names(const struct certificate *c, const char *host)
 {
     struct bytes list = c->names, name;
-    unsigned char ip[4];
-    int address = read_address(host, ip), kind;
+    unsigned ip;
+    int address = net_address(host, &ip), kind;
     size_t n = strlen(host);
     if (n && host[n - 1] == '.')
         n--;                    /* "example.com." is the same */
     while (list.size && (kind = take(&list, &name))) {
         if (address) {
             if (kind == OWN(NAME_ADDRESS) && name.size == 4 &&
-                memcmp(name.at, ip, 4) == 0)
+                address_in(&name) == ip)
                 return 1;
             continue;
         }
@@ -492,7 +476,9 @@ static int is_address_limit(const struct bytes *b)
         return 0;
     while (i < b->size && b->at[i] == 0xFF)
         i++;
-    if (i < b->size && b->at[i] & (~b->at[i] >> 1))
+    /* In the byte where that changes, only ones may follow a zero. */
+    unsigned rest = i < b->size ? 0xFFu ^ b->at[i] : 0;
+    if (rest & (rest + 1))
         return 0;
     for (i++; i < b->size; i++)
         if (b->at[i])
@@ -561,55 +547,29 @@ static int within(int kind, struct bytes name, struct bytes limit, int denied)
     return in.size >= name.size && memcmp(in.at, name.at, name.size) == 0;
 }
 
-/* Does the CA have the right to vouch for this name? *left is how many
- * comparisons there may still be. */
-static int name_allowed(const struct certificate *ca, int kind,
-                        const struct bytes *name, int *left)
+/* Compare the name that it is at with the next limit. 0 if that can't be. */
+static int compare(struct comparison *n)
 {
-    for (int denied = 0; denied < 2; denied++) {
-        struct bytes list = denied ? ca->denied : ca->allowed, one, limit;
-        int any = 0, inside = 0;
-        while (list.size) {
-            int k;
-            if (--*left < 0 || !take_a(SEQUENCE, &list, &one) ||
-                !(k = take(&one, &limit)) || one.size)
-                return 0;
-            k &= 31;
-            if ((k == NAME_ADDRESS && !is_address_limit(&limit)) ||
-                (k == NAME_DNS && !is_dns_limit(&limit)))
-                return 0;
-            if (k != kind)
-                continue;
-            int is = within(kind, *name, limit, denied);
-            if (is < 0)
-                return 0;
-            any = 1;
-            inside |= is;
-        }
-        if (denied ? inside : any && !inside)
-            return 0;
-    }
-    return 1;
+    struct bytes one, limit;
+    int kind;
+    if (!take_a(SEQUENCE, &n->limits, &one) || !(kind = take(&one, &limit)) ||
+        one.size)
+        return 0;
+    kind &= 31;
+    if ((kind == NAME_ADDRESS && !is_address_limit(&limit)) ||
+        (kind == NAME_DNS && !is_dns_limit(&limit)))
+        return 0;
+    if (kind != n->kind)
+        return 1;
+    int is = within(kind, n->name, limit, n->denied);
+    n->any = 1;
+    n->inside |= is;
+    return is >= 0;
 }
 
 static int is_empty(const struct bytes *name)
 {
     return name->size <= 2;     /* a SEQUENCE of nothing */
-}
-
-static int names_allowed(const struct certificate *ca,
-                         const struct certificate *c, int *left)
-{
-    struct bytes list = c->names, name;
-    if (!is_empty(&c->subject) &&
-        !name_allowed(ca, NAME_ORDINARY, &c->subject, left))
-        return 0;
-    while (list.size) {
-        int kind = take(&list, &name);
-        if (!kind || !name_allowed(ca, kind & 31, &name, left))
-            return 0;
-    }
-    return 1;
 }
 
 /* ---- signatures ---------------------------------------------------------- */
@@ -637,11 +597,13 @@ int certificate_check(struct check *k, const struct certificate *c,
 #define BAD_CERTIFICATE 42
 #define UNSUPPORTED     43
 #define EXPIRED         45
-#define UNKNOWN         46
 #define UNKNOWN_CA      48
 #define OUR_FAULT       80
 
-#define LIMITS_MOST 2000        /* comparisons of a name with a limit */
+/* A name is compared with every limit, and there can be thousands of both. So
+ * many letters in one step, and all together: */
+#define LETTERS_STEP 16384
+#define LETTERS_MOST 8000000
 #define HOUR        3600
 
 void chain_begin(struct chain *c, const char *host, const struct date *now)
@@ -749,7 +711,7 @@ static int own_issue(const struct certificate *c)
 static int may_sign(struct chain *c)
 {
     const struct certificate *by = c->by;
-    int between = 0, left = LIMITS_MOST;
+    int between = 0;
     if (!c->way[c->deep].c->scheme.hash)
         return wrong(c, UNSUPPORTED, "a certificate is signed in a way that "
                      "OctoOS doesn't know");
@@ -764,13 +726,59 @@ static int may_sign(struct chain *c)
     if (by->unknown || by->key == KEY_OTHER)
         return wrong(c, UNSUPPORTED, "a certificate that vouches for it has "
                      "something that OctoOS doesn't know");
-    if (by->allowed.at || by->denied.at)
-        for (int i = 0; i <= c->deep; i++)
-            if ((!i || !own_issue(c->way[i].c)) &&
-                !names_allowed(by, c->way[i].c, &left))
-                return wrong(c, BAD_CERTIFICATE, "whoever vouches for its "
-                             "certificate may not do that for this name");
     return 1;
+}
+
+/* Go to the next name of all that c->by has to vouch for. 0 if there is none,
+ * -1 if it can't be read. */
+static int next_name(struct chain *c)
+{
+    struct comparison *n = &c->names;
+    n->denied = n->any = n->inside = 0;
+    n->limits = c->by->allowed;
+    while (!n->left.size) {
+        if (++n->whose > c->deep)
+            return 0;
+        const struct certificate *one = c->way[n->whose].c;
+        if (n->whose && own_issue(one))
+            continue;
+        n->left = one->names;
+        if (!is_empty(&one->subject)) {
+            n->name = one->subject;
+            n->kind = NAME_ORDINARY;
+            return 1;
+        }
+    }
+    int kind = take(&n->left, &n->name);
+    n->kind = kind & 31;
+    return kind ? 1 : -1;
+}
+
+/* May c->by vouch for all of them? 1, 0 or CRYPTO_BUSY. */
+static int names_step(struct chain *c)
+{
+    struct comparison *n = &c->names;
+    size_t letters = 0;
+    for (; letters < LETTERS_STEP; letters += 8) {
+        size_t left = n->limits.size;
+        if (left) {
+            if (!compare(n))
+                return 0;
+            letters += n->name.size + left - n->limits.size;
+        } else if (n->denied ? n->inside : n->any && !n->inside) {
+            return 0;
+        } else if (n->whose >= 0 && !n->denied) {
+            n->denied = 1;
+            n->any = n->inside = 0;
+            n->limits = c->by->denied;
+        } else {
+            int is = next_name(c);
+            if (is <= 0)
+                return !is;
+        }
+    }
+    c->letters += letters;
+    return CRYPTO_BUSY;
 }
 
 /* Go on with somebody else of the same name. */
@@ -781,19 +789,42 @@ static void try_next(struct chain *c)
     c->root_bytes = 0;
 }
 
-static void try_this(struct chain *c)
+static void give_up(struct chain *c, const char *why)
 {
-    if (!may_sign(c)) {
+    c->how_deep = c->deep;
+    wrong(c, BAD_CERTIFICATE, why);
+    c->state = BAD;
+}
+
+static void names(struct chain *c)
+{
+    int limited = c->by->allowed.at || c->by->denied.at;
+    int right = limited ? names_step(c) : 1;
+    if (right == CRYPTO_BUSY) {
+        if (c->letters > LETTERS_MOST)
+            give_up(c, "there are too many names to check in its certificates");
+    } else if (!right) {
+        wrong(c, BAD_CERTIFICATE, "whoever vouches for its certificate may not "
+                                  "do that for this name");
         try_next(c);
     } else if (c->tries++ == CHAIN_TRIES) {
-        c->how_deep = c->deep;
-        wrong(c, BAD_CERTIFICATE, "it has too many certificates to check");
-        c->state = BAD;
+        give_up(c, "it has too many certificates to check");
     } else {
         hash_begin(&c->hash, c->way[c->deep].c->scheme.hash);
         c->hashed = 0;
         c->state = DIGEST;
     }
+}
+
+static void try_this(struct chain *c)
+{
+    if (!may_sign(c)) {
+        try_next(c);
+        return;
+    }
+    c->names = (struct comparison){ .whose = -1 };
+    c->state = NAMES;
+    names(c);
 }
 
 static void read_next(struct chain *c)
@@ -907,6 +938,7 @@ int chain_step(struct chain *c)
     case READ:      read_next(c);  break;
     case NEXT_ROOT: next_root(c);  break;
     case NEXT_SENT: next_sent(c);  break;
+    case NAMES:     names(c);      break;
     case DIGEST:    digest(c);     break;
     case SIGNATURE: signature(c);  break;
     default:        break;

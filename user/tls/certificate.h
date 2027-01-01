@@ -35,7 +35,6 @@ struct scheme {
 
 /* All of its bytes are those that it was read from, so they have to stay. */
 struct certificate {
-    struct bytes whole;
     struct bytes signed_part;
     struct scheme scheme;       /* how somebody has signed that, */
     struct bytes signature;
@@ -61,8 +60,6 @@ int certificate_read(struct certificate *c, const void *bytes, size_t n);
 
 /* Does it name this host: a name in small letters, or an address? */
 int certificate_names(const struct certificate *c, const char *host);
-/* An address such as 10.0.2.2, and not a name? */
-int host_is_address(const char *host);
 
 /* Begin to check what the owner of the certificate has signed. 0 if that isn't
  * possible with his key. */
@@ -76,8 +73,21 @@ int certificate_check(struct check *k, const struct certificate *c,
 #define CHAIN_DEEP  8           /* on the way from the first to a root */
 #define CHAIN_TRIES 24          /* signatures that are checked */
 
+/* A CA can be one for some names only. */
+struct comparison {
+    int whose;                  /* on the way */
+    struct bytes left;          /* names of his that are still to come */
+    struct bytes name;          /* the one that it is at, */
+    int kind;                   /* and of which kind that is */
+    int denied;                 /* it is compared with those that are denied, */
+    struct bytes limits;        /* and these are still to come. */
+    int any, inside;            /* There was one of its kind, that it is in */
+};
+
 struct chain {
-    enum { READ, NEXT_ROOT, NEXT_SENT, DIGEST, SIGNATURE, GOOD, BAD } state;
+    enum {
+        READ, NEXT_ROOT, NEXT_SENT, NAMES, DIGEST, SIGNATURE, GOOD, BAD
+    } state;
     const char *host;
     struct date now;
     long long earliest, latest; /* what the clock could mean */
@@ -92,6 +102,8 @@ struct chain {
     } way[CHAIN_DEEP];
     int deep;                   /* the last on the way, */
     const struct certificate *by;       /* and who may have signed it */
+    struct comparison names;
+    size_t letters;             /* that have been compared */
     int tries;
     struct hash hash;
     size_t hashed;
