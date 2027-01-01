@@ -158,8 +158,12 @@ def bring(v, name):
     v.wait_for(lambda: is_front(v, name))
 
 
-def ended(v, name):
+def ended(v, name, rests=True):
+    """Its title says so, and all below that is drawn, too. If another program
+    goes on, the desktop never rests."""
     v.wait_for(lambda: SYSTEM.find(v.picture(), name + ENDED), 30)
+    if rests:
+        v.settle()
 
 
 def close(v, times=1):
@@ -973,7 +977,7 @@ def test_an_endless_loop_disturbs_nobody(image):
 
         # Stop, by the menu and by its key; then there is Run in its place.
         choose_now(v, "File", "Stop")
-        ended(v, "count")
+        ended(v, "count", rests=False)
         v.click(*place_now(v, "File"))
         v.wait_for(lambda: SYSTEM.find(v.picture(), "Run"))
         assert not SYSTEM.find(v.picture(), "Stop")
