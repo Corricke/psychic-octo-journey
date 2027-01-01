@@ -42,8 +42,8 @@ static int can_wait;
 struct spare {
     const struct images *m;     /* it is one of these, */
     int next;                   /* and the next one has this number */
-    struct file *file;          /* it, or null, */
-    struct image *image;        /* and then this */
+    struct file *file;          /* it, or null */
+    struct image *image;        /* the same */
     unsigned size, seen;
 };
 
@@ -56,7 +56,7 @@ static int next_spare(struct spare *s, int dots)
         while (s->next < count && !p->is_picture) {
             int i = s->next++, needed;
             s->file = dots ? 0 : &p->files[i];
-            s->image = &p->images[i];
+            s->image = dots ? &p->images[i] : 0;
             if (dots) {
                 const struct bitmap *b = &s->image->dots;
                 s->size = b->words ? (unsigned)(b->h * WORDS(b->w)) * 4 : 0;
@@ -228,10 +228,11 @@ static int others_go_on(const struct coming *c, unsigned *room)
     return go_on;
 }
 
-/* Ask for a file. Returns 0 if that isn't possible now. The page may come from somewhere else than its pictures, but
- * one from the network gets nothing from the disk: see join_address. */
+/* Ask for a file. Returns 0 if that isn't possible now. The page may come from
+ * somewhere else than its pictures, but one from the network gets nothing from
+ * the disk: see join_address. */
 static int begin_coming(struct images *m, struct coming *c, int file,
-                         const char *base)
+                        const char *base)
 {
     static char url[LINK_SIZE], path[PATH_SIZE];
     static struct dir_entry entry;

@@ -1047,9 +1047,13 @@ static void draw_image(const struct image *m, int set, int x, int y,
     }
     if (w <= 2 || h <= 2)               /* perhaps it is white */
         return;
+    if (!*text && (w <= 20 || h <= 18)) {       /* not like a box to tick */
+        fill(x, y, w, h, LIGHT_GREY);
+        return;
+    }
     if (!linked)
         frame(x, y, w, h);
-    if (!*text && w > 20 && h > 18)
+    if (!*text)
         draw_picture(&art[PICTURE_SIGN], x + 4, y + 4, 0);
     struct rect in = { x + 4, y + 2, w - 8, h - 4 };
     if (in.w >= 10 && in.h >= SMALL_HEIGHT - 2) {
