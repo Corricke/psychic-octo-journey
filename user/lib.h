@@ -15,6 +15,10 @@
 void *malloc(size_t size);
 void free(void *ptr);
 void *realloc(void *ptr, size_t size);
+/* Who only keeps some memory because it was free can give it back here: this is
+ * called when there isn't enough, and returns 0 if it had nothing to free. It
+ * may be in the middle of any malloc or realloc of the program. */
+extern int (*out_of_memory)(void);
 
 void *memcpy(void *dst, const void *src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);

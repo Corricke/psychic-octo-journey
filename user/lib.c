@@ -50,12 +50,8 @@ static void merge(struct block *b)
         set_size(b, b->size + sizeof(struct block) + next(b)->size);
 }
 
-void *malloc(size_t size)
+static void *take(size_t size)
 {
-    if (size == 0 || size > 0x7FFFFFF0)
-        return 0;
-    size = (size + 7) & ~(size_t)7;
-
     struct block *b = (struct block *)heap, *last = 0;
     for (; (char *)b < heap_end; last = b, b = next(b))
         if (!b->used && b->size >= size)
@@ -86,6 +82,19 @@ found:
     split(b, size);
     b->used = 1;
     return b + 1;
+}
+
+int (*out_of_memory)(void);
+
+void *malloc(size_t size)
+{
+    void *new;
+    if (size == 0 || size > 0x7FFFFFF0)
+        return 0;
+    size = (size + 7) & ~(size_t)7;
+    while (!(new = take(size)) && out_of_memory && out_of_memory())
+        ;
+    return new;
 }
 
 /* If there is a lot unused at the end now, it goes back to the kernel: other

@@ -7,7 +7,9 @@
  * whose bytes are here, and dots in the page. See images.h. */
 
 #define PIECE     4096          /* bytes that are read at a time */
-#define FIRST     8192          /* room for a file whose size nobody knows */
+#define FIRST     8192          /* room for the beginning of a file, */
+#define SMALL     65536         /* and so much of it any file gets, */
+#define LARGE     (256 * 1024)  /* but no more if the others have so much */
 #define KEPT_MOST (1024 * 1024) /* bytes, for all pages together */
 #define LATER     2             /* ticks: then more may have come */
 
@@ -24,59 +26,138 @@ static unsigned budget;         /* how much may be kept */
 static struct {
     struct picture_reader *reader;      /* or null */
     struct images *of;
-    int image;
+    int image, w, h;            /* this one, in this size */
+    int works;                  /* it does so just now */
 } reading;
+
+/* This one that comes needs memory just now, or it is null; and whether it can
+ * wait for that. */
+static struct coming *growing;
+static int can_wait;
 
 /* ---- memory ------------------------------------------------------------- */
 
-static unsigned dots_size(const struct bitmap *b)
+/* Something that is kept though it isn't needed now: a file, or the dots of a
+ * picture. */
+struct spare {
+    const struct images *m;     /* it is one of these, */
+    int next;                   /* and the next one has this number */
+    struct file *file;          /* it, or null, */
+    struct image *image;        /* and then this */
+    unsigned size, seen;
+};
+
+/* Find the next file, or with `dots` the next picture. 0 after the last. */
+static int next_spare(struct spare *s, int dots)
 {
-    return b->words ? (unsigned)(b->h * WORDS(b->w)) * 4 : 0;
+    for (; s->m; s->m = s->m->next, s->next = 0) {
+        const struct page *p = s->m->page;
+        int count = dots ? p->image_list.count : p->file_list.count;
+        while (s->next < count && !p->is_picture) {
+            int i = s->next++, needed;
+            s->file = dots ? 0 : &p->files[i];
+            s->image = &p->images[i];
+            if (dots) {
+                const struct bitmap *b = &s->image->dots;
+                s->size = b->words ? (unsigned)(b->h * WORDS(b->w)) * 4 : 0;
+                s->seen = s->image->seen;
+                needed = s->seen == s->m->seen;
+            } else {
+                s->size = s->file->bytes ? (unsigned)s->file->size : 0;
+                s->seen = s->file->seen;
+                needed = s->file->needed == s->m->seen ||
+                         (reading.of == s->m &&
+                          p->images[reading.image].file == i);
+            }
+            if (s->size && !needed)
+                return 1;
+        }
+    }
+    return 0;
 }
 
 static unsigned kept(void)
 {
     unsigned sum = 0;
-    for (const struct images *m = all; m; m = m->next) {
-        const struct page *p = m->page;
-        for (int i = 0; i < p->file_list.count && !p->is_picture; i++)
-            sum += p->files[i].bytes ? (unsigned)p->files[i].size : 0;
-        for (int i = 0; i < p->image_list.count; i++)
-            sum += dots_size(&p->images[i].dots);
-    }
+    for (int dots = 0; dots < 2; dots++)
+        for (struct spare s = { .m = all }; next_spare(&s, dots); )
+            sum += s.size;
     return sum;
 }
 
-/* Give something back that isn't needed now: the file or, if there is none,
- * the dots that nobody has seen for the longest time. 0 if there is nothing. */
+/* Give back some of that, which is half of the time since the oldest was seen:
+ * files, or if there are none, dots. 0 if there is nothing. */
 static int make_room(void)
 {
-    struct file *file = 0;
-    struct image *image = 0;
-    for (const struct images *m = all; m; m = m->next) {
-        const struct page *p = m->page;
-        for (int i = 0; i < p->file_list.count && !p->is_picture; i++) {
-            struct file *f = &p->files[i];
-            if (f->bytes && f->needed != m->seen &&
-                (!file || f->seen < file->seen) &&
-                !(reading.of == m && p->images[reading.image].file == i))
-                file = f;
+    for (int dots = 0; dots < 2; dots++) {
+        unsigned first = looks;
+        int any = 0;
+        for (struct spare s = { .m = all }; next_spare(&s, dots); any = 1)
+            first = smaller(first, s.seen);
+        for (struct spare s = { .m = all }; any && next_spare(&s, dots); ) {
+            if (s.seen > first + (looks - first) / 2)
+                continue;
+            if (dots) {
+                free(s.image->dots.words);
+                s.image->dots.words = 0;
+            } else {
+                free(s.file->bytes);
+                s.file->bytes = 0;
+            }
         }
-        for (int i = 0; i < p->image_list.count; i++) {
-            struct image *new = &p->images[i];
-            if (new->dots.words && new->seen != m->seen &&
-                (!image || new->seen < image->seen))
-                image = new;
+        if (any)
+            return 1;
+    }
+    return 0;
+}
+
+static void end_coming(struct images *m, struct coming *c)
+{
+    if (c->file < 0)
+        return;
+    http_close(c->http);
+    if (c->fd >= 0)
+        close(c->fd);
+    free(c->bytes);
+    m->page->files[c->file].coming = 0;
+    *c = (struct coming){ .file = -1, .fd = -1 };
+    m->look = 1;
+}
+
+static void end_reading(void)
+{
+    if (reading.of)
+        reading.of->look = 1;
+    picture_end(reading.reader);
+    reading.reader = 0;
+    reading.of = 0;
+}
+
+/* Somebody needs memory, perhaps in another window. What isn't here yet can
+ * come once more, and what is being read can be read again. */
+static int give_back(void)
+{
+    struct images *of = 0;
+    struct coming *most = 0;
+    if (make_room())
+        return 1;
+    if (growing && can_wait)
+        return 0;
+    for (struct images *m = all; m; m = m->next)
+        for (int i = 0; i < AT_ONCE; i++) {
+            struct coming *c = &m->coming[i];
+            if (c->room > (most ? most->room : 0) && c != growing) {
+                most = c;
+                of = m;
+            }
         }
-    }
-    if (file) {
-        free(file->bytes);
-        file->bytes = 0;
-    } else if (image) {
-        free(image->dots.words);
-        image->dots = (struct bitmap){ 0, 0, 0 };
-    }
-    return file || image;
+    if (most)
+        end_coming(of, most);
+    else if (reading.reader && !reading.works)
+        end_reading();
+    else
+        return 0;
+    return 1;
 }
 
 /* ---- what is known about a file ----------------------------------------- */
@@ -109,19 +190,6 @@ static void lose(struct images *m, int file, const char *problem)
 
 /* ---- what comes --------------------------------------------------------- */
 
-static void end_coming(struct images *m, struct coming *c)
-{
-    if (c->file < 0)
-        return;
-    http_close(c->http);
-    if (c->fd >= 0)
-        close(c->fd);
-    free(c->bytes);
-    m->page->files[c->file].coming = 0;
-    *c = (struct coming){ -1, 0, -1, 0, 0, 0 };
-    m->look = 1;
-}
-
 static int count_coming(const struct images *m)
 {
     int n = 0;
@@ -130,75 +198,115 @@ static int count_coming(const struct images *m)
     return n;
 }
 
-/* How many come or are read just now, for all pages. When there isn't enough
- * memory, there may be more when these are done. */
-static int count_all(void)
+/* Is there one that wants to be read, and does so soon? */
+static int asks(const struct images *m)
 {
-    int n = reading.reader != 0;
-    for (const struct images *m = all; m; m = m->next)
-        n += count_coming(m);
-    return n;
+    return m->asked && ticks() - m->asked < 5 * LATER;
 }
 
-/* There isn't enough memory for one that comes. If it isn't the only one, it
- * can be tried again when the others are done. */
-static int can_wait(struct images *m)
+/* Is there something else that goes on, and has more memory for this one when
+ * it is done? And how much have all the others that come, or are here to be
+ * read? */
+static int others_go_on(const struct coming *c, unsigned *room)
 {
-    m->alone = 1;
-    return count_all() > 1;
+    int go_on = reading.reader != 0;
+    *room = 0;
+    for (const struct images *m = all; m; m = m->next) {
+        const struct page *p = m->page;
+        go_on |= asks(m);
+        for (int i = 0; i < p->file_list.count && !p->is_picture; i++)
+            if (p->files[i].bytes && p->files[i].needed == m->seen)
+                *room += (unsigned)p->files[i].size;
+        for (int i = 0; i < AT_ONCE; i++) {
+            const struct coming *other = &m->coming[i];
+            if (other != c && other->file >= 0) {
+                go_on |= !other->waits;
+                *room += (unsigned)other->room;
+            }
+        }
+    }
+    return go_on;
 }
 
-/* Ask for a file. The page may come from somewhere else than its pictures, but
+/* Ask for a file. Returns 0 if that isn't possible now. The page may come from somewhere else than its pictures, but
  * one from the network gets nothing from the disk: see join_address. */
-static void begin_coming(struct images *m, struct coming *c, int file,
+static int begin_coming(struct images *m, struct coming *c, int file,
                          const char *base)
 {
     static char url[LINK_SIZE], path[PATH_SIZE];
+    static struct dir_entry entry;
     struct page *p = m->page;
-    *c = (struct coming){ file, 0, -1, 0, 0, 0 };
+    unsigned others;
+    *c = (struct coming){ .file = file, .fd = -1 };
     p->files[file].coming = 1;
     /* If the page is encrypted and this isn't, here is the place to ask for it
      * with https as well. */
     if (!join_address(url, base, p->strings + p->files[file].address)) {
         url[0] = '\0';
     } else if (url[0] == '/') {
-        c->fd = path_of(path, url) ? open(path, O_TRY) : -1;
+        if (path_of(path, url) && look_up(path, &entry)) {
+            c->fd = open(path, O_TRY);
+            c->length = entry.size;
+        }
         forget();                       /* nobody has to hear why not */
     } else {
-        while (!(c->http = http_open(url)) && make_room())
-            ;
+        growing = c;
+        can_wait = others_go_on(c, &others);
+        c->http = http_open(url);
+        growing = 0;
+        if (!c->http && can_wait) {
+            end_coming(m, c);
+            return 0;
+        }
     }
     if (c->http) {
         http_accept(c->http, PICTURE_TYPES);
     } else if (c->fd < 0) {
-        if (!url[0] || url[0] == '/' || !can_wait(m))
-            lose(m, file, 0);
+        lose(m, file, 0);
         end_coming(m, c);
     }
+    return 1;
 }
 
-/* Room for more of it. 0 if there is none. */
+/* Null if there isn't enough memory; then it has what it had. */
+static char *resize(struct coming *c, unsigned room)
+{
+    growing = c;
+    char *new = realloc(c->bytes, room);
+    growing = 0;
+    return new;
+}
+
+/* Room for more of it. Returns 0 if it has to wait for that: then the others
+ * have much already. Its connection stays, and one of them always goes on. */
 static int grow(struct images *m, struct coming *c)
 {
     const struct http_info *info = c->http ? http_info(c->http) : 0;
-    unsigned room = c->room ? (unsigned)c->room / 2 * 3 : FIRST;
-    if (info && info->length > (unsigned)c->size)
-        room = info->length + 1;        /* one more, to see the end */
+    unsigned length = info ? info->length : c->length, others;
+    unsigned room = c->room ? (unsigned)c->room * 4 : FIRST;
+    char *new = 0;
+    /* A server can promise anything. It is believed when a quarter of that is
+     * here. There is room for one byte more, to see the end. */
+    if (length && length >= (unsigned)c->room &&
+        (c->fd >= 0 || length / 4 <= (unsigned)c->size))
+        room = length + 1;
     if (room > PICTURE_MOST && c->room < PICTURE_MOST)
         room = PICTURE_MOST;
-    char *new = 0;
-    while (room <= PICTURE_MOST && !(new = realloc(c->bytes, room)) &&
-           make_room())
-        ;
+    can_wait = others_go_on(c, &others);
+    c->waits = can_wait && room > SMALL && others > LARGE;
+    if (!c->waits && room <= PICTURE_MOST) {
+        new = resize(c, room);
+        c->waits = !new && can_wait;
+    }
+    c->has_waited |= c->waits;
     if (new) {
         c->bytes = new;
         c->room = (int)room;
-        return 1;
-    }
-    if (room > PICTURE_MOST || !can_wait(m))
+    } else if (!c->waits) {
         lose(m, c->file, 0);
-    end_coming(m, c);
-    return 0;
+        end_coming(m, c);
+    }
+    return !c->waits;
 }
 
 /* The next bytes. Returns 0 if there are none yet. */
@@ -206,6 +314,8 @@ static int collect(struct images *m, struct coming *c)
 {
     struct file *f = &m->page->files[c->file];
     if (c->size == c->room && !grow(m, c))
+        return 0;
+    if (c->file < 0)
         return 1;
     int n = min(c->room - c->size, PIECE), known = 0;
     n = c->http ? http_read(c->http, c->bytes + c->size, n)
@@ -217,20 +327,25 @@ static int collect(struct images *m, struct coming *c)
         const struct http_info *info = c->http ? http_info(c->http) : 0;
         if (!f->w)
             known = picture_size(c->bytes, c->size, &f->w, &f->h);
-        if (known > 0) {
-            f->nothing = f->w <= 2 && f->h <= 2;
+        if (known > 0)
             compare_boxes(m->page, c->file);
-        }
-        if (known < 0 || (info && info->length > PICTURE_MOST))
+        if (known < 0 || (info && info->length > PICTURE_MOST)) {
             lose(m, c->file, 0);
-        if (f->lost || f->nothing)
             end_coming(m, c);
+        }
         return 1;
     }
-    /* If the connection has been cut, what there is can be shown. */
+    /* If the connection has been cut, what there is can be shown. But it can
+     * be that the server didn't want to wait for us: then it comes again. */
     forget();
+    if (n < 0 && c->has_waited) {
+        end_coming(m, c);
+        return 1;
+    }
     if (f->w) {
-        f->bytes = c->bytes;
+        /* No larger than it is: there can be hundreds of small ones. */
+        char *less = resize(c, (unsigned)c->size);
+        f->bytes = less ? less : c->bytes;
         f->size = c->size;
         c->bytes = 0;
     } else {
@@ -242,36 +357,40 @@ static int collect(struct images *m, struct coming *c)
 
 /* ---- from the bytes to the dots ----------------------------------------- */
 
-static void end_reading(void)
-{
-    picture_end(reading.reader);
-    reading.reader = 0;
-    reading.of = 0;
-}
-
 static void begin_reading(struct images *m, int i)
 {
     const struct page *p = m->page;
     const struct image *image = &p->images[i];
-    struct file *f = &p->files[image->file];
+    const struct file *f = &p->files[image->file];
     reading.of = m;
     reading.image = i;
-    do
-        reading.reader = picture_begin(f->bytes, f->size,
-                                       image->box[p->making].w,
-                                       image->box[p->making].h);
-    while (!reading.reader && make_room());
+    reading.w = image->box[p->making].w;
+    reading.h = image->box[p->making].h;
+    reading.works = 1;
+    reading.reader = picture_begin(f->bytes, f->size, reading.w, reading.h);
+    reading.works = 0;
     if (!reading.reader) {
-        reading.of = 0;
-        lose(m, image->file, 0);
+        end_reading();
+        lose(m, image->file, picture_no_memory);
     }
+}
+
+static int is_white(const struct bitmap *b)
+{
+    for (int i = 0; i < b->h * WORDS(b->w); i++)
+        if (b->words[i])
+            return 0;
+    return 1;
 }
 
 static void read_on(struct images *m)
 {
     struct page *p = m->page;
     struct image *image = &p->images[reading.image];
+    struct file *f = &p->files[image->file];
+    reading.works = 1;
     enum picture_state state = picture_work(reading.reader);
+    reading.works = 0;
     if (state == PICTURE_BUSY)
         return;
     const char *problem = picture_problem(reading.reader);
@@ -281,12 +400,13 @@ static void read_on(struct images *m)
         m->arrived = 1;
     }
     end_reading();
-    m->look = 1;
-    /* It can be read again, if there is more memory then. */
     if (state == PICTURE_FAILED) {
-        m->alone |= problem == picture_no_memory;
-        if (problem != picture_no_memory || !(make_room() || count_all()))
-            lose(m, image->file, problem);
+        lose(m, image->file, problem);
+    } else if (!p->is_picture && is_white(&image->dots)) {
+        /* White letters for a black page: their text says more. Or a dot that
+         * only makes some room. */
+        f->nothing = f->w <= 2 && f->h <= 2;
+        lose(m, image->file, 0);
     }
 }
 
@@ -325,6 +445,16 @@ static void look_at_image(int i)
     found.files[found.count++] = image->file;
 }
 
+/* All pages take turns at that: next is the one that has waited for the longest
+ * time, if it still does. */
+static int is_its_turn(const struct images *m)
+{
+    for (const struct images *other = all; other; other = other->next)
+        if (asks(other) && (int)(other->served - m->served) < 0)
+            return 0;
+    return 1;
+}
+
 /* Returns 1 if it has begun something. If there is something to do that isn't
  * possible now, it is looked at again soon. */
 static int look(struct images *m, const char *base, int most)
@@ -345,30 +475,23 @@ static int look(struct images *m, const char *base, int most)
             n + found.count > room)
             end_coming(m, c);
     }
-    if (found.image >= 0 && !reading.reader && !(m->alone && count_all())) {
+    m->asked = 0;
+    if (found.image >= 0 && !reading.reader && is_its_turn(m)) {
+        m->served = looks;
         begin_reading(m, found.image);
         begun = 1;
     } else if (found.image >= 0 && reading.of != m) {
-        m->look = 1;
+        m->asked = ticks() | 1;
     }
     room -= count_coming(m);
-    if (m->alone && count_all()) {
-        m->look |= found.count > 0;
-        room = 0;
-    }
+    m->wants = m->asked || (found.count && most <= 0);
+    m->look |= m->wants;
     for (int i = 0, k = 0; i < AT_ONCE && k < found.count; i++) {
         if (m->coming[i].file >= 0)
             continue;
-        if (room <= 0)
+        if (room-- <= 0 || most-- <= 0)
             break;
-        if (most <= 0) {
-            m->look = 1;
-            break;
-        }
-        room -= m->alone ? AT_ONCE : 1;
-        most--;
-        begun = 1;
-        begin_coming(m, &m->coming[i], found.files[k++], base);
+        begun |= begin_coming(m, &m->coming[i], found.files[k++], base);
     }
     while (kept() > budget && make_room())
         ;
@@ -387,6 +510,7 @@ void images_begin(struct images *m, struct page *p)
     m->look = 1;
     m->next = all;
     all = m;
+    out_of_memory = give_back;
     machine_info(&now);
     budget = (smaller(now.memory_for_programs, KEPT_MOST / 512) * 1024 +
               kept()) / 2;
@@ -419,6 +543,8 @@ void images_pause(struct images *m, int for_good)
     if (reading.of == m)
         end_reading();
     m->stopped |= for_good;
+    m->asked = 0;
+    m->wants = 0;
     m->look = 1;
 }
 
@@ -429,7 +555,7 @@ int images_open(const struct images *m)
 
 int images_busy(const struct images *m)
 {
-    return images_open(m) || (m->page && reading.of == m);
+    return images_open(m) || (m->page && (reading.of == m || m->wants));
 }
 
 int images_give_way(struct images *m)
@@ -450,8 +576,10 @@ unsigned images_work(struct images *m, const char *base, int top, int bottom,
     unsigned next = FOREVER;
     if (!p || m->stopped)
         return FOREVER;
-    if (m->fitted != p->fitted && reading.of == m)
-        end_reading();                  /* perhaps it has another size now */
+    if (reading.of == m &&
+        (p->images[reading.image].box[p->making].w != reading.w ||
+         p->images[reading.image].box[p->making].h != reading.h))
+        end_reading();
     if (top != m->top || bottom != m->bottom || m->fitted != p->fitted)
         m->look = 1;
     m->top = top;

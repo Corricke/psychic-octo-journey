@@ -9,9 +9,10 @@
  * asked for, and others when somebody scrolls there.
  *
  * What was loaded stays as long as there is room: the dots, and the file in
- * case the window gets another width. All pages together may take 1 MB for
- * that, or half of what is free on a small computer. If it is more, what hasn't
- * been seen for the longest time goes, and is loaded once more if it is needed
+ * case the window gets another width. All pages together may keep 1 MB that
+ * isn't needed now, or half of what is free on a small computer. If it is more,
+ * or if anybody else needs memory (see out_of_memory in lib.h), what hasn't been
+ * seen for the longest time goes, and is loaded once more if it is needed
  * again.
  */
 
@@ -23,16 +24,21 @@ struct images {
         int file;               /* its number in the page, or -1 */
         struct http *http;      /* from here, or null, */
         int fd;                 /* or from here, or -1 */
+        unsigned length;        /* of a file on the disk */
         char *bytes;            /* so far; or null */
         int size, room;
+        int waits, has_waited;  /* for more room */
     } coming[AT_ONCE];
-    int alone;                  /* there isn't enough memory for two */
     int stopped;                /* nobody wants more of them */
     int top, bottom;            /* these lines were looked at last, */
     int fitted;                 /* when the pictures had these sizes, */
     unsigned seen;              /* and that was this look among all looks */
     int look;                   /* it is time to look again */
     int turn;
+    int wants;                  /* something can't begin yet, as others have to
+                                 * end first: */
+    unsigned asked, served;     /* when one was to be read, or 0, and at which
+                                 * look the last one began */
     int arrived;                /* there are new dots in the page */
     const char *problem;        /* why the last one can't be shown: "is
                                  * damaged." */
