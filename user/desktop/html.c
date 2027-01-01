@@ -1037,9 +1037,11 @@ static void add_button(struct page *p, const struct attributes *a,
 
 static void add_field(struct page *p, const struct attributes *a, int letters)
 {
+    char hint[80];
     int i = new_control(p, FIELD, a, value);
+    attribute(p, a, "placeholder", hint, sizeof(hint));
     if (i >= 0)
-        add_control(p, i, "", 6 * limit(letters, 3, 38) + 10);
+        add_control(p, i, shown(hint), 6 * limit(letters, 3, 38) + 10);
 }
 
 /* What comes now in this element are the words for the last box: a click on
@@ -1960,6 +1962,11 @@ const char *html_base(const struct page *p)
 const char *html_link(const struct page *p, int link)
 {
     return p->strings + p->links[link];
+}
+
+const char *html_image(const struct page *p, int image)
+{
+    return p->strings + p->files[p->images[image].file].address;
 }
 
 /* ---- forms -------------------------------------------------------------- */

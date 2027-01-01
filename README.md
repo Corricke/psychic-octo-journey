@@ -500,7 +500,7 @@ texts that are open share their memory, see [Notes](#notes).
 *Cut* and *Copy* take what is selected. *Paste* puts it into the middle of the
 window, selected, also in another picture. The clipboard has what was copied
 last, a text or a picture, and *Paste* is grey where that can't go. While you
-type, Text takes a text from there.
+type, Text takes a text from there. A picture in [Web](#web) can be copied, too.
 
 *Save*, the questions and the dot in the title are the same as in Notes, also
 when others change or delete the file. A name without an ending gets `.bmp`, by
@@ -929,14 +929,15 @@ do has only half of its dots. Beside them is the address: click on it, type
 another one, and press Enter. `example.com` is short for `http://example.com/`,
 since that finds the old sites as well, and the others send it on to `https` by
 themselves. Where nobody answers, the page about it has the address with `https`
-as a link. What begins with a slash, such as `/web/page.html`, is a file on the
-disk. While the mouse is over a link, the address of that is there. A page is
-shown when all of it has come. Until then, the old one can still be used, and
-the header says how much of the next one there is; if that is stopped, the old
-one stays. If a page can't be loaded, another one says why, and the address
-stays for a correction. If the connection breaks before its end, the page is
-shown, and its last line says so. Some old servers never tell where the end is:
-then that line says that there may be more.
+as a link, or the one with `http` if there was only nobody for `https`. What
+begins with a slash, such as `/web/page.html`, is a file on the disk. While the
+mouse is over a link, the address of that is there. A page is shown when all of
+it has come. Until then, the old one can still be used, and the header says how
+much of the next one there is; if that is stopped, the old one stays. If a page
+can't be loaded, another one says why, and the address stays for a correction.
+If the connection breaks before its end, the page is shown, and its last line
+says so. Some old servers never tell where the end is: then that line says that
+there may be more.
 
 | | |
 |---|---|
@@ -945,7 +946,8 @@ then that line says that there may be more.
 | go to the next field | Tab: from field to field in the page, then to the address, then back to the page. Enter in a field sends the form |
 | choose from a list | with Tab it becomes black. The space bar or an arrow opens it; then arrows, Page Up and Down, Home, End, or the first letter lead to a line, and Enter chooses it |
 | stop | the last button, or Esc |
-| copy | drag over the text, or click twice on a word, or *Select All*; then *Copy* |
+| copy | drag over the text, or click twice on a word, or *Select All*; then *Copy*. A picture with nothing else beside it is copied as it is shown, for Paint |
+| see a picture alone | click twice on it. That leads to its own address, where *File → Save As* saves its file. The way back is the same as ever |
 | keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. That is an ordinary page: *Edit* there to take one out again |
 | save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did |
 
@@ -954,20 +956,22 @@ it, and others when you scroll there. Until one is there, its room is kept, with
 the text that describes it, if the page tells how large it is. When a page
 doesn't and its pictures come, what you are reading stays where it is. As long
 as some are coming, the last button is a cross: it stops them, and so does Esc.
-Web reads GIF (the first picture of one that moves), PNG, JPEG, and BMP as Paint
-writes it, all in black and white: grey becomes a pattern of dots. What is wider
-than the window gets smaller, and with the window it changes its size. A picture
-that is a link has a line around it; the parts of one that lead somewhere are
-links with their names, beside or below it. One that can't be had is only its
-text in a frame, or nothing if it has none, or the word "picture" if it is a
-link. So is one that would be all white, such as white letters for a black
-page, one in a file of more than 2 MB, and one that this computer has no memory
-for. What you have seen stays for when you go back there, up to 1 MB for all
-windows together, as long as nothing else needs that memory. Then what you
-haven't seen for the longest time goes, and is loaded once more when you do.
+Then no more are asked for, and those that are here stay. Web reads GIF (the
+first picture of one that moves), PNG, JPEG, and BMP as Paint writes it, all in
+black and white: grey becomes a pattern of dots. What is wider than the window
+gets smaller, and with the window it changes its size; nothing can be seen
+larger than that. A picture that is a link has a line around it; the parts of
+one that lead somewhere are links with their names, beside or below it. One that
+can't be had is only its text in a frame, or nothing if it has none, or the word
+"picture" if it is a link. So is one that would be all white, such as white
+letters for a black page, one in a file of more than 2 MB, and one that this
+computer has no memory for. What you have seen stays for when you go back there,
+up to 1 MB for all windows together, as long as nothing else needs that memory.
+Then what you haven't seen for the longest time goes, and is loaded once more
+when you do.
 
-The address of a picture itself is a page with nothing else, and *Save As* saves
-its file. For one on the disk that Paint can read, *Edit* leads there.
+The address of a picture itself is a page with nothing else. For one on the disk
+that Paint can read, *Edit* leads there.
 
 What isn't a page, such as a `.zip` file, can be saved: that goes into the
 folder `/Downloads`, with a number behind its name if there is one like it
@@ -993,15 +997,15 @@ Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,
 lists with dots, numbers and terms, `pre` and `code`, bold, raised, lowered and
 struck out text, links, also to places in a page (`#name`), and tables: their
 columns are below each other as long as all cells but the last ones are short,
-and otherwise the cells follow each other. Forms have fields, with one line
-each, boxes to tick, also with a click on the words behind one, buttons, and
-lists to choose from. A list opens like a menu, by pressing and letting go or
-with two clicks; what doesn't fit on the screen scrolls when the mouse is at
-its edge. If more than one thing can be chosen in it, it stays open until you
-click elsewhere. The parts of a page with frames are links. Tags that nobody
-knows, or that are in the wrong place, do no harm. The letters can be UTF-8 or
-those of Western Europe before it (ISO 8859-1, windows-1252); what the fonts
-don't have is a box.
+and otherwise the cells follow each other. Forms have fields, with one line each
+and a hint in grey while they are empty, if the page has one, boxes to tick,
+also with a click on the words behind one, buttons, and lists to choose from. A
+list opens like a menu, by pressing and letting go or with two clicks; what
+doesn't fit on the screen scrolls when the mouse is at its edge. If more than
+one thing can be chosen in it, it stays open until you click elsewhere. The
+parts of a page with frames are links. Tags that nobody knows, or that are in
+the wrong place, do no harm. The letters can be UTF-8 or those of Western Europe
+before it (ISO 8859-1, windows-1252); what the fonts don't have is a box.
 
 Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
 part is shown: its end says so then. As all windows together have less than
@@ -1027,10 +1031,10 @@ for the name of the site, until a certain day. If that isn't all as it should
 be, because the day is over, it is for another name, or nobody known vouches for
 it, a page says so, and Web shows nothing from there: somebody could be in
 between. There is no button to go on all the same. If a site only has old
-encryption that isn't safe any more, it can't be had with `https` either. The
-page about that offers the same address with `http`, which everybody on the way
-can read, unless the site itself has sent you from there to `https`. `fetch`
-says the reason in one line.
+encryption that isn't safe any more, or none, it can't be had with `https`
+either. The page about that offers the same address with `http`, which everybody
+on the way can read, unless the site itself has sent you from there to `https`.
+`fetch` says the reason in one line.
 
 What you should know before you rely on it:
 
@@ -1054,8 +1058,9 @@ What you should know before you rely on it:
   desktop, may still know what was in it.
 - The day comes from the computer's clock. If that is wrong, sites seem to have
   no valid certificate; the page about it says what day the clock says it is.
-  Nobody tells OctoOS its time zone, so a certificate is good for as long as its
-  day lasts anywhere on Earth.
+  OctoOS can't set it: in QEMU it goes by the computer that QEMU runs on. Nobody
+  tells OctoOS its time zone, so a certificate is good for as long as its day
+  lasts anywhere on Earth.
 - It speaks TLS 1.3 and 1.2, with ChaCha20-Poly1305 or AES-GCM, X25519, P-256 or
   P-384 for the keys, and signatures of ECDSA or RSA with 2048 to 4096 bits.
   Nearly all sites have some of that.

@@ -410,16 +410,24 @@ static void walk_past(struct walk *w)
     w->step = OUT_OF;
 }
 
+/* All that follows is only done for one window at a time (see begin_work in
+ * files.c), so it shares its memory. */
+static struct walk here, all;
+static union {
+    char part[16384];           /* of a file that is copied */
+    unsigned char begins[65536 / 8];    /* a bit for each place on the disk:
+                                 * something in the folder begins there */
+} room;
+
 int measure(const char *folder, struct contents *c, may_go_on *go_on)
 {
-    static struct walk w;
     memset(c, 0, sizeof(*c));
-    walk_into(&w, folder);
-    while (next_step(&w) != LAST) {
-        unsigned size = w.step == A_FILE ? w.e.size : 0;
-        if (!is_next(&w))
+    walk_into(&here, folder);
+    while (next_step(&here) != LAST) {
+        unsigned size = here.step == A_FILE ? here.e.size : 0;
+        if (!is_next(&here))
             continue;
-        if (!go_on(w.path, ONE))
+        if (!go_on(here.path, ONE))
             return -1;
         c->count++;
         c->bytes += size;
@@ -554,8 +562,7 @@ int move_into(const char *folder, const char *path, int is_folder,
 int copy_file(const char *path, const char *to, unsigned size, int look,
               may_go_on *go_on)
 {
-    static char part[16384];
-    int n, go = go_on(path, part_of(size % sizeof(part)));
+    int n, go = go_on(path, part_of(size % sizeof(room.part)));
     if (!go)
         return -1;
     forget();
@@ -565,17 +572,17 @@ int copy_file(const char *path, const char *to, unsigned size, int look,
     int out = open(to, O_WRONLY);
     if (out < 0)
         failed();
-    while (out >= 0 && (n = read(in, part, sizeof(part))) != 0) {
+    while (out >= 0 && (n = read(in, room.part, sizeof(room.part))) != 0) {
         if (n < 0)
             failed();
         if (n < 0 ||
-            (n == (int)sizeof(part) && !(go = go_on(path, n / 1024)))) {
+            (n == (int)sizeof(room.part) && !(go = go_on(path, n / 1024)))) {
             discard(out);
             out = -1;
             break;
         }
         forget();
-        if (write(out, part, n) != n)
+        if (write(out, room.part, n) != n)
             break;                      /* close says why */
     }
     close(in);
@@ -583,7 +590,7 @@ int copy_file(const char *path, const char *to, unsigned size, int look,
         return go ? 0 : -1;
 
     /* While a large file was copied, somebody may have made one there. */
-    if (look || size > sizeof(part)) {
+    if (look || size > sizeof(room.part)) {
         forget();
         int there = open(to, O_TRY);
         if (there != E_MISSING) {
@@ -640,16 +647,16 @@ static int make_one(const char *path, const char *to, int is_folder,
 
 int copy_folder(const char *path, const char *to, may_go_on *go_on)
 {
-    static struct walk w;
     static char place[PATH_SIZE];
     made_count = made_parts = 0;
-    walk_into(&w, path);
+    walk_into(&here, path);
     int ok = make_one(path, to, 1, 0, go_on);
-    while (ok > 0 && next_step(&w) != LAST) {
-        if (is_next(&w))
-            ok = join(place, to, w.path + w.top + 1)
-                 ? make_one(w.path, place, w.e.is_dir, w.e.size, go_on) : 0;
-        else if (w.step == LOST)
+    while (ok > 0 && next_step(&here) != LAST) {
+        if (is_next(&here))
+            ok = join(place, to, here.path + here.top + 1)
+                 ? make_one(here.path, place, here.e.is_dir, here.e.size, go_on)
+                 : 0;
+        else if (here.step == LOST)
             ok = 0;
     }
     if (!ok && (reason == gone || reason == no_folder))
@@ -711,16 +718,15 @@ static void delete_one(const char *path, struct report *r)
 
 int delete_inside(const char *folder, struct report *r, may_go_on *go_on)
 {
-    static struct walk w;
-    walk_into(&w, folder);
-    while (next_step(&w) != LAST) {
-        if (w.step == LOST) {
+    walk_into(&here, folder);
+    while (next_step(&here) != LAST) {
+        if (here.step == LOST) {
             if (reason != gone)
-                add_to_report(r, w.path, 0);
-        } else if (w.step != INTO) {
-            if (!go_on(w.path, ONE))
+                add_to_report(r, here.path, 0);
+        } else if (here.step != INTO) {
+            if (!go_on(here.path, ONE))
                 return -1;
-            delete_one(w.path, r);
+            delete_one(here.path, r);
         }
     }
     return 1;
@@ -735,25 +741,22 @@ int delete_all(const char *path, int is_folder, struct report *r,
     return 1;
 }
 
-/* A bit for each place on the disk where something in a folder begins. */
-static unsigned char begins[65536 / 8];
-
 enum { NONE, UNDONE, IMPOSSIBLE, STOPPED };
 
 /* Look for one, and undo it. */
 static int undo_half_move(const char *folder, int *count, struct report *r,
                           may_go_on *go_on)
 {
-    static struct walk in, all;
-    memset(begins, 0, sizeof(begins));
+    memset(room.begins, 0, sizeof(room.begins));
     *count = 0;
-    walk_into(&in, folder);
-    while (next_step(&in) != LAST) {
-        if (!is_next(&in))
+    walk_into(&here, folder);
+    while (next_step(&here) != LAST) {
+        if (!is_next(&here))
             continue;
-        if (!go_on(in.path, ONE))
+        if (!go_on(here.path, ONE))
             return STOPPED;
-        begins[in.e.start / 8] |= (unsigned char)(1 << in.e.start % 8);
+        room.begins[here.e.start / 8] |=
+            (unsigned char)(1 << here.e.start % 8);
         ++*count;
     }
 
@@ -767,28 +770,28 @@ static int undo_half_move(const char *folder, int *count, struct report *r,
             walk_past(&all);
             continue;
         }
-        if (!start || !(begins[start / 8] >> start % 8 & 1)) {
+        if (!start || !(room.begins[start / 8] >> start % 8 & 1)) {
             if (!go_on(path, ONE))
                 return STOPPED;
             continue;
         }
         /* No go_on from here on: what was found has to be still so. */
-        walk_into(&in, folder);
-        while (next_step(&in) != LAST)
-            if (is_next(&in) && in.e.start == start)
+        walk_into(&here, folder);
+        while (next_step(&here) != LAST)
+            if (is_next(&here) && here.e.start == start)
                 break;
-        if (in.step == LAST)
+        if (here.step == LAST)
             continue;                   /* somebody else has moved it */
 
         int ok = 0;
         reason = damaged;               /* if two different ones share it */
         forget();
-        if (in.e.is_dir == all.e.is_dir && in.e.size == all.e.size)
-            ok = rename(in.path, path) == 0 || failed();
+        if (here.e.is_dir == all.e.is_dir && here.e.size == all.e.size)
+            ok = rename(here.path, path) == 0 || failed();
         if (ok)
-            path_changed(in.path, path);
+            path_changed(here.path, path);
         else
-            add_to_report(r, in.path, 0);
+            add_to_report(r, here.path, 0);
         return ok ? UNDONE : IMPOSSIBLE;
     }
     return NONE;

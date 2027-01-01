@@ -53,8 +53,8 @@ extern const unsigned char code_length[CODES];
 struct object {
     short control;              /* its number, or -1 */
     short image;                /* its number, or -1 */
-    int text;                   /* in strings: on a button, or what describes
-                                 * the picture */
+    int text;                   /* in strings: on a button, in an empty field,
+                                 * or what describes the picture */
     short wide;                 /* with this text, if the window is wide enough
                                  * for that */
 };

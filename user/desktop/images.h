@@ -27,10 +27,14 @@ struct images {
         unsigned length;        /* of a file on the disk */
         char *bytes;            /* so far; or null */
         int size, room;
-        int waits, has_waited;  /* for more room */
+        int waits;              /* for more room, */
+        unsigned waited;        /* and when it did so last, or 0 */
+        int alone;              /* no other one of the page came with it */
     } coming[AT_ONCE];
     int encrypted;              /* as the page is, so they have to be, too */
-    int stopped;                /* nobody wants more of them */
+    int stopped;                /* nobody wants more of them than are here */
+    int modest;                 /* there wasn't enough memory for several at a
+                                 * time: now they come one after the other */
     int top, bottom;            /* these lines were looked at last, */
     int fitted;                 /* when the pictures had these sizes, */
     unsigned seen;              /* and that was this look among all looks */
@@ -54,15 +58,17 @@ void images_end(struct images *m);
 
 /*
  * Do a little for the lines from top to bottom. The links in the page begin at
- * `base`, and so many more files and connections may be opened now. Returns in
- * how many ticks there is more to do.
+ * `base`, and so many more files and connections may be opened now, or with
+ * NOT_NOW none, and nobody waits for that. Returns in how many ticks there is
+ * more to do.
  */
+#define NOT_NOW (-1000)
 unsigned images_work(struct images *m, const char *base, int top, int bottom,
                      int most);
 
 int images_open(const struct images *m);        /* files and connections */
 int images_busy(const struct images *m);
-/* What isn't there yet comes later, or with `for_good` never. */
+/* What isn't here yet comes later, or with `for_good` never. */
 void images_pause(struct images *m, int for_good);
 /* Close one connection, for something that is more important. 0 if there is
  * none. */

@@ -5,18 +5,20 @@
 /* No font has more rows than the system font, and none has a character wider
  * than 15 dots. */
 #define ROWS       16
-#define CHARACTERS 400
+#define CHARACTERS 960          /* of all fonts together, and */
+#define OTHERS     120          /* so many of one that aren't in latin[] */
 
 struct glyph {
     unsigned short code, width;         /* with the free dot at the right */
     unsigned short rows[ROWS];          /* the leftmost dot: highest bit */
 };
 
-/* [0] is shown for characters that a font hasn't got. */
-static struct glyph glyphs[FONTS][1 + CHARACTERS];
-/* For quick access: the places in glyphs of the first ones, and those of all
- * others in the order of their codes. */
-static unsigned short latin[FONTS][0x180], others[FONTS][CHARACTERS];
+/* One font after the other. The first one of each is shown for characters that
+ * it hasn't got. */
+static struct glyph glyphs[CHARACTERS];
+/* For quick access: the places in its glyphs of the first ones, and those of
+ * all others in the order of their codes. */
+static unsigned short latin[FONTS][0x180], others[FONTS][OTHERS];
 
 static struct font {
     const char *const *drawing;
@@ -30,11 +32,11 @@ static struct font {
     unsigned short *latin, *others;
     int count, more;            /* of all, and of the others */
 } fonts[FONTS] = {
-    { font_system_drawing, 12, 3, 9, SYSTEM_HEIGHT, 1, glyphs[SYSTEM],
-      latin[SYSTEM], others[SYSTEM], 0, 0 },
-    { font_small_drawing, 9, 2, 7, SMALL_HEIGHT, 1, glyphs[SMALL],
-      latin[SMALL], others[SMALL], 0, 0 },
-    { font_terminal_drawing, 10, 0, 8, TERMINAL_HEIGHT, 0, glyphs[TERMINAL],
+    { font_system_drawing, 12, 3, 9, SYSTEM_HEIGHT, 1, 0, latin[SYSTEM],
+      others[SYSTEM], 0, 0 },
+    { font_small_drawing, 9, 2, 7, SMALL_HEIGHT, 1, 0, latin[SMALL],
+      others[SMALL], 0, 0 },
+    { font_terminal_drawing, 10, 0, 8, TERMINAL_HEIGHT, 0, 0,
       latin[TERMINAL], others[TERMINAL], 0, 0 },
 };
 
@@ -184,21 +186,22 @@ static void load(struct font *f)
 
 void load_fonts(void)
 {
+    struct glyph *free = glyphs;
     for (int i = 0; i < FONTS; i++) {
         struct font *f = &fonts[i];
+        const char *s = composed;
+        /* The terminal's font has all its letters as they are. */
+        int n = i == TERMINAL ? 0 : (int)sizeof(composed) - 1;
+        unsigned code;
+        f->glyphs = free;
         load(f);
         f->glyphs[0] = f->glyphs[place(f, i == TERMINAL ? 0x25A0 : 0x25A1)];
-    }
-    /* The terminal's font has all its letters as they are. */
-    for (int i = SYSTEM; i <= SMALL; i++) {
-        const char *s = composed;
-        int n = sizeof(composed) - 1;
-        unsigned code;
         while ((code = next(&s, &n)) != 0) {
             unsigned base = next(&s, &n);
-            compose(&fonts[i], code, base, next(&s, &n));
+            compose(f, code, base, next(&s, &n));
             next(&s, &n);
         }
+        free += f->count + 1;
     }
 }
 
