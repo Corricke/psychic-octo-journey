@@ -84,7 +84,7 @@ found:
     return b + 1;
 }
 
-int (*out_of_memory)(void);
+int (*out_of_memory)(size_t size);
 
 void *malloc(size_t size)
 {
@@ -92,7 +92,7 @@ void *malloc(size_t size)
     if (size == 0 || size > 0x7FFFFFF0)
         return 0;
     size = (size + 7) & ~(size_t)7;
-    while (!(new = take(size)) && out_of_memory && out_of_memory())
+    while (!(new = take(size)) && out_of_memory && out_of_memory(size))
         ;
     return new;
 }

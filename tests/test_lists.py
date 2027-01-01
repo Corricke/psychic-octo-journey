@@ -5,8 +5,9 @@ from desktop import (AWAY, SMALL, SYSTEM, choose, inverted, is_grey, place,
 from octo import VM
 from test_desktop import RTC
 from test_fetch import page, web
-from test_web import (BOLD, LEFT, OFFLINE, WIDTH, X, Y, at, comes, go,
-                      has_address, pages, press, shows)
+from test_web import (BOLD, HTML, LEFT, OFFLINE, WIDTH, X, Y, Slow, at, comes,
+                      follow, go, has_address, pages, press, shows)
+from test_web_pictures import all_there, gif, is_coming, noise, places
 
 FORM = """<title>Form</title><form action="found.html">
 <p>In: <select name="in"><option value="a">All</option>
@@ -355,3 +356,47 @@ name=a><option>{text}<option>Short</select> <button>Look</button>""".encode(),
         comes(v, "Form")
         press(v, place(v, "Look"))
         comes(v, "Found")
+
+
+def test_what_comes_meanwhile(image):
+    """While a list is open its page stays, however much of the next one is
+    here. But pictures come, if the lines have room for them already."""
+    slow, rows, late = Slow(), noise(70, 50), noise(40, 40)
+    with web(image, {
+            "/form": page(b"""<title>Form</title><form action=found>
+<select name=a><option>One<option>Two<option>Three</select> <a href=next>Next
+</a><p>Below<p>that list<p>are some<p>words
+<p><img src=a.gif width=70 height=50> <img src=b.gif></form>""", HTML),
+            "/a.gif": slow, "/b.gif": slow, "/next": slow}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/form")
+        comes(v, "Form")
+        calls = {call.path: call for call in (slow.call(), slow.call())}
+
+        def bring(name, rows):
+            calls[name].send(page(gif(rows)))
+            calls[name].hang_up()
+        v.click(*corner(v, "One"))
+        v.settle()
+        assert see(v, "Three") and is_coming(v)
+        bring("/a.gif", rows)
+        v.wait_for(lambda: places(v, rows))
+        bring("/b.gif", late)
+        all_there(v)
+        assert see(v, "Three") and not places(v, late)
+        v.press("esc")
+        v.wait_for(lambda: places(v, late))
+
+        follow(v, "Next")
+        call = slow.call()
+        v.click(*corner(v, "One"))
+        v.settle()
+        call.send(page(b"<title>Later</title>" + b"<p>Words" * 99, HTML))
+        call.hang_up()
+        v.settle(ticks=5)
+        assert see(v, "Form") and see(v, "Three") and see(v, "Two")
+        assert row_of(v, "One")
+        v.click(*place(v, "Two"))
+        comes(v, "Later")
+        assert has_address(v, v.url + "/next") and not see(v, "Two")

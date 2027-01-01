@@ -21,7 +21,7 @@ from test_storage import fill
 from test_web import (ADDRESS, BACK, HEIGHT, HTML, LINK, RELOAD, WIDTH, X, Y,
                       address, at, comes, follow, go, has_address, press,
                       shows)
-from test_web_pictures import all_there, gif, noise, png, spot
+from test_web_pictures import all_there, gif, noise, places, png, spot
 
 GOOD = "https://good.test"
 NOBODY = "nobody whom OctoOS knows vouches for its certificate"
@@ -592,6 +592,27 @@ def test_pictures(image):
         all_there(v)
         spot(v, one)
         assert asked == ["/five.gif"] * 2 and not has_lock(v)
+
+
+def test_pictures_in_little_memory(image):
+    """Each would fit if it was alone, but not several of them, with what
+    encryption needs for each: so they come one after the other, and nobody is
+    asked for the same one again and again."""
+    parts = [noise(60, 40, seed) for seed in range(6)]
+    site = Site({
+        "good.test/": page(b"<title>Six</title>" + b"".join(
+            b"<img src=%d.gif alt=Part> " % i for i in range(6)), HTML),
+        **{f"good.test/{i}.gif": page(gif(part) + bytes(700_000))
+           for i, part in enumerate(parts)}}, context())
+    with secure(image, {443: site}, args=(*RTC, "-m", "4M")) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, GOOD)
+        comes(v, "Six")
+        all_there(v, 60)
+        assert [len(places(v, part)) for part in parts] == [1] * 6
+        asked = [head.split(" ")[1] for head in site.asked]
+        assert all(asked.count(f"/{i}.gif") < 3 for i in range(6)), asked
 
 
 def test_whose_page_it_is(image):

@@ -68,7 +68,8 @@ struct web {
     enum what what;
     enum source source;
     struct images images;       /* what comes for this page */
-    int busy;                   /* it did so when the buttons were drawn */
+    int busy;                   /* it did so when the buttons were drawn: what
+                                 * they show is what they do */
     struct visit visits[VISITS];
     int count, here;            /* here is -1 before the first one */
     struct goal goal;           /* to scroll there as soon as there are enough
@@ -99,7 +100,7 @@ struct web {
         int late;               /* so the header says how much there is, */
         unsigned told;          /* or was when it was drawn */
     } next;
-    int wait;                   /* nothing may come now */
+    int wait;                   /* the page that is shown has to stay */
 
     enum { NOWHERE = -2, ADDRESS } typing;      /* or the number of a control */
     struct field field;         /* for that */
@@ -319,7 +320,7 @@ static void drop_page(struct web *web)
     web->page = 0;
     if (web->typing >= 0)
         web->typing = NOWHERE;
-    web->from = web->to = 0;
+    web->from = web->to = web->busy = 0;
     web->goal.place = web->held = web->over.link = web->over.control = -1;
     web->meant.place = -1;
     web->x = LOOK_AGAIN;
@@ -1138,7 +1139,7 @@ static struct rect button_place(int i)
 /* Is there something to stop? */
 static int is_busy(const struct web *web)
 {
-    return web->next.address || images_busy(&web->images);
+    return web->next.address || web->busy;
 }
 
 /* All that is in the window and as much again below it. Returns in how many
@@ -1154,7 +1155,7 @@ static unsigned bring_pictures(struct window *w)
     if (web->images.arrived)
         redraw_part(w, 0, w->scroll, w->w, w->h);
     web->images.arrived = 0;
-    if (web->source == SOURCE_PICTURE && web->images.problem) {
+    if (web->source == SOURCE_PICTURE && web->images.problem && !web->wait) {
         char name[NAME_SIZE];
         const char *problem = web->images.problem;
         name_in(name, address_shown(web));
@@ -1162,12 +1163,12 @@ static unsigned bring_pictures(struct window *w)
         change_to(w, PROBLEM, page_about(w, "This picture can't be shown",
                                          "“%” $", name, problem));
     }
-    if (web->busy != is_busy(web)) {
+    if (web->busy != images_busy(&web->images)) {
         struct rect r = button_place(RELOAD);
+        web->busy = !web->busy;
         redraw_header(w, &r);
     }
-    web->busy = is_busy(web);
-    return web->page && html_is_changed(web->page) ? 0 : next;
+    return web->page && html_is_changed(web->page) && !web->wait ? 0 : next;
 }
 
 /* ---- going somewhere ---------------------------------------------------- */
@@ -1915,8 +1916,9 @@ static unsigned run(struct window *w)
 {
     struct web *web = w->data;
     look_below_mouse(w);
-    if (web->wait)
-        return FOREVER;
+    if (web->wait)                      /* but pictures don't change its lines,
+                                         * and others want to read theirs */
+        return bring_pictures(w);
     unsigned next = web->next.address ? come(w) : FOREVER;
     unsigned lines = go_on(w), pictures = FOREVER;
     /* While all lines are made again because of some pictures, others come: so

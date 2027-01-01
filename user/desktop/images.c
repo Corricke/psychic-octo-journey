@@ -8,11 +8,12 @@
 
 #define PIECE     4096          /* bytes that are read at a time */
 #define FIRST     8192          /* room for the beginning of a file, */
-#define SMALL     65536         /* and so much of it any file gets, */
+#define ENOUGH    65536         /* and so much of it any file gets, */
 #define LARGE     (256 * 1024)  /* but no more if the others have so much */
 #define KEPT_MOST (1024 * 1024) /* bytes, for all pages together */
 #define GREETING  65536         /* what one with https may need until it comes */
 #define LATER     2             /* ticks: then more may have come */
+#define SOON      (10 * SECOND)
 
 static unsigned smaller(unsigned a, unsigned b)
 {
@@ -134,16 +135,24 @@ static void end_reading(void)
     reading.of = 0;
 }
 
-/* Somebody needs memory, perhaps in another window. What isn't here yet can
- * come once more, and what is being read can be read again. */
-static int give_back(void)
+/* Somebody needs so much memory, perhaps in another window. What isn't here yet
+ * can come once more, and what is being read can be read again. But who has got
+ * all of that, and it wasn't enough, doesn't get it again and again: a program
+ * in BASIC can wait for memory, and no picture would ever come. */
+static int give_back(size_t size)
 {
+    static size_t in_vain;
+    static unsigned since;
     struct images *of = 0;
     struct coming *most = 0;
     if (make_room())
         return 1;
     if (growing && can_wait)
         return 0;
+    if (!growing && in_vain && size >= in_vain && ticks() - since < SOON) {
+        since = ticks();
+        return 0;
+    }
     for (struct images *m = all; m; m = m->next)
         for (int i = 0; i < AT_ONCE; i++) {
             struct coming *c = &m->coming[i];
@@ -152,13 +161,20 @@ static int give_back(void)
                 of = m;
             }
         }
-    if (most)
+    if (most) {
+        of->modest = 1;
         end_coming(of, most);
-    else if (reading.reader && !reading.works)
+        return 1;
+    }
+    if (reading.reader && !reading.works) {
         end_reading();
-    else
-        return 0;
-    return 1;
+        return 1;
+    }
+    if (!growing) {
+        in_vain = size;
+        since = ticks();
+    }
+    return 0;
 }
 
 /* ---- what is known about a file ----------------------------------------- */
@@ -260,7 +276,7 @@ static int begin_coming(struct images *m, struct coming *c, int file,
     static struct dir_entry entry;
     struct page *p = m->page;
     unsigned others;
-    *c = (struct coming){ .file = file, .fd = -1 };
+    *c = (struct coming){ .file = file, .fd = -1, .alone = m->modest };
     p->files[file].coming = 1;
     if (!join_address(url, base, p->strings + p->files[file].address)) {
         url[0] = '\0';
@@ -317,19 +333,23 @@ static int grow(struct images *m, struct coming *c)
         room = smaller(room, PICTURE_MOST);
         least = smaller(least, PICTURE_MOST);
     }
-    c->waits = go_on && room > SMALL && others > LARGE;
+    c->waits = go_on && room > ENOUGH && others > LARGE;
     if (!c->waits && room <= PICTURE_MOST) {
         new = resize(c, room, 1);
         if (!new)                       /* then only what has to be */
             new = resize(c, room = least, go_on);
         c->waits = !new && go_on;
     }
-    c->has_waited |= c->waits;
     if (new) {
         c->bytes = new;
         c->room = (int)room;
-    } else if (!c->waits) {
-        lose(m, c->file, 0);
+    } else if (c->waits) {
+        c->waited = ticks() | 1;
+    } else {                            /* it may have some if it is alone */
+        if (c->alone || room > PICTURE_MOST)
+            lose(m, c->file, 0);
+        else
+            m->modest = 1;
         end_coming(m, c);
     }
     return !c->waits;
@@ -369,8 +389,10 @@ static int collect(struct images *m, struct coming *c)
     /* If the connection has been cut, what there is can be shown. But it can
      * be that the server didn't want to wait for us: then it comes again. */
     forget();
-    if (n < 0 && (c->has_waited ||
-                  (go_on && http_trouble(c->http) == TLS_NO_MEMORY))) {
+    int poor = c->http && http_trouble(c->http) == TLS_NO_MEMORY;
+    if (n < 0 && (poor ? go_on || !c->alone
+                       : c->waited && ticks() - c->waited < SOON)) {
+        m->modest |= poor;
         end_coming(m, c);
         return 1;
     }
@@ -492,13 +514,15 @@ static int is_its_turn(const struct images *m)
 static int look(struct images *m, const char *base, int most)
 {
     struct page *p = m->page;
-    int room = AT_ONCE, begun = 0;
+    int room = m->modest ? 1 : AT_ONCE, begun = 0;
     m->look = 0;
     m->seen = ++looks;
     found.of = m;
     found.image = -1;
     found.count = 0;
     each_image(p, m->top, m->bottom, look_at_image);
+    if (m->stopped)                     /* what is here can still be read */
+        found.count = 0;
 
     /* Nobody waits any more for what has been scrolled out of the window. */
     for (int i = 0, n = count_coming(m); i < AT_ONCE; i++) {
@@ -516,7 +540,7 @@ static int look(struct images *m, const char *base, int most)
         m->asked = ticks() | 1;
     }
     room -= count_coming(m);
-    m->wants = m->asked || (found.count && most <= 0);
+    m->wants = m->asked || min(found.count, room) > max(most, 0);
     m->look |= m->wants;
     for (int i = 0, k = 0; i < AT_ONCE && k < found.count; i++) {
         if (m->coming[i].file >= 0)
@@ -588,7 +612,8 @@ int images_open(const struct images *m)
 
 int images_busy(const struct images *m)
 {
-    return images_open(m) || (m->page && (reading.of == m || m->wants));
+    return images_open(m) ||
+           (m->page && !m->stopped && (reading.of == m || m->wants));
 }
 
 int images_give_way(struct images *m)
@@ -607,7 +632,7 @@ unsigned images_work(struct images *m, const char *base, int top, int bottom,
 {
     const struct page *p = m->page;
     unsigned next = FOREVER;
-    if (!p || m->stopped)
+    if (!p)
         return FOREVER;
     if (reading.of == m &&
         (p->images[reading.image].box[p->making].w != reading.w ||

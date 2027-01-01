@@ -16,9 +16,10 @@ from test_files import click as click_icon
 from test_net import nothing_leaked, used
 from test_paint import make_bmp
 from test_pictures import make_gif, make_jpeg, make_png
-from test_web import (ADDRESS, HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD, WIDTH, X, Y,
-                      Slow, at, comes, follow, free_frames, go, pages, press,
-                      shows)
+from test_program import EDGE, Program, bring, open_program, put, run
+from test_web import (ADDRESS, HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD, WIDTH,
+                      X, Y, Slow, at, comes, follow, free_frames, go,
+                      has_address, pages, press, shows)
 
 FOOT = 7                        # rows from the top of a text to its foot
 
@@ -475,7 +476,9 @@ def test_stop(image):
         b"width=60 height=60 alt=First><p><img src=b.gif alt=Second>" + \
         b"<p>Words" * 60 + b"<p><img src=c.gif>"
     with web(image, {"/page": page(there, HTML), "/a.gif": page(gif(rows)),
-                     "/b.gif": slow, "/c.gif": slow, "/other": slow},
+                     "/b.gif": slow, "/c.gif": slow, "/other": slow,
+                     "/long": page(b"<title>Long</title><img src=b.gif>" +
+                                   b"<p>Words" * 2000, HTML)},
              RTC) as v:
         v.cmd("net", 30)
         start(v)
@@ -533,6 +536,18 @@ def test_stop(image):
         v.press("backspace")
         comes(v, "Two")
         call = slow.call()
+        # The button is about the page that is shown, not the one before it,
+        # though some of its lines come first.
+        go(v, v.url[7:] + "/long")
+        comes(v, "Long")
+        assert call.is_ended()
+        call = slow.call()
+        assert is_coming(v)
+        press(v, RELOAD)
+        assert call.is_ended() and not is_coming(v)
+        v.press("backspace")
+        comes(v, "Two")
+        call = slow.call()
         v.press("ctrl-w")
         assert call.is_ended()
         nothing_leaked(v, before)
@@ -583,7 +598,7 @@ def test_the_way_back(image):
 def test_another_width(image):
     """What was made smaller is made again, from the file that is there
     already."""
-    small = noise(30, 30)
+    small, slow = noise(30, 30), Slow()
     black = make_png(800, 400, 0, 1, lambda x, y: [0])
 
     def is_black(v, x, y, w, h):
@@ -597,6 +612,8 @@ def test_another_width(image):
             "/page": page(b"<title>Large</title><p>Above<p><img src=large.png>"
                           b"<p><img src=small.gif><blockquote><img "
                           b"src=large.png width='50%'></blockquote>", HTML),
+            "/stop": page(b"<title>Stop</title><p>Above<p><img src=large.png>"
+                          b"<p><img src=slow.gif>", HTML), "/slow.gif": slow,
             "/large.png": page(black), "/small.gif": page(gif(small))},
              RTC) as v:
         start(v)
@@ -619,6 +636,18 @@ def test_another_width(image):
             y = spot(v, small)[1] + 30 + 7
             assert is_black(v, LEFT + 20, y, half, (half + 1) // 2)
         assert len(v.asked) == 3
+
+        # Also if somebody has stopped those that hadn't come.
+        go(v, v.url[7:] + "/stop")
+        comes(v, "Stop")
+        call = slow.call()
+        top = at(v, "Above")[1] + 17
+        v.wait_for(lambda: is_black(v, LEFT, top, 386, 193))
+        v.press("esc")
+        assert call.is_ended()
+        drag(v, last, Y + 232, X + 308, Y + 232)
+        assert is_black(v, LEFT, top, 280, 140)
+        assert len(v.asked) == 6 and not is_coming(v)
 
 
 def test_a_picture_alone(image):
@@ -928,6 +957,68 @@ def test_others_have_memory_too(image):
             thread.join()
 
 
+def test_who_waits_for_memory(image):
+    """A program in BASIC that asks for more than there is, again and again,
+    doesn't keep the pictures from coming."""
+    slow, rows = Slow(), noise(50, 50)
+    with web(image, {
+            "/page": page(b"<title>Page</title><img src=a.gif>", HTML),
+            "/a.gif": slow}, (*RTC, *LITTLE), setup=lambda v: put(v, (
+                "wait", "ON ERROR GOTO wait\nDIM a(120000)\nEND\n"
+                        "wait: n = n + 1: LOCATE 1, 1: PRINT n\n"
+                        "PAUSE 0.1\nRESUME"))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "wait")
+        x, y = run(v, "wait").at(60, -10)
+        drag(v, x, y, x + 200, y + 170)
+        choose(v, "OctoOS", "Web")
+        v.press("tab")
+        type_path(v, "/page", "Page")
+        call = slow.call()
+        whole = page(gif(rows) + bytes(100_000))
+        call.send(whole[:50_000])
+        bring(v, "wait")
+        program = Program(v, "wait")
+        for _ in range(3):
+            last = program.dots(60, EDGE + 10)
+            v.wait_for(lambda: program.dots(60, EDGE + 10) != last)
+        call.send(whole[50_000:])
+        call.hang_up()
+        v.wait_for(lambda: places(v, rows), 30)
+        assert slow.calls.empty()
+
+
+def test_servers_that_stop_in_the_middle(image):
+    """What has come is shown, also if it had to wait for memory before that:
+    nobody is asked for it again."""
+    slow, parts = Slow(), [noise(50, 50, seed) for seed in range(2)]
+    whole = [page(gif(part) + bytes(1_200_000)) for part in parts]
+    with web(image, {"/page": page(b"<title>Two</title><img src=0.gif> "
+                                   b"<img src=1.gif>", HTML),
+                     "/0.gif": slow, "/1.gif": slow}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/page")
+        comes(v, "Two")
+        calls = {call.path: call for call in (slow.call(), slow.call())}
+        first, second = calls["/0.gif"], calls["/1.gif"]
+        # The first one has most of what there may be for all of them.
+        first.send(whole[0][:900_000])
+        v.settle(ticks=5)
+        sending = threading.Thread(target=second.send,
+                                   args=(whole[1][:600_000],))
+        sending.start()
+        v.settle(ticks=5)
+        first.send(whole[0][900_000:])
+        v.wait_for(lambda: places(v, parts[0]), 30)
+        sending.join()
+        assert is_coming(v) and not places(v, parts[1])
+        # Nothing more comes, for 30 seconds.
+        v.wait_for(lambda: places(v, parts[1]), 60)
+        assert not is_coming(v) and slow.calls.empty()
+
+
 def test_reading_takes_turns(image):
     """A page whose pictures take long to read doesn't keep those of another one
     waiting. And those that come meanwhile don't make it begin again."""
@@ -1004,12 +1095,15 @@ def test_pages_come_first(image):
         n = len(v.asked)
         v.run_for(0.3)
         assert len(v.asked) == n == 14
-        # When the pages are there, the pictures come at last.
-        for call in waiting:
-            call.send(page(b"<title>Page</title>", HTML))
-            call.hang_up()
-        assert {slow.call().path for _ in range(4)} == \
-            {f"/{i}.gif" for i in range(4)}
+        # When the pages are there, the pictures come at last: two of them as
+        # soon as there are two connections for them, and then the others.
+        asked = set()
+        for some in waiting[:5], waiting[5:]:
+            for call in some:
+                call.send(page(b"<title>Page</title>", HTML))
+                call.hang_up()
+            asked |= {slow.call().path for _ in range(2)}
+        assert asked == {f"/{i}.gif" for i in range(4)}
 
 
 def test_pages_that_mean_harm(image):
