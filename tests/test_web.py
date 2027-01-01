@@ -120,19 +120,24 @@ def at(v, text, font=SMALL):
 
 
 def address(v):
-    """Whatever is behind the arrow shows a link."""
     v.settle()
     return [row[X + 92:X + WIDTH + 16] for row in v.picture()[Y - 22:Y - 1]]
 
 
 def has_address(v, text):
-    rows = SMALL.draw(text)
-    return any(all(row[x:x + len(rows[0])] == want and "#" not in
-                   row[x + len(rows[0]):x + len(rows[0]) + 12]
-                   for row, want in zip(address(v)[y:], rows))
-               for x in (5, 5 + len(SMALL.draw("→ x")[0]) -
-                         len(SMALL.draw("x")[0]))
-               for y in range(8))
+    """At the left end, or behind the lock. An arrow there belongs to the text:
+    it leads somewhere, and isn't the address of this page."""
+    header = address(v)
+
+    def begins(x, text):
+        rows = SMALL.draw(text)
+        return any(all(row[x:x + len(rows[0])] == want and "#" not in
+                       row[x + len(rows[0]):x + len(rows[0]) + 12]
+                       for row, want in zip(header[y:], rows))
+                   for y in range(8))
+    lock = len(SMALL.draw("→ x")[0]) - len(SMALL.draw("x")[0])
+    return begins(5, text) or \
+        begins(5 + lock, text) and not begins(5, "→ " + text)
 
 
 def is_grey(v, button):
@@ -171,7 +176,7 @@ def test_the_window(image):
 
         # A link says where it leads to, while the mouse is on it.
         v.move_to(*place(v, "info.cern.ch", LINK))
-        assert has_address(v, "http://info.cern.ch/")
+        assert has_address(v, "→ http://info.cern.ch/")
         assert has_pointer(v, "finger")
         v.move_to(*place(v, "Where to go"))
         assert has_pointer(v, "arrow")
@@ -308,7 +313,7 @@ def test_a_file_with_another_name(image):
         assert see(v, "home#2.html")
         assert has_address(v, "/pages/home%232.html#top")
         v.move_to(*place(v, "Start", LINK))
-        assert has_address(v, "/pages/start.html#x")
+        assert has_address(v, "→ /pages/start.html#x")
         v.press("ctrl-g")
         v.settle()
         assert SMALL.find(v.picture(), "<p>My page.")
@@ -469,7 +474,7 @@ and <a href="javascript:x()">nothing</a>."""})) as v:
         assert see(v, "OctoOS can't send mail.")
         v.press("ret")
         v.move_to(*place(v, "this", LINK))
-        assert has_address(v, "http://example.org/x")
+        assert has_address(v, "→ http://example.org/x")
         assert shows(v, "and nothing.")     # it isn't a link
         follow(v, "that")
         assert see(v, "This page can't be loaded")
@@ -1107,7 +1112,7 @@ def test_a_site(image):
         assert see(v, "Below")
         press(v, BACK)
         v.move_to(*place(v, "Find", LINK))
-        assert has_address(v, "http://boats.test/x/find?q=pond")
+        assert has_address(v, "→ http://boats.test/x/find?q=pond")
         v.click(*v.pointer())
         v.move_to(*AWAY)
         comes(v, "pond")
@@ -1323,7 +1328,7 @@ def test_while_a_page_comes(image):
         first = slow.call()
         comes(v, "Waiting…", SMALL)
         # The old page can be used as ever, and so can the menus.
-        assert has_address(v, v.url + "/slow") and see(v, "Long")
+        assert has_address(v, f"→ {v.url}/slow") and see(v, "Long")
         v.press("down")
         assert at(v, "Go to 4", LINK) == (x, y - 26)
         open_menu(v, "File")
@@ -1332,7 +1337,7 @@ def test_while_a_page_comes(image):
         first.send(whole[:size + 4096])
         comes(v, "4 KB of 20 KB", SMALL)
         v.move_to(*place(v, "Go to 4", LINK))
-        assert has_address(v, "/web/long.html#part4")
+        assert has_address(v, "→ /web/long.html#part4")
         v.move_to(*AWAY)
 
         # Esc, the button, another page, or closing the window ends it.
@@ -1828,7 +1833,7 @@ def test_keeping_pages(image):
         v.settle()
         go(v, "/web/based.html")
         v.move_to(*place(v, "Below", LINK))
-        assert has_address(v, v.url + "/deep/sub/x.html")
+        assert has_address(v, "→ " + v.url + "/deep/sub/x.html")
         go(v, v.url[7:] + "/notes")
         comes(v, "notes")
         choose(v, "File", "Save As…")

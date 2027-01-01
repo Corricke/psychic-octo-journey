@@ -248,5 +248,10 @@ int main(const char *args)
     }
     printf("left over: %d files, %d bytes\n", lowest() - fd,
            (int)(top() - before));
+    /* http.c knows no name that is so long. It wouldn't fit in there. */
+    memset(buf, 'a', HOST_MAX);
+    buf[HOST_MAX] = '\0';
+    if (tls_open(-1, buf))
+        printf("It takes names of any length.\n");
     return 0;
 }

@@ -135,7 +135,7 @@ static const char *address_shown(const struct web *web)
     return web->here >= 0 ? web->visits[web->here].address : "";
 }
 
-/* What comes has the address in the header already. */
+/* What comes has its address in the header already, behind an arrow. */
 static const char *address_now(const struct web *web)
 {
     return web->next.address ? web->next.address : address_shown(web);
@@ -954,7 +954,7 @@ static void add_visit(struct web *web, char *address)
  * is? */
 static int is_safe(const struct web *web)
 {
-    return web->page && web->what == PAGE && !web->next.address &&
+    return web->page && web->what == PAGE &&
            starts(address_shown(web), "https:");
 }
 
@@ -1387,7 +1387,9 @@ static void draw_address(int x, int y, int width, const char *s)
     draw_text_in(SMALL, x, y, width, s, BLACK, LEFT);
 }
 
-/* While the mouse is over a link, the header says where it leads to. */
+/* An arrow stands before the address where a link leads to, or of a page that
+ * is still coming. Without one it is always that of the page below: or somebody
+ * could have his page under the name of a site that hasn't answered yet. */
 static void draw_header(struct window *w, int width)
 {
     const struct web *web = w->data;
@@ -1407,11 +1409,17 @@ static void draw_header(struct window *w, int width)
         r.w -= text_width(SMALL, came) + 8;
     }
     const char *text = address_now(web);
+    /* The same one again can come so soon that it would only flicker. */
+    int leads = web->next.address && (web->next.late ||
+                strcmp(web->next.address, address_shown(web)) != 0);
     if (web->page && web->over.link >= 0) {
         const char *link = html_link(web->page, web->over.link);
         text = join_address(whole, *link == '#' ? address_shown(web)
                                                 : base_of(web), link)
                ? whole : link;
+        leads = 1;
+    }
+    if (leads) {
         r.x = draw_text(SMALL, r.x + 1, y, "→ ", BLACK) - 1;
         r.w -= text_width(SMALL, "→ ");
     } else if (is_safe(web)) {

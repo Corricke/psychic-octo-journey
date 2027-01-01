@@ -4,6 +4,7 @@ or openssl run, and from some that are no good."""
 import random
 import re
 import socket
+import ssl
 import struct
 import subprocess
 import threading
@@ -11,8 +12,8 @@ from contextlib import contextmanager
 
 from certificates import (Site, certificates, chain, context, pem, roots,
                           secure, sign)
-from insider import (AGAIN, CERTIFICATE, DATA, EXTENSIONS, FINISHED, HANDSHAKE, PROOF,
-                     REQUEST, UPDATE, Insider, message)
+from insider import (AGAIN, CERTIFICATE, DATA, EXTENSIONS, FINISHED, HANDSHAKE,
+                     KEY, PROOF, REQUEST, UPDATE, Insider, message)
 from netpeer import Bridge
 from octo import PROMPT
 from test_make import ROOT
@@ -21,6 +22,14 @@ from test_net import nothing_leaked, pattern, total, used
 NOTHING = "left over: 0 files, 0 bytes\n"
 RULES = "broken: its encryption doesn't follow the rules "
 NOBODY = "unproven: nobody whom OctoOS knows vouches for its certificate"
+UNREADABLE = "unproven: its certificate can't be read"
+WRONG = "unproven: a signature on its certificate is wrong"
+SIGNED = "unproven: a certificate is signed in a way that OctoOS doesn't know"
+UNKNOWN = "unproven: a certificate that vouches for it has something that " \
+    "OctoOS doesn't know"
+MAY_NOT = "unproven: whoever vouches for its certificate may not do that"
+NOT_THIS = MAY_NOT + " for this name"
+TODAY = " (today is 2026-12-29 by this computer's clock)"
 
 
 def came(data, how="end"):
@@ -52,47 +61,55 @@ SITES = {
     "rsa": "end",
     "today": "end",             # that day isn't over everywhere,
     "tomorrow": "end",          # and this one has begun somewhere
-    "more": "unproven: whoever vouches for its certificate may not do that "
-            "for this name",
+    "more": NOT_THIS,
     "few": "unproven: its certificate is for www.few.test",
-    "ended": "unproven: its certificate ended on 2026-12-01 (today is "
-             "2026-12-29 by this computer's clock)",
-    "future": "unproven: its certificate begins only on 2027-01-10 (today is "
-              "2026-12-29 by this computer's clock)",
+    "ended": "unproven: its certificate ended on 2026-12-01" + TODAY,
+    "yesterday": "unproven: its certificate ended on 2026-12-28" + TODAY,
+    "future": "unproven: its certificate begins only on 2027-01-10" + TODAY,
+    "later": "unproven: its certificate begins only on 2026-12-30" + TODAY,
     "old-mid": "unproven: a certificate that vouches for it ended on "
-               "2026-04-01 (today is 2026-12-29 by this computer's clock)",
+               "2026-04-01" + TODAY,
+    "old-root": "unproven: a certificate that vouches for it ended on "
+                "2026-04-01" + TODAY,
     "lost": NOBODY,
     "alone": NOBODY,
-    "too-deep": "unproven: whoever vouches for its certificate may not do "
-                "that",
-    "by-site": "unproven: whoever vouches for its certificate may not do that",
-    "by-odd": "unproven: a certificate that vouches for it has something that "
-              "OctoOS doesn't know",
+    "too-deep": MAY_NOT,
+    "by-deep": MAY_NOT,
+    "by-site": MAY_NOT,
+    "by-odd": UNKNOWN,
     "by-idle": NOBODY,
     "by-soft": NOBODY,
-    "by-mail": "unproven: whoever vouches for its certificate may not do that",
+    "by-mail": MAY_NOT,
     "net": "end",
-    "not-net": "unproven: whoever vouches for its certificate may not do that "
-               "for this name",
-    "no-net": "unproven: whoever vouches for its certificate may not do that "
-              "for this name",
-    "by-mask": "unproven: whoever vouches for its certificate may not do that "
-               "for this name",
+    "not-net": NOT_THIS,
+    "no-net": NOT_THIS,
+    "long-net": NOT_THIS,
+    "odd-name": NOT_THIS,
+    "cut-name": NOT_THIS,
+    "by-mask": NOT_THIS,
+    "same": NOT_THIS,
+    "end": NOT_THIS,
+    "dir": "end",
+    "not-dir": NOT_THIS,
     "crowd": "unproven: there are too many names to check in its "
              "certificates",
     "all": "unproven: its certificate is for *.test",
     "nameless": "unproven: its certificate is for somebody else",
+    "other": "unproven: its certificate is for somebody else",
+    "beyond": "unproven: its certificate is for somebody else and others",
+    "far-beyond": "unproven: its certificate is for somebody else and others",
     "client": "unproven: its certificate isn't one for a server",
+    "any": "unproven: its certificate isn't one for a server",
     "authority": "unproven: its certificate isn't one for a server",
     "both": "unproven: its certificate isn't one for a server",
     "encrypts": "unproven: its certificate isn't one for a server",
+    "signs": UNREADABLE,        # although it is no CA
     "odd": "unproven: its certificate has a condition that OctoOS doesn't "
            "know",
     "p521": "foreign: it knows no encryption that OctoOS knows",
     "short": "unproven: its certificate has a key that is too short, or of a "
              "kind that OctoOS doesn't know",
-    "sha1": "unproven: a certificate is signed in a way that OctoOS doesn't "
-            "know",
+    "sha1": SIGNED,
 }
 
 
@@ -119,7 +136,9 @@ def test_names(image):
              "good.test.many.test": False}
     sites = {443: Site(context=context()),
              444: Site(context=context("few")),
-             445: Site(context=context("not-few"))}
+             445: Site(context=context("not-few")),
+             446: Site(context=context("any-few")),
+             447: Site(context=context("other"))}
     names = []
 
     def hear(connection, name, _):
@@ -140,8 +159,10 @@ def test_names(image):
         assert names.pop() == "good.test"
         # Whoever vouches for these may do that only for some names.
         assert ask(v, 444, host="www.few.test")[1] == came(b"hello\n")
-        assert "may not do that for this name" in \
-            ask(v, 445, host="www.not.few.test")[1]
+        assert ask(v, 445, host="www.not.few.test")[1] == came(b"", NOT_THIS)
+        assert ask(v, 446, host="www.few.test")[1] == came(b"", NOT_THIS)
+        # These bytes are there, but not as an address.
+        assert ask(v, 447, host="48.49.50.51")[1] == came(b"", SITES["other"])
 
 
 def test_chains(image):
@@ -152,51 +173,84 @@ def test_chains(image):
     sign(certificates(), "root", "stranger", "root-other.pem",
          end="20260401000000Z")
     sign(certificates(), "mid", None, "mid-self.pem")
-    good, mid = pem("good"), pem("mid")
-    broken = bytearray(ssl_bytes(mid))
-    broken[-1] ^= 1
+    sign(certificates(), "mid", "root", "mid-pss.pem",
+         more=("-sigopt", "rsa_padding_mode:pss", "-sigopt",
+               "rsa_pss_saltlen:32"))
+    good, mid, pss = pem("good"), pem("mid"), pem("mid-pss")
+    broken = ssl_text(flip(ssl_bytes(mid), -1))
     # Inside, it says that it is signed with SHA-256.
     inside, outside, rest = ssl_bytes(mid).rpartition(
         bytes.fromhex("2a864886f70d01010b"))
-    twofold = inside + outside[:-1] + b"\x0c" + rest
+    twofold = ssl_text(inside + outside[:-1] + b"\x0c" + rest)
     sends = {
-        "backwards, with others": good + pem("mid-ec", "root", "mid"),
-        "a root that somebody vouches for": good + mid + pem("root-other"),
-        "two ways, one of them to nobody": good + pem("mid-other") + mid,
-        "one that is changed first": good + ssl_text(broken) + mid,
-        "the same ten times": good + mid * 10,
-        "none in between": good,
-        "one in between that is changed": good + ssl_text(broken),
-        "only one to nobody": good + pem("mid-other", "stranger"),
-        "one that vouches for itself, again and again":
+        "backwards, with others": (good + pem("mid-ec", "root", "mid"), "end"),
+        "a root that somebody vouches for": (good + mid + pem("root-other"),
+                                             "end"),
+        "two ways, one of them to nobody": (good + pem("mid-other") + mid,
+                                            "end"),
+        "one that is changed first": (good + broken + mid, "end"),
+        "the same ten times": (good + mid * 10, "end"),
+        "one more than we look at": (good + mid * 16, "end"),
+        "one that is signed with PSS": (good + pss, "end"),
+        "none in between": (good, NOBODY),
+        "one in between that is changed": (good + broken, WRONG),
+        # Anybody can write that his is from "mid", but not sign it.
+        "its own that is changed": (
+            ssl_text(flip(ssl_bytes(good), -1)) + mid, WRONG),
+        "only one to nobody": (good + pem("mid-other", "stranger"), NOBODY),
+        "one that vouches for itself, again and again": (
             good + pem("mid-self") * 15,
-        "one that says two things": good + ssl_text(twofold),
+            "unproven: it has too many certificates to check"),
+        "one that says two things": (good + twofold, NOBODY),
     }
+    # Something else in one of them, and what is said about it. The signature
+    # doesn't fit any more then, but that is found out last of all.
+    until, sha256 = b"270228235959Z", b"\1\x0b\5\0"
+    for what, first, old, new, want in (
+            ("a month 13", good, until, b"271328235959Z", UNREADABLE),
+            ("a 29th of February", good, until, b"270229235959Z", UNREADABLE),
+            ("an hour 24", good, until, b"270228240000Z", UNREADABLE),
+            ("a letter in a date", good, until, b"27021:235959Z", UNREADABLE),
+            ("a date without a Z", good, until, b"2702282359590", UNREADABLE),
+            ("a year of 1999", good, until, b"991231235959Z",
+             "unproven: its certificate ended on 1999-12-31" + TODAY),
+            # Its extendedKeyUsage is called as the next one is.
+            ("two lists of names", good, b"\x55\x1d\x25", b"\x55\x1d\x11",
+             UNREADABLE),
+            ("an unknown curve", mid, b"\x3d\3\1\7", b"\x3d\3\1\6", UNKNOWN),
+            ("a key without its last bit", mid, b"\x03\x42\0\4",
+             b"\x03\x42\1\4", NOBODY),
+            ("a path shorter than none", mid, b"\xff\2\1\0", b"\xff\2\1\x80",
+             NOBODY),
+            ("something behind SHA-256", mid, sha256, b"\1\x0b\4\0", SIGNED),
+            ("another salt of PSS", pss, b"\xa2\3\2\1\x20",
+             b"\xa2\3\2\1\x30", SIGNED),
+            ("another mask of PSS", pss, b"\1\1\x08", b"\1\1\x09", SIGNED),
+            ("another hash in the mask", pss, b"\2\1\5\0\xa2",
+             b"\2\2\5\0\xa2", SIGNED),
+            ("an unknown hash of PSS", pss, b"\x65\3\4\2\1", b"\x65\3\5\2\1",
+             SIGNED)):
+        data = ssl_bytes(first)
+        assert old in data
+        data = ssl_text(data.replace(old, new))
+        sends[what] = (data + mid if first is good else good + data), want
     sites = {443 + i: Site(context=context(sends=what))
-             for i, what in enumerate(sends.values())}
+             for i, (what, _) in enumerate(sends.values())}
     with secure(image, sites) as v:
-        found = ask(v, *[*sites][:9])
-        found[10] = ask(v, 452)[1]
-        for (n, said), what in zip(sorted(found.items()), sends):
-            want = came(b"hello\n") if n <= 5 else came(b"", NOBODY)
-            if n == 7:
-                want = came(b"", "unproven: a signature on its certificate is "
-                                 "wrong")
-            if n == 9:
-                want = came(b"", "unproven: it has too many certificates to "
-                                 "check")
-            assert said == want, (what, said)
+        ports, wants = list(sites), list(sends.items())
+        for i in range(0, len(ports), 9):
+            found = ask(v, *ports[i:i + 9])
+            for n, (what, (_, want)) in enumerate(wants[i:i + 9], 1):
+                assert found[n] == came(b"hello\n" if want == "end" else b"",
+                                        want), (what, found[n])
 
 
 def ssl_bytes(text):
-    return subprocess.run(["openssl", "x509", "-outform", "DER"], input=text,
-                          capture_output=True, check=True).stdout
+    return ssl.PEM_cert_to_DER_cert(text.decode())
 
 
 def ssl_text(data):
-    return subprocess.run(["openssl", "x509", "-inform", "DER"],
-                          input=bytes(data), capture_output=True,
-                          check=True).stdout
+    return ssl.DER_cert_to_PEM_cert(data).encode()
 
 
 def test_the_roots_on_the_disk(image):
@@ -209,10 +263,11 @@ def test_the_roots_on_the_disk(image):
         "empty": b"", "nobody": b"# nobody\n", "cut": roots()[:-30],
         "letter": roots().replace(b"\nMII", b"\nM-I", 1),
         "size": roots().replace(b"\nMII", b"\nMIJ", 1),
+        "large": pem("crowd") + roots(),
         "last": roots()[:-1],           # its last line doesn't end
         "both": real + roots(),
-        "full": pem("stranger") * 248 + roots(),
-        "more": pem("stranger") * 249 + roots()}
+        "full": pem("stranger") * 247 + roots(),
+        "more": pem("stranger") * 248 + roots()}
 
     def setup(v):
         for name, text in files.items():
@@ -621,6 +676,8 @@ def test_a_greeting_that_is_encrypted(image):
             instead(2, (PROOF, Insider.proof("good", 0x0503, "sha384"))),
             OFFER),
         "no signature": (instead(2), TURN),
+        # What a true server signs in 1.2 says nothing about the keys of 1.3.
+        "the proof of 1.2": (instead(2, (KEY, b"x")), TURN),
         "no certificate": (instead(1), TURN),
         "neither": (lambda one, m: [m[0], (FINISHED, one.finished)], TURN),
         "no extensions": (instead(0), TURN),
@@ -645,6 +702,8 @@ def test_a_greeting_that_is_encrypted(image):
             instead(0, (EXTENSIONS, b"\0\x08" + bytes(8))), TWICE),
         "something behind": (
             instead(0, (EXTENSIONS, b"\0\0x")), SENSE),
+        "less than it says": (
+            instead(0, (EXTENSIONS, b"\0\x09" + bytes(8))), SENSE),
         "one that isn't encrypted": (
             lambda one, m: [m[0], lambda before: record(22, b"\x0b")],
             RULES + "(a record that isn't encrypted)"),
@@ -766,9 +825,10 @@ def test_a_server_that_wants_to_begin_anew(image):
 
 def test_a_greeting_of_older_encryption(image):
     """In 1.2 most of it can be read by anybody, and so changed."""
+    site = Site(context=context(versions=("TLSv1_2",) * 2,
+                                ciphers="ECDHE+CHACHA20"))
+
     def only(i, change, kind=HANDSHAKE):
-        site = Site(context=context(versions=("TLSv1_2",) * 2,
-                                    ciphers="ECDHE+CHACHA20"))
         return Between(site.port, lambda n, one: one if n != i else
                        record(kind, change(one[5:])))
 
@@ -785,8 +845,11 @@ def test_a_greeting_of_older_encryption(image):
         "a curve that we don't have": (key(5, 0, 25), NOT_OURS),
         "another number": (key(20, 0, 0), "unproven: it can't prove that the "
                                           "certificate is its own"),
-        "no number": (only(2, lambda m: message(12, b"\3\0\x1d\0" +
+        "no number": (only(2, lambda m: message(KEY, b"\3\0\x1d\0" +
                                                 m[8 + m[7]:])), NOT_OURS),
+        "a number that is too long": (only(2, lambda m: message(
+            KEY, b"\3\0\x1d\xff" + bytes(255) + m[8 + m[7]:])), NOT_OURS),
+        "the proof of 1.3": (only(2, lambda m: message(PROOF, m[4:])), TURN),
         "the certificate of an RSA key": (
             only(1, lambda m: certificates_of("rsa")), NOT_OURS),
         "no certificate": (only(1, lambda m: message(11, bytes(3))),
@@ -797,6 +860,10 @@ def test_a_greeting_of_older_encryption(image):
             only(3, lambda m: message(14, b"x")), LONG),
         "a change to something else": (only(4, lambda m: b"\2", 20), TURN),
         "no change": (only(4, lambda m: message(14, b"")), TURN),
+        # All after it is encrypted, and the key is zero until there is one.
+        "a change before the certificate": (Between(
+            site.port, lambda n, one: record(20, b"\1") + one if n == 1
+            else one), TURN),
         "a wrong end": (end((FINISHED, bytes(12))), CHANGED),
         "a short end": (end((FINISHED, bytes(11))), SENSE),
         "another end": (end((UPDATE, b"\0")), TURN),
@@ -804,9 +871,11 @@ def test_a_greeting_of_older_encryption(image):
     with secure(image, {}) as v:
         said_about(v, {what: (one, came(b"", want))
                        for what, (one, want) in ways.items()})
-        site = Insider(lambda one, m: m, old=True)
-        v.peer.servers[443] = Bridge.to(site.site.port)
+        one = Insider(lambda one, m: m, old=True)
+        v.peer.servers[443] = Bridge.to(one.site.port)
         assert ask(v, 443)[1] == came(b"hello\n")
+        assert not site.asked
+    site.close()
 
 
 # ---- servers that are no good ------------------------------------------------
@@ -886,6 +955,8 @@ def test_nonsense(image):
         (hello(session=b"", suite=0xC02B, more=SAFE + SAFE),
          RULES + "(it says something twice)"),
         (hello(session=b"", suite=0xC02B, more=SAFE + b"\0\5\0\0"), asked),
+        (hello(session=b"", suite=0xC02B,
+               more=SAFE + b"\0\x10\0\5\0\3\2h2"), asked),
         (hello(session=b"", suite=0xC02B, more=b"\xff\1\0\2\1x"),
          RULES + "(it goes on with something old)"),
         (hello(more=NEW + SHARE + b"\0\x10\0\0"), asked),

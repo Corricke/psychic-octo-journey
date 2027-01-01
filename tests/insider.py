@@ -15,8 +15,8 @@ import time
 
 from certificates import Site, certificates, context
 
-AGAIN, HELLO, EXTENSIONS, CERTIFICATE, REQUEST, PROOF, FINISHED, UPDATE = \
-    0, 2, 8, 11, 13, 15, 20, 24
+AGAIN, HELLO, EXTENSIONS, CERTIFICATE, KEY, REQUEST, PROOF, FINISHED, UPDATE = \
+    0, 2, 8, 11, 12, 13, 15, 20, 24
 HANDSHAKE, DATA = 22, 23
 
 

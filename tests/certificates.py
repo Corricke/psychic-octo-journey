@@ -36,16 +36,18 @@ LONG = ("en.wikipedia.org.wiki.octopus.somebody.test",
         "en.wikipedia.org.wiki.the-octopus-and-what-it-eats.somebody.test")
 
 # Each has a kind of key, somebody who has signed it (nobody: itself), what is
-# in it, and perhaps other days and another hash.
+# in it, and perhaps other days, another hash, and the name of somebody else.
 KINDS = {
-    "root": ("rsa:4096", None, ca()),
+    "root": ("rsa:4096", None, ca(path=",pathlen:1")),
     "root-ec": ("P-384", None, ca(), {"hash": "sha384"}),
+    "root-old": ("P-256", None, ca(), {"end": "20260401000000Z"}),
     "stranger": ("P-256", None, ca()),
     "mid": ("P-256", "root", ca(path=",pathlen:0")),
     "mid-ec": ("P-384", "root-ec", ca(), {"hash": "sha384"}),
     "mid-rsa": ("rsa:2048", "root", ca()),
     "mid-old": ("P-256", "root", ca(), {"end": "20260401000000Z"}),
     "mid-below": ("P-256", "mid", ca()),
+    "mid-deep": ("P-256", "mid-rsa", ca()),     # one too many for the root
     "mid-mail": ("P-256", "root", ca("extendedKeyUsage=emailProtection")),
     "mid-odd": ("P-256", "root", ca("1.2.3.4=critical,ASN1:NULL")),
     # It may sign, but not certificates; and one that says only by the way that
@@ -55,6 +57,12 @@ KINDS = {
     "mid-few": ("P-256", "root", ca(
         "nameConstraints=critical,permitted;DNS:few.test,"
         "excluded;DNS:not.few.test")),
+    # good.test ends like that, but doesn't belong to it. Nothing is denied.
+    "mid-end": ("P-256", "root", ca(
+        "nameConstraints=critical,permitted;DNS:od.test")),
+    # Only those whose name begins as its own.
+    "mid-dir": ("P-256", "root", ca(
+        "nameConstraints=critical,permitted;dirName:name")),
     # Some addresses only, and names as many as that; and one where nobody can
     # say what is meant.
     "mid-net": ("P-256", "root", ca(
@@ -79,12 +87,18 @@ KINDS = {
                {"begin": "20270110000000Z"}),
     "tomorrow": ("P-256", "mid", site("DNS:good.test"),
                  {"begin": "20261230010000Z"}),
+    "later": ("P-256", "mid", site("DNS:good.test"),
+              {"begin": "20261230030000Z"}),
     "today": ("P-256", "mid", site("DNS:good.test"),
               {"end": "20261229040000Z"}),
+    "yesterday": ("P-256", "mid", site("DNS:good.test"),
+                  {"end": "20261228230000Z"}),
     "lost": ("P-256", "stranger", site("DNS:good.test")),
     "alone": ("P-256", None, site("DNS:good.test")),
     "old-mid": ("P-256", "mid-old", site("DNS:good.test")),
+    "old-root": ("P-256", "root-old", site("DNS:good.test")),
     "too-deep": ("P-256", "mid-below", site("DNS:good.test")),
+    "by-deep": ("P-256", "mid-deep", site("DNS:good.test")),
     "by-site": ("P-256", "ec", site("DNS:good.test")),
     "by-odd": ("P-256", "mid-odd", site("DNS:good.test")),
     "by-idle": ("P-256", "mid-idle", site("DNS:good.test")),
@@ -93,22 +107,52 @@ KINDS = {
     "few": ("P-256", "mid-few", site("DNS:www.few.test")),
     "more": ("P-256", "mid-few", site("DNS:good.test,DNS:www.few.test")),
     "not-few": ("P-256", "mid-few", site("DNS:www.not.few.test")),
+    # That is not.few.test, too.
+    "any-few": ("P-256", "mid-few", site("DNS:*.few.test")),
+    # It has the same name as the one who vouches for it.
+    "same": ("P-256", "mid-few", site("DNS:good.test"),
+             {"called": "mid-few"}),
+    "end": ("P-256", "mid-end", site("DNS:good.test")),
+    "dir": ("P-256", "mid-dir", site("DNS:good.test"), {"called": "mid-dir"}),
+    "not-dir": ("P-256", "mid-dir", site("DNS:good.test")),
     "net": ("P-256", "mid-net", site("DNS:good.test,IP:10.9.0.1" + "".join(
         f",DNS:www.n{i}.test" for i in range(80)))),
     "not-net": ("P-256", "mid-net", site("DNS:good.test,IP:10.10.0.1")),
     "no-net": ("P-256", "mid-net", site("DNS:good.test,IP:10.9.129.1")),
+    # The first limit of mid-net, and what is behind it: n0.test. Only the size
+    # says that it isn't an address like that.
+    "long-net": ("P-256", "mid-net", site(
+        "DNS:good.test,IP:a08:0:fffe:0:3009:8207:6e30:2e74")),
+    # Two names that nobody can compare with a limit: with a letter that isn't
+    # one, and with a size that says more than there is.
+    "odd-name": ("P-256", "mid-net", site("DNS:good.test,DNS:a_b.good.test")),
+    "cut-name": ("P-256", "mid-net", site(
+        f"DER:30:0d:82:09:{b'good.test'.hex(':')}:82:05")),
     "by-mask": ("P-256", "mid-mask", site("DNS:good.test")),
     "crowd": ("P-256", "mid-crowd", site("DNS:good.test" + "".join(
         f",DNS:n{i}.test" for i in range(900)))),
     "all": ("P-256", "mid", site("DNS:*.test")),
     "nameless": ("P-256", "mid", "keyUsage=digitalSignature"),
+    # None of these is the name of a site, or its address: 48.49.50.51 is
+    # written like 0123, and the other one has more bytes.
+    "other": ("P-256", "mid", site("URI:good.test,email:good.test,URI:0123,"
+                                   "IP:3031:3233::")),
+    # The size of the name leads out of the list, to the name in the next
+    # extension; and that of the other one even the size of the size.
+    "beyond": ("P-256", "mid", site(
+        "DER:30:02:82:09", f"1.2.3.4=DER:82:09:{b'good.test'.hex(':')}")),
+    "far-beyond": ("P-256", "mid", site("DER:30:02:82:83")),
     "client": ("P-256", "mid", "extendedKeyUsage=clientAuth\n"
                                "subjectAltName=DNS:good.test"),
+    "any": ("P-256", "mid", "extendedKeyUsage=anyExtendedKeyUsage\n"
+                            "subjectAltName=DNS:good.test"),
     "authority": ("P-256", "mid-ec", ca("subjectAltName=DNS:good.test")),
     "both": ("P-256", "mid-ec", ca("subjectAltName=DNS:good.test").replace(
         "keyCertSign", "keyCertSign,digitalSignature")),
     "encrypts": ("P-256", "mid", "keyUsage=keyEncipherment\n"
                                  "subjectAltName=DNS:good.test"),
+    "signs": ("P-256", "mid", site("DNS:good.test").replace(
+        "digitalSignature", "digitalSignature,keyCertSign")),
     "odd": ("P-256", "mid", site("DNS:good.test",
                                  "1.2.3.4=critical,ASN1:NULL")),
     "p521": ("P-521", "mid", site("DNS:good.test")),
@@ -146,8 +190,9 @@ def openssl(*args, cwd=None):
     assert r.returncode == 0, (args, r.stderr.decode())
 
 
-def make(folder, name, kind, by, text, options):
-    (folder / f"{name}.config").write_text(CONFIG.format(name=name, text=text))
+def make(folder, name, kind, by, text, called=None, **options):
+    (folder / f"{name}.config").write_text(
+        CONFIG.format(name=called or name, text=text))
     key = ["-newkey", kind] if kind.startswith("rsa") else \
         ["-newkey", "ec", "-pkeyopt", f"ec_paramgen_curve:{kind}"]
     openssl("req", "-new", *key, "-nodes", "-config", f"{name}.config",
@@ -156,7 +201,7 @@ def make(folder, name, kind, by, text, options):
     sign(folder, name, by, f"{name}.pem", **options)
 
 
-def sign(folder, name, by, out, hash="sha256", begin=BEGIN, end=END):
+def sign(folder, name, by, out, hash="sha256", begin=BEGIN, end=END, more=()):
     """`by` vouches for the key of `name`; it can also be a second one."""
     # Of all commands of openssl, only this one can choose the days.
     openssl("ca", "-batch", "-notext", "-config", f"{name}.config",
@@ -164,7 +209,7 @@ def sign(folder, name, by, out, hash="sha256", begin=BEGIN, end=END):
             "-enddate", end, "-in", f"{name}.csr",
             "-keyfile", f"{by or name}.key",
             *(["-cert", f"{by}.pem"] if by else ["-selfsign"]),
-            "-out", out, cwd=folder)
+            *more, "-out", out, cwd=folder)
 
 
 def certificates():
@@ -175,7 +220,7 @@ def certificates():
             atexit.register(shutil.rmtree, folder, True)
             (folder / "index").touch()
             for name, (kind, by, text, *options) in KINDS.items():
-                make(folder, name, kind, by, text, dict(*options))
+                make(folder, name, kind, by, text, **dict(*options))
             made.append(folder)
     return made[0]
 
@@ -188,7 +233,7 @@ def pem(*names):
 def roots():
     """What the machine needs as /bin/roots.pem."""
     return b"# Only for a test\n" + pem("root") + b"\n# Another\r\n" + \
-        pem("root-ec").replace(b"\n", b"\r\n")
+        pem("root-ec").replace(b"\n", b"\r\n") + pem("root-old")
 
 
 def chain(name):
