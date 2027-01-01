@@ -10,7 +10,7 @@
 struct machine {                /* also in user/screen.h */
     int year, month, day, hour, minute, second;
     uint32_t disk_total, disk_free;
-    uint32_t memory_total, memory_free;
+    uint32_t memory_total, memory_free, memory_for_programs;
     uint32_t disk_changes;
     char version[16];
 };

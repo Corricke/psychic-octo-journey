@@ -50,12 +50,8 @@ static void merge(struct block *b)
         set_size(b, b->size + sizeof(struct block) + next(b)->size);
 }
 
-void *malloc(size_t size)
+static void *take(size_t size)
 {
-    if (size == 0 || size > 0x7FFFFFF0)
-        return 0;
-    size = (size + 7) & ~(size_t)7;
-
     struct block *b = (struct block *)heap, *last = 0;
     for (; (char *)b < heap_end; last = b, b = next(b))
         if (!b->used && b->size >= size)
@@ -86,6 +82,19 @@ found:
     split(b, size);
     b->used = 1;
     return b + 1;
+}
+
+int (*out_of_memory)(void);
+
+void *malloc(size_t size)
+{
+    void *new;
+    if (size == 0 || size > 0x7FFFFFF0)
+        return 0;
+    size = (size + 7) & ~(size_t)7;
+    while (!(new = take(size)) && out_of_memory && out_of_memory())
+        ;
+    return new;
 }
 
 /* If there is a lot unused at the end now, it goes back to the kernel: other
@@ -137,10 +146,12 @@ void *realloc(void *ptr, size_t size)
 
 void *memcpy(void *dst, const void *src, size_t n)
 {
-    char *d = dst;
-    const char *s = src;
-    while (n--)
-        *d++ = *s++;
+    void *to = dst;
+    size_t fours = n / 4, rest = n % 4;
+    __asm__ volatile ("rep movsl" : "+D"(to), "+S"(src), "+c"(fours)
+                      : : "memory");
+    __asm__ volatile ("rep movsb" : "+D"(to), "+S"(src), "+c"(rest)
+                      : : "memory");
     return dst;
 }
 
@@ -157,9 +168,12 @@ void *memmove(void *dst, const void *src, size_t n)
 
 void *memset(void *dst, int c, size_t n)
 {
-    char *d = dst;
-    while (n--)
-        *d++ = (char)c;
+    void *to = dst;
+    size_t fours = n / 4, rest = n % 4;
+    __asm__ volatile ("rep stosl" : "+D"(to), "+c"(fours)
+                      : "a"((unsigned char)c * 0x01010101u) : "memory");
+    __asm__ volatile ("rep stosb" : "+D"(to), "+c"(rest)
+                      : "a"((unsigned char)c) : "memory");
     return dst;
 }
 

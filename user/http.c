@@ -209,6 +209,7 @@ struct http {
     int moved;                  /* the head sends us to next[], */
     int cut;                    /* which isn't all of that address */
     int has_info;               /* it won't change any more */
+    const char *accept;         /* see http_accept */
     const char *error;          /* one that is always there, or text[] */
     struct http_info info;
 
@@ -286,12 +287,18 @@ struct http *http_open(const char *url)
     h->sock = -1;
     h->began = ticks();
     h->error = "";
+    h->accept = "*/*";
     const char *wrong = url_join(h->info.url, 0, url);
     if (wrong)
         fail(h, wrong);
     else
         start(h);
     return h;
+}
+
+void http_accept(struct http *h, const char *types)
+{
+    h->accept = types;
 }
 
 /* Send the request. There is always room for it: it is the first thing. */
@@ -302,9 +309,9 @@ static int ask(struct http *h)
         snprintf(port, sizeof(port), ":%u", h->port);
     snprintf(h->in, sizeof(h->in),
              "GET %s HTTP/1.1\r\nHost: %s%s\r\n"
-             "User-Agent: OctoOS\r\nAccept: */*\r\n"
+             "User-Agent: OctoOS\r\nAccept: %s\r\n"
              "Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
-             strchr(h->info.url + 7, '/'), h->info.host, port);
+             strchr(h->info.url + 7, '/'), h->info.host, port, h->accept);
     h->asked = h->heard = ticks();
     h->state = HEAD;
     return write(h->sock, h->in, (int)strlen(h->in));

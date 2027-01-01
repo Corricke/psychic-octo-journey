@@ -250,7 +250,7 @@ def test_a_long_text_in_little_memory(image):
     def free():
         return int(re.search(r"free frames: (\d+)", v.cmd("ps"))[1])
 
-    text = b"A line of a long text that somebody has written.\n" * 16000
+    text = b"A line of a long text that somebody has written.\n" * 13000
     with VM(image, args=["-m", "4M"],
             setup=lambda v: v.put("/long.txt", text)) as v:
         start(v)

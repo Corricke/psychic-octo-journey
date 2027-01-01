@@ -68,6 +68,10 @@ struct http;
  * there is no memory for it; what else is wrong is heard from http_read. */
 struct http *http_open(const char *url);
 
+/* What kinds of data are wanted, such as "image/png, image/gif": that is only
+ * for the server to know. Right after http_open; the text isn't copied. */
+void http_accept(struct http *h, const char *types);
+
 /*
  * The next bytes of the data, at most n of them, which is 1 or more. 0 at the
  * end of them, -1 if it has failed, also in the middle (see http_error), and

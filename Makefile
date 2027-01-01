@@ -46,9 +46,11 @@ USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
               snake blocks net ping fetch serve basic
 # The interpreter for BASIC.
 BASIC      := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/basic/*.c))
+# What reads GIF, PNG, JPEG and BMP.
+PICTURE    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/picture/*.c))
 # The desktop is one program made of several files.
 DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
-              $(BUILD)/user/settings.o $(BASIC)
+              $(BUILD)/user/settings.o $(BASIC) $(PICTURE)
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 
 # Programs in BASIC, for people to read and change.
@@ -64,7 +66,7 @@ TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
 .SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP) \
-            $(BASIC)
+            $(BASIC) $(PICTURE)
 
 all: os.img
 
@@ -119,10 +121,10 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 # The desktop is the largest of them, and has to leave room for others on a
-# computer with 4 MB. Only what draws, and what runs programs in BASIC, is made
-# for speed. What is for the network has to wait anyway.
-$(filter-out %/draw.o %/text.o %/run.o,$(DESKTOP)) $(BUILD)/user/http.o \
-$(BUILD)/user/inet.o: USER_CFLAGS += -Os
+# computer with 4 MB. Only what draws, reads pictures or runs programs in BASIC
+# is made for speed. What is for the network has to wait anyway.
+$(filter-out %/draw.o %/text.o %/run.o $(PICTURE),$(DESKTOP)) \
+$(BUILD)/user/http.o $(BUILD)/user/inet.o: USER_CFLAGS += -Os
 
 # The programs use these two files of the kernel, too.
 $(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \
@@ -153,6 +155,8 @@ $(BUILD)/test/form.elf: $(filter-out %/desktop/files.o,$(DESKTOP))
 
 # And this one runs programs in BASIC.
 $(BUILD)/test/shapes.elf: $(BASIC)
+
+$(BUILD)/test/picture.elf: $(PICTURE)
 
 # A boot sector for test_usb.py.
 $(BUILD)/test/%.bin: tests/boot/%.asm | $(BUILD)
@@ -271,4 +275,4 @@ clean:
 	rm -rf $(BUILD) os.img
 
 -include $(BUILD)/*.d $(BUILD)/user/*.d $(BUILD)/user/desktop/*.d \
-         $(BUILD)/user/basic/*.d $(BUILD)/test/*.d
+         $(BUILD)/user/basic/*.d $(BUILD)/user/picture/*.d $(BUILD)/test/*.d

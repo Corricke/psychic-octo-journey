@@ -29,7 +29,8 @@ def web(image, pages, args=(), nic="user", **options):
                     return
                 head += line
             asked.append(head.decode("latin1"))
-            answer = pages.get(asked[-1].split(" ")[1], b"HTTP/1.1 404 No\r\n"
+            self.path = head.decode("latin1").split(" ")[1]
+            answer = pages.get(self.path, b"HTTP/1.1 404 No\r\n"
                                b"Content-Length: 3\r\n\r\nno\n")
             if callable(answer):
                 answer(self)

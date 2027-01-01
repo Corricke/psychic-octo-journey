@@ -16,6 +16,8 @@
  *
  * A place is a number of bytes from the beginning of the contents. It stays the
  * same when the width changes.
+ *
+ * Of a picture it only knows how much room it takes. images.c brings the rest.
  */
 
 struct page;
@@ -24,9 +26,12 @@ struct page;
                                          * out, and the page says so */
 #define LINK_SIZE   2048                /* of a link's address, with its NUL */
 
-/* Null if there isn't enough memory. With `plain` the source isn't HTML but a
- * text, which is shown as it is, in the terminal's font. */
-struct page *html_new(int plain);
+/* Null if there isn't enough memory. The source needn't be HTML: a text is
+ * shown as it is, in the terminal's font, and there can be a page with nothing
+ * else than a picture. */
+enum source { SOURCE_HTML, SOURCE_TEXT, SOURCE_PICTURE };
+#define PICTURE_MOST (2 * 1024 * 1024)  /* bytes, for the last one */
+struct page *html_new(enum source kind);
 void html_free(struct page *p);
 
 /* What the server says about the letters: "iso-8859-1". That counts more than
@@ -56,6 +61,15 @@ enum page_state html_work(struct page *p);
  * says so. */
 int html_is_short(const struct page *p);
 
+/* Pictures have another size now than in the lines that are there: with
+ * html_again all of them are made once more, by html_work. Until they are all
+ * done and html_replace takes them, the old ones stay, unless there isn't
+ * enough memory for both. */
+int html_is_changed(const struct page *p);
+void html_again(struct page *p);
+int html_has_old(const struct page *p);
+void html_replace(struct page *p);
+
 /* All that has come so far, and at the end whether that is the whole page. */
 const char *html_source(const struct page *p, int *size);
 int html_is_whole(const struct page *p);
@@ -70,9 +84,15 @@ const char *html_base(const struct page *p);
  * been read to its end. */
 int html_height(const struct page *p);
 /* The first place in the line at this height, and where the line with a place
- * is: -1 if that isn't done yet. */
+ * begins and ends: -1 if that isn't done yet. */
 int html_place(const struct page *p, int y);
 int html_top_of(const struct page *p, int place);
+int html_end_of(const struct page *p, int place);
+/* The foot of its letters. */
+int html_foot_of(const struct page *p, int place);
+/* What somebody reads who looks at these lines: the first one with a letter
+ * that begins between two heights, or else, without is_text, the one at y. */
+int html_text_at(const struct page *p, int y, int bottom, int *is_text);
 /* The place that a link with #name leads to, or -1. */
 int html_name(const struct page *p, const char *name);
 
@@ -108,20 +128,34 @@ void html_draw(const struct page *p, int top, int bottom,
 /* ---- forms -------------------------------------------------------------- */
 
 struct control {
-    enum { FIELD, BUTTON, BOX, CHOICE, HIDDEN } kind;
+    enum { FIELD, BUTTON, BOX, CHOICE, PICK, HIDDEN } kind;
     int form;                   /* -1: it is in none */
     int on;                     /* the tick of a BOX, or of one CHOICE among
                                  * those with the same name */
-    struct rect r;              /* with its frame. Not for what is HIDDEN */
     int name;                   /* for html.c */
     char *value;
+    int first, items;           /* of a PICK: a list to choose from */
+    int many;                   /* more than one of them */
+    int grey;                   /* it can't be used */
+    int at;                     /* its place, or -1 if it has none */
 };
 /* Null if there aren't so many. */
 const struct control *html_control(const struct page *p, int i);
+/* Where it is, with its frame. No width: it can't be seen. */
+struct rect html_rect(const struct page *p, int control);
 /* What has been typed in a field. 0 if there isn't enough memory. */
 int html_type(struct page *p, int control, const char *text);
 /* A click on a BOX or a CHOICE. */
 void html_tick(struct page *p, int control);
+/* What a PICK has in its list, and choosing that. If there can be many of them,
+ * it is one more or one less. */
+enum {
+    ITEM_ON = 1,
+    ITEM_GREY = 2,              /* it can't be chosen, */
+    ITEM_TITLE = 4              /* and this is only a name for what follows */
+};
+const char *html_item(const struct page *p, int control, int i, int *state);
+void html_pick(struct page *p, int control, int i);
 /* What to load when this button is pressed, or Enter in this field: the
  * address in the form, relative to the page, and what is typed in it, as
  * "find?words=red+fish". 0 if that is too long, and -1 if the form wants to

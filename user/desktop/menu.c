@@ -1,6 +1,7 @@
 #include "desktop.h"
+#include "disk.h"
 
-/* The menu bar. */
+/* The menu bar, and lists that open like its menus. */
 
 #define ROW       16
 #define MARGIN    16            /* at the left of a menu's rows, for a tick */
@@ -61,11 +62,18 @@ static struct menu {
 };
 #define MENUS (int)(sizeof(menus) / sizeof(menus[0]))
 
+/* A list to choose from is a menu without a title. */
+static struct menu list_menu;
+static struct choices list;
+static struct rect list_box;
+
 int menu_is_open;
 static struct menu *lit;        /* its title is inverted, and it is open if
                                  * menu_is_open */
 static int chosen;              /* a row of it, or -1 */
 static int top;                 /* its first row to be seen */
+static int was_held;            /* it was chosen in one go: press, move, let
+                                 * go */
 
 /* ---- where things are --------------------------------------------------- */
 
@@ -102,13 +110,24 @@ static const char *label_of(const struct item *item)
 
 static int rows_of(const struct menu *m)
 {
+    if (m == &list_menu)
+        return list.count;
     if (m->items != windows_menu)
         return m->count;
     return window_count ? m->count + window_count : 1;  /* without a line */
 }
 
+static struct choice choice_at(int row)
+{
+    struct choice c = { "", 0, 0, 0 };
+    list.get(list.data, row, &c);
+    return c;
+}
+
 static struct item item_at(const struct menu *m, int row)
 {
+    if (m == &list_menu)
+        return (struct item){ choice_at(row).name, 0, DO_NOTHING };
     if (row < m->count && m->items[row].command == DO_RUN &&
         possible(DO_STOP))
         return (struct item){ "Stop", m->items[row].key, DO_STOP };
@@ -118,9 +137,20 @@ static struct item item_at(const struct menu *m, int row)
     return (struct item){ window_in_menu(place)->title, 0, DO_WINDOW + place };
 }
 
+/* 0, 1 or CHECKED. */
+static int can_choose(const struct menu *m, int row)
+{
+    if (m != &list_menu)
+        return possible(item_at(m, row).command);
+    struct choice c = choice_at(row);
+    return c.grey || c.is_title ? 0 : c.on ? CHECKED : 1;
+}
+
 /* With its frame, but without the shadow. */
 static struct rect box(const struct menu *m)
 {
+    if (m == &list_menu)
+        return list_box;
     int width = 0, keys = 0, rows = rows_of(m);
     for (int i = 0; i < rows; i++) {
         struct item item = item_at(m, i);
@@ -139,7 +169,7 @@ static struct rect box(const struct menu *m)
 
 static struct menu *title_at(int x, int y)
 {
-    for (int i = 0; i < MENUS && y < MENU_HEIGHT; i++)
+    for (int i = 0; i < MENUS && y < MENU_HEIGHT && lit != &list_menu; i++)
         if (x >= menus[i].x && x < menus[i].x + menus[i].w)
             return &menus[i];
     return 0;
@@ -172,7 +202,7 @@ static int row_at(int x, int y)
     struct rect r = box(lit);
     int row = top + (y - r.y - 1) / ROW;
     if (!inside(&r, x, y) || y == r.y || y == r.y + r.h - 1 ||
-        is_arrow(row) || !possible(item_at(lit, row).command))
+        is_arrow(row) || !can_choose(lit, row))
         return -1;
     return row;
 }
@@ -188,8 +218,8 @@ static void draw_open_menu(void)
     frame(r.x, r.y, r.w, r.h);
     for (int i = top; i < top + r.h / ROW; i++) {
         struct item item = item_at(lit, i);
-        int y = r.y + 1 + (i - top) * ROW, can = possible(item.command);
-        int color = can ? BLACK : GREY;
+        int y = r.y + 1 + (i - top) * ROW, can = can_choose(lit, i);
+        int color = can ? BLACK : GREY, margin = MARGIN;
         if (is_arrow(i)) {
             draw_arrow(r.x + MARGIN - 4, y, is_arrow(i) > 0);
             continue;
@@ -198,9 +228,14 @@ static void draw_open_menu(void)
             fill(r.x + 1, y + ROW / 2 - 1, r.w - 2, 1, GREY);
             continue;
         }
+        if (lit == &list_menu && choice_at(i).is_title) {
+            margin = 5;                 /* a name for what follows stands
+                                         * out */
+            color = BLACK;
+        }
         if (can == CHECKED)
             draw_text(SYSTEM, r.x + 3, y, "✓", color);
-        draw_text_in(SYSTEM, r.x + MARGIN, y, r.w - MARGIN - 12,
+        draw_text_in(SYSTEM, r.x + margin, y, r.w - margin - 12,
                      label_of(&item), color, LEFT);
         if (key_for(&item)) {
             char key[] = { '^', key_for(&item), 0 };
@@ -289,47 +324,85 @@ static void scroll_menu(int row)
     }
 }
 
+/* Choose a row with a key, and show it where no arrow is in its place. */
+static void go_to_row(int row)
+{
+    choose(row);
+    scroll_menu(limit(top, row - MOST_ROWS + 2, row - 1));
+}
+
 /* The next row above or below that can be chosen, or the next menu. */
 static void use_arrows(int key)
 {
     int step = key == KEY_UP ? -1 : 1, row = chosen, rows = rows_of(lit);
-    if (key == KEY_LEFT || key == KEY_RIGHT) {
+    if ((key == KEY_LEFT || key == KEY_RIGHT) && lit != &list_menu) {
         step = key == KEY_LEFT ? MENUS - 1 : 1;
         open_menu(&menus[(lit - menus + step) % MENUS]);
     } else if (key == KEY_UP || key == KEY_DOWN) {
         for (int i = 0; i < rows; i++) {
             row = row < 0 && step < 0 ? rows - 1 : (row + step + rows) % rows;
-            if (possible(item_at(lit, row).command))
+            if (can_choose(lit, row))
                 break;
         }
-        if (possible(item_at(lit, row).command)) {
-            choose(row);
-            /* To where no arrow is in its place. */
-            scroll_menu(limit(top, row - MOST_ROWS + 2, row - 1));
-        }
+        if (can_choose(lit, row))
+            go_to_row(row);
     }
+}
+
+/* In a list, which can be long: further away, or the next row that begins with
+ * this letter. */
+static void use_list_key(int key)
+{
+    int rows = list.count, row = chosen, step = 1;
+    char letter[5] = "";
+    if (key == KEY_HOME || key == KEY_PAGE_UP || key == KEY_PAGE_DOWN) {
+        row = key == KEY_HOME ? 0 : key == KEY_PAGE_UP ? chosen - MOST_ROWS + 2
+                                  : max(chosen, 0) + MOST_ROWS - 2;
+    } else if (key == KEY_END) {
+        row = rows - 1;
+    } else if (key > ' ' && key < KEY_UP) {
+        letter[utf8_put((uint32_t)key, letter)] = '\0';
+        for (int i = 1; i <= rows; i++) {
+            row = (max(chosen, -1) + i) % rows;
+            if (can_choose(lit, row) &&
+                begins_with(item_at(lit, row).name, letter)) {
+                go_to_row(row);
+                return;
+            }
+        }
+        return;
+    } else {
+        return;
+    }
+    /* The closest one that can be chosen. */
+    row = limit(row, 0, rows - 1);
+    if (key == KEY_END || key == KEY_PAGE_DOWN)
+        step = -1;
+    while (row >= 0 && row < rows && !can_choose(lit, row))
+        row += step;
+    if (row >= 0 && row < rows)
+        go_to_row(row);
 }
 
 /* Follow the mouse until something is chosen, or nothing. A menu stays open
  * when the button is let go where it has been pressed, on the title, and on an
- * arrow, which moves the rows for as long as the mouse is there. */
-void use_menus(const struct event *first)
+ * arrow, which moves the rows for as long as the mouse is there. A list does
+ * so if the mouse hasn't been moved to another row. Returns the row, or -1. */
+static int follow_mouse(struct event e, int just_opened)
 {
-    struct event e = *first;
-    struct menu *title = title_at(e.x, e.y);
-    int just_opened = 1, done = 0, arrow = 0, key;
+    struct menu *title;
+    int done = 0, arrow = 0, key, in_list = lit == &list_menu;
+    int first = row_at(e.x, e.y), steps = 0;
     unsigned next = ticks();            /* when an arrow does its work again */
     struct rect r;
-    if (!title)
-        return;
-    open_menu(title);
+    was_held = just_opened;
     while (!done) {
         int left = (int)(next - ticks());
         if (arrow && left <= 0) {
-            scroll_menu(top + arrow);
+            scroll_menu(top + arrow * (steps < 100 ? 1 : 4));
             choose(row_at(e.x, e.y));
             arrow = arrow_at(e.x, e.y);
-            next = ticks() + 7;
+            next = ticks() + (steps++ < 12 ? 7 : 2);
             continue;
         }
         if (!wait_event(&e, arrow ? (unsigned)left : FOREVER))
@@ -338,13 +411,16 @@ void use_menus(const struct event *first)
         switch (e.type) {
         case EV_KEY:
             key = key_of(&e);
-            done = key == 27 || key == '\n';
+            done = key == 27 || key == '\n' || (key == ' ' && in_list);
             if (key == 27)
                 choose(-1);
             use_arrows(key);
+            if (in_list)
+                use_list_key(key);
             arrow = 0;
             break;
         case EV_DOWN:
+            just_opened = was_held = 0;
             if (title == lit)
                 done = 1;
             /* fall through */
@@ -354,9 +430,16 @@ void use_menus(const struct event *first)
                 just_opened = e.buttons & 1;
             }
             choose(row_at(e.x, e.y));
+            if (in_list && chosen != first)
+                just_opened = 0;
+            steps = arrow ? steps : 0;
             arrow = arrow_at(e.x, e.y);
             break;
         case EV_UP:
+            if (in_list && just_opened) {
+                just_opened = was_held = 0;
+                break;
+            }
             choose(row_at(e.x, e.y));
             arrow = arrow_at(e.x, e.y);
             r = box(lit);
@@ -366,16 +449,75 @@ void use_menus(const struct event *first)
             break;
         }
     }
+    return chosen;
+}
 
-    int row = chosen;
-    int command = row < 0 ? DO_NOTHING : item_at(lit, row).command;
-    for (int i = 0; i < 4 && command; i++) {
+/* What is chosen blinks twice. */
+static void blink(int row)
+{
+    for (int i = 0; i < 4; i++) {
         choose(i % 2 ? row : -1);
         hold_on(4);
     }
+}
+
+void use_menus(const struct event *first)
+{
+    struct menu *title = title_at(first->x, first->y);
+    if (!title)
+        return;
+    open_menu(title);
+    int row = follow_mouse(*first, 1);
+    int command = row < 0 ? DO_NOTHING : item_at(lit, row).command;
+    if (command)
+        blink(row);
     open_menu(0);
     if (command)
         do_command(command);
+}
+
+/* As far as possible, the row that is chosen now lies over r. */
+static void place_list(const struct rect *r)
+{
+    int rows = min(list.count, MOST_ROWS), wide = 0, now = max(list.now, 0);
+    int h = rows * ROW + 2, low = MENU_HEIGHT + 1, high = SCREEN_H - h - 2;
+    for (int i = 0; i < list.count; i++)
+        wide = max(wide, text_width(SYSTEM, item_at(&list_menu, i).name));
+    wide = limit(MARGIN + wide + 12, r->w + MARGIN - 8, SCREEN_W - 4);
+    int above = limit((r->y - low) / ROW, max(now - (list.count - rows), 0),
+                      min(now, rows - 1));
+    list_box = (struct rect){ limit(r->x + 8 - MARGIN, 1, SCREEN_W - 3 - wide),
+                              limit(r->y - above * ROW, low, high), wide, h };
+    top = now - above;
+}
+
+void choose_from(const struct choices *c, const struct rect *r)
+{
+    int row, held;
+    struct event e = { .type = EV_MOVE };
+    list = *c;
+    if (list.count < 1)
+        return;
+    held = mouse_in(active, &e.x, &e.y);
+    e.x += active->x;
+    e.y += active->y - active->scroll;
+    open_menu(&list_menu);
+    place_list(r);
+    if (list.now >= 0 && can_choose(lit, list.now))
+        chosen = list.now;
+    if (chosen >= 0)
+        scroll_menu(limit(top, chosen - MOST_ROWS + 2, chosen - 1));
+    redraw_menu();
+    while ((row = follow_mouse(e, held)) >= 0) {
+        if (!list.many)
+            blink(row);
+        list.choose(list.data, row);
+        redraw_menu();
+        if (!list.many || was_held)
+            break;
+        held = 0;
+    }
+    open_menu(0);
 }
 
 void menu_key(int letter)

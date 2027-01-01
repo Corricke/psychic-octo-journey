@@ -9,8 +9,8 @@ extern const int erasers[ERASERS];      /* the sizes that Paint has, in dots */
 enum {
     OCTOPUS, BIG_OCTOPUS,
     /* icons, up to 32 x 32: they stand at the bottom of that square */
-    DISK, FOLDER, OPEN_FOLDER, TEXT_FILE, BASIC_FILE, PICTURE_FILE, WEB_FILE,
-    PROGRAM, OTHER_FILE, BIN, FULL_BIN,
+    DISK, FOLDER, OPEN_FOLDER, TEXT_FILE, BASIC_FILE, PICTURE_FILE,
+    WEB_PICTURE, WEB_FILE, PROGRAM, OTHER_FILE, BIN, FULL_BIN,
     SNAKE, BLOCKS, CALC, EDIT,  /* programs, too */
     NOTE, CAUTION, STOP,
     /* for lists, up to 12 x 10 */
@@ -22,6 +22,8 @@ enum {
     OVAL_TOOL, FULL_OVAL_TOOL,
     /* the buttons of Web */
     BACK_SIGN, FORWARD_SIGN, HOME_SIGN, RELOAD_SIGN, STOP_SIGN,
+    /* and in its pages, for a picture that isn't there yet */
+    PICTURE_SIGN,
     /* pointers, see show_pointer in window.c. The last one is there in four
      * sizes, for the eraser. */
     ARROW, BEAM, WAIT, CROSS, PALM, FINGER, SQUARE,

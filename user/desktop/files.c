@@ -388,7 +388,7 @@ static void draw_row_of(struct window *w, int i, int inverted)
     char text[24];
     icon = icon == TEXT_FILE ? SMALL_TEXT_FILE :
            icon == BASIC_FILE ? SMALL_BASIC_FILE :
-           icon == PICTURE_FILE ? SMALL_PICTURE_FILE :
+           icon == PICTURE_FILE || icon == WEB_PICTURE ? SMALL_PICTURE_FILE :
            icon == WEB_FILE ? SMALL_WEB_FILE :
            icon == PROGRAM ? SMALL_PROGRAM :
            icon == OTHER_FILE ? SMALL_OTHER_FILE : SMALL_FOLDER;
@@ -898,7 +898,7 @@ static void open_selected(struct window *w)
             open_document(p + 1);
         else if (what == PICTURE_FILE)
             open_picture(p + 1);
-        else if (what == WEB_FILE)
+        else if (what == WEB_FILE || what == WEB_PICTURE)
             open_page(p + 1);
         else if (what != PROGRAM)
             add_to_report(&r, p + 1, 0);
@@ -936,7 +936,7 @@ static void get_info(struct window *w)
              "Changed: %s %s %s%s %s\nWhere: %s%s", name,
              item->is_folder ? "folder" : icon == TEXT_FILE ? "text" :
              icon == BASIC_FILE ? "program in BASIC" :
-             icon == PICTURE_FILE ? "picture" :
+             icon == PICTURE_FILE || icon == WEB_PICTURE ? "picture" :
              icon == WEB_FILE ? "page for Web" :
              icon == PROGRAM ? "program" : "document", size, more,
              *d.day ? d.day : "nobody knows when", d.month, d.year,

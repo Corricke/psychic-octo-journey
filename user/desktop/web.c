@@ -1,10 +1,12 @@
 #include "address.h"
+#include "images.h"
 #include "paper.h"
+#include "../picture/picture.h"
 
 /*
  * Web: simple pages in a window. What is in a page, and where, html.c knows,
- * and address.c where a link leads. Here are the window, the files and requests
- * that pages come from, and the way back.
+ * address.c where a link leads, and images.c brings the pictures. Here are the
+ * window, the files and requests that pages come from, and the way back.
  *
  * A page comes in pieces, in `run`, while everything else goes on. The one that
  * is shown stays until all of the source of the new one is there, and enough
@@ -13,13 +15,13 @@
  * which goes the same way.
  */
 
-#define WIDTH    400            /* of a new window */
+#define WIDTH    406            /* of a new window: enough for a whole picture
+                                 * from Paint, also as a link */
 #define HEIGHT   240
 #define HEADER   23             /* with the line below it */
 #define BUTTON_W 23             /* with the line beside it */
 #define BAR      16             /* the header is so much wider than the page */
 #define LINE     26             /* an arrow scrolls so far */
-#define TALLEST  24             /* no line in a page is higher */
 #define VISITS   30
 #define PIECE    4096           /* bytes that are read at a time */
 #define LONG     65536          /* bytes: this may take a moment */
@@ -30,6 +32,7 @@
                                  * more for a page from the disk, which soon
                                  * gives it back. The desktop can have 13, and
                                  * others need some */
+#define FOR_PAGES 3             /* and so many of them aren't for pictures */
 #define SAVED_IN "/Downloads"
 #define SHOW_FOLDER "<p><form><button>Show the Folder</button></form>"
 
@@ -39,6 +42,9 @@ enum { BACK, FORWARD, HOME, RELOAD, BUTTONS };
  * far below the top of its line. */
 struct goal {
     int place, below;
+    int by_foot;                /* or how far below the foot of its letters:
+                                 * there they stay when a picture comes into the
+                                 * line and makes it higher */
 };
 
 struct visit {
@@ -58,11 +64,16 @@ enum what {
 struct web {
     struct page *page;          /* null if there is no memory for any */
     enum what what;
-    int is_text;                /* it isn't HTML */
+    enum source source;
+    struct images images;       /* what comes for this page */
+    int busy;                   /* it did so when the buttons were drawn */
     struct visit visits[VISITS];
     int count, here;            /* here is -1 before the first one */
     struct goal goal;           /* to scroll there as soon as there are enough
                                  * lines. Until then, nothing is drawn */
+    struct goal meant;          /* the last one, and how far that was: it stays
+                                 * the same place when pictures come */
+    int meant_at;
     int all;                    /* the page has all its lines */
     unsigned told;              /* when w->total was said to be so high */
 
@@ -73,7 +84,7 @@ struct web {
         struct page *page;      /* null as long as nobody knows what it is, and
                                  * for a file that is saved */
         enum what what;
-        int is_text;
+        enum source source;
         int visit;              /* its number, or NEW */
         struct goal goal;       /* -1: where its address leads to */
         int fd;                 /* it is read from here, or -1, */
@@ -140,12 +151,20 @@ static void redraw_address(struct window *w)
     redraw_header(w, &r);
 }
 
+/* A list to choose from can be the next one for the keys, too. */
+static int has_field(const struct web *web)
+{
+    return web->typing == ADDRESS ||
+           (web->typing >= 0 &&
+            html_control(web->page, web->typing)->kind == FIELD);
+}
+
 /* The field, where it is now. */
 static struct field *field_now(const struct window *w)
 {
     struct web *web = w->data;
     if (web->typing >= 0) {
-        struct rect r = html_control(web->page, web->typing)->r;
+        struct rect r = html_rect(web->page, web->typing);
         web->field.r = (struct rect){ r.x + 3, r.y + 1, r.w - 6, r.h - 2 };
     } else {
         web->field.r = address_place(w);
@@ -156,11 +175,14 @@ static struct field *field_now(const struct window *w)
 static void redraw_field(struct window *w)
 {
     const struct web *web = w->data;
-    const struct rect *r = &field_now(w)->r;
+    struct rect r;
+    if (web->typing == NOWHERE)
+        return;
+    r = has_field(web) ? field_now(w)->r : html_rect(web->page, web->typing);
     if (web->typing == ADDRESS)
-        redraw_header(w, r);
-    else if (web->typing >= 0)
-        redraw_part(w, r->x, r->y, r->w, r->h);
+        redraw_header(w, &r);
+    else
+        redraw_part(w, r.x, r.y, r.w, r.h);
 }
 
 /* What has been typed in the page stays there. */
@@ -168,17 +190,21 @@ static void stop_typing(struct window *w)
 {
     struct web *web = w->data;
     redraw_field(w);
-    if (web->typing >= 0)
+    if (web->typing >= 0 && has_field(web))
         html_type(web->page, web->typing, web->field.text);
     web->typing = NOWHERE;
 }
 
-/* In the address, or in a field of the page. */
+/* In the address, or in a control of the page. */
 static void start_typing(struct window *w, int where)
 {
     struct web *web = w->data;
     stop_typing(w);
     web->typing = where;
+    if (!has_field(web)) {
+        redraw_field(w);
+        return;
+    }
     struct rect r = field_now(w)->r;
     field_init(&web->field, SMALL, &r, where == ADDRESS ? address_now(web) :
                html_control(web->page, where)->value, FIELD_SIZE);
@@ -196,6 +222,7 @@ static struct goal goal_now(const struct window *w)
     if (g.place < 0 && web->page) {
         g.place = html_place(web->page, w->scroll);
         g.below = w->scroll - html_top_of(web->page, g.place);
+        g.by_foot = 0;
     }
     return g;
 }
@@ -204,7 +231,7 @@ static struct goal goal_now(const struct window *w)
 static struct goal goal_of(const struct page *p, const char *address)
 {
     const char *name = strchr(address, '#');
-    struct goal g = { 0, -8 };
+    struct goal g = { 0, -8, 0 };
     if (name && (g.place = html_name(p, name + 1)) < 0) {
         decode(whole, name + 1);
         g.place = max(html_name(p, whole), 0);
@@ -216,23 +243,52 @@ static struct goal goal_of(const struct page *p, const char *address)
 static int height_of(const struct page *p, const struct goal *g, int h,
                      int all)
 {
-    int top = html_top_of(p, g->place);
+    int top = g->by_foot ? html_foot_of(p, g->place)
+                         : html_top_of(p, g->place);
+    int y = max(top + g->below, 0);
     if (top < 0 || (!all && html_height(p) < top + g->below + h))
         return -1;
-    return max(top + g->below, 0);
+    /* That was in a large picture, which isn't there yet: it has to be seen, or
+     * it would never come. */
+    if (g->below > 0 && html_place(p, y) != html_place(p, top))
+        y = max(html_end_of(p, g->place) - 1, top);
+    return y;
 }
 
 static void to_goal(struct window *w)
 {
     struct web *web = w->data;
     int y = web->goal.place < 0 ? -1
-            : height_of(web->page, &web->goal, w->h, web->all);
+            : height_of(web->page, &web->goal, w->h,
+                        web->all || html_has_old(web->page));
     if (y < 0)
         return;
+    web->meant = web->goal;
     web->goal.place = -1;
+    web->x = LOOK_AGAIN;
     set_total(w, html_height(web->page));
     scroll_to(w, y);
+    web->meant_at = w->scroll;
     redraw(w);
+}
+
+/* When pictures come, what somebody reads stays where it is. At the top of a
+ * page, that is the top. */
+static struct goal reading_now(const struct window *w)
+{
+    const struct web *web = w->data;
+    struct goal g = goal_now(w);
+    if (web->goal.place >= 0 || !web->page)
+        return g;
+    if (web->meant.place >= 0 && w->scroll == web->meant_at)
+        return web->meant;
+    if (w->scroll > 0) {
+        g.place = html_text_at(web->page, w->scroll, w->scroll + w->h,
+                               &g.by_foot);
+        g.below = w->scroll - (g.by_foot ? html_foot_of(web->page, g.place)
+                                         : html_top_of(web->page, g.place));
+    }
+    return g;
 }
 
 /* The title of the page that is shown, or else a name. */
@@ -256,12 +312,14 @@ static void show_title(struct window *w)
  * the mouse in it sees that by `arrived`. */
 static void drop_page(struct web *web)
 {
+    images_end(&web->images);
     html_free(web->page);
     web->page = 0;
     if (web->typing >= 0)
         web->typing = NOWHERE;
     web->from = web->to = 0;
     web->goal.place = web->held = web->over.link = web->over.control = -1;
+    web->meant.place = -1;
     web->x = LOOK_AGAIN;
     web->arrived++;
 }
@@ -306,7 +364,7 @@ static struct page *page_about(const struct window *w, const char *title,
 {
     const char *parts[] = { "<title>^</title><h1>^</h1><p>", html }, *part;
     int n;
-    struct page *p = html_new(0);
+    struct page *p = html_new(SOURCE_HTML);
     if (!p)
         return 0;
     html_width(p, w->w);
@@ -362,6 +420,10 @@ static struct page *page_about_file(const struct window *w, int saving)
            ? page_about(w, "The file is being saved", "“%”$ is on its way to "
                         "the folder Downloads. The button beside the address "
                         "stops it.", name_of(web->next.path), more)
+           : web->next.source == SOURCE_PICTURE
+           ? page_about(w, "This picture is too large", "“%”$ is too large to "
+                        "be shown. It can be saved in the folder Downloads."
+                        "<p><form><button>Save</button></form>", name, more)
            : page_about(w, "This isn't a page", "“%”$ isn't a page. It can be "
                         "saved in the folder Downloads.<p><form><button>Save"
                         "</button></form>", name, more);
@@ -381,6 +443,7 @@ static void change_to(struct window *w, enum what what, struct page *p)
     drop_page(web);
     web->page = p;
     web->what = what;
+    web->source = SOURCE_HTML;
     web->all = 1;
     show_title(w);
     scroll_to(w, 0);
@@ -441,27 +504,31 @@ static void open_file(struct window *w)
         cannot_read(w);
         return;
     }
-    int html = kind_by_name(on_disk) == WEB_FILE;
-    int kind = html ? TEXT_FILE : kind_by_look(on_disk);
-    if (kind == PICTURE_FILE) {
-        show_instead(w, ELSEWHERE, page_about(
-            w, "This is a picture", "“%” is a picture, not a page.<p><form>"
-            "<button>Open in Paint</button></form>", name_of(on_disk), 0));
-        return;
-    }
-    if (kind != TEXT_FILE && kind != BASIC_FILE) {
+    int kind = kind_by_name(on_disk);
+    if (kind != WEB_FILE && kind != PICTURE_FILE && kind != WEB_PICTURE)
+        kind = kind_by_look(on_disk);
+    web->next.source = kind == WEB_FILE ? SOURCE_HTML :
+                       kind == PICTURE_FILE || kind == WEB_PICTURE
+                       ? SOURCE_PICTURE : SOURCE_TEXT;
+    if (web->next.source == SOURCE_TEXT && kind != TEXT_FILE &&
+        kind != BASIC_FILE) {
         problem(w, "This isn't a page", "“%” is neither a page nor a text.",
                 name_of(on_disk), 0);
         return;
     }
-    web->next.is_text = !html;
-    if (!(web->next.page = html_new(!html))) {
+    if (look_up(on_disk, &entry))
+        web->next.size = entry.size;
+    if (web->next.source == SOURCE_PICTURE && web->next.size > PICTURE_MOST) {
+        problem(w, "This picture is too large", "“%” is too large to be "
+                "shown.", name_of(on_disk), 0);
+        return;
+    }
+    if (!(web->next.page = html_new(web->next.source))) {
         stop_reading(web);
         return;
     }
     html_width(web->next.page, w->w);
-    if (look_up(on_disk, &entry))
-        html_size(web->next.page, web->next.size = entry.size);
+    html_size(web->next.page, web->next.size);
 }
 
 /* ---- from the network --------------------------------------------------- */
@@ -684,6 +751,13 @@ static void set_address(struct window *w, const char *url)
     redraw_address(w);
 }
 
+/* Whatever the server calls it. */
+static int is_picture(const char *bytes, int n)
+{
+    int w, h;
+    return picture_kind(bytes, n) && picture_size(bytes, n, &w, &h) >= 0;
+}
+
 /* The head of the answer has come, and the first bytes of the data. Returns 0
  * if there is a page of our own instead. */
 static int begin(struct window *w, const char *bytes, int n)
@@ -695,8 +769,12 @@ static int begin(struct window *w, const char *bytes, int n)
     set_address(w, info->url);
     const char *address = web->next.address;
     web->next.size = info->length;
-    int is_page = format != OTHER && !info->packed && n > 0;
-    web->next.is_text = format == TEXT;
+    if (format != HTML && info->status < 300 && is_picture(bytes, n))
+        web->next.source = SOURCE_PICTURE;
+    else
+        web->next.source = format == TEXT ? SOURCE_TEXT : SOURCE_HTML;
+    int is_page = (format != OTHER || web->next.source == SOURCE_PICTURE) &&
+                  !info->packed && n > 0;
     if (info->status >= 300 && !is_page) {
         snprintf(text, sizeof(text), "%s", info->reason);
         problem(w, info->status == 404 || info->status == 410
@@ -708,12 +786,14 @@ static int begin(struct window *w, const char *bytes, int n)
     } else if (n == 0) {
         problem(w, "This page is empty", "There is nothing in “%”.", address,
                 0);
-    } else if (format == OTHER) {
+    } else if ((format == OTHER && web->next.source != SOURCE_PICTURE) ||
+               (web->next.source == SOURCE_PICTURE &&
+                info->length > PICTURE_MOST)) {
         show_instead(w, NO_PAGE, page_about_file(w, 0));
     } else if (!is_page) {
         problem(w, "This page can't be shown", "“%” is compressed, and OctoOS "
                 "can't read that.", address, 0);
-    } else if (!(web->next.page = html_new(format == TEXT))) {
+    } else if (!(web->next.page = html_new(web->next.source))) {
         stop_reading(web);
     } else {
         const char *letters = info->type;
@@ -736,10 +816,24 @@ static int in_use(const struct window *me)
     int n = 0;
     for (const struct window *w = windows; w; w = w->below) {
         const struct web *web = w->data;
-        if (w->kind == me->kind && is_reading(web))
+        if (w->kind != me->kind)
+            continue;
+        n += images_open(&web->images);
+        if (is_reading(web))
             n += 1 + web->next.save;
     }
     return n;
+}
+
+/* A page is more important than any picture. 0 if none can wait. */
+static int pictures_give_way(const struct window *me)
+{
+    for (const struct window *w = windows; w; w = w->below) {
+        struct web *web = w->data;
+        if (w->kind == me->kind && images_give_way(&web->images))
+            return 1;
+    }
+    return 0;
 }
 
 /* `come` begins with it, when it is its turn. */
@@ -748,6 +842,7 @@ static void begin_later(struct web *web)
     web->next.begun = web->next.late = 0;
     web->next.got = web->next.told = web->next.size = 0;
     web->next.what = PAGE;
+    web->next.source = SOURCE_HTML;
     web->next.since = ticks();
 }
 
@@ -773,7 +868,7 @@ static void open_next(struct window *w)
 static void open_again(struct window *w)
 {
     struct web *web = w->data;
-    web->visits[web->here].goal = goal_now(w);
+    web->visits[web->here].goal = reading_now(w);
     drop_page(web);
     html_free(web->next.page);
     web->next.page = 0;
@@ -805,6 +900,7 @@ static void load(struct window *w, const char *address, int visit,
     web->next.goal = goal;
     web->next.save = save;
     begin_later(web);
+    images_pause(&web->images, 0);
     redraw(w);
 }
 
@@ -820,7 +916,7 @@ static void add_visit(struct web *web, char *address)
                 --web->count * sizeof(web->visits[0]));
     }
     web->here = web->count++;
-    web->visits[web->here] = (struct visit){ address, { 0, -8 } };
+    web->visits[web->here] = (struct visit){ address, { 0, -8, 0 } };
 }
 
 /* There is enough of the new page to show it, or no memory for any. */
@@ -828,12 +924,12 @@ static void arrive(struct window *w, int all)
 {
     struct web *web = w->data;
     if (web->page && web->next.visit != web->here)
-        web->visits[web->here].goal = goal_now(w);
+        web->visits[web->here].goal = reading_now(w);
     drop_page(web);
     stop_reading(web);                  /* no more of it can be shown */
     web->page = web->next.page;
     web->what = web->next.what;
-    web->is_text = web->next.is_text;
+    web->source = web->next.source;
     web->next.page = 0;
     if (web->next.visit == NEW) {
         add_visit(web, web->next.address);
@@ -849,6 +945,8 @@ static void arrive(struct window *w, int all)
 
     show_title(w);
     w->scroll = 0;
+    if (web->page && web->what == PAGE)
+        images_begin(&web->images, web->page);
     if (web->page)
         to_goal(w);
     else
@@ -887,7 +985,7 @@ static unsigned come(struct window *w)
     struct web *web = w->data;
     if (!web->next.begun && in_use(w) + web->next.save >=
                             MOST + (web->next.address[0] == '/'))
-        return LATER;
+        return pictures_give_way(w) ? 0 : LATER;
     if (!web->next.begun)
         open_next(w);
     int more = !is_reading(web) || read_some(w);
@@ -906,8 +1004,10 @@ static unsigned come(struct window *w)
         html_free(p);                   /* to say so takes memory, too */
         web->next.page = 0;
         if (web->next.what == PAGE) {
-            problem(w, "This page is too large", "“%” needs more memory than "
-                    "there is.", address_now(web), 0);
+            problem(w, web->next.source == SOURCE_PICTURE
+                    ? "This picture is too large" : "This page is too large",
+                    "“%” needs more memory than there is.", address_now(web),
+                    0);
             return 0;
         }
     } else if (!html_height(p)) {       /* it hasn't been read yet */
@@ -923,33 +1023,112 @@ static unsigned come(struct window *w)
     return 0;
 }
 
-/* A few more lines of the page that is shown. Returns 0 if it has all of
- * them. */
-static int go_on(struct window *w)
+/* A few more lines of the page that is shown. Returns in how many ticks there
+ * is more to do: FOREVER if it has all of them. */
+static unsigned go_on(struct window *w)
 {
     struct web *web = w->data;
-    if (!web->page || (web->all && web->goal.place < 0))
-        return 0;
-    enum page_state state = web->all ? HTML_READY : html_work(web->page);
+    struct page *p = web->page;
+    struct goal here = { -1, 0, 0 };
+    int x, y;
+    if (p && web->all && html_is_changed(p)) {
+        html_again(p);
+        web->all = 0;
+    }
+    if (!p || (web->all && web->goal.place < 0))
+        return FOREVER;
+    /* As long as they are made again for the pictures, the old ones are there,
+     * unless that needs too much memory. */
+    int had_old = html_has_old(p);
+    if (had_old) {
+        to_goal(w);
+        here = reading_now(w);
+    }
+    enum page_state state = web->all ? HTML_READY : html_work(p);
     if (state == HTML_FAILED) {         /* not even for a few lines */
         drop_page(web);
         set_total(w, w->h);
         redraw(w);
-        return 0;
+        return FOREVER;
     }
     web->all = state == HTML_READY;
+    if (had_old) {
+        if (html_has_old(p) && !web->all)
+            return 0;
+        if (html_has_old(p) && w == active && mouse_in(w, &x, &y)) {
+            web->all = 0;               /* nothing moves away from the mouse
+                                         * while its button is down */
+            return LATER;
+        }
+        if (html_has_old(p))
+            html_replace(p);
+        web->goal = here;
+    }
     if (web->goal.place >= 0) {
         to_goal(w);
     } else if (web->all || ticks() - web->told > NOT_SOON) {
         web->told = ticks();            /* that draws all of it */
-        set_total(w, html_height(web->page));
+        set_total(w, html_height(p));
     }
-    return 1;
+    return 0;
+}
+
+/* Where the links of the page begin. */
+static const char *base_of(const struct web *web)
+{
+    static char base[LINK_SIZE];
+    const char *own = html_base(web->page);
+    if (web->what != PAGE)      /* one of ours, about any address */
+        return START;
+    return *own && join_address(base, address_shown(web), own)
+           ? base : address_shown(web);
+}
+
+/* ---- pictures ----------------------------------------------------------- */
+
+static struct rect button_place(int i)
+{
+    return (struct rect){ i * BUTTON_W, 0, BUTTON_W - 1, HEADER - 1 };
+}
+
+/* Is there something to stop? */
+static int is_busy(const struct web *web)
+{
+    return web->next.address || images_busy(&web->images);
+}
+
+/* All that is in the window and as much again below it. Returns in how many
+ * ticks there is more to do. */
+static unsigned bring_pictures(struct window *w)
+{
+    struct web *web = w->data;
+    if (!web->images.page || web->next.address || web->goal.place >= 0)
+        return FOREVER;
+    unsigned next = images_work(&web->images, base_of(web), w->scroll,
+                                w->scroll + 2 * w->h,
+                                MOST - FOR_PAGES - in_use(w));
+    if (web->images.arrived)
+        redraw_part(w, 0, w->scroll, w->w, w->h);
+    web->images.arrived = 0;
+    if (web->source == SOURCE_PICTURE && web->images.problem) {
+        char name[NAME_SIZE];
+        const char *problem = web->images.problem;
+        name_in(name, address_shown(web));
+        drop_page(web);                 /* first, as it may be large */
+        change_to(w, PROBLEM, page_about(w, "This picture can't be shown",
+                                         "“%” $", name, problem));
+    }
+    if (web->busy != is_busy(web)) {
+        struct rect r = button_place(RELOAD);
+        redraw_header(w, &r);
+    }
+    web->busy = is_busy(web);
+    return web->page && html_is_changed(web->page) ? 0 : next;
 }
 
 /* ---- going somewhere ---------------------------------------------------- */
 
-static const struct goal anywhere = { -1, 0 };
+static const struct goal anywhere = { -1, 0, 0 };
 
 /* Is this only another place in the page that is shown? */
 static int is_here(const struct web *web, const char *address)
@@ -964,7 +1143,7 @@ static void go(struct window *w, const char *address)
     char *copy;
     if (is_here(web, address) && strchr(address, '#') &&
         (copy = copy_of(address))) {
-        web->visits[web->here].goal = goal_now(w);
+        web->visits[web->here].goal = reading_now(w);
         add_visit(web, copy);
         web->goal = goal_of(web->page, copy);
         redraw(w);
@@ -983,21 +1162,10 @@ static void go_to_visit(struct window *w, int i)
         load(w, v->address, i, v->goal, 0);
         return;
     }
-    web->visits[web->here].goal = goal_now(w);
+    web->visits[web->here].goal = reading_now(w);
     web->here = i;
     web->goal = v->goal;
     redraw(w);
-}
-
-/* Where the links of the page begin. */
-static const char *base_of(const struct web *web)
-{
-    static char base[LINK_SIZE];
-    const char *own = html_base(web->page);
-    if (web->what != PAGE)      /* one of ours, about any address */
-        return START;
-    return *own && join_address(base, address_shown(web), own)
-           ? base : address_shown(web);
 }
 
 static void cannot_follow(const char *link)
@@ -1084,8 +1252,11 @@ static void press_button(struct window *w, int button)
     case RELOAD:
         if (web->next.address)
             stop(w);
+        else if (is_busy(web))
+            images_pause(&web->images, 1);
         else
-            load(w, address_now(web), web->here, goal_now(w), 0);
+            load(w, address_now(web), web->here, reading_now(w), 0);
+        redraw(w);
         break;
     }
 }
@@ -1106,7 +1277,7 @@ static void draw(struct window *w)
     else if (web->here >= 0 && !web->next.address)
         draw_paragraph(SMALL, 10, 8, w->w - 20, "There isn't enough memory to "
                        "show this page.", 0);
-    if (web->typing >= 0)
+    if (web->typing >= 0 && has_field(web))
         field_draw(w, field_now(w));
 }
 
@@ -1117,7 +1288,7 @@ static void draw_button_of(const struct web *web, int i)
     static const int signs[BUTTONS] = {
         BACK_SIGN, FORWARD_SIGN, HOME_SIGN, RELOAD_SIGN
     };
-    const struct picture *p = &art[i == RELOAD && web->next.address
+    const struct picture *p = &art[i == RELOAD && is_busy(web)
                                    ? STOP_SIGN : signs[i]];
     int x = i * BUTTON_W + (BUTTON_W - 1 - p->w) / 2;
     int y = (HEADER - 1 - p->h) / 2;
@@ -1180,8 +1351,8 @@ static void redraw_between(struct window *w, int a, int b)
 {
     const struct web *web = w->data;
     int top = html_top_of(web->page, min(a, b));
-    int last = html_top_of(web->page, max(a, b));
-    int bottom = last < 0 ? w->scroll + w->h : last + TALLEST;
+    int last = html_end_of(web->page, max(a, b));
+    int bottom = last < 0 ? w->scroll + w->h : last;
     if (a != b && top >= 0)
         redraw_part(w, 0, top, w->w, bottom - top);
 }
@@ -1247,12 +1418,60 @@ static void press_link(struct window *w, int link)
     follow_link(w, html_link(web->page, link));
 }
 
+/* For choose_from. */
+struct picking {
+    struct window *w;
+    int control;
+};
+
+static void get_item(void *data, int i, struct choice *c)
+{
+    const struct picking *p = data;
+    const struct web *web = p->w->data;
+    int state;
+    c->name = html_item(web->page, p->control, i, &state);
+    c->on = state & ITEM_ON;
+    c->grey = state & ITEM_GREY;
+    c->is_title = state & ITEM_TITLE;
+}
+
+static void choose_item(void *data, int i)
+{
+    const struct picking *p = data;
+    const struct web *web = p->w->data;
+    html_pick(web->page, p->control, i);
+    redraw(p->w);
+}
+
+/* A list to choose from opens over the page. */
+static void open_list(struct window *w, int control)
+{
+    struct web *web = w->data;
+    const struct control *k = html_control(web->page, control);
+    struct rect r = html_rect(web->page, control);
+    struct picking picking = { w, control };
+    struct choices c = { .count = k->items, .now = -1, .many = k->many,
+                         .get = get_item, .choose = choose_item,
+                         .data = &picking };
+    if (k->grey)
+        return;
+    for (int i = k->items - 1, state; i >= 0; i--) {
+        html_item(web->page, control, i, &state);
+        c.now = state & ITEM_ON ? i : c.now;
+    }
+    r.x += w->x;
+    r.y += w->y - w->scroll;
+    web->wait = 1;                      /* the page has to stay for that */
+    choose_from(&c, &r);
+    web->wait = 0;
+}
+
 static void use_control(struct window *w, int i, int x, int clicks, int mods)
 {
     struct web *web = w->data;
     unsigned arrived = web->arrived;
     const struct control *c = html_control(web->page, i);
-    struct rect r = c->r;
+    struct rect r = html_rect(web->page, i);
     switch (c->kind) {
     case FIELD:
         if (web->typing != i)
@@ -1267,6 +1486,9 @@ static void use_control(struct window *w, int i, int x, int clicks, int mods)
     case CHOICE:
         html_tick(web->page, i);
         redraw(w);
+        break;
+    case PICK:
+        open_list(w, i);
         break;
     default:
         break;
@@ -1297,7 +1519,7 @@ static void click_header(struct window *w, int x, int y, int clicks, int mods)
     int i = x / BUTTON_W;
     (void)y;
     if (i < BUTTONS) {
-        struct rect r = { i * BUTTON_W, 0, BUTTON_W - 1, HEADER - 1 };
+        struct rect r = button_place(i);
         if (can_press(web, i) && press_header(w, &r) && can_press(web, i))
             press_button(w, i);
     } else if (web->typing != ADDRESS) {
@@ -1356,11 +1578,14 @@ static void next_field(struct window *w)
         return;
     }
     while (web->page && (c = html_control(web->page, i)) &&
-           (c->kind != FIELD || !c->r.w))       /* or it has no place yet */
+           ((c->kind != FIELD && c->kind != PICK) || c->grey ||
+            !html_rect(web->page, i).w))        /* or it has no place yet */
         i++;
     start_typing(w, c ? i : ADDRESS);
-    if (c)
-        scroll_into_view(w, c->r.y - 8, c->r.h + 16);
+    if (c) {
+        struct rect r = html_rect(web->page, i);
+        scroll_into_view(w, r.y - 8, r.h + 16);
+    }
 }
 
 static void enter(struct window *w)
@@ -1389,8 +1614,8 @@ static void key(struct window *w, int key, const struct event *e)
         return;
     }
     if (key == 27) {
-        if (web->next.address)
-            stop(w);
+        if (is_busy(web))
+            press_button(w, RELOAD);
         else
             stop_typing(w);
         return;
@@ -1399,8 +1624,12 @@ static void key(struct window *w, int key, const struct event *e)
         enter(w);
         return;
     }
-    if (web->typing != NOWHERE && field_key(field_now(w), key, e)) {
+    if (has_field(web) && field_key(field_now(w), key, e)) {
         redraw_field(w);
+        return;
+    }
+    if (web->typing >= 0 && (key == ' ' || key == KEY_UP || key == KEY_DOWN)) {
+        open_list(w, web->typing);
         return;
     }
     switch (key) {
@@ -1463,7 +1692,8 @@ static void saved(struct window *w, int is_saved)
 }
 
 /* A page from the network gets a line that says from where, so that its links
- * go on leading there. If it has such a line itself, the first one counts. */
+ * go on leading there. If it has such a line itself, the first one counts. A
+ * picture is saved as it came. */
 static int write_source(struct window *w, int fd)
 {
     const struct web *web = w->data;
@@ -1471,13 +1701,32 @@ static int write_source(struct window *w, int fd)
     const char *base = base_of(web), *part;
     int size, n;
     const char *source = html_source(web->page, &size);
-    if (address_shown(web)[0] != '/' && !web->is_text) {
+    if (address_shown(web)[0] != '/' && web->source == SOURCE_HTML) {
         write(fd, before, sizeof(before) - 1);
         while ((part = next_escaped(&base, &n)))
             write(fd, part, n);
         write(fd, after, sizeof(after) - 1);
     }
     return write(fd, source, size) == size;
+}
+
+/* What is missing in the name of a file for this page. */
+static const char *ending_for(const struct web *web, const char *name)
+{
+    int size;
+    const char *source = html_source(web->page, &size);
+    if (web->source == SOURCE_HTML)
+        return kind_by_name(name) == WEB_FILE ? "" : ".html";
+    if (*ending_of(name))
+        return "";
+    if (web->source == SOURCE_TEXT)
+        return ".txt";
+    switch (picture_kind(source, size)) {
+    case PICTURE_GIF:   return ".gif";
+    case PICTURE_PNG:   return ".png";
+    case PICTURE_JPEG:  return ".jpg";
+    default:            return ".bmp";
+    }
 }
 
 /* It is only a paper for as long as that takes: what somebody does to the file
@@ -1491,31 +1740,39 @@ static void save_as(struct window *w)
     static struct paper p;
     static char path[PATH_SIZE];
     struct web *web = w->data;
-    char title[NAME_SIZE];
-    const char *address = address_shown(web), *ending = "";
+    char title[NAME_SIZE], text[80];
+    const char *address = address_shown(web);
     path[0] = '\0';
     if (address[0] == '/')
         path_of(path, address);
     paper_init(&p, &kind, path);
     p.w = w;
+    if (web->source == SOURCE_PICTURE)
+        p.what = "picture";
     if (!*path) {
         name_in(title, address);
-        if (web->is_text && !*ending_of(title))
-            ending = ".txt";
-        else if (!web->is_text && kind_by_name(title) != WEB_FILE)
-            ending = ".html";
-        snprintf(p.name, sizeof(p.name), "%s%s", title, ending);
+        snprintf(p.name, sizeof(p.name), "%s%s", title,
+                 ending_for(web, title));
     }
+    snprintf(text, sizeof(text), "Only the beginning of this %s is here. Save "
+             "that?", p.what);
     web->wait = 1;                      /* the page has to stay for that */
     if (html_is_whole(web->page) ||
-        ask(CAUTION, "Only the beginning of this page is here. Save that?",
-            "Cancel|Save") == 1)
+        ask(CAUTION, text, "Cancel|Save") == 1)
         paper_save_as(&p);
     web->wait = 0;
     show_title(w);
 }
 
 /* ---- commands ----------------------------------------------------------- */
+
+/* The others can't be read there. */
+static int is_for_paint(const struct web *web)
+{
+    int size;
+    const char *source = html_source(web->page, &size);
+    return picture_kind(source, size) == PICTURE_BMP;
+}
 
 static int can(struct window *w, int command)
 {
@@ -1525,9 +1782,11 @@ static int can(struct window *w, int command)
     case DO_NEW:        return 1;
     case DO_SAVE:       return is_page && !same_page(address_shown(web), START);
     case DO_SAVE_AS:    return is_page;
-    case DO_RUN:        return is_page && address_shown(web)[0] == '/';
+    case DO_RUN:        return is_page && address_shown(web)[0] == '/' &&
+                               (web->source != SOURCE_PICTURE ||
+                                is_for_paint(web));
     }
-    if (web->typing != NOWHERE)
+    if (has_field(web))
         return field_can(&web->field, command);
     return web->page && ((command == DO_COPY && web->from != web->to) ||
                          command == DO_SELECT_ALL);
@@ -1549,10 +1808,11 @@ static void command(struct window *w, int command)
         save_as(w);
         return;
     case DO_RUN:
-        open_elsewhere(address_shown(web), open_document);      /* in Notes */
+        open_elsewhere(address_shown(web), web->source == SOURCE_PICTURE
+                       ? open_picture : open_document);
         return;
     }
-    if (web->typing != NOWHERE) {
+    if (has_field(web)) {
         field_command(field_now(w), command);
         redraw_field(w);
     } else if (command == DO_COPY) {
@@ -1571,13 +1831,19 @@ static unsigned run(struct window *w)
     if (web->wait)
         return FOREVER;
     unsigned next = web->next.address ? come(w) : FOREVER;
-    return go_on(w) ? 0 : next;
+    unsigned lines = go_on(w), pictures = FOREVER;
+    /* While all lines are made again because of some pictures, others come: so
+     * that isn't done for each of them. */
+    if (lines || (web->page && html_has_old(web->page)))
+        pictures = bring_pictures(w);
+    lines = lines < pictures ? lines : pictures;
+    return lines < next ? lines : next;
 }
 
 static void tick(struct window *w)
 {
     struct web *web = w->data;
-    if (w == active)
+    if (w == active && has_field(web))
         redraw_field(w);
     if (web->next.address && ticks() - web->next.since > NOT_SOON) {
         web->next.late = 1;
@@ -1599,7 +1865,8 @@ static void resized(struct window *w)
     html_width(web->page, w->w);
     web->all = 0;
     web->x = LOOK_AGAIN;
-    while (web->goal.place >= 0 && ticks() - start < SOON && go_on(w))
+    while (web->goal.place >= 0 && ticks() - start < SOON &&
+           go_on(w) != FOREVER)
         ;
 }
 
@@ -1608,7 +1875,7 @@ static void close_web(struct window *w)
     struct web *web = w->data;
     stop_reading(web);
     html_free(web->next.page);
-    html_free(web->page);
+    drop_page(web);
     free(web->next.address);
     for (int i = 0; i < web->count; i++)
         free(web->visits[i].address);
@@ -1698,5 +1965,5 @@ void open_page(const char *path)
     if (web->next.address)              /* it is coming already */
         load(w, written, web->next.visit, web->next.goal, 0);
     else
-        load(w, written, web->here, goal_now(w), 0);
+        load(w, written, web->here, reading_now(w), 0);
 }

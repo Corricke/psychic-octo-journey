@@ -377,7 +377,7 @@ again, the line at its top says so until there is.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture (`.bmp`) in Paint, a page (`.html` or `.htm`) in Web. OctoOS can't show other files. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture from Paint (`.bmp`) there, other pictures (`.gif`, `.png`, `.jpg`) and pages (`.html` or `.htm`) in Web. OctoOS can't show other files. Up to 20 at once |
 | run | *Run*, or Ctrl-G: a program in BASIC opens and runs at once. Others run in the Terminal, as with *Open* |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
@@ -505,7 +505,7 @@ which other computers know what it is. A file from elsewhere can have 1, 4, 8,
 compressed. If there are colours or greys in it, they become black dots, more of
 them where it is darker. That is a new picture without a name, so the file stays
 as it is. Paint can't change the size of a picture, and other kinds of files,
-such as `.png` and `.jpg`, can't be read.
+such as `.png` and `.jpg`, can't be read; [Web](#web) shows them.
 
 ### BASIC
 
@@ -896,12 +896,12 @@ pictures in other windows.
 
 ### Web
 
-Web shows simple pages: text with headings, links, lists, tables and small
-forms. They come from the network or from the disk. The menu at the left end
-opens the first one, `/web/start.html`, which has a few sites to begin with. A
-double click on a `.html` or `.htm` file opens that; if it is in a window
-already, it is read again. *File → New Web Window* gives another window, and
-each loads its own pages.
+Web shows simple pages: text with headings, links, pictures, lists, tables and
+small forms. They come from the network or from the disk. The menu at the left
+end opens the first one, `/web/start.html`, which has a few sites to begin
+with. A double click on a `.html` or `.htm` file opens that; if it is in a
+window already, it is read again. *File → New Web Window* gives another window,
+and each loads its own pages.
 
 It isn't a browser for today's web. These things are missing:
 
@@ -909,10 +909,10 @@ It isn't a browser for today's web. These things are missing:
   most sites want it today. A link to one leads to a page that says so and has
   the same address with `http` to try instead. If a server sends everybody from
   there to `https`, there is no way.
-- Pictures: there is the text that describes one, in a frame. The parts of one
-  that lead somewhere are links with their names.
 - Scripts, styles, sounds, and all that moves. A site that is made by scripts
   has nothing to show here, and its page says so.
+- The newest kinds of pictures (WebP, AVIF, SVG). There is the text that
+  describes one, in a frame.
 - Forms that send something with POST or have a password, and cookies. So
   nobody can sign in anywhere.
 - Compressed pages. OctoOS says to each server that it can't read them, but
@@ -938,10 +938,31 @@ and its last line says so.
 | scroll | the arrows, Page Up and Page Down, the space bar (with Shift: up), Home, End |
 | go back | the first button, or Backspace. That leads to the same place in the page, for up to 30 pages. They are loaded again for that |
 | go to the next field | Tab: from field to field in the page, then to the address, then back to the page. Enter in a field sends the form |
+| choose from a list | with Tab it becomes black. The space bar or an arrow opens it; then arrows, Page Up and Down, Home, End, or the first letter lead to a line, and Enter chooses it |
 | stop | the last button, or Esc |
 | copy | drag over the text, or click twice on a word, or *Select All*; then *Copy* |
 | keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. That is an ordinary page: *Edit* there to take one out again |
 | save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did |
+
+**Pictures** come after the text, first those in the window and shortly below
+it, and others when you scroll there. Until one is there, its room is kept, with
+the text that describes it, if the page tells how large it is. When a page
+doesn't and its pictures come, what you are reading stays where it is. As long
+as some are coming, the last button is a cross: it stops them, and so does Esc.
+Web reads GIF (the first picture of one that moves), PNG, JPEG, and BMP as Paint
+writes it, all in black and white: grey becomes a pattern of dots. What is wider
+than the window gets smaller, and with the window it changes its size. A picture
+that is a link has a line around it; the parts of one that lead somewhere are
+links with their names, beside or below it. One that can't be had is only its
+text in a frame, or nothing if it has none, or the word "picture" if it is a
+link. So is one that would be all white, such as white letters for a black
+page, one in a file of more than 2 MB, and one that this computer has no memory
+for. What you have seen stays for when you go back there, up to 1 MB for all
+windows together, as long as nothing else needs that memory. Then what you
+haven't seen for the longest time goes, and is loaded once more when you do.
+
+The address of a picture itself is a page with nothing else, and *Save As* saves
+its file. For one on the disk that Paint can read, *Edit* leads there.
 
 What isn't a page, such as a `.zip` file, can be saved: that goes into the
 folder `/Downloads`, with a number behind its name if there is one like it
@@ -958,21 +979,24 @@ at the top. A text with lines of 80 characters fits into the widest one.
 or Ctrl-G, shows the text of a page from the disk in Notes, and for a text with
 a name that ends in `.html`, Notes has *Show* in the same place, which leads
 back to Web. If its file gets another name in a window for files, a page goes
-along. A link to a folder or to a picture from Paint leads to a page with a
-button that opens it. [`serve`](#user-programs) lets others read them. (OctoOS
-can't call itself, so the way to your own pages is their path, not
-`http://127.0.0.1/`.)
+along. Pictures in it can be on the disk, too, such as those from Paint. A link
+to a folder leads to a page with a button that opens it.
+[`serve`](#user-programs) lets others read them. (OctoOS can't call itself, so
+the way to your own pages is their path, not `http://127.0.0.1/`.)
 
 Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,
 lists with dots, numbers and terms, `pre` and `code`, bold, raised, lowered and
 struck out text, links, also to places in a page (`#name`), and tables: their
 columns are below each other as long as all cells but the last ones are short,
 and otherwise the cells follow each other. Forms have fields, with one line
-each, boxes to tick, also with a click on the words behind one, and buttons; of
-a list to choose from there is only what is chosen in it already. The parts of a
-page with frames are links. Tags that nobody knows, or that are in the wrong
-place, do no harm. The letters can be UTF-8 or those of Western Europe before it
-(ISO 8859-1, windows-1252); what the fonts don't have is a box.
+each, boxes to tick, also with a click on the words behind one, buttons, and
+lists to choose from. A list opens like a menu, by pressing and letting go or
+with two clicks; what doesn't fit on the screen scrolls when the mouse is at
+its edge. If more than one thing can be chosen in it, it stays open until you
+click elsewhere. The parts of a page with frames are links. Tags that nobody
+knows, or that are in the wrong place, do no harm. The letters can be UTF-8 or
+those of Western Europe before it (ISO 8859-1, windows-1252); what the fonts
+don't have is a box.
 
 Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
 part is shown: its end says so then. As all windows together have less than
@@ -1395,10 +1419,14 @@ user/basic/        the interpreter for it, which knows nothing of the console:
   picture.c        drawing and the mouse; sound.c: PLAY and all that takes time
   number.c         numbers and how they are written
   memory.c         the memory of a program, and its texts
+user/picture/      from the bytes of a picture to black and white dots:
+  picture.h        what it can read, and how to use it
+  gif.c, jpeg.c, bmp.c, png.c with inflate.c  one for each kind of file
+  dots.c           the size on the screen, and what becomes black
 user/desktop/      the desktop and its applications:
   desktop.h        what the others offer to an application
   window.c         windows, the mouse, and the loop with all events
-  menu.c           the menu bar
+  menu.c           the menu bar, and lists that open like a menu
   dialog.c         questions, and how far long work is
   field.c          a line to type in, and the clipboard
   files.c          the windows for files; disk.c: copying, moving, deleting
@@ -1411,6 +1439,7 @@ user/desktop/      the desktop and its applications:
   address.c        where a link leads; keep.c: a new link in the start page
   html.c           from the source of a page to what it consists of, with
                    letter.c for its letters; page.c: its lines, and drawing them
+  images.c         the pictures of a page: what comes, and what is kept
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones
   draw.c           areas, lines and pictures; text.c: text in three fonts

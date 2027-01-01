@@ -289,7 +289,7 @@ def test_opening(image):
         no_examples(v)
         v.put("/letter.txt", b"Dear reader\n")
         v.put("/notes", "Gr\u00fc\u00dfe\n".encode())
-        v.put("/photo.jpg", bytes(range(256)))
+        v.put("/music.mp3", bytes(range(256)))
         v.put("/unknown", bytes(range(256)))
         v.mtools("mmd", "::/it's here")
         v.mtools("mcopy", "-i", f"{v.img}@@1M", "::/bin/hello.elf",
@@ -315,10 +315,10 @@ def test_opening(image):
             click(v, name, 2)
             v.wait_for(lambda: see(v, name))
             v.press("ctrl-w")
-        for name in "photo.jpg", "unknown":
+        for name in "music.mp3", "unknown":
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.",
-                 "OctoOS only knows texts, pictures (.bmp)")
+                 "OctoOS only knows texts, pages,", "and .bmp).")
         # Each of these two has a window of its own.
         for name in "big", "small":
             v.press("t", "right", *["right"] * (name == "small"), "ret")
@@ -913,16 +913,16 @@ def test_many_files_in_little_memory(image):
                  "::/many/")
         # More than there is memory. Only the name of the first one tells
         # what it is.
-        for name, first in ("photo.jpg", b""), ("film.xyz", b"\0"), \
+        for name, first in ("music.mp3", b""), ("film.xyz", b"\0"), \
                 ("story", b"a"):
             v.put("/" + name, first + b"b" * (3 << 20))
 
     with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
         open_disk(v)
-        for name in "photo.jpg", "film.xyz":
+        for name in "music.mp3", "film.xyz":
             click(v, name, 2)
             says(v, f"“{name}” can't be shown.",
-                 "OctoOS only knows texts, pictures (.bmp)")
+                 "OctoOS only knows texts, pages,", "and .bmp).")
         click(v, "story", 2)
         says(v, "“story” is too long. A text can have")
         click(v, "many", 2)
