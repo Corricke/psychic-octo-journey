@@ -681,11 +681,13 @@ def test_words_for_files_as_names(image):
 
 
 def test_where_files_are(image):
-    """A name leads there from the current directory, and /bin is safe,
-    whatever way leads to it."""
+    """A name leads there from the current directory. /bin is safe, whatever way
+    leads to it, and so is /startup, which could change /bin."""
     bin_only = "programs in BASIC can't change what is in /bin."
     ways = ["/bin/x", "/BIN/hello.elf", "bin/x", "//bin//x", "./bin/./x",
             "/examples/../bin/x", "examples/../bin/deep/er/x"]
+    no_startup = "programs in BASIC can't change /startup."
+    startups = ["/startup", "STARTUP", "//bin/../startup"]
     # The kernel says what is wrong, and then the program where.
     refused = [("no/x", "no such directory in the path: /no/x"),
                ("examples", "/examples is a directory"),
@@ -696,12 +698,17 @@ def test_where_files_are(image):
     programs = [
         *(save.format(way, how) for way in ways
           for how in ("OUTPUT", "APPEND")),
+        *(save.format(name, how) for name in startups
+          for how in ("OUTPUT", "APPEND")),
         *(save.format(name, "OUTPUT") for name, _ in refused),
-        "KILL \"bin/HELLO.ELF\"", "KILL \"old\"",
+        "KILL \"startup\"", "KILL \"bin/HELLO.ELF\"", "KILL \"old\"",
         "OPEN \"x\" FOR OUTPUT AS #1: PRINT #1, \"good\"",
-        "OPEN \"/bin/hello.elf\" FOR INPUT AS #1: PRINT EOF(1)"]
+        "OPEN \"/bin/hello.elf\" FOR INPUT AS #1: PRINT EOF(1)",
+        save.format("startup", "OUTPUT"),
+        save.format("/startup.txt", "OUTPUT")]
 
     def setup(v):
+        v.put("/startup", b"# mine\n")
         v.mtools("mmd", "::/bin/deep", "::/bin/deep/er")
         v.put("/old", b"old")
         v.mtools("mattrib", "+r", "::/old")
@@ -709,10 +716,11 @@ def test_where_files_are(image):
             v.put(f"/{i}.bas", text.encode())
 
     with VM(image, setup=setup) as v:
-        said = [f"Line 1: {bin_only}\n"] * 2 * len(ways) + [
+        said = [f"Line 1: {bin_only}\n"] * 2 * len(ways) + \
+            [f"Line 1: {no_startup}\n"] * 2 * len(startups) + [
             f"{why}\nLine 1: {name} couldn't be saved.\n"
             for name, why in refused] + [
-            f"Line 1: {bin_only}\n",
+            f"Line 1: {no_startup}\n", f"Line 1: {bin_only}\n",
             "cannot remove /old: read-only\nLine 1: old couldn't be deleted.\n"]
         for i, want in enumerate(said):
             out = v.cmd(f"basic {i}.bas")
@@ -724,6 +732,11 @@ def test_where_files_are(image):
         v.cmd("cd /examples")
         assert v.cmd(f"basic /{n}.bas") == ""
         assert v.cmd("cat x") == "good\n"
+        # In another folder, or with another name, it is a file as any other.
+        for i in n + 2, n + 3:
+            assert v.cmd(f"basic /{i}.bas") == ""
+        assert v.cmd("cat startup") + v.cmd("cat /startup.txt") == "bad\nbad\n"
+        assert v.cmd("cat /startup") == "# mine\n"
         assert v.cmd("cat /bin/x") + v.cmd("cat /x") == \
             "no such file or directory: /bin/x\n" \
             "no such file or directory: /x\n"
@@ -854,7 +867,8 @@ def test_all_of_a_file_or_nothing(image):
         for i, line in (1, 4), (2, 3):
             assert v.cmd(f"basic {i}.bas", 60) == \
                 "now\ndisk full or write error: /keep.txt not saved\n" \
-                f"Line {line}: keep.txt couldn't be saved.\nexit code 1\n"
+                f"Line {line}: keep.txt couldn't be saved. The disk is " \
+                "full.\nexit code 1\n"
             assert v.cmd("cat keep.txt") == "old\n"
         assert v.cmd("cat s") == "no such file or directory: /s\n"
         check(v)
@@ -2077,7 +2091,8 @@ def test_a_full_disk_isnt_the_end(image):
         "x: PRINT ERR: KILL \"filler.bin\": RESUME"]
     with with_a_full_disk(image, programs) as v:
         assert v.cmd("basic 0.bas", 60) == FULL + \
-            "61keep.txt couldn't be saved.\nnot saved\n" + FULL
+            "61keep.txt couldn't be saved. The disk is full.\nnot saved\n" + \
+            FULL
         assert v.cmd("cat keep.txt") == "old\n"
         assert v.cmd("basic 1.bas", 60) == f"{FULL}61\n{FULL}61-1\nold\n" \
             f"52\n{FULL}0\n"
@@ -2108,7 +2123,7 @@ def test_a_full_disk_at_the_end(image):
             FULL
         assert v.cmd("basic 1.bas", 60) == FULL + "61\n" + FULL
         assert v.cmd("basic 2.bas", 60) == "written\n" + FULL + \
-            wanted("Line 4: keep.txt couldn't be saved.")
+            wanted("Line 4: keep.txt couldn't be saved. The disk is full.")
         assert v.cmd("cat empty.txt") == ""
         assert v.cmd("cat keep.txt") == "old\n"
         assert v.cmd("basic 3.bas", 60) == FULL + "61-1\n11\n"
@@ -2345,8 +2360,9 @@ def test_handling_mistakes_as_in_the_readme(image):
         v.send("basic 0.bas\r")
         v.expect("Which file? ")
         # The second one goes wrong in the middle, when it is open.
-        for name, wrong in ("gone.txt", "\nthere is no file gone.txt.\n"), \
-                ("1.bas", "1.bas has a longer one here.\n"):
+        for name, wrong in (
+                ("gone.txt", "\nSorry, there is no file gone.txt.\n"),
+                ("1.bas", "1.bas has a longer one here.\n")):
             v.send(name + "\r")
             assert wrong in v.expect("Which file? ")
         v.send("hello.txt\r")
@@ -2355,7 +2371,7 @@ def test_handling_mistakes_as_in_the_readme(image):
         assert v.cmd("cat best.txt") == "0\n"
         # The first reason counts, not that no file is open after it.
         assert v.cmd("basic 3.bas").endswith(
-            "\nThis isn't saved: no/best.txt couldn't be saved.\n")
+            "\nSorry, no/best.txt couldn't be saved.\n")
 
 
 def test_the_readme_knows_all_words(image):

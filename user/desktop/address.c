@@ -71,14 +71,36 @@ int join_address(char to[LINK_SIZE], const char *base, const char *link)
                           : join_urls(to, base, link);
 }
 
+static int is_digit(char c)
+{
+    return c >= '0' && c <= '9';
+}
+
+/* What follows "http://", also where that is only meant: in "http//example.com"
+ * and "http:/example.com". Or null. */
+static const char *behind(const char *s, const char *http)
+{
+    s = starts(s, http);
+    if (!s || !(starts(s, "//") || (*s == ':' && !is_digit(s[1]))))
+        return 0;
+    for (s += *s == ':'; *s == '/'; )
+        s++;
+    return s;
+}
+
 int typed_address(char to[LINK_SIZE], char *text)
 {
     static char whole[LINK_SIZE + 8];
-    const char *s = trim(text);
+    const char *s = trim(text), *site = behind(s, "http");
+    const char *safe = behind(s, "https");
     int n = url_scheme(s);
     /* But "localhost:80" has none. */
-    int has_one = s[0] == '/' || (n && !(s[n + 1] >= '0' && s[n + 1] <= '9'));
-    snprintf(whole, sizeof(whole), "%s%s", has_one ? "" : "http://", s);
+    int other = s[0] == '/' || (n && !is_digit(s[n + 1]));
+    if (site || safe)
+        snprintf(whole, sizeof(whole), "http%s://%s", safe ? "s" : "",
+                 safe ? safe : site);
+    else
+        snprintf(whole, sizeof(whole), "%s%s", other ? "" : "http://", s);
     if (*s && !join_address(to, "/", whole))
         snprintf(to, LINK_SIZE, "%s", s);
     return *s != '\0';

@@ -304,14 +304,16 @@ def main():
     # The disk is one of an older version now, with a file of somebody.
     compose("run", "--rm", "-T", "octoos", "sh", "-ec", """
         dd if=/dev/zero of=disk.img bs=512 seek=1 count=256 conv=notrunc
-        mdel -i disk.img@@1M ::bin/desktop.elf ::README.md ::web/page.html
+        mdel -i disk.img@@1M ::bin/desktop.elf ::bin/roots.pem ::README.md \
+            ::web/page.html
         echo mine | mcopy -i disk.img@@1M - ::mine.txt
         """, stderr=subprocess.DEVNULL)
     compose("up", "--detach")
     wait_for(desktop)
     for name, text in {"mine.txt": b"mine\n", **{
-            name: (ROOT / name).read_bytes()
-            for name in ("README.md", "web/page.html")}}.items():
+            name: (ROOT / ours).read_bytes() for name, ours in (
+                ("README.md", "README.md"), ("web/page.html", "web/page.html"),
+                ("bin/roots.pem", "certificates/roots.pem"))}}.items():
         there = compose("exec", "-T", "octoos",
                         "mcopy", "-i", "disk.img@@1M", "::" + name, "-",
                         capture_output=True).stdout

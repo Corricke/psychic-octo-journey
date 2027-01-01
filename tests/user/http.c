@@ -3,11 +3,13 @@
 #include "left.h"
 
 /*
- * http [-n N] [-m N] BASE LINK...
+ * http [-n N] [-m N] [-w N] BASE LINK...
  *     Ask for all of these addresses at once, in one loop that reads up to N
  *     bytes at a time, and show what each gives. The key 1 closes the first of
  *     them, whatever it is doing then, and so on. With -m, only N KB of memory
- *     are left for them. At the end, show if something is left of them all.
+ *     are left for them. With -w, nobody calls the first one any more once it
+ *     has been busy N times, until all others are done. At the end, show if
+ *     something is left of them all.
  * http -
  *     Each line of the input is a base, or - for none, a space and a link: show
  *     the address, or why there is none.
@@ -55,7 +57,7 @@ int main(const char *args)
 {
     static char url[URL_MAX], buf[4096], base[ARGS_MAX];
     char word[ARGS_MAX];
-    int size = sizeof(buf), count = 0, open = 0, room = -1;
+    int size = sizeof(buf), count = 0, open = 0, room = -1, waits = -1;
 
     args = next_word(args, word, sizeof(word));
     if (strcmp(word, "-") == 0)
@@ -63,7 +65,8 @@ int main(const char *args)
     while (*word == '-') {
         char option = word[1];
         args = next_word(args, word, sizeof(word));
-        *(option == 'n' ? &size : &room) = parse_count(word);
+        *(option == 'n' ? &size : option == 'w' ? &waits : &room) =
+            parse_count(word);
         args = next_word(args, word, sizeof(word));
     }
     memcpy(base, word, sizeof(base));
@@ -82,10 +85,11 @@ int main(const char *args)
         unsigned want = 0;
         int busy = 0;
         for (int i = 0; i < count; i++) {
-            if (!all[i])
+            if (!all[i] || (i == 0 && waits == 0 && open > 1))
                 continue;
             int n = http_read(all[i], buf, size);
             if (n == HTTP_LATER) {
+                waits -= i == 0 && waits > 0 && http_wants(all[i]) == HTTP_BUSY;
                 want |= http_wants(all[i]);
                 busy |= http_wants(all[i]) == HTTP_BUSY;
                 continue;

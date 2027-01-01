@@ -27,6 +27,7 @@ static int last_size, last_place;
 /* The file while it is read. */
 static struct reading {
     const void *who;
+    unsigned since;             /* his last step */
     int fd;
     unsigned at;                /* bytes of it before text[pos] */
     int pos, len;
@@ -95,6 +96,7 @@ static int start(const void *who)
     }
     memset(reading, 0, offsetof(struct reading, line));
     reading->who = who;
+    reading->since = ticks();
     reading->fd = fd;
     if (!known)
         count = 0;              /* somebody may have given up before the end */
@@ -256,12 +258,17 @@ int roots_find(const void *who, const struct bytes *name, int *from,
             return hand_over(last, (size_t)last_size, name, c, bytes);
         }
     }
-    if (reading && reading->who != who)
-        return CRYPTO_BUSY;
+    if (reading && reading->who != who) {
+        /* He may have other things to do, such as waiting for somebody. */
+        if (ticks() - reading->since < SECOND)
+            return CRYPTO_BUSY;
+        stop();
+    }
     if (!reading) {
         int rc = start(who);
         return rc < 0 ? rc : CRYPTO_BUSY;
     }
+    reading->since = ticks();
     if (!known)
         return index_step();
 

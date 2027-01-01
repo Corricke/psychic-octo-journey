@@ -1,3 +1,4 @@
+#include "../picture/inside.h"
 #include "bmp.h"
 
 /* The beginning of a file. Older ones have the short form. Numbers have their
@@ -33,7 +34,6 @@ struct __attribute__((packed)) old_info {
 const char bmp_too_large[] =
     "is too large. A picture can have 1024 by 1024 dots at most.";
 static const char unknown[] = "isn't a picture that Paint can read.";
-static const char damaged[] = "is damaged.";
 
 /* All n bytes, or 0. */
 static int get(int fd, void *bytes, unsigned n)
@@ -58,36 +58,10 @@ static int skip(int fd, unsigned n)
 
 #define WHITE_COLOR 0xFFFFFF
 
-/* From 0, black, to 255. Green looks brighter than red, and blue darker. */
-static int brightness(unsigned color)
+/* From 0, black, to 255. */
+static int how_bright(unsigned color)
 {
-    return (int)((color >> 16 & 255) * 77 + (color >> 8 & 255) * 150 +
-                 (color & 255) * 29) >> 8;
-}
-
-/*
- * A row of brightnesses becomes a row of dots. What a dot is brighter or
- * darker than it should be makes up for its neighbours: six of them get an
- * eighth of it each. The rest is dropped, so what is nearly black or white
- * stays clean.
- */
-static void make_dots(const unsigned char *bright, unsigned char *dots, int w,
-                      short off[3][CANVAS_MOST + 4])
-{
-    for (int x = 0; x < w; x++) {
-        int here = x + 1, v = bright[x] + off[0][here], black = v < 128;
-        short part = (short)((v - (black ? 0 : 255)) / 8);
-        if (black)
-            dots[x / 8] |= (unsigned char)(0x80 >> x % 8);
-        off[0][here + 1] += part;
-        off[0][here + 2] += part;
-        off[1][here - 1] += part;
-        off[1][here] += part;
-        off[1][here + 1] += part;
-        off[2][here] += part;
-    }
-    memmove(off[0], off[1], 2 * sizeof(off[0]));
-    memset(off[2], 0, sizeof(off[2]));
+    return brightness(color >> 16 & 255, color >> 8 & 255, color & 255);
 }
 
 /* ---- reading ------------------------------------------------------------ */
@@ -113,7 +87,7 @@ static const char *read_head(int fd, struct layout *l)
     at = sizeof(head) - 4 + head.info_size;
     if (head.info_size == OLD) {
         if (!get(fd, &old, sizeof(old)))
-            return damaged;
+            return is_damaged;
         info.w = old.w;
         info.h = old.h;
         info.bits = old.bits;
@@ -121,16 +95,16 @@ static const char *read_head(int fd, struct layout *l)
     } else if (head.info_size < INFO || head.info_size > sizeof(info) + 4) {
         return unknown;
     } else if (!get(fd, &info, head.info_size - 4)) {
-        return damaged;
+        return is_damaged;
     }
     if (info.compression == MASKS && head.info_size == INFO) {
         if (!get(fd, info.masks, sizeof(info.masks)))
-            return damaged;
+            return is_damaged;
         at += sizeof(info.masks);
     }
 
     if (info.w <= 0 || info.h == 0)
-        return damaged;
+        return is_damaged;
     if (info.w > CANVAS_MOST || info.h > CANVAS_MOST || info.h < -CANVAS_MOST)
         return bmp_too_large;
     l->w = info.w;
@@ -147,7 +121,7 @@ static const char *read_head(int fd, struct layout *l)
         return unknown;
 
     if (head.start < at)
-        return damaged;
+        return is_damaged;
     if (l->bits <= 8) {
         count = info.colors ? info.colors : 1u << l->bits;
         count = count > 1u << l->bits ? 1u << l->bits : count;
@@ -156,10 +130,10 @@ static const char *read_head(int fd, struct layout *l)
     }
     for (unsigned i = 0; i < count; i++) {      /* blue is first */
         if (!get(fd, &l->palette[i], size))
-            return damaged;
+            return is_damaged;
         l->palette[i] &= WHITE_COLOR;
     }
-    return skip(fd, head.start - at - count * size) ? 0 : damaged;
+    return skip(fd, head.start - at - count * size) ? 0 : is_damaged;
 }
 
 /* The colour of a dot in a row of the file. */
@@ -175,39 +149,72 @@ static unsigned color_at(const struct layout *l, const unsigned char *row,
                       ((1 << l->bits) - 1)];
 }
 
+/* All rows, one after the other. */
+static const char *read_rows(int fd, struct picture_reader *r,
+                             const struct layout *l, int *exact)
+{
+    unsigned char *row = picture_room(r, CANVAS_MOST * 4);
+    unsigned char *bright = picture_room(r, CANVAS_MOST);
+    struct side x = { l->w, 1, l->w }, y = { l->h, 1, l->h };
+    r->want_w = l->w;
+    r->want_h = l->h;
+    if (!row || !bright || !dots_begin(r, &x, &y, 1))
+        return picture_no_memory;
+    /* With two colours, the darker one is black, whatever they are. */
+    int two = l->bits == 1 && l->palette[0] != l->palette[1];
+    int dark = how_bright(l->palette[1]) < how_bright(l->palette[0]);
+    for (int i = 0; i < l->h; i++) {
+        if (!get(fd, row, (unsigned)WORDS(l->w * l->bits) * 4))
+            return is_damaged;
+        for (int k = 0; k < l->w; k++) {
+            unsigned color = color_at(l, row, k);
+            if (color && color != WHITE_COLOR)
+                *exact = 0;
+            bright[k] = (unsigned char)(two && color == l->palette[dark] ? 0 :
+                                        two ? 255 : how_bright(color));
+        }
+        dots_add(&r->dots, 0, 1, bright, l->w);
+        dots_row(&r->dots, i);
+        if (i == l->h - 1)
+            r->dots.ready = l->h;       /* a small one waits for all of it */
+        while (dots_waiting(&r->dots))
+            dots_make(&r->dots);
+    }
+    return 0;
+}
+
+static void turn_over(const struct bitmap *b)
+{
+    int n = WORDS(b->w);
+    for (unsigned *top = b->words, *low = top + (b->h - 1) * n; top < low;
+         low -= 2 * n)
+        for (int i = 0; i < n; i++, top++, low++) {
+            unsigned word = *top;
+            *top = *low;
+            *low = word;
+        }
+}
+
+/* The dots come out as those of a picture in Web. Only, this has never more of
+ * the file in memory than a row: a large one has 4 MB. */
 const char *bmp_read(int fd, struct bitmap *b, int *exact)
 {
     static struct layout l;
-    static unsigned char row[CANVAS_MOST * 4], bright[CANVAS_MOST];
-    static short off[3][CANVAS_MOST + 4];
     const char *problem = read_head(fd, &l);
     *exact = 1;
     if (problem)
         return problem;
-    if (!new_bitmap(b, l.w, l.h))
-        return "needs more memory than there is.";
-
-    /* With two colours, the darker one is black, whatever they are. */
-    int two = l.bits == 1 && l.palette[0] != l.palette[1];
-    int dark = brightness(l.palette[1]) < brightness(l.palette[0]);
-    memset(off, 0, sizeof(off));
-    for (int i = 0; i < l.h; i++) {
-        int y = l.upside_down ? l.h - 1 - i : i;
-        if (!get(fd, row, (unsigned)WORDS(l.w * l.bits) * 4)) {
-            free(b->words);
-            return damaged;
-        }
-        for (int x = 0; x < l.w; x++) {
-            unsigned color = color_at(&l, row, x);
-            if (color && color != WHITE_COLOR)
-                *exact = 0;
-            bright[x] = (unsigned char)(two && color == l.palette[dark] ? 0 :
-                                        two ? 255 : brightness(color));
-        }
-        make_dots(bright, (unsigned char *)(b->words + y * WORDS(l.w)), l.w,
-                  off);
-    }
-    return 0;
+    struct picture_reader *r = malloc(sizeof(*r));
+    if (!r)
+        return picture_no_memory;
+    memset(r, 0, sizeof(*r));
+    problem = read_rows(fd, r, &l, exact);
+    if (!problem)
+        picture_take(r, b);
+    picture_end(r);
+    if (!problem && l.upside_down)
+        turn_over(b);
+    return problem;
 }
 
 /* ---- writing ------------------------------------------------------------ */

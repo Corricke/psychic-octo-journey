@@ -20,7 +20,7 @@
  * ROOTS_NO_MEMORY (see roots_error for both).
  *
  * Only one can look at a time, `who`; others are told CRYPTO_BUSY until he has
- * his answer, or gives up with roots_leave.
+ * his answer, or gives up with roots_leave, or hasn't called this for a second.
  */
 #define ROOTS_NO_MEMORY (-2)
 int roots_find(const void *who, const struct bytes *name, int *from,

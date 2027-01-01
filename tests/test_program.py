@@ -1245,8 +1245,7 @@ def test_mistakes_with_files(image):
                 "there is one.",
                 "Line 15: there is no file ...{0}. EXISTS(\"...{0}\") tells "
                 "whether there is one.".format("/a" * 21 + "/x"),
-                "Line 17: full couldn't be saved. The disk is full, or "
-                "something is wrong with it."]):
+                "Line 17: full couldn't be saved. The disk is full."]):
             program = run(v, "wrong")
             program.says("?")
             type_text(v, f"{i + 1}\n")
@@ -1302,8 +1301,7 @@ def test_a_program_goes_on_after_mistakes(image):
             "70 there is a folder examples already.",
             "70 programs in BASIC can't change what is in /bin.",
             "53 there is no file none.",
-            "61 x couldn't be saved. The disk is full, or something is wrong "
-            "with it."]
+            "61 x couldn't be saved. The disk is full."]
         program.says(*(line[i:i + 63] for line in said
                        for i in range(0, len(line), 63)))
         close(v, 2)

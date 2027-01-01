@@ -7,8 +7,8 @@ import struct
 import threading
 import zlib
 
-from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
-                     place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, inverted,
+                     open_menu, place, see, start, type_text)
 from octo import LITTLE, VM
 from test_desktop import RTC
 from test_fetch import page, web
@@ -16,9 +16,10 @@ from test_files import click as click_icon
 from test_net import nothing_leaked, used
 from test_paint import make_bmp
 from test_pictures import make_gif, make_jpeg, make_png
-from test_web import (ADDRESS, HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD, WIDTH, X, Y,
-                      Slow, at, comes, follow, free_frames, go, pages, press,
-                      shows)
+from test_program import EDGE, Program, bring, open_program, put, run
+from test_web import (ADDRESS, HEIGHT, HTML, LEFT, LINK, OFFLINE, RELOAD, WIDTH,
+                      X, Y, Slow, at, comes, follow, free_frames, go,
+                      has_address, pages, press, shows)
 
 FOOT = 7                        # rows from the top of a text to its foot
 
@@ -158,6 +159,23 @@ width=16 height=32> <img src=two.png width=16></center>
         rows = [row[X:X + WIDTH] for row in v.picture()[Y:Y + HEIGHT]]
         assert rows[-11] == "." * LEFT + "#" * (WIDTH - 2 * LEFT) + "." * LEFT
         assert set("".join(rows[-10:])) == {"."}
+
+
+def test_what_is_below_lost_ones(image):
+    """When large ones can't be had, others come up into the window, and are
+    asked for then. On a long page that takes some time."""
+    rows = noise(50, 50)
+    with web(image, {
+            "/page": page(b"<title>Long</title>" + b"".join(
+                b"<p><img src=none%d.gif width=300 height=470 alt=Gone>" % i
+                for i in range(3)) + b"<p><img src=good.gif width=50 "
+                b"height=50>" + b"<p>Words that fill a line" * 9000, HTML),
+            "/good.gif": page(gif(rows))}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/page")
+        v.wait_for(lambda: places(v, rows), 60)
+        assert len(v.asked) == 5
 
 
 def test_what_can_be_seen(image):
@@ -475,7 +493,9 @@ def test_stop(image):
         b"width=60 height=60 alt=First><p><img src=b.gif alt=Second>" + \
         b"<p>Words" * 60 + b"<p><img src=c.gif>"
     with web(image, {"/page": page(there, HTML), "/a.gif": page(gif(rows)),
-                     "/b.gif": slow, "/c.gif": slow, "/other": slow},
+                     "/b.gif": slow, "/c.gif": slow, "/other": slow,
+                     "/long": page(b"<title>Long</title><img src=b.gif>" +
+                                   b"<p>Words" * 2000, HTML)},
              RTC) as v:
         v.cmd("net", 30)
         start(v)
@@ -533,6 +553,18 @@ def test_stop(image):
         v.press("backspace")
         comes(v, "Two")
         call = slow.call()
+        # The button is about the page that is shown, not the one before it,
+        # though some of its lines come first.
+        go(v, v.url[7:] + "/long")
+        comes(v, "Long")
+        assert call.is_ended()
+        call = slow.call()
+        assert is_coming(v)
+        press(v, RELOAD)
+        assert call.is_ended() and not is_coming(v)
+        v.press("backspace")
+        comes(v, "Two")
+        call = slow.call()
         v.press("ctrl-w")
         assert call.is_ended()
         nothing_leaked(v, before)
@@ -583,7 +615,7 @@ def test_the_way_back(image):
 def test_another_width(image):
     """What was made smaller is made again, from the file that is there
     already."""
-    small = noise(30, 30)
+    small, slow = noise(30, 30), Slow()
     black = make_png(800, 400, 0, 1, lambda x, y: [0])
 
     def is_black(v, x, y, w, h):
@@ -597,6 +629,8 @@ def test_another_width(image):
             "/page": page(b"<title>Large</title><p>Above<p><img src=large.png>"
                           b"<p><img src=small.gif><blockquote><img "
                           b"src=large.png width='50%'></blockquote>", HTML),
+            "/stop": page(b"<title>Stop</title><p>Above<p><img src=large.png>"
+                          b"<p><img src=slow.gif>", HTML), "/slow.gif": slow,
             "/large.png": page(black), "/small.gif": page(gif(small))},
              RTC) as v:
         start(v)
@@ -620,6 +654,25 @@ def test_another_width(image):
             assert is_black(v, LEFT + 20, y, half, (half + 1) // 2)
         assert len(v.asked) == 3
 
+        # Also if somebody has stopped those that hadn't come.
+        go(v, v.url[7:] + "/stop")
+        comes(v, "Stop")
+        call = slow.call()
+        top = at(v, "Above")[1] + 17
+        v.wait_for(lambda: is_black(v, LEFT, top, 386, 193))
+        v.press("esc")
+        assert call.is_ended()
+        drag(v, last, Y + 232, X + 308, Y + 232)
+        assert is_black(v, LEFT, top, 280, 140)
+        assert len(v.asked) == 6 and not is_coming(v)
+        # Or while another page is on its way.
+        go(v, v.url[7:] + "/slow.gif")
+        call = slow.call()
+        drag(v, X + 308, Y + 232, last, Y + 232)
+        assert see(v, "Stop") and is_black(v, LEFT, top, 386, 193)
+        v.press("esc")
+        assert call.is_ended() and len(v.asked) == 7
+
 
 def test_a_picture_alone(image):
     """Its own address is a page with nothing else, and Save As gives the file
@@ -633,6 +686,8 @@ def test_a_picture_alone(image):
             "/broken.png": page(png(first)[:40] + bytes(99)),
             "/large.gif": page(gif(first) + bytes(2 * 1024 * 1024),
                                "Content-Type: image/gif"),
+            "/new.webp": page(b"RIFF\0\0\0\0WEBPVP8 " + bytes(99),
+                              "Content-Type: image/webp"),
             "/html": page(b"GIF89a is a kind of picture", HTML)}, RTC,
              setup=lambda v: (v.put("/web/drawing.bmp", bmp(third)),
                               v.put("/web/photo.jpeg", photo),
@@ -661,6 +716,10 @@ def test_a_picture_alone(image):
 
         visit(v, "/broken.png", "This picture can't be shown")
         assert shows(v, "“broken.png” ends too early.")
+        visit(v, "/new.webp", "This picture can't be shown")
+        assert shows(v, "“new.webp” (1 KB) can't be shown. OctoOS only knows "
+                     ".gif, .png, .jpg and .bmp.")
+        assert see(v, "Save")
         visit(v, "/html", "html")
         assert shows(v, "GIF89a is a kind of picture")
         visit(v, "/large.gif", "This picture is too large")
@@ -697,6 +756,74 @@ def test_a_picture_alone(image):
         assert v.disk_file("/a.gif") == gif(first)
         assert v.disk_file("/Downloads/large.gif") == \
             gif(first) + bytes(2 * 1024 * 1024)
+
+
+def test_from_the_page_to_the_picture(image):
+    """Two clicks lead to its own page, and Copy takes it to Paint."""
+    first, second = noise(90, 50), noise(60, 30)
+    with web(image, {
+            "/page": page(b"<title>Page</title><base href=pics/><p>Words "
+                          b"<img src=a%20b.gif alt=Boat> and <a href=../other>"
+                          b"<img src=c.gif></a><p><img src=none.gif alt=Lost>",
+                          HTML),
+            "/pics/a%20b.gif": page(gif(first)), "/pics/c.gif":
+                page(gif(second)),
+            "/nothing": page(b"<title>Nothing</title><img src=none.gif>",
+                             HTML)}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        visit(v, "/page", "Page")
+        x, y = spot(v, first)
+        v.click(X + x + 20, Y + y + 20, 2)
+        v.move_to(*AWAY)
+        comes(v, "a b.gif")
+        all_there(v)
+        assert has_address(v, v.url + "/pics/a%20b.gif")
+        assert spot(v, first) == (LEFT, 8)
+        # There it is at its end.
+        n = len(v.asked)
+        v.click(X + 30, Y + 30, 2)
+        v.move_to(*AWAY)
+        v.settle()
+        assert spot(v, first) == (LEFT, 8) and len(v.asked) == n
+        v.press("backspace")
+        comes(v, "Page")
+        all_there(v)
+        v.click(*place(v, "Lost", SMALL), 2)    # to hear why
+        v.wait_for(lambda: has_address(v, v.url + "/pics/none.gif"))
+        v.press("backspace")
+        comes(v, "Page")
+        all_there(v)
+
+        # Alone it is copied as it is, and among words as its text.
+        x, y = spot(v, first)
+        v.drag(X + x + 5, Y + y + 20, X + x + 88, Y + y + 20)
+        v.press("ctrl-c")
+        choose(v, "OctoOS", "Paint")
+        v.press("ctrl-v")
+        v.move_to(*AWAY)
+        v.settle()
+        assert len(places(v, [row[2:-2] for row in first[2:-2]])) == 1
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
+
+        def pasted(text):
+            choose(v, "OctoOS", "Notes")
+            v.press("ctrl-v")
+            v.settle()
+            there = see(v, text, SMALL)
+            v.press("ctrl-a", "backspace", "ctrl-w")
+            v.settle()
+            return there
+        v.press("ctrl-a", "ctrl-c")
+        assert pasted("Words Boat and")
+        # What has neither leaves there what was there.
+        visit(v, "/nothing", "Nothing")
+        v.press("ctrl-a", "ctrl-c")
+        open_menu(v, "Edit")
+        assert see(v, "Select All") and not see(v, "Copy")
+        v.press("esc")
+        assert pasted("Words Boat and")
 
 
 def test_ways_to_name_them(image):
@@ -928,6 +1055,142 @@ def test_others_have_memory_too(image):
             thread.join()
 
 
+def test_who_waits_for_memory(image):
+    """A program in BASIC that asks for more than there is, again and again,
+    doesn't keep the pictures from coming."""
+    slow, rows = Slow(), noise(50, 50)
+    with web(image, {
+            "/page": page(b"<title>Page</title><img src=a.gif>", HTML),
+            "/a.gif": slow}, (*RTC, *LITTLE), setup=lambda v: put(v, (
+                "wait", "ON ERROR GOTO wait\nDIM a(130000)\nEND\n"
+                        "wait: n = n + 1: LOCATE 1, 1: PRINT n\n"
+                        "PAUSE 0.1\nRESUME"))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "wait")
+        x, y = run(v, "wait").at(60, -10)
+        drag(v, x, y, x + 200, y + 170)
+        choose(v, "OctoOS", "Web")
+        v.press("tab")
+        type_path(v, "/page", "Page")
+        call = slow.call()
+        whole = page(gif(rows) + bytes(100_000))
+        call.send(whole[:50_000])
+        bring(v, "wait")
+        program = Program(v, "wait")
+        for _ in range(3):
+            last = program.dots(60, EDGE + 10)
+            v.wait_for(lambda: program.dots(60, EDGE + 10) != last)
+        call.send(whole[50_000:])
+        call.hang_up()
+        v.wait_for(lambda: places(v, rows), 30)
+        assert slow.calls.empty()
+
+
+def leave(v, size):
+    """From now on, so many KB are all that is left for who needs some."""
+    v.send(f"test/leave.elf {size} &\r")
+    v.expect("are left", 30)
+
+
+def test_others_get_as_much_as_they_need(image):
+    """Of four files that come, more than one has to go for a program in BASIC.
+    They come once more when it is over."""
+    slow, parts = Slow(), [noise(50, 50, seed) for seed in range(4)]
+    with web(image, {
+            "/four": page(b"<title>Four</title>" + b"".join(
+                b"<img src=%d.gif width=50 height=50> " % i
+                for i in range(4)), HTML),
+            **{f"/{i}.gif": slow for i in range(4)}}, (*RTC, "-m", "4M"),
+             setup=lambda v: put(v, (
+                 "take", "INPUT n\nDIM a(n)\nPRINT \"All of it\""))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "take")
+        run(v, "take")
+        choose(v, "OctoOS", "Web")
+        leave(v, 600)
+        go(v, v.url[7:] + "/four")
+        comes(v, "Four")
+        calls = [slow.call() for _ in range(4)]
+        whole = [page(gif(part) + bytes(100_000)) for part in parts]
+        for call in calls:
+            call.send(whole[int(call.path[1])][:50_000])
+        v.settle(ticks=5)
+        bring(v, "take")
+        type_text(v, f"{240 * 1024 // 8}\n")
+        Program(v, "take").says(f"? {240 * 1024 // 8}", "All of it")
+        v.press("ctrl-w")
+        for call in calls:
+            try:
+                call.send(whole[int(call.path[1])][50_000:])
+            except ConnectionError:
+                pass                    # one of those that had to go
+            call.hang_up()
+
+        def all_here():
+            while not slow.calls.empty():
+                calls.append(slow.call())
+                calls[-1].send(whole[int(calls[-1].path[1])])
+                calls[-1].hang_up()
+            return all(places(v, part) for part in parts)
+        v.wait_for(all_here, 30)
+        assert len(calls) <= 8
+
+
+def test_one_that_needs_more_than_there_is(image):
+    """It is found out while it is read, when nobody has anything to give back:
+    only this one is lost."""
+    one, two = noise(50, 50), noise(40, 40)
+    large = make_jpeg(8, 8, lambda x, y: [x * 9], ((1, 1),), scans=[
+        ((0,), 0, 0, 0, 0), ((0,), 1, 63, 0, 0)])
+    at = large.index(b"\xff\xc2") + 5
+    large = large[:at] + struct.pack(">HH", 900, 1000) + large[at + 4:]
+    with web(image, {
+            "/page": page(b"<title>Page</title><img src=one.gif><p><img "
+                          b"src=large.jpg width=300 alt=Large><p>"
+                          b"<img src=two.gif>", HTML),
+            "/one.gif": page(gif(one)), "/two.gif": page(gif(two)),
+            "/large.jpg": page(large)}, (*RTC, "-m", "4M")) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        leave(v, 300)
+        visit(v, "/page", "Page")
+        all_there(v)
+        assert see(v, "Large", SMALL)
+        assert spot(v, one) and spot(v, two)
+
+
+def test_servers_that_stop_in_the_middle(image):
+    """What has come is shown, also if it had to wait for memory before that:
+    nobody is asked for it again."""
+    slow, parts = Slow(), [noise(50, 50, seed) for seed in range(2)]
+    whole = [page(gif(part) + bytes(1_200_000)) for part in parts]
+    with web(image, {"/page": page(b"<title>Two</title><img src=0.gif> "
+                                   b"<img src=1.gif>", HTML),
+                     "/0.gif": slow, "/1.gif": slow}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/page")
+        comes(v, "Two")
+        calls = {call.path: call for call in (slow.call(), slow.call())}
+        first, second = calls["/0.gif"], calls["/1.gif"]
+        # The first one has most of what there may be for all of them.
+        first.send(whole[0][:900_000])
+        v.settle(ticks=5)
+        sending = threading.Thread(target=second.send,
+                                   args=(whole[1][:600_000],))
+        sending.start()
+        v.settle(ticks=5)
+        first.send(whole[0][900_000:])
+        v.wait_for(lambda: places(v, parts[0]), 30)
+        sending.join()
+        assert is_coming(v) and not places(v, parts[1])
+        # Nothing more comes, for 30 seconds.
+        v.wait_for(lambda: places(v, parts[1]), 60)
+        assert not is_coming(v) and slow.calls.empty()
+
+
 def test_reading_takes_turns(image):
     """A page whose pictures take long to read doesn't keep those of another one
     waiting. And those that come meanwhile don't make it begin again."""
@@ -1004,12 +1267,15 @@ def test_pages_come_first(image):
         n = len(v.asked)
         v.run_for(0.3)
         assert len(v.asked) == n == 14
-        # When the pages are there, the pictures come at last.
-        for call in waiting:
-            call.send(page(b"<title>Page</title>", HTML))
-            call.hang_up()
-        assert {slow.call().path for _ in range(4)} == \
-            {f"/{i}.gif" for i in range(4)}
+        # When the pages are there, the pictures come at last: two of them as
+        # soon as there are two connections for them, and then the others.
+        asked = set()
+        for some in waiting[:5], waiting[5:]:
+            for call in some:
+                call.send(page(b"<title>Page</title>", HTML))
+                call.hang_up()
+            asked |= {slow.call().path for _ in range(2)}
+        assert asked == {f"/{i}.gif" for i in range(4)}
 
 
 def test_pages_that_mean_harm(image):

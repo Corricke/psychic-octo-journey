@@ -21,7 +21,8 @@ from test_storage import fill
 from test_web import (ADDRESS, BACK, HEIGHT, HTML, LINK, RELOAD, WIDTH, X, Y,
                       address, at, comes, follow, go, has_address, press,
                       shows)
-from test_web_pictures import all_there, gif, noise, png, spot
+from test_web_pictures import (all_there, gif, leave, noise, places, png,
+                               spot)
 
 GOOD = "https://good.test"
 NOBODY = "nobody whom OctoOS knows vouches for its certificate"
@@ -158,6 +159,19 @@ def test_many_at_once(image):
                 8: f"good.test: {NOBODY} (unproven)",
                 9: f"http://good.test/, {fine}"}, said
         nothing_leaked(v, before)
+
+
+def test_who_has_other_things_to_do(image):
+    """Only one can read whom we trust at a time. If he stops in the middle, as
+    a window of Web does while a list is open in it, others go on."""
+    site = Site({"good.test/a": page(b"one"), "good.test/b": page(b"two")},
+                context())
+    with secure(image, {443: site}, setup=lambda v: v.put(
+            "/bin/roots.pem", b"# nothing at all\n" * 200_000 + roots())) as v:
+        v.peer.servers[80] = plain({"good.test/b": moved(GOOD + "/b")})
+        said = v.cmd(f"test/http.elf -w 300 {GOOD}/ a http://good.test/b", 60)
+        assert list(results(said)) == [2, 1]
+        assert came(b"two") in said and came(b"one") in said
 
 
 def test_answers_that_are_cut(image):
@@ -411,6 +425,7 @@ def test_who_it_is(image):
     or only one of http and https."""
     proof = "This site can't prove who it is"
     between = "Somebody could be in between, and read or change what is sent."
+    clock = "If that isn't today, this clock is wrong, and not the site."
     sites = {443: Site(FRONT, context()),
              444: Site(FRONT, context("ended")),
              445: Site(FRONT, context("alone")),
@@ -438,7 +453,8 @@ def test_who_it_is(image):
             if dst != "10.9.0.8":
                 tcp(dst, data)
         v.peer.servers[443] = by_address
-        v.peer.servers[80] = v.peer.servers[81] = Bridge.to(1)  # not there
+        v.peer.servers[80] = v.peer.servers[81] = \
+            v.peer.servers[449] = Bridge.to(1)                  # not there
         v.peer.handle_tcp = not_all
         start(v)
         choose(v, "OctoOS", "Web")
@@ -470,6 +486,9 @@ def test_who_it_is(image):
             comes(v, proof)
             assert shows(v, why)
             assert SMALL.find(v.picture(), between)
+            assert shows(v, "Often its owner has only forgotten something: try "
+                         "it again in some days.")
+            assert bool(see(v, clock, SMALL)) == ("today is" in why)
             assert has_address(v, where) and not has_lock(v)
             assert not see(v, "Perhaps", SMALL)
         assert not sites[444].asked and not sites[445].asked
@@ -495,14 +514,15 @@ def test_who_it_is(image):
                      "Perhaps it works without encryption:")
         assert see(v, "http://old.test/", LINK)
 
-        # There is somebody, but not for https: that says nothing against him,
-        # and nothing for http either.
+        # There is somebody, but not for https: many small sites are so.
         go(v, "https://shut.many.test/x")
         comes(v, "There is no web server")
         assert shows(v, "The computer “shut.many.test” is there, but it has no "
-                     "web server at")
+                     "web server at", "Perhaps it has one without encryption:")
+        assert see(v, "http://shut.many.test/x", LINK)
+        go(v, GOOD + ":449/")
+        comes(v, "There is no web server")
         assert not see(v, "Perhaps", SMALL)
-        assert not see(v, "http://shut.many.test/x", LINK)
         go(v, "only.many.test")
         comes(v, "There is no web server")
         assert shows(v, "Perhaps it has one with encryption:")
@@ -530,11 +550,16 @@ def test_who_it_is(image):
         # about the address where that has led.
         v.peer.servers[80] = plain({
             "weak.test/": moved("https://weak.test/"),
-            "good.test/": moved(GOOD + ":444/")})
+            "good.test/": moved(GOOD + ":444/"),
+            "shut.many.test/": moved("https://shut.many.test/")})
         go(v, "weak.test")
         comes(v, "This page can't be loaded")
         assert has_address(v, "https://weak.test/")
         assert shows(v, "“https://weak.test/” can't be loaded.")
+        assert not see(v, "Perhaps", SMALL)
+        go(v, "shut.many.test")
+        comes(v, "There is no web server")
+        assert has_address(v, "https://shut.many.test/")
         assert not see(v, "Perhaps", SMALL)
         go(v, "good.test")
         comes(v, proof)
@@ -582,16 +607,61 @@ def test_pictures(image):
             spot(v, rows)
         assert see(v, "Who", SMALL) and has_lock(v)
         assert not asked and not nobody.asked
-        # One alone is a page like others.
-        go(v, GOOD + "/one.gif")
+        # One alone is a page like others, and comes as it did in this one.
+        x, y = spot(v, one)
+        v.click(X + x + 9, Y + y + 9, 2)
+        v.move_to(*AWAY)
         comes(v, "one.gif")
-        assert has_lock(v)
+        assert has_address(v, GOOD + "/one.gif") and has_lock(v)
+        assert not asked
         # A page without a lock takes what there is.
         go(v, "/web/mine.html")
         comes(v, "Mine")
         all_there(v)
         spot(v, one)
         assert asked == ["/five.gif"] * 2 and not has_lock(v)
+
+
+def test_pictures_in_little_memory(image):
+    """Each would fit if it was alone, but not several of them, with what
+    encryption needs for each: so they come one after the other, and nobody is
+    asked for the same one again and again."""
+    parts = [noise(60, 40, seed) for seed in range(6)]
+    site = Site({
+        "good.test/": page(b"<title>Six</title>" + b"".join(
+            b"<img src=%d.gif alt=Part> " % i for i in range(6)), HTML),
+        **{f"good.test/{i}.gif": page(gif(part) + bytes(700_000))
+           for i, part in enumerate(parts)}}, context())
+    with secure(image, {443: site}, args=(*RTC, "-m", "4M")) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, GOOD)
+        comes(v, "Six")
+        all_there(v, 60)
+        assert [len(places(v, part)) for part in parts] == [1] * 6
+        asked = [head.split(" ")[1] for head in site.asked]
+        assert all(asked.count(f"/{i}.gif") < 3 for i in range(6)), asked
+
+
+def test_pictures_with_hardly_any_memory(image):
+    """It is enough for the greeting of one server, but not of four at the same
+    time. Nobody is closed in the middle of his own, and all come later."""
+    parts = [noise(60, 40, seed) for seed in range(6)]
+    pages = {
+        "good.test/": page(b"<title>Six</title>" + b"".join(
+            b"<img src=%d.gif alt=Part> " % i for i in range(6)), HTML),
+        **{f"good.test/{i}.gif": page(gif(part))
+           for i, part in enumerate(parts)}}
+    for size in 140, 184, 192:
+        with secure(image, {443: Site(pages, context())},
+                    args=(*RTC, "-m", "4M")) as v:
+            start(v)
+            choose(v, "OctoOS", "Web")
+            leave(v, size)
+            go(v, GOOD)
+            comes(v, "Six")
+            all_there(v, 60)
+            assert [len(places(v, part)) for part in parts] == [1] * 6, size
 
 
 def test_whose_page_it_is(image):

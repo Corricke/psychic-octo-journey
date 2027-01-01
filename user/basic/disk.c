@@ -98,32 +98,33 @@ static int place_of(const char *folder)
            strcmp(entry.name, ".") == 0 ? (int)entry.start : 0;
 }
 
-/* Is that in /bin, or in a folder there? A path can go there in many ways, such
- * as /examples/../BIN/ls, or from the current directory. -1 if that can't be
- * found out. */
-static int is_in_bin(const char *path)
-{
-    static char folder[PATH_SIZE + 4];
-    int got = look("/", "bin"), bin = (int)entry.start, place;
-    size_t n = strlen(path);
-    if (got <= 0)
-        return got;
-    while (n && path[n - 1] != '/')
-        n--;
-    snprintf(folder, n ? n + 1 : 2, "%s", n ? path : ".");
-    /* If this gets too long, the kernel says no. */
-    while ((place = place_of(folder)) > 0 && place != bin)
-        memcpy(folder + strlen(folder), "/..", 4);
-    return place > 0 ? 1 : place;
-}
-
-/* The sentence for that, if a program can't change this file, or null. */
+/*
+ * The sentence for it, if a program can't change this file, or null. That goes
+ * for what is in /bin, or in a folder there, and for /startup, as that could
+ * change /bin at the next start. A path can lead there in many ways, such as
+ * /examples/../BIN/ls, or from the current directory.
+ */
 static const char *refused(const char *path, const char *name,
                            const char *what)
 {
-    int in_bin = is_in_bin(path);
-    return in_bin > 0 ? "70 programs in BASIC can't change what is in /bin." :
-           in_bin < 0 ? wrong(DISK_ERROR, name, what) : 0;
+    static char folder[PATH_SIZE + 4];
+    size_t n = strlen(path);
+    while (n && path[n - 1] != '/')
+        n--;
+    snprintf(folder, n ? n + 1 : 2, "%s", n ? path : ".");
+    int place = place_of(folder), got = look("/", "bin");
+    int bin = (int)entry.start;
+    if (place == 0 && same_name(path + n, "startup"))
+        return "70 programs in BASIC can't change /startup.";
+    /* Is one of the folders around it /bin? If the path gets too long, the
+     * kernel says no. */
+    while (got > 0 && place > 0 && place != bin) {
+        memcpy(folder + strlen(folder), "/..", 4);
+        place = place_of(folder);
+    }
+    return got < 0 || place < 0 ? wrong(DISK_ERROR, name, what) :
+           got && place ? "70 programs in BASIC can't change what is in /bin." :
+           0;
 }
 
 /* ---- for the host ------------------------------------------------------- */
@@ -151,8 +152,8 @@ const char *disk_read(const char *path, const char *name, struct basic *b)
     return fd < 0 || n < 0 ? wrong(DISK_ERROR, name, "can't be read.") : 0;
 }
 
-/* This couldn't be saved. The kernel doesn't tell whether that is because the
- * disk is full, but it is as empty now as before. */
+/* This couldn't be saved. The kernel doesn't tell a program whether that is
+ * because the disk is full, but it is as empty now as before. */
 static int is_full(int n)
 {
     struct machine m;
@@ -175,7 +176,10 @@ const char *disk_write(const char *path, const char *name, const char *bytes,
         return no;
     }
     saved = (write(fd, bytes, n) == n) & (close(fd) == 0);
-    return saved ? 0 : wrong(is_full(n) ? DISK_FULL : DISK_ERROR, name, what);
+    return saved ? 0 :
+           is_full(n) ? wrong(DISK_FULL, name,
+                              "couldn't be saved. The disk is full.") :
+           wrong(DISK_ERROR, name, what);
 }
 
 const char *disk_remove(const char *path, const char *name)
