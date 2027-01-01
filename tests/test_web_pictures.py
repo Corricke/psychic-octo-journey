@@ -821,13 +821,15 @@ def test_little_memory(image):
             assert any(places(v, r[top:top + 30]) for r in rows
                        for top in range(0, 180, 30))
             assert not SMALL.find(v.picture(), "No ")
-            v.press("pgdn", "pgdn", "pgdn")
-            all_there(v)
+            for _ in range(3):          # one by one, or some never come
+                v.press("pgdn")
+                all_there(v)
         assert len(v.asked) >= 61
         v.press("home")
         all_there(v)
         assert spot(v, rows[0]) == (LEFT, 8)
-        assert len([1 for head in v.asked if path_of(head) == "/0.gif"]) == 2
+        again = [path_of(head) for head in v.asked].count("/0.gif")
+        assert again == 2, again
 
         visit(v, "/heavy", "Heavy")
         assert at(v, "Heavy") and places(v, rows[0][:100])

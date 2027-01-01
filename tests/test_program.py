@@ -125,6 +125,19 @@ def open_program(v, name):
     return Text(v, name + ".bas")
 
 
+def find_now(v, text, font=SYSTEM):
+    """Where a text is, while a program never lets the desktop rest. What is
+    above it can be on the screen a little earlier."""
+    places = []
+    v.wait_for(lambda: places.extend(font.find(v.picture(), text)) or places)
+    return places[0]
+
+
+def place_now(v, text):
+    x, y = find_now(v, text)
+    return x + 5, y + 6
+
+
 def run(v, name):
     """Run what is in the active window. A program without end never lets the
     desktop rest, so nothing here waits for that."""
@@ -579,8 +592,8 @@ def test_typing(image):
         v.settle()
         x, y = TERMINAL.find(v.picture(), "?")[0]
         type_text(v, "0123456789" * 5 + "\n")
-        v.wait_for(lambda: TERMINAL.find(v.picture(), "36"))
-        assert TERMINAL.find(v.picture(), "36") == [(x, y + 40 - 10)]
+        v.wait_for(lambda: TERMINAL.find(v.picture(), "36") ==
+                   [(x, y + 40 - 10)])
         v.press("ret")
         v.settle()
         close(v, 2)
@@ -760,8 +773,11 @@ INPUT "", a$: WINDOW 384, 256
         v.press("ret")
         # The end of a line behind the last place moves the picture up, once.
         program.says("3", first=1)
-        rows = program.dots(480, 300)
-        assert rows[289][20:] == "#" * 460 and rows[299] == "." * 480
+
+        def moved():
+            rows = program.dots(480, 300)
+            return rows[289][20:] == "#" * 460 and rows[299] == "." * 480
+        v.wait_for(moved)
         v.press("ret")
         ended(v, "sizes")
         assert Program(v, "sizes").left > 0
@@ -918,7 +934,7 @@ def test_an_endless_loop_disturbs_nobody(image):
         # Two of them, and one that has to go on meanwhile.
         v.click(478, 50, 2)
         v.wait_for(lambda: is_front(v, "OctoOS"))
-        x, y = SMALL.find(v.picture(), "count.bas")[0]
+        x, y = find_now(v, "count.bas", SMALL)
         v.click(x + 20, y - 15, 2)
         v.wait_for(lambda: is_front(v, "count.bas"))
         second = run(v, "count")
@@ -1001,7 +1017,7 @@ def test_it_goes_on_while_files_are_copied(image):
         program = run(v, "count")
         v.click(478, 50, 2)
         v.wait_for(lambda: is_front(v, "OctoOS"))
-        x, y = SMALL.find(v.picture(), "docs")[0]
+        x, y = find_now(v, "docs", SMALL)
         v.click(x + 10, y - 15)
         v.wait_for(lambda: SMALL.find(inverted(v.picture()), "docs"))
         arrow, clock = pointer_in_bar(v), None
@@ -1034,11 +1050,6 @@ def test_it_goes_on_while_files_are_copied(image):
             stop()
         else:
             assert False, "it stood still"
-
-
-def place_now(v, text):
-    x, y = SYSTEM.find(v.picture(), text)[0]
-    return x + 5, y + 6
 
 
 def choose_now(v, menu, item):
@@ -1448,9 +1459,10 @@ def test_the_examples(image):
         v.button(0)
         v.move_to(*AWAY)
         # The line went by 48 to the right and 23 up from the middle.
-        assert all(black(program, 192 + x - 10, 128 + y - 10, 20, 20) > 20
-                   for a in (-1, 1) for b in (-1, 1)
-                   for x, y in ((48 * a, 23 * b), (23 * a, 48 * b)))
+        v.wait_for(lambda: all(
+            black(program, 192 + x - 10, 128 + y - 10, 20, 20) > 20
+            for a in (-1, 1) for b in (-1, 1)
+            for x, y in ((48 * a, 23 * b), (23 * a, 48 * b))))
         v.press("c")
         v.wait_for(lambda: black(program, 0, 0, W, 236) == 0)
         leave()
@@ -1527,9 +1539,9 @@ def test_the_examples(image):
         leave()
 
         program = example("life")
-        v.wait_for(lambda: black(program, 0, 0, W, 240) > 1000)
-        assert SMALL.find(v.picture(), "Draw with the mouse. Space: stop, go "
-                                       "on. N: new. C: clear.")
+        v.wait_for(lambda: black(program, 0, 0, W, 240) > 1000 and
+                   SMALL.find(v.picture(), "Draw with the mouse. Space: stop, "
+                                           "go on. N: new. C: clear."))
         v.press("c")
         v.wait_for(lambda: black(program, 0, 0, W, 240) == 0)
         # What is drawn stays, until the time goes on. A click on the line
