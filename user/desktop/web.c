@@ -509,18 +509,35 @@ static void no_site(struct window *w, const char *title, const char *html,
     problem(w, title, text, percent, written);
 }
 
-/* A site may answer only to https, or only to http: is there the same address
- * with the other one, to be tried in its place? Then it is in `whole`. Not if
- * the site itself has sent us here, or if there is a port, which is only for
- * one of the two. */
-static int has_other_way(const struct web *web)
+/* A site may answer only to https, or only to http: the same address with the
+ * other one can be tried in its place. It is in `whole` then. Not if there is a
+ * port, which is only for one of the two. */
+static int has_other_way(const char *address)
 {
-    const char *address = web->next.address, *site = site_in(address);
+    const char *site = site_in(address);
     snprintf(whole, sizeof(whole), "%s://%s",
              starts(address, "https:") ? "http" : "https", site);
-    return same_page(http_url(web->next.http), address) &&
-           site[length_until(site, ":/")] == '/' &&
+    return site[length_until(site, ":/")] == '/' &&
            strlen(address) < sizeof(whole) - 2;
+}
+
+/* The server may have sent us somewhere else. The place in the page stays.
+ * Returns 0 if there is no memory for the address. */
+static int set_address(struct window *w, const char *url)
+{
+    struct web *web = w->data;
+    const char *address = web->next.address;
+    int n = length_until(address, "#");
+    if ((int)strlen(url) == n && memcmp(url, address, (size_t)n) == 0)
+        return 1;
+    snprintf(whole, sizeof(whole), "%s%s", url, address + n);
+    char *copy = copy_of(whole);
+    if (!copy)
+        return 0;
+    free(web->next.address);
+    web->next.address = copy;
+    redraw_address(w);
+    return 1;
 }
 
 /* The request has failed. The reason can begin with the name of the computer,
@@ -529,9 +546,15 @@ static void lose(struct window *w)
 {
     static char why[HOST_MAX + 260], text[HOST_MAX + 400];
     struct web *web = w->data;
-    const char *address = web->next.address;
     enum tls_trouble trouble = http_trouble(web->next.http);
-    int host = 0;
+    const char *url = http_url(web->next.http);
+    int moved = !same_page(url, web->next.address), host = 0;
+    if (*url)                           /* it is that one that has failed */
+        set_address(w, url);
+    const char *address = web->next.address;
+    int safe = starts(address, "https:") != 0;
+    /* The site itself knows best where to go. */
+    int other = !moved && has_other_way(address);
     snprintf(why, sizeof(why), "%s.", http_error(web->next.http));
     while (why[host] && !(why[host] == ':' && why[host + 1] == ' '))
         host++;
@@ -549,8 +572,9 @@ static void lose(struct window *w)
         problem(w, "The file isn't complete", "The rest of “%” hasn't come, so "
                 "nothing of it was saved.<p>$", name_of(web->next.path), why);
     } else if (web->next.page) {        /* what there is can be read */
-        snprintf(text, sizeof(text), "The rest of this page hasn't come. %s",
-                 why);
+        snprintf(text, sizeof(text), "%s %s", trouble == TLS_CUT
+                 ? "Perhaps there is more of this page."
+                 : "The rest of this page hasn't come.", why);
         stop_reading(web);
         html_end(web->next.page, text);
     } else if (why[host] && starts(why + host + 2, net_error(NET_NO_NAME))) {
@@ -559,17 +583,16 @@ static void lose(struct window *w)
                 "Is its name spelled right? It can be changed above.", why);
     } else if (why[host] && starts(why + host + 2, net_error(NET_REFUSED))) {
         why[host] = '\0';
-        int other = !starts(address, "https:") && has_other_way(web);
-        problem(w, "There is no web server", other
+        problem(w, "There is no web server", other && !safe
                 ? "The computer “%” is there, but it has no web server at this "
                   "address.<p>Perhaps it has one with encryption: "
                   "<a href=\"$\">$</a>"
                 : "The computer “%” is there, but it has no web server at this "
                   "address.", why, whole);
-    } else if ((trouble == TLS_FOREIGN ||
-                (!starts(address, "https:") && why[host] &&
-                 strcmp(why + host, ": no answer.") == 0)) &&
-               has_other_way(web)) {
+    } else if (other && (trouble == TLS_FOREIGN ||
+                         /* (What net_error says can also be about a cable.) */
+                         (!safe && why[host] &&
+                          strcmp(why + host, ": no answer.") == 0))) {
         snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s<p>Perhaps it "
                  "%s encryption: <a href=\"$\">$</a>", why,
                  trouble == TLS_FOREIGN ? "works without" : "answers with");
@@ -685,25 +708,6 @@ static enum format format_of(const char *type, const char *s, int n)
     while (n > 0 && (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t'))
         s++, n--;
     return n > 0 && *s == '<' ? HTML : TEXT;
-}
-
-/* The server may have sent us somewhere else. The place in the page stays.
- * Returns 0 if there is no memory for the address. */
-static int set_address(struct window *w, const char *url)
-{
-    struct web *web = w->data;
-    const char *address = web->next.address;
-    int n = length_until(address, "#");
-    if ((int)strlen(url) == n && memcmp(url, address, (size_t)n) == 0)
-        return 1;
-    snprintf(whole, sizeof(whole), "%s%s", url, address + n);
-    char *copy = copy_of(whole);
-    if (!copy)
-        return 0;
-    free(web->next.address);
-    web->next.address = copy;
-    redraw_address(w);
-    return 1;
 }
 
 /* The head of the answer has come, and the first bytes of the data. Returns 0
@@ -928,11 +932,15 @@ static unsigned come(struct window *w)
         return 0;
     }
     if (state == HTML_FAILED) {
+        int some = p != 0;
         html_free(p);                   /* to say so takes memory, too */
         web->next.page = 0;
         if (web->next.what == PAGE) {
-            problem(w, "This page is too large", "“%” needs more memory than "
-                    "there is.", address_now(web), 0);
+            problem(w, some ? "This page is too large"
+                            : "This page can't be loaded", some
+                    ? "“%” needs more memory than there is."
+                    : "There isn't enough memory to load “%”.",
+                    address_now(web), 0);
             return 0;
         }
     } else if (!html_height(p)) {       /* it hasn't been read yet */
@@ -1175,6 +1183,36 @@ static int is_safe(const struct web *web)
            starts(address_shown(web), "https:");
 }
 
+/* If an address is too long, some of it is left out. But never the end of the
+ * site's name, since everybody can have one that begins like another. */
+static void draw_address(int x, int y, int width, const char *s)
+{
+    if ((starts(s, "http:") || starts(s, "https:")) &&
+        text_width(SMALL, s) - 1 > width) {
+        const char *site = site_in(s), *path = site + length_until(site, "/");
+        path += *path == '/';
+        int dots = text_width(SMALL, "…");
+        int most = width + 1 - min(dots, text_width(SMALL, path));
+        int all = bytes_width(SMALL, s, (int)(path - s)), cut = all > most;
+        if (cut) {                      /* all of it, or nearly, is the name */
+            x = draw_text(SMALL, x, y, "…", BLACK);
+            most -= dots;
+            all -= bytes_width(SMALL, s, (int)(site - s));
+            s = site;
+        }
+        while (all > most && s < path) {
+            uint32_t c;
+            int n = max(utf8_get(s, (unsigned)(path - s), &c), 1);
+            all -= bytes_width(SMALL, s, n);
+            s += n;
+        }
+        x = draw_bytes(SMALL, x, y, s, (int)(path - s), BLACK);
+        width = cut ? dots - 1 : width - all;
+        s = path;
+    }
+    draw_text_in(SMALL, x, y, width, s, BLACK, LEFT);
+}
+
 /* While the mouse is over a link, the header says where it leads to. */
 static void draw_header(struct window *w, int width)
 {
@@ -1208,7 +1246,7 @@ static void draw_header(struct window *w, int width)
         r.x += lock->w + 4;
         r.w -= lock->w + 4;
     }
-    draw_text_in(SMALL, r.x + 1, y, r.w - 1, text, BLACK, LEFT);
+    draw_address(r.x + 1, y, r.w - 1, text);
 }
 
 /* ---- the mouse ---------------------------------------------------------- */
