@@ -10,7 +10,7 @@ import threading
 from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
                      inverted, open_menu, place, see, start, trim, type_text)
 from netpeer import Bridge, Stream
-from octo import VM, utf8
+from octo import LITTLE, VM, utf8
 from test_desktop import RTC
 from test_fetch import chunks, page, web
 from test_files import click as click_icon, on_icon, says
@@ -891,7 +891,7 @@ def test_little_memory(image):
     big = "<title>Large</title>" + "<p>a few words</p>" * 60000
     lines = "<title>Lines</title>" + "a<br>" * 60000
     short = "<title>Short</title>" + "a<br>" * 30000 + "The end."
-    with VM(image, args=(*RTC, "-m", "4M"),
+    with VM(image, args=(*RTC, *LITTLE),
             setup=pages({"big.html": big, "small.html": "<p>Small.",
                          "words.html": big[:200_000], "short.html": short,
                          "lines.html": lines})) as v:

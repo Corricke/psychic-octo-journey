@@ -9,7 +9,7 @@ import zlib
 
 from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
                      place, see, start, type_text)
-from octo import VM
+from octo import LITTLE, VM
 from test_desktop import RTC
 from test_fetch import page, web
 from test_files import click as click_icon
@@ -793,8 +793,8 @@ def test_in_a_table(image):
 
 
 def test_little_memory(image):
-    """With 4 MB, not all of a gallery can be there at once: what hasn't been
-    seen for long is loaded once more. What is too much for this computer is
+    """Not all of a gallery can be there at once: what hasn't been seen for
+    long is loaded once more. What is too much for this computer is
     its text."""
     names = [f"/{i}.gif" for i in range(60)]
     rows = [noise(300, 200, seed) for seed in range(3)]
@@ -812,7 +812,7 @@ def test_little_memory(image):
                 HTML),
             **{f"/part{i}.gif": page(gif(part) + bytes(280_000))
                for i, part in enumerate(parts)}},
-             (*RTC, "-m", "4M")) as v:
+             (*RTC, *LITTLE)) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         visit(v, "/page", "Gallery")

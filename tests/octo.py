@@ -16,6 +16,7 @@ import time
 
 QEMU = os.environ.get("QEMU", "qemu-system-i386")
 QEMU_ARGS = os.environ.get("QEMU_ARGS", "").split()     # -accel kvm
+LITTLE = "-m", "3600K"          # for programs, 1.4 MB: it is soon used up
 FAT_OFFSET = 2048 * 512         # must match FAT_START in the Makefile
 UTF8 = {**os.environ, "LC_ALL": "C.UTF-8"}      # for the names in mtools
 stopping = False                # after Ctrl-C: no test starts another VM

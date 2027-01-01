@@ -11,7 +11,7 @@ import time
 import unicodedata
 from contextlib import contextmanager
 
-from octo import FAT_OFFSET, VM, utf8
+from octo import FAT_OFFSET, LITTLE, VM, utf8
 from test_shell import FONT
 from test_storage import is_in_root
 
@@ -1124,7 +1124,7 @@ def test_undo_when_memory_runs_out(image):
 def test_undo_with_little_memory(image):
     """Remembering is what fails when memory is short, not editing."""
     files = {"half.txt": b"h" * 350000, "most.txt": b"m" * 600000}
-    with disk_with(image, files) as img, VM(img, args=["-m", "4"]) as v:
+    with disk_with(image, files) as img, VM(img, args=LITTLE) as v:
         # The text can only grow if the history makes room for it.
         e = Editor(v, "half.txt")
         e.type(CUT)

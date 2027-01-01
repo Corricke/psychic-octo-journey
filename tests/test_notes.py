@@ -4,7 +4,7 @@ import random
 
 from desktop import (AWAY, H, SMALL, SYSTEM, answer, choose, drag, inverted,
                      open_menu, place, reads, see, start, type_text)
-from octo import VM
+from octo import LITTLE, VM
 from test_desktop import FORM, RTC
 from test_storage import check, fill
 
@@ -780,12 +780,12 @@ def test_a_change_in_the_same_moment(image):
 
 
 def test_little_memory(image):
-    """With 4 MB, small texts are no problem and big ones say so."""
+    """Small texts are no problem and big ones say so."""
     def setup(v):
         v.put("/some.txt", b"The first\n" + b"a line of text\n" * 2000)
         v.put("/long.txt", b"a long line of text\n" * 45000)
 
-    with VM(image, args=(*RTC, "-m", "4M"), setup=setup) as v:
+    with VM(image, args=(*RTC, *LITTLE), setup=setup) as v:
         begin(v)
         note = open_text(v, "/some.txt")
         note.rows(0, "The first", "a line of text")

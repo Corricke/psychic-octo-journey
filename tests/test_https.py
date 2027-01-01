@@ -10,7 +10,7 @@ from certificates import LONG, Site, context, pem, roots, secure
 from desktop import (AWAY, SMALL, choose, drag, place, see, start,
                      type_text)
 from netpeer import Bridge, Stream
-from octo import PROMPT
+from octo import LITTLE, PROMPT
 from test_desktop import RTC
 from test_files import click as click_icon
 from test_fetch import FAILED, TEXT, chunks, page
@@ -647,12 +647,12 @@ def test_no_memory_for_encryption(image):
 def test_a_page_gives_way_to_encryption(image):
     """On a small computer there may not be enough memory for that and for the
     old page, however large that is."""
-    sizes = range(460, 640, 20)
+    sizes = range(300, 480, 20)
     large = {f"good.test/{n}": page(
         f"<title>Page {n}</title>".encode() + (b"<p>" + b"words " * 80) *
         (n * 1024 // 483), HTML) for n in sizes}
     site = Site({"good.test/": FRONT}, context())
-    with secure(image, {443: site}, args=(*RTC, "-m", "4M")) as v:
+    with secure(image, {443: site}, args=(*RTC, *LITTLE)) as v:
         v.peer.servers[80] = plain(large)
         start(v)
         choose(v, "OctoOS", "Web")
