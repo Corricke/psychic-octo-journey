@@ -421,7 +421,7 @@ def test_about(image):
         start(v)
         choose(v, "OctoOS", "About OctoOS…")
         assert see(v, "About OctoOS")
-        for text in "Version 0.8", "Memory", "Disk":
+        for text in "Version 0.9", "Memory", "Disk":
             assert see(v, text, SMALL), text
         assert len(SMALL.find(v.picture(), "MB free")) == 2
         for key in "ret", "esc":
