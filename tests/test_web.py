@@ -70,6 +70,21 @@ class Bold:
     find = type(SMALL).find
 
 
+class Faint:
+    """A font with only every other dot of its letters, as for what can't be
+    chosen: these, or with `odd` the others."""
+
+    def __init__(self, font, odd):
+        self.font, self.rows, self.odd = font, font.rows, odd
+
+    def draw(self, text):
+        return ["".join("." if (x + y) % 2 == self.odd else c
+                        for x, c in enumerate(row))
+                for y, row in enumerate(self.font.draw(text))]
+
+    find = type(SMALL).find
+
+
 LINK, BOLD, HEADING = Link(SMALL), Bold(SMALL), Bold(SYSTEM)
 
 
@@ -783,7 +798,7 @@ FORM = """<title>Form</title><form action="found.html">
 <input type=radio name=s value=m id=mid> <label for=mid>middle</label>
 <input type="hidden" name="t" value="de">
 <select name="in"><option>others<option value="b" selected>books</select>
-<p>Place: <input name="p" size="10"></form>
+<p>Place: <input name="p" size="10" placeholder="Town"></form>
 <form method="post" action="found.html"><textarea name="more">Some
 more</textarea><input type="submit" value="Send"></form>
 <form action="found.html"><input type="password" name="w"><button>Enter</button>
@@ -814,6 +829,18 @@ def test_forms(image):
         assert has_address(v, "/web/found.html?q=fish&new=on&s=m&t=de&in=b&p=")
         v.press("backspace")
         v.settle()
+
+        # One that is empty says what it is for, until somebody types there.
+        def has_hint():
+            v.settle()
+            return any(see(v, "Town", Faint(SYSTEM, i)) for i in (0, 1))
+        assert has_hint()
+        v.press("tab", "tab")
+        assert has_hint()
+        v.press("tab")
+        assert not has_hint()
+        v.press("tab", "tab", "tab", "tab")
+        assert has_hint() and has_address(v, "/web/form.html")
 
         # Tab goes from field to field, and then to the address.
         v.press("tab")
@@ -1139,7 +1166,9 @@ def test_a_site(image):
             follow(v, link)
             comes(v, "There is no web server")
             assert has_address(v, where)
-            assert not see(v, "Perhaps it has one", SMALL)
+            # One can try it without that, but not if he has sent us there.
+            assert bool(see(v, "Perhaps it has one without encryption:",
+                            SMALL)) == (link == "News")
             press(v, BACK)
             comes(v, "Small Boats")
 
@@ -1163,6 +1192,20 @@ def test_a_site(image):
         follow(v, "/web/page.html")
         comes(v, "Writing a Page")
         assert has_address(v, "/web/page.html")
+        # With a slash or a colon too few, it is clear what was meant.
+        for typed in "http:/boats.test/find", "http//boats.test/find", \
+                "HTTP:boats.test/find", "http:///boats.test/find":
+            go(v, typed)
+            comes(v, "Search")
+            assert has_address(v, "http://boats.test/find")
+            press(v, HOME)
+        go(v, "https:/boats.test/new")
+        comes(v, "There is no web server")
+        assert has_address(v, "https://boats.test/new")
+        go(v, "https//boats.test/old")
+        comes(v, "There is no web server")
+        assert has_address(v, "https://boats.test/old")
+
         # What can't be an address stays there as well.
         for typed, name in ("red fish", "red fish"), ("me@boats.test", None), \
                 ("boats,test", None), ("boats.test:99999", None):

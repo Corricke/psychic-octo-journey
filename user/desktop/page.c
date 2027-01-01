@@ -842,7 +842,7 @@ int html_name(const struct page *p, const char *name)
 
 struct spot html_look(const struct page *p, int x, int y)
 {
-    struct spot s = { 0, -1, -1 };
+    struct spot s = { 0, -1, -1, -1 };
     int i = line_with(p, -1, y);
     if (i < 0)
         return s;
@@ -866,8 +866,11 @@ struct spot html_look(const struct page *p, int x, int y)
         inside = in_line && x >= got.x && x < got.x + got.w;
         if (!inside)
             continue;
-        s.control = got.code == C_OBJECT
-                    ? p->objects[number(got.data)].control : -1;
+        s.control = s.image = -1;
+        if (got.code == C_OBJECT) {
+            s.control = p->objects[number(got.data)].control;
+            s.image = p->objects[number(got.data)].image;
+        }
         if (s.control < 0)
             s.control = box_of(p, c.link);
         if (s.control < 0)
@@ -984,6 +987,25 @@ int html_copy(const struct page *p, int from, int to, char *text)
         last = code;
     }
     return n;
+}
+
+const struct bitmap *html_picture(const struct page *p, int from, int to)
+{
+    const struct bitmap *found = 0;
+    while (from < min(to, p->length)) {
+        const unsigned char *at = contents_at(p, from);
+        from += *at < ' ' ? 1 + code_length[*at] : 1;
+        if (*at == C_OBJECT && !found) {
+            int image = p->objects[number(at + 1)].image;
+            found = image < 0 ? 0 : &p->images[image].dots;
+            if (found && found->words)
+                continue;
+            return 0;
+        }
+        if (*at == C_OBJECT || *at > ' ')
+            return 0;
+    }
+    return found;
 }
 
 /* ---- drawing ------------------------------------------------------------ */
@@ -1134,7 +1156,10 @@ static void draw_object(const struct page *p, const struct piece *got,
         if (o->control != m->control) {
             struct rect in = { r.x + 3, r.y + 1, r.w - 6, r.h - 2 };
             struct rect before = clip_to(&in);
-            draw_text(SMALL, in.x + 1, foot - 9, k->value, BLACK);
+            if (*k->value)
+                draw_text(SMALL, in.x + 1, foot - 9, k->value, BLACK);
+            else                        /* what it is for */
+                draw_text(SYSTEM, in.x + 1, foot - 12, text, GREY);
             clip_back(&before);
         }
         break;

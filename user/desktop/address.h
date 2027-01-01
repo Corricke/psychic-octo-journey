@@ -19,9 +19,9 @@ int length_until(const char *s, const char *marks);
  * there can't be such a computer, the answer is an address nevertheless, and
  * http_open says what is wrong with it. */
 int join_address(char to[LINK_SIZE], const char *base, const char *link);
-/* What somebody has typed, without spaces around it: "example.com" is
- * "http://example.com/", and what is nothing for Web stays as it is. 0 if there
- * is nothing. */
+/* What somebody has typed, without spaces around it: "example.com" and
+ * "http:/example.com" are "http://example.com/", and what is nothing for Web
+ * stays as it is. 0 if there is nothing. */
 int typed_address(char to[LINK_SIZE], char *text);
 /* The same page, perhaps at another place in it. */
 int same_page(const char *a, const char *b);

@@ -7,8 +7,8 @@ import struct
 import threading
 import zlib
 
-from desktop import (AWAY, SMALL, SYSTEM, choose, drag, inverted, open_menu,
-                     place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, inverted,
+                     open_menu, place, see, start, type_text)
 from octo import LITTLE, VM
 from test_desktop import RTC
 from test_fetch import page, web
@@ -662,6 +662,8 @@ def test_a_picture_alone(image):
             "/broken.png": page(png(first)[:40] + bytes(99)),
             "/large.gif": page(gif(first) + bytes(2 * 1024 * 1024),
                                "Content-Type: image/gif"),
+            "/new.webp": page(b"RIFF\0\0\0\0WEBPVP8 " + bytes(99),
+                              "Content-Type: image/webp"),
             "/html": page(b"GIF89a is a kind of picture", HTML)}, RTC,
              setup=lambda v: (v.put("/web/drawing.bmp", bmp(third)),
                               v.put("/web/photo.jpeg", photo),
@@ -690,6 +692,10 @@ def test_a_picture_alone(image):
 
         visit(v, "/broken.png", "This picture can't be shown")
         assert shows(v, "“broken.png” ends too early.")
+        visit(v, "/new.webp", "This picture can't be shown")
+        assert shows(v, "“new.webp” (1 KB) can't be shown. OctoOS only knows "
+                     ".gif, .png, .jpg and .bmp.")
+        assert see(v, "Save")
         visit(v, "/html", "html")
         assert shows(v, "GIF89a is a kind of picture")
         visit(v, "/large.gif", "This picture is too large")
@@ -726,6 +732,74 @@ def test_a_picture_alone(image):
         assert v.disk_file("/a.gif") == gif(first)
         assert v.disk_file("/Downloads/large.gif") == \
             gif(first) + bytes(2 * 1024 * 1024)
+
+
+def test_from_the_page_to_the_picture(image):
+    """Two clicks lead to its own page, and Copy takes it to Paint."""
+    first, second = noise(90, 50), noise(60, 30)
+    with web(image, {
+            "/page": page(b"<title>Page</title><base href=pics/><p>Words "
+                          b"<img src=a%20b.gif alt=Boat> and <a href=../other>"
+                          b"<img src=c.gif></a><p><img src=none.gif alt=Lost>",
+                          HTML),
+            "/pics/a%20b.gif": page(gif(first)), "/pics/c.gif":
+                page(gif(second)),
+            "/nothing": page(b"<title>Nothing</title><img src=none.gif>",
+                             HTML)}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        visit(v, "/page", "Page")
+        x, y = spot(v, first)
+        v.click(X + x + 20, Y + y + 20, 2)
+        v.move_to(*AWAY)
+        comes(v, "a b.gif")
+        all_there(v)
+        assert has_address(v, v.url + "/pics/a%20b.gif")
+        assert spot(v, first) == (LEFT, 8)
+        # There it is at its end.
+        n = len(v.asked)
+        v.click(X + 30, Y + 30, 2)
+        v.move_to(*AWAY)
+        v.settle()
+        assert spot(v, first) == (LEFT, 8) and len(v.asked) == n
+        v.press("backspace")
+        comes(v, "Page")
+        all_there(v)
+        v.click(*place(v, "Lost", SMALL), 2)    # to hear why
+        v.wait_for(lambda: has_address(v, v.url + "/pics/none.gif"))
+        v.press("backspace")
+        comes(v, "Page")
+        all_there(v)
+
+        # Alone it is copied as it is, and among words as its text.
+        x, y = spot(v, first)
+        v.drag(X + x + 5, Y + y + 20, X + x + 88, Y + y + 20)
+        v.press("ctrl-c")
+        choose(v, "OctoOS", "Paint")
+        v.press("ctrl-v")
+        v.move_to(*AWAY)
+        v.settle()
+        assert len(places(v, [row[2:-2] for row in first[2:-2]])) == 1
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
+
+        def pasted(text):
+            choose(v, "OctoOS", "Notes")
+            v.press("ctrl-v")
+            v.settle()
+            there = see(v, text, SMALL)
+            v.press("ctrl-a", "backspace", "ctrl-w")
+            v.settle()
+            return there
+        v.press("ctrl-a", "ctrl-c")
+        assert pasted("Words Boat and")
+        # What has neither leaves there what was there.
+        visit(v, "/nothing", "Nothing")
+        v.press("ctrl-a", "ctrl-c")
+        open_menu(v, "Edit")
+        assert see(v, "Select All") and not see(v, "Copy")
+        v.press("esc")
+        assert pasted("Words Boat and")
 
 
 def test_ways_to_name_them(image):

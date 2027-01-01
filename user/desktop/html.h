@@ -100,15 +100,20 @@ struct spot {
     int place;                  /* the closest one between two letters */
     int link;                   /* what is at this very dot, or -1 */
     int control;                /* also for the words beside a box to tick */
+    int image;
 };
 struct spot html_look(const struct page *p, int x, int y);
 
 /* Where a link leads, as it is written in the page. */
 const char *html_link(const struct page *p, int link);
+/* The same for the file of a picture. */
+const char *html_image(const struct page *p, int image);
 
 /* The text between two places. With `to` null it only says how long that
  * is. */
 int html_copy(const struct page *p, int from, int to, char *text);
+/* If there is nothing else between them than a picture, its dots, or null. */
+const struct bitmap *html_picture(const struct page *p, int from, int to);
 /* All places are from 0 to this one. */
 int html_last(const struct page *p);
 /* The word that is there. */

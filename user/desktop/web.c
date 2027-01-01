@@ -1,4 +1,5 @@
 #include "address.h"
+#include "canvas.h"
 #include "images.h"
 #include "paper.h"
 #include "../picture/picture.h"
@@ -414,6 +415,7 @@ static void show_size(char text[24], unsigned bytes)
 static struct page *page_about_file(const struct window *w, int saving)
 {
     const struct web *web = w->data;
+    const struct http_info *info = http_info(web->next.http);
     char name[NAME_SIZE], size[24], more[30] = "";
     name_in(name, web->next.address);
     show_size(size, web->next.size);
@@ -427,6 +429,11 @@ static struct page *page_about_file(const struct window *w, int saving)
            ? page_about(w, "This picture is too large", "“%”$ is too large to "
                         "be shown. It can be saved in the folder Downloads."
                         "<p><form><button>Save</button></form>", name, more)
+           : starts(info->type, "image/")
+           ? page_about(w, "This picture can't be shown", "“%”$ can't be shown. "
+                        "OctoOS only knows .gif, .png, .jpg and .bmp. It can "
+                        "be saved in the folder Downloads.<p><form><button>"
+                        "Save</button></form>", name, more)
            : page_about(w, "This isn't a page", "“%”$ isn't a page. It can be "
                         "saved in the folder Downloads.<p><form><button>Save"
                         "</button></form>", name, more);
@@ -620,6 +627,10 @@ static void cannot_save(struct window *w, const char *why)
 static void lose(struct window *w)
 {
     static char why[HOST_MAX + 260], text[HOST_MAX + 400];
+    static const char clock[] = " by this computer's clock).";
+    static const char offer[] = "<p>Perhaps it %s encryption: "
+                                "<a href=\"$\">$</a>";
+    char more[80] = "";
     struct web *web = w->data;
     enum tls_trouble trouble = http_trouble(web->next.http);
     const char *url = http_url(web->next.http);
@@ -640,9 +651,14 @@ static void lose(struct window *w)
         stop_reading(web);              /* `come` tries it without the old page,
                                          * or says so */
     } else if (trouble == TLS_UNPROVEN) {
-        problem(w, "This site can't prove who it is", "%<p>Somebody could be "
-                "in between, and read or change what is sent. So Web doesn't "
-                "show “$”.", why, address);
+        int n = (int)strlen(why) - (int)sizeof(clock) + 1;
+        snprintf(text, sizeof(text), "%%%s<p>Somebody could be in between, and "
+                 "read or change what is sent. So Web doesn't show “$”."
+                 "<p>Often its owner has only forgotten something: try it "
+                 "again in some days.", n > 0 && strcmp(why + n, clock) == 0
+                 ? " If that isn't today, this clock is wrong, and not the "
+                   "site." : "");
+        problem(w, "This site can't prove who it is", text, why, address);
     } else if (web->next.out >= 0 && trouble == TLS_CUT) {
         cannot_save(w, why);            /* perhaps all of it is there */
     } else if (web->next.out >= 0) {
@@ -660,19 +676,20 @@ static void lose(struct window *w)
                 "Is its name spelled right? It can be changed above.", why);
     } else if (why[host] && starts(why + host + 2, net_error(NET_REFUSED))) {
         why[host] = '\0';
-        problem(w, "There is no web server", other && !safe
-                ? "The computer “%” is there, but it has no web server at this "
-                  "address.<p>Perhaps it has one with encryption: "
-                  "<a href=\"$\">$</a>"
-                : "The computer “%” is there, but it has no web server at this "
-                  "address.", why, whole);
+        if (other)
+            snprintf(more, sizeof(more), offer, safe ? "has one without"
+                                                     : "has one with");
+        snprintf(text, sizeof(text), "The computer “%%” is there, but it has no "
+                 "web server at this address.%s", more);
+        problem(w, "There is no web server", text, why, whole);
     } else if (other && (trouble == TLS_FOREIGN ||
                          /* (What net_error says can also be about a cable.) */
                          (!safe && why[host] &&
                           strcmp(why + host, ": no answer.") == 0))) {
-        snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s<p>Perhaps it "
-                 "%s encryption: <a href=\"$\">$</a>", why,
-                 trouble == TLS_FOREIGN ? "works without" : "answers with");
+        snprintf(more, sizeof(more), offer, trouble == TLS_FOREIGN
+                                            ? "works without" : "answers with");
+        snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s%s", why,
+                 more);
         problem(w, "This page can't be loaded", text, address, whole);
     } else if (!is_site(address)) {
         no_site(w, "There is no such site", "“%” can't be the name of a site. "
@@ -1235,6 +1252,19 @@ static void follow_link(struct window *w, const char *link)
         cannot_follow(link);
 }
 
+/* The address of a picture, as if it was a link: the way to save its file. It
+ * is asked for as it was for this page. */
+static void open_image(struct window *w, int image)
+{
+    const struct web *web = w->data;
+    if (!join_address(whole, base_of(web), html_image(web->page, image)))
+        return;
+    int plain = web->images.encrypted && starts(whole, "http:");
+    snprintf(written, sizeof(written), "%s%s", plain ? "https" : "",
+             whole + (plain ? 4 : 0));
+    go(w, written);
+}
+
 /* A folder, or a file in another window than this one. */
 static void open_elsewhere(const char *address, void open(const char *path))
 {
@@ -1595,6 +1625,8 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
         use_control(w, s.control, x, clicks, mods);
     else if (s.link >= 0 && !(mods & MOD_SHIFT))
         press_link(w, s.link);
+    else if (s.image >= 0 && clicks == 2 && web->source != SOURCE_PICTURE)
+        open_image(w, s.image);
     else
         select_text(w, x, y, clicks, mods);
 }
@@ -1630,7 +1662,7 @@ static void look_below_mouse(struct window *w)
         return;
     web->x = x;
     web->y = y;
-    web->over = (struct spot){ 0, -1, -1 };
+    web->over = (struct spot){ 0, -1, -1, -1 };
     if (x >= 0)
         web->over = html_look(web->page, x, y);
     if (web->over.link != link && web->typing != ADDRESS)
@@ -1749,12 +1781,27 @@ static void key(struct window *w, int key, const struct event *e)
     }
 }
 
+/* A picture alone goes to the clipboard as it is, for Paint; among words it is
+ * the text that describes it. What has neither leaves there what was there. */
 static void copy(const struct web *web)
 {
     int from = min(web->from, web->to), to = max(web->from, web->to);
+    const struct bitmap *dots = html_picture(web->page, from, to);
+    struct bitmap b;
+    if (dots) {
+        if (!new_bitmap(&b, dots->w, dots->h)) {
+            complain("There isn't enough memory for the clipboard.");
+            return;
+        }
+        memcpy(b.words, dots->words, (size_t)(b.h * WORDS(b.w)) * 4);
+        clip_picture(&b);
+        return;
+    }
     if (to - from > LONG)
         busy();
     int n = html_copy(web->page, from, to, 0);
+    if (!n)
+        return;
     char *text = malloc((size_t)n + 1);
     if (!text) {
         complain("There isn't enough memory for the clipboard.");
@@ -1862,6 +1909,15 @@ static int is_for_paint(const struct web *web)
     return picture_kind(source, size) == PICTURE_BMP;
 }
 
+/* Is anything to be copied in what is selected? In a long piece there mostly
+ * is, and it would take time to look. */
+static int can_copy(const struct web *web)
+{
+    int from = min(web->from, web->to), to = max(web->from, web->to);
+    return to - from > LONG || html_picture(web->page, from, to) ||
+           html_copy(web->page, from, to, 0) > 0;
+}
+
 static int can(struct window *w, int command)
 {
     const struct web *web = w->data;
@@ -1876,7 +1932,7 @@ static int can(struct window *w, int command)
     }
     if (has_field(web))
         return field_can(&web->field, command);
-    return web->page && ((command == DO_COPY && web->from != web->to) ||
+    return web->page && ((command == DO_COPY && can_copy(web)) ||
                          command == DO_SELECT_ALL);
 }
 

@@ -424,6 +424,7 @@ def test_who_it_is(image):
     or only one of http and https."""
     proof = "This site can't prove who it is"
     between = "Somebody could be in between, and read or change what is sent."
+    clock = "If that isn't today, this clock is wrong, and not the site."
     sites = {443: Site(FRONT, context()),
              444: Site(FRONT, context("ended")),
              445: Site(FRONT, context("alone")),
@@ -451,7 +452,8 @@ def test_who_it_is(image):
             if dst != "10.9.0.8":
                 tcp(dst, data)
         v.peer.servers[443] = by_address
-        v.peer.servers[80] = v.peer.servers[81] = Bridge.to(1)  # not there
+        v.peer.servers[80] = v.peer.servers[81] = \
+            v.peer.servers[449] = Bridge.to(1)                  # not there
         v.peer.handle_tcp = not_all
         start(v)
         choose(v, "OctoOS", "Web")
@@ -483,6 +485,9 @@ def test_who_it_is(image):
             comes(v, proof)
             assert shows(v, why)
             assert SMALL.find(v.picture(), between)
+            assert shows(v, "Often its owner has only forgotten something: try "
+                         "it again in some days.")
+            assert bool(see(v, clock, SMALL)) == ("today is" in why)
             assert has_address(v, where) and not has_lock(v)
             assert not see(v, "Perhaps", SMALL)
         assert not sites[444].asked and not sites[445].asked
@@ -508,14 +513,15 @@ def test_who_it_is(image):
                      "Perhaps it works without encryption:")
         assert see(v, "http://old.test/", LINK)
 
-        # There is somebody, but not for https: that says nothing against him,
-        # and nothing for http either.
+        # There is somebody, but not for https: many small sites are so.
         go(v, "https://shut.many.test/x")
         comes(v, "There is no web server")
         assert shows(v, "The computer “shut.many.test” is there, but it has no "
-                     "web server at")
+                     "web server at", "Perhaps it has one without encryption:")
+        assert see(v, "http://shut.many.test/x", LINK)
+        go(v, GOOD + ":449/")
+        comes(v, "There is no web server")
         assert not see(v, "Perhaps", SMALL)
-        assert not see(v, "http://shut.many.test/x", LINK)
         go(v, "only.many.test")
         comes(v, "There is no web server")
         assert shows(v, "Perhaps it has one with encryption:")
@@ -543,11 +549,16 @@ def test_who_it_is(image):
         # about the address where that has led.
         v.peer.servers[80] = plain({
             "weak.test/": moved("https://weak.test/"),
-            "good.test/": moved(GOOD + ":444/")})
+            "good.test/": moved(GOOD + ":444/"),
+            "shut.many.test/": moved("https://shut.many.test/")})
         go(v, "weak.test")
         comes(v, "This page can't be loaded")
         assert has_address(v, "https://weak.test/")
         assert shows(v, "“https://weak.test/” can't be loaded.")
+        assert not see(v, "Perhaps", SMALL)
+        go(v, "shut.many.test")
+        comes(v, "There is no web server")
+        assert has_address(v, "https://shut.many.test/")
         assert not see(v, "Perhaps", SMALL)
         go(v, "good.test")
         comes(v, proof)
