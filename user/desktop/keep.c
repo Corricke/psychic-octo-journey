@@ -3,7 +3,8 @@
 
 /* Keep This Page: a link to it in the start page, which is a file that anybody
  * can change. The links go to the end of the list that is marked for them. If
- * there is none, a new one begins at the end of the page. */
+ * there is none, a new one begins at the end of the page. "make disk" looks for
+ * lines as they are written here, to put them into a newer start page. */
 
 #define MARK   "id=\"kept\""
 #define FOLDER "/web"

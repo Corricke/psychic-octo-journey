@@ -125,7 +125,7 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   types is never dropped: it is told how much there was room for.
 - **Heap**: first-fit `kmalloc`/`kfree` with splitting and coalescing at the
   start of the largest usable E820 region above 1 MiB (at most 8 MiB, or
-  half the region). Processes get the rest, up to 64 MiB.
+  two fifths of the region). Processes get the rest, up to 64 MiB.
 - **Storage**: only the disk that OctoOS was started from is ever used. If
   it is the primary master ATA drive, that has a driver (polled PIO,
   LBA28 read/write + cache flush). For any other, such as a USB stick, the
@@ -764,7 +764,8 @@ until `CLOSE`, or until the program comes to its end, which saves all that is
 still open. *Stop*, closing the window and the end by a mistake don't: they
 leave the old file as it was. A file that is open is in memory as a whole, so it
 can't have more than about 500 KB in a window. And no program in BASIC can
-change what is in `/bin`, where the programs of OctoOS are.
+change what is in `/bin`, where the programs of OctoOS are, or `/startup`, which
+could do that at the next start. All other files are open to it.
 
 **When something goes wrong.** A mistake is told with its line, counted from the
 top of the text as an editor does it: `Line 12: there is no FOR for this NEXT.`
@@ -787,7 +788,7 @@ CLOSE #1
 END
 
 oops:
-PRINT ERROR$
+PRINT "Sorry, "; ERROR$
 CLOSE #1
 RESUME again
 ```
@@ -806,7 +807,7 @@ Often there is a shorter way: just go on, and look whether something was wrong.
 ON ERROR RESUME NEXT
 OPEN "best.txt" FOR OUTPUT AS #1
 IF ERR = 0 THEN PRINT #1, best: CLOSE #1
-IF ERR THEN PRINT "This isn't saved: "; ERROR$
+IF ERR THEN PRINT "Sorry, "; ERROR$
 ```
 
 | | |
@@ -1010,7 +1011,7 @@ before it (ISO 8859-1, windows-1252); what the fonts don't have is a box.
 Of a page, 1 MB is read at most, and of more than 100,000 lines only the first
 part is shown: its end says so then. As all windows together have less than
 4 MB, a second one of that size may not fit: then a page says that instead. On a
-computer with 4 MB of memory, about 300 KB are the most.
+computer with 4 MB of memory, about 500 KB are the most.
 
 #### Who is this site?
 
@@ -1141,8 +1142,10 @@ it (so notes of your own don't belong in `/README.md`), and in `/examples` and
 `/web` those files that are missing, or still are as an earlier OctoOS has
 brought them: `versions.md5` has a list. What you have changed there stays as it
 is. For the newest `bricks.bas`, delete yours, shut OctoOS down and start it
-again. Delete `disk.img` to start afresh. Only one OctoOS at a time can run from
-it.
+again. Links that *Keep This Page* has put into the first page of Web are no
+change: the newest page gets them, too. If there isn't enough room for a newer
+OctoOS, all on the disk stays as it is, and you are told how much is missing.
+Delete `disk.img` to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way

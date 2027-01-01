@@ -45,6 +45,11 @@ class Project:
         with open(f"{self.dir}/build/user/{name}.elf", "ab") as f:
             f.write(bytes(size))
 
+    def leave_free(self, v, size):
+        """A file takes the rest of the disk."""
+        free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
+        v.put("/BIG", bytes(int(free[1].replace(b" ", b"")) - size))
+
 
 def program(v, name):
     return v.disk_file(f"/bin/{name}.elf")
@@ -133,8 +138,7 @@ def test_what_a_disk_of_an_older_version_gets(image):
         # Without room for all of them it says which are missing, and next
         # time there may be some.
         v.mtools("mdel", "::/examples")
-        free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
-        v.put("/BIG", bytes(int(free[1].replace(b" ", b"")) - 9000))
+        p.leave_free(v, 9000)
         ok, said = p.make_disk()
         assert ok and "There is no room for /examples" in said, said
         for f in (ROOT / "examples").iterdir():
@@ -179,8 +183,7 @@ def test_an_older_disk_gets_what_nobody_has_changed(image):
         v.put("/examples/life.bas", old)
         with open(p.dir + "/examples/life.bas", "ab") as f:
             f.write(bytes(9000))
-        free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
-        v.put("/BIG", bytes(int(free[1].replace(b" ", b""))))
+        p.leave_free(v, 0)
         no_room = "There is no room for /examples/life.bas on disk.img."
         for _ in range(2):
             ok, said = p.make_disk()
@@ -206,22 +209,85 @@ def test_all_versions_are_known(image):
         line = f"{md5(f.read_bytes()).hexdigest()}  {name}"
         assert newest.get(name) == line.split()[0], \
             f"add this line behind the others of this file: {line}"
+        # Or "make disk" takes that for a link that somebody has kept.
+        assert not re.search(rb'(?m)^<li><a href="[^"]*">.*</a>$',
+                             f.read_bytes()), name
 
 
-def test_updating_programs_on_a_full_disk(image):
+def test_kept_links_are_no_change(image):
+    """What "Keep This Page" in Web has put into the start page comes along
+    into the newest one. test_web.py knows how that writes them."""
+    links = (b'<li><a href="http://a.test/?q=1&amp;b=%41">9% \\1 $(it)</a>\n'
+             b'<li><a href="/web/mine.html">\xe2\x80\x9cMine\xe2\x80\x9d'
+             b'</a>\n')
+    page = b'<h1>Old</h1>\n<ul id="kept">\n<li><a href="/a">a</a>, old\n%s' \
+        b'</ul>\n<p>%s\n'
+    newest = (ROOT / "web/start.html").read_bytes()
+    before, end, after = newest.partition(b"</ul>\n")
     with VM(image) as v:
         v.poweroff()
         p = Project(v)
-        p.change_program("greet", 60000)
-        free = re.search(rb"([\d ]+) bytes free", v.mtools("mdir", "::"))
-        free = int(free[1].replace(b" ", b""))
-        v.put("/BIG", bytes(free - 20000))
+        with open(p.dir + "/versions.md5", "a") as f:
+            f.write(f"{md5(page % (b'', b'')).hexdigest()}  web/start.html\n")
+        for old, new in (
+                (page % (links, b""), before + links + end + after),
+                (before + links + end + after, before + links + end + after),
+                (page % (links, b"mine"), page % (links, b"mine"))):
+            v.put("/web/start.html", old)
+            assert p.make_disk() == (True, "")
+            assert v.disk_file("/web/start.html") == new
+
+        # If there is no room for that, the old one comes back: it has one
+        # cluster, and the new one needs two.
+        room = 2048 - len(page % (b"", b""))
+        old = page % (room // len(links) * links, b"")
+        v.put("/web/start.html", old)
+        p.leave_free(v, 0)
         ok, said = p.make_disk()
-        assert ok and "one may be missing now" in said, said
+        assert ok and "no room for /web/start.html" in said, said
+        assert v.disk_file("/web/start.html") == old
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_a_disk_without_room_for_a_new_version(image):
+    """It stays as it is, with a system that fits together. What gets smaller
+    is no help, as it may be written last."""
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        sizes = [len(program(v, "greet"))]
+        p.change_program("greet", 60000)
+        sizes.append(sizes[0] + 60000)
+        with open(p.dir + "/build/user/desktop.elf", "r+b") as f:
+            f.truncate(200000)
+        with open(p.dir + "/os.img", "r+b") as f:
+            f.seek(512)
+            f.write(b"another kernel")
+        for name in "README.md", "examples/life.bas", "web/new.html":
+            with open(f"{p.dir}/{name}", "ab") as f:
+                f.write(b"new\n")
+        old, new = (-(-size // 2048) for size in sizes)
+        p.leave_free(v, (new - old - 1) * 2048)
+        with open(v.img, "rb") as f:
+            before = f.read()
+        ok, said = p.make_disk()
+        assert ok and "disk.img has 2 KB too little room" in said, said
+        with open(v.img, "rb") as f:
+            assert f.read() == before
+
+        # Two more are enough.
         v.mtools("mdel", "::BIG")
+        p.leave_free(v, (new - old) * 2048)
         assert p.make_disk() == (True, "")
-        with open(p.dir + "/build/user/greet.elf", "rb") as f:
-            assert program(v, "greet") == f.read()
+        for name in "greet", "desktop", "serve":
+            with open(f"{p.dir}/build/user/{name}.elf", "rb") as f:
+                assert program(v, name) == f.read()
+        with open(p.dir + "/README.md", "rb") as f:
+            assert v.disk_file("/README.md") == f.read()
+        with open(v.img, "rb") as f:
+            assert f.read(526)[512:] == b"another kernel"
+        assert v.disk_file("/web/new.html") == b"new\n"
+        assert v.fsck()[0], v.fsck()[1]
 
 
 def test_a_file_in_the_last_cluster(image):
