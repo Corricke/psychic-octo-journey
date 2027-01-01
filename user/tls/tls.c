@@ -34,6 +34,7 @@
 #define DATA          23
 
 /* of messages in the handshake, */
+#define HELLO_REQUEST        0
 #define CLIENT_HELLO         1
 #define SERVER_HELLO         2
 #define NEW_SESSION_TICKET   4
@@ -61,6 +62,7 @@
 #define INSUFFICIENT_SECURITY 71
 #define INTERNAL_ERROR       80
 #define USER_CANCELED        90
+#define NO_RENEGOTIATION     100
 #define MISSING_EXTENSION    109
 #define UNSUPPORTED_EXTENSION 110
 #define UNRECOGNIZED_NAME    112
@@ -167,7 +169,9 @@ struct setup {
     int made;                   /* our public value is there */
     unsigned char theirs[PUBLIC_MAX];   /* 1.2: their public value */
     int theirs_size;
-    struct hash all;            /* of the messages in the handshake */
+    struct hash all;            /* of the messages in the handshake, */
+    unsigned char before[HASH_MAX];     /* and that of those before the one that
+                                         * is coming */
     unsigned char *again;       /* HelloRetryRequest, if there was one, */
     struct bytes cookie;        /* and what we shall send back from it */
     unsigned char *certificates;        /* the message with those */
@@ -245,6 +249,14 @@ static void broken(struct tls *t, int alert, const char *what)
 static void nonsense(struct tls *t)
 {
     broken(t, DECODE_ERROR, "a message that makes no sense");
+}
+
+/* With a mistake of the network, or 0. Some do that without a word if they find
+ * nothing that they know in what we offer. */
+static void hung_up(struct tls *t, int error)
+{
+    fail(t, NO_ALERT, t->version ? TLS_BROKEN : TLS_FOREIGN, error ?
+         net_error(error) : "it hung up before the encryption was there");
 }
 
 static void no_memory(struct tls *t)
@@ -845,13 +857,11 @@ static void hello_12(struct tls *t, int there, struct part *found)
     t->state = WAIT_CERTIFICATE;
 }
 
-static void server_hello(struct tls *t, struct part *p,
-                         const unsigned char *before)
+static void server_hello(struct tls *t, struct part *p)
 {
     struct setup *s = t->setup;
     struct part found[EXTENSIONS];
     unsigned legacy = take_number(p, 2);
-    (void)before;
     memcpy(s->their_random, take(p, 32), 32);
     struct part session = take_part(p, 1);
     unsigned number = take_number(p, 2), packed = take_number(p, 1);
@@ -908,13 +918,11 @@ static void server_hello(struct tls *t, struct part *p,
         hello_12(t, there, found);
 }
 
-static void encrypted_extensions(struct tls *t, struct part *p,
-                                 const unsigned char *before)
+static void encrypted_extensions(struct tls *t, struct part *p)
 {
     struct part found[EXTENSIONS];
     int there = take_extensions(t, p, SERVER_NAME | GROUPS | PROTOCOLS, 0,
                                 found);
-    (void)before;
     if (there < 0 || !common_is_right(t, there, found))
         return;
     if (there & GROUPS) {
@@ -928,11 +936,9 @@ static void encrypted_extensions(struct tls *t, struct part *p,
 }
 
 /* We have none, and say so later. */
-static void certificate_request(struct tls *t, struct part *p,
-                                const unsigned char *before)
+static void certificate_request(struct tls *t, struct part *p)
 {
     struct part list, one, found[EXTENSIONS];
-    (void)before;
     if (t->setup->asked++) {
         broken(t, UNEXPECTED_MESSAGE, "a message out of turn");
         return;
@@ -966,13 +972,11 @@ static void certificate_request(struct tls *t, struct part *p,
         nonsense(t);
 }
 
-static void certificates(struct tls *t, struct part *p,
-                         const unsigned char *before)
+static void certificates(struct tls *t, struct part *p)
 {
     struct setup *s = t->setup;
     struct machine m;
     struct date now;
-    (void)before;
     if (t->version == TLS_13 && take_part(p, 1).left) {
         broken(t, ILLEGAL_PARAMETER, "an answer out of place");
         return;
@@ -1043,21 +1047,19 @@ static void begin_proof(struct tls *t, struct part *p, const void *what,
 }
 
 /* 1.3: all messages until now. */
-static void certificate_verify(struct tls *t, struct part *p,
-                               const unsigned char *before)
+static void certificate_verify(struct tls *t, struct part *p)
 {
     static const char says[] = "TLS 1.3, server CertificateVerify";
     unsigned char what[64 + sizeof(says) + HASH_MAX];
     size_t size = (size_t)hash_size(t->suite->hash);
     memset(what, ' ', 64);
     memcpy(what + 64, says, sizeof(says));      /* with the 0 */
-    memcpy(what + 64 + sizeof(says), before, size);
+    memcpy(what + 64 + sizeof(says), t->setup->before, size);
     begin_proof(t, p, what, 64 + sizeof(says) + size);
 }
 
 /* 1.2: the random numbers, and their public value. */
-static void server_key_exchange(struct tls *t, struct part *p,
-                                const unsigned char *before)
+static void server_key_exchange(struct tls *t, struct part *p)
 {
     struct setup *s = t->setup;
     unsigned char what[64 + 4 + PUBLIC_MAX];
@@ -1065,7 +1067,6 @@ static void server_key_exchange(struct tls *t, struct part *p,
     unsigned kind = take_number(p, 1);
     int group = (int)take_number(p, 2);
     struct part theirs = take_part(p, 1);
-    (void)before;
     if (p->bad) {
         nonsense(t);
         return;
@@ -1090,11 +1091,9 @@ static void server_key_exchange(struct tls *t, struct part *p,
 }
 
 /* There is nothing in it. */
-static void server_hello_done(struct tls *t, struct part *p,
-                              const unsigned char *before)
+static void server_hello_done(struct tls *t, struct part *p)
 {
     (void)p;
-    (void)before;
     t->state = MAKE_OTHER_SHARE;
 }
 
@@ -1111,11 +1110,11 @@ static void open_up(struct tls *t)
     t->state = OPEN;
 }
 
-static void finished(struct tls *t, struct part *p,
-                     const unsigned char *before)
+static void finished(struct tls *t, struct part *p)
 {
     unsigned char right[HASH_MAX], nobody[MESSAGE_HEAD + 4] = { 0 };
-    int n = finished_value(t, &t->in, "server finished", before, right);
+    int n = finished_value(t, &t->in, "server finished", t->setup->before,
+                           right);
     if (p->left != (unsigned)n) {
         nonsense(t);
         return;
@@ -1148,11 +1147,9 @@ static void finished(struct tls *t, struct part *p,
 }
 
 /* For coming back without a certificate: we don't. */
-static void new_session_ticket(struct tls *t, struct part *p,
-                               const unsigned char *before)
+static void new_session_ticket(struct tls *t, struct part *p)
 {
     struct part found[EXTENSIONS];
-    (void)before;
     take(p, 8);
     take_part(p, 1);
     if (!take_part(p, 2).left)
@@ -1161,11 +1158,9 @@ static void new_session_ticket(struct tls *t, struct part *p,
         return;
 }
 
-static void key_update(struct tls *t, struct part *p,
-                       const unsigned char *before)
+static void key_update(struct tls *t, struct part *p)
 {
     unsigned wants = take_number(p, 1);
-    (void)before;
     if (!is_done(p)) {
         nonsense(t);
     } else if (wants > 1) {
@@ -1178,13 +1173,27 @@ static void key_update(struct tls *t, struct part *p,
     }
 }
 
+/* 1.2: they want to begin once more. We don't, and as long as they can live with
+ * that, all goes on. */
+static void hello_request(struct tls *t, struct part *p)
+{
+    static const unsigned char no[] = { 1, NO_RENEGOTIATION };
+    (void)p;
+    if (t->warnings++ == WARNINGS) {
+        broken(t, UNEXPECTED_MESSAGE, "a question too many");
+    } else if (!t->out_end) {
+        send_record(t, ALERT, no, sizeof(no));
+        flush(t);
+    }
+}
+
 /* Which message may come when, and how large it may be. */
 static const struct {
     enum state state;
     int version;                /* 0: either */
     int kind;
     unsigned most;
-    void (*handle)(struct tls *t, struct part *p, const unsigned char *before);
+    void (*handle)(struct tls *t, struct part *p);
 } messages[] = {
     { WAIT_HELLO,       0,      SERVER_HELLO,         4096,  server_hello },
     { WAIT_EXTENSIONS,  TLS_13, ENCRYPTED_EXTENSIONS, 4096,
@@ -1204,6 +1213,7 @@ static const struct {
     { OPEN,             TLS_13, NEW_SESSION_TICKET,   32768,
       new_session_ticket },
     { OPEN,             TLS_13, KEY_UPDATE,           1,     key_update },
+    { OPEN,             TLS_12, HELLO_REQUEST,        0,     hello_request },
 };
 
 /* Is the message with this head one that may come now? Returns its place in the
@@ -1217,7 +1227,15 @@ static int find_message(struct tls *t)
     return -1;
 }
 
-/* Take what this record has of a message. */
+/* All messages of the greeting count for its last ones. But not that of the
+ * server's choice: before that, nobody knows with which hash. */
+static int is_remembered(const struct tls *t)
+{
+    return t->setup && t->state != WAIT_HELLO;
+}
+
+/* Take what this record has of a message, or a piece of that: a hash takes as
+ * long as decrypting does. */
 static void take_handshake(struct tls *t)
 {
     while (t->got < MESSAGE_HEAD && t->left) {
@@ -1244,11 +1262,19 @@ static void take_handshake(struct tls *t)
             return;
         }
         memcpy(t->message, t->head, MESSAGE_HEAD);
+        if (is_remembered(t)) {
+            digest(t, t->setup->before);
+            hash_add(&t->setup->all, t->head, MESSAGE_HEAD);
+        }
     }
     unsigned n = t->size - t->got;
     if (n > (unsigned)t->left)
         n = (unsigned)t->left;
+    if (n > COST_MAX)
+        n = COST_MAX;
     memcpy(t->message + t->got, t->data, n);
+    if (is_remembered(t))
+        hash_add(&t->setup->all, t->data, n);
     t->got += n;
     t->data += n;
     t->left -= (int)n;
@@ -1256,13 +1282,8 @@ static void take_handshake(struct tls *t)
     if (t->got < t->size)
         return;
 
-    unsigned char before[HASH_MAX];
     struct part p = { t->message + MESSAGE_HEAD, t->size - MESSAGE_HEAD, 0 };
-    if (t->suite && t->setup && t->state != WAIT_HELLO) {
-        digest(t, before);
-        hash_add(&t->setup->all, t->message, t->size);
-    }
-    messages[i].handle(t, &p, before);
+    messages[i].handle(t, &p);
     free(t->message);           /* unless somebody has kept it */
     t->message = 0;
     t->got = 0;
@@ -1277,10 +1298,11 @@ static void take_change(struct tls *t)
     } else if (t->version == TLS_12 && t->state == WAIT_CHANGE) {
         t->in.encrypted = 1;
         t->state = WAIT_FINISHED;
-    } else if (t->version != TLS_13 || t->state >= OPEN) {
+    } else if (t->version == TLS_12 || t->state >= OPEN) {
         broken(t, UNEXPECTED_MESSAGE, "a message out of turn");
     }
-    t->left = 0;                /* it means nothing in 1.3 */
+    t->left = 0;                /* it means nothing in 1.3, also before they
+                                 * have chosen that */
 }
 
 static void take_alert(struct tls *t)
@@ -1304,13 +1326,12 @@ static void take_alert(struct tls *t)
     }
     int early = !t->suite, asked = t->setup && t->setup->asked;
     if (what == CLOSE_NOTIFY) {
-        fail(t, NO_ALERT, TLS_BROKEN,
-             "it hung up before the encryption was there");
+        hung_up(t, 0);
         return;
     }
     if (early && (what == HANDSHAKE_FAILURE || what == INSUFFICIENT_SECURITY)) {
         fail(t, NO_ALERT, TLS_FOREIGN,
-             "it has no encryption that OctoOS has, too");
+             "it knows no encryption that OctoOS knows");
         return;
     }
     if (early && what == PROTOCOL_VERSION) {
@@ -1325,6 +1346,11 @@ static void take_alert(struct tls *t)
     if (what == CERTIFICATE_REQUIRED || (asked && what == HANDSHAKE_FAILURE)) {
         fail(t, NO_ALERT, TLS_BROKEN,
              "it only talks to those who have a certificate themselves");
+        return;
+    }
+    if (t->state == OPEN && what == HANDSHAKE_FAILURE) {
+        fail(t, NO_ALERT, TLS_BROKEN, "it insists on beginning the encryption "
+             "anew, and OctoOS doesn't do that");
         return;
     }
     snprintf(why, sizeof(why), "it has broken off the encryption (alert %d)",
@@ -1353,13 +1379,12 @@ static int fill(struct tls *t)
     if (n > 0) {
         t->end += n;
         t->heard = ticks();
-    } else if (n < 0) {
-        fail(t, NO_ALERT, TLS_BROKEN, net_error(n));
-    } else if (t->state == OPEN) {
+    } else if (!n && t->state == OPEN) {
         fail(t, NO_ALERT, TLS_CUT, "the connection ended too early");
+    } else if (!n || n == NET_RESET) {
+        hung_up(t, n);
     } else {
-        fail(t, NO_ALERT, TLS_BROKEN,
-             "it hung up before the encryption was there");
+        fail(t, NO_ALERT, TLS_BROKEN, net_error(n));
     }
     return 1;
 }
@@ -1371,8 +1396,8 @@ static int record_size(struct tls *t)
     int n = (int)get_16(p + 3);
     if (p[0] < CHANGE_CIPHER || p[0] > DATA || p[1] != 3) {
         if (!t->version)
-            fail(t, UNEXPECTED_MESSAGE, TLS_BROKEN,
-                 "what it says isn't encryption: is it a server for https?");
+            fail(t, UNEXPECTED_MESSAGE, TLS_FOREIGN,
+                 "what it says isn't encryption");
         else
             broken(t, UNEXPECTED_MESSAGE, "a record that makes no sense");
         return -1;
