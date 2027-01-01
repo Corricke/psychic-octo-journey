@@ -203,6 +203,10 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   guessed. A program can wait for the network, or go on with other things and
   look now and then how far it is. In a computer with several cards, the first
   of those that it knows is used.
+- **Random numbers**, for the keys of encrypted connections, too: from the clock
+  of the CPU at each interrupt, from how long the hardware takes to answer, and
+  from the CPU's own (`rdrand`) if it has some. In QEMU, `make run` sees to
+  that. All of it is mixed with ChaCha20.
 - **Syscalls**: `int 0x80` — exit, putc, getc, puts, ticks, yield,
   open/close/read/write, getargs for the command-line tail, sbrk, conmode
   for raw console input, sleep, waitkey (is there input within so many
@@ -903,12 +907,10 @@ with. A double click on a `.html` or `.htm` file opens that; if it is in a
 window already, it is read again. *File → New Web Window* gives another window,
 and each loads its own pages.
 
-It isn't a browser for today's web. These things are missing:
+It isn't a browser for today's web. It gets pages from most sites, with
+[`https`](#who-is-this-site), too, but many of them are made for others. These
+things are missing:
 
-- **https**. Such pages are encrypted on their way, OctoOS can't do that, and
-  most sites want it today. A link to one leads to a page that says so and has
-  the same address with `http` to try instead. If a server sends everybody from
-  there to `https`, there is no way.
 - Scripts, styles, sounds, and all that moves. A site that is made by scripts
   has nothing to show here, and its page says so.
 - The newest kinds of pictures (WebP, AVIF, SVG). There is the text that
@@ -918,20 +920,23 @@ It isn't a browser for today's web. These things are missing:
 - Compressed pages. OctoOS says to each server that it can't read them, but
   some send them all the same.
 
-What works is small and old sites, those that care for simple browsers, and
-whatever you serve yourself.
+What works is small and old sites, those that are mostly text or care for simple
+browsers, and whatever you serve yourself.
 
 The buttons at the top lead back, forward and to the first page, and the last
 one loads this page once more, or stops one that is coming. What has nothing to
 do has only half of its dots. Beside them is the address: click on it, type
 another one, and press Enter. `example.com` is short for `http://example.com/`,
-and what begins with a slash, such as `/web/page.html`, is a file on the disk.
-While the mouse is over a link, the address of that is there. A page is shown
-when all of it has come. Until then, the old one can still be used, and the
-header says how much of the next one there is; if that is stopped, the old one
-stays. If a page can't be loaded, another one says why, and the address stays
-for a correction. If the connection breaks before its end, the page is shown,
-and its last line says so.
+since that finds the old sites as well, and the others send it on to `https` by
+themselves. Where nobody answers, the page about it has the address with `https`
+as a link. What begins with a slash, such as `/web/page.html`, is a file on the
+disk. While the mouse is over a link, the address of that is there. A page is
+shown when all of it has come. Until then, the old one can still be used, and
+the header says how much of the next one there is; if that is stopped, the old
+one stays. If a page can't be loaded, another one says why, and the address
+stays for a correction. If the connection breaks before its end, the page is
+shown, and its last line says so. Some old servers never tell where the end is:
+then that line says that there may be more.
 
 | | |
 |---|---|
@@ -1003,6 +1008,56 @@ part is shown: its end says so then. As all windows together have less than
 4 MB, a second one of that size may not fit: then a page says that instead. On a
 computer with 4 MB of memory, about 300 KB are the most.
 
+#### Who is this site?
+
+Most sites want `https` today: then all that goes over the wire is encrypted,
+and the site has to prove first who it is. A small lock before the address says
+that the page has come so. It tells nothing about what is in the page, only that
+it is from this address, and that nobody on the way has read or changed it. What
+counts in an address is how the name of the site ends: whoever has `example.com`
+can put anything in front of that, such as the name of another site. So if an
+address is too long for the window, the end of the name stays.
+
+To prove that, a site shows a certificate: somebody whom OctoOS knows vouches
+for the name of the site, until a certain day. If that isn't all as it should
+be, because the day is over, it is for another name, or nobody known vouches for
+it, a page says so, and Web shows nothing from there: somebody could be in
+between. There is no button to go on all the same. If a site only has old
+encryption that isn't safe any more, it can't be had with `https` either. The
+page about that offers the same address with `http`, which everybody on the way
+can read, unless the site itself has sent you from there to `https`. `fetch`
+says the reason in one line.
+
+What you should know before you rely on it:
+
+- This encryption was written for OctoOS, from the standards alone. It has been
+  compared with that of others in very many cases, but nobody from outside has
+  looked for its mistakes. It is there so that sites open. Don't send anything
+  through it that has to stay a secret.
+- Whether somebody has taken a certificate back before its day isn't checked,
+  and neither are the public lists of all certificates (Certificate
+  Transparency). Other browsers do some of that.
+- Some sites, mostly small ones, forget to send one of the certificates that
+  lead from theirs to somebody who is known. Other browsers get it from
+  elsewhere, so their owners don't notice. OctoOS doesn't do that, and says that
+  nobody known vouches for the site. Then it is a mistake, and no attack; but
+  from here they look the same.
+- OctoOS knows those whom Mozilla accepts for its browser, 113 of them. They are
+  in the file `/bin/roots.pem`, which is as old as your OctoOS, and whoever
+  changes it changes whom OctoOS believes. Some of them may vouch only for sites
+  of one country in Mozilla's browser; OctoOS doesn't know that. If the file is
+  missing or broken, no page comes with `https`. Running programs, such as the
+  desktop, may still know what was in it.
+- The day comes from the computer's clock. If that is wrong, sites seem to have
+  no valid certificate; the page about it says what day the clock says it is.
+  Nobody tells OctoOS its time zone, so a certificate is good for as long as its
+  day lasts anywhere on Earth.
+- It speaks TLS 1.3 and 1.2, with ChaCha20-Poly1305 or AES-GCM, X25519, P-256 or
+  P-384 for the keys, and signatures of ECDSA or RSA with 2048 to 4096 bits.
+  Nearly all sites have some of that.
+- On a slow computer, each page takes a moment longer, since every connection
+  begins with a good deal of calculating.
+
 ### Settings
 
 *System → Settings* has four things to choose. Each works as soon as you click
@@ -1051,7 +1106,7 @@ changed.
 
 Requires `gcc` (with 32-bit codegen, standard on x86-64 Linux), `nasm`,
 GNU `make`, `dosfstools` (`mkfs.fat`), and `mtools` (`mcopy`); running and
-testing also need QEMU (`qemu-system-i386`).
+testing also need QEMU (`qemu-system-i386`), and testing the program `openssl`.
 
 ```sh
 make            # produces os.img
@@ -1072,9 +1127,9 @@ plug: what is saved stays, and what was just being written is lost. The editor,
 `more` and the games need a terminal of at least 80x24 characters.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
-OctoOS. Rebuilding updates only the kernel, the programs in `/bin` and this text
-on it (so notes of your own don't belong in `/README.md`), and in `/examples`
-and `/web` those files that are missing, or still are as an earlier OctoOS has
+OctoOS. Rebuilding updates only the kernel, what is in `/bin` and this text on
+it (so notes of your own don't belong in `/README.md`), and in `/examples` and
+`/web` those files that are missing, or still are as an earlier OctoOS has
 brought them: `versions.md5` has a list. What you have changed there stays as it
 is. For the newest `bricks.bas`, delete yours, shut OctoOS down and start it
 again. Delete `disk.img` to start afresh. Only one OctoOS at a time can run from
@@ -1287,8 +1342,9 @@ significant digits, and whole numbers up to 2^53 all of them.
 `fetch http://example.com/` prints a page, and with a name behind it, such as
 `page.html`, saves it there; if that fails, a file that was there before stays.
 `fetch http://example.com/ | grep title` looks for something in it. What is
-saved can be as large as there is room on the disk. There is no encryption, so
-addresses with `https://` don't work, and that includes most sites today. Only
+saved can be as large as there is room on the disk. Addresses with `https://`
+work, too, if the site can [prove who it is](#who-is-this-site). Without either,
+`example.com` is `http://example.com/`; most sites send that on to `https`. Only
 IPv4 is known, and only addresses given out by DHCP. In the background `fetch`
 doesn't show how far it is.
 
@@ -1343,6 +1399,8 @@ Makefile           builds the disk image, runs it and the tests
 examples/          programs in BASIC, for the folder /examples
 web/               the first page of Web, and one about writing pages
 versions.md5       what these files have been so far, for older disks
+certificates/      whom OctoOS believes when a site says who it is: Mozilla's
+                   list as roots.pem, and what makes that from a newer one
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
 container/         what it does when it starts, and its page: screen and sound
@@ -1403,6 +1461,14 @@ user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/inet.c        starting the network, names to addresses (DNS), messages
 user/http.c        addresses of web pages, and requests that never wait
+user/tls/          what https needs:
+  hash.c           SHA-256, 384 and 512, and the keys made with them
+  cipher.c         AES-GCM and ChaCha20-Poly1305
+  curve.c          X25519, P-256 and P-384, and checking signatures (ECDSA,
+                   RSA); number.c: large numbers; random.c: random ones
+  certificate.c    who a site is, and who vouches for that
+  roots.c          reads whom OctoOS believes, from /bin/roots.pem
+  tls.c            the encrypted connection (TLS 1.3 and 1.2)
 user/*.h           what the .c file of the same name offers to the programs
 user/edit.c        the text editor
 user/game.c        what the games share: screen, keys, sound, high scores
@@ -1449,6 +1515,8 @@ user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/desktop.py   finds texts on the desktop's screen, and clicks there
 tests/netpeer.py   the other end of the network cable, for the tests
+tests/certificates.py  sites with https, and certificates for them; insider.py:
+                   somebody in between who can even change what is encrypted
 tests/run.py       test runner
 tests/container.py starts the container, looks at its page and listens to it
 tests/test_*.py    the tests

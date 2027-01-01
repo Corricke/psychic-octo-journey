@@ -29,13 +29,13 @@ def results(text):
 
 # ---- addresses -------------------------------------------------------------
 
-HTTPS = "https: OctoOS can only do http, without encryption!"
-NO_HTTP = "only addresses with http:// work"
+NO_HTTP = "only addresses with http:// or https:// work"
 BAD_HOST = "bad host name in the address"
 NO_HOST = "no host name in the address"
 BAD_PORT = "bad port in the address"
 TOO_LONG = "the address is too long"
 PAGE = "http://a.test:81/x/y.html?q=/1/../2"
+SAFE = "https://a.test/x/y.html"
 
 ADDRESSES = [
     # What somebody types.
@@ -73,13 +73,17 @@ ADDRESSES = [
     ("-", "mailto:me@a.test", NO_HTTP),
     ("-", "javascript:alert(1)", NO_HTTP),
     ("-", "ftp://a.test/", NO_HTTP),
-    # The same with http is offered, if there can be such an address.
-    ("-", "https://a.test/b", "http://a.test/b " + HTTPS),
-    ("-", "HTTPS://A.test:443", "http://a.test/ " + HTTPS),
-    ("-", "https://a.test:80", "http://a.test/ " + HTTPS),
-    ("-", "https://a.test:8443", "http://a.test:8443/ " + HTTPS),
-    ("-", "https://a b/", HTTPS),
-    ("-", "https:", HTTPS),
+    ("-", "https://a.test/b", "https://a.test/b"),
+    ("-", "HTTPS://A.test:443", "https://a.test/"),
+    ("-", "https://a.test:80", "https://a.test:80/"),
+    ("-", "http://a.test:443", "http://a.test:443/"),
+    ("-", "https://a.test:8443?q", "https://a.test:8443/?q"),
+    ("-", "a.test:443", "http://a.test:443/"),
+    ("-", "https://a b/", BAD_HOST),
+    ("-", "https:", NO_HOST),
+    ("-", "https:a.test", NO_HOST),
+    ("-", "https://a.test:0/", BAD_PORT),
+    ("-", "httpsx://a.test/", NO_HTTP),
     # A link in a page.
     (PAGE, "", PAGE),
     (PAGE, "#part", PAGE),
@@ -96,7 +100,16 @@ ADDRESSES = [
     (PAGE, "//b.test", "http://b.test/"),
     (PAGE, "http://b.test:80/z", "http://b.test/z"),
     (PAGE, "\t z\t.html ", "http://a.test:81/x/z.html"),
-    (PAGE, "https://b.test/z", "http://b.test/z " + HTTPS),
+    (PAGE, "https://b.test/z", "https://b.test/z"),
+    (SAFE, "", SAFE),
+    (SAFE, "../z", "https://a.test/z"),
+    (SAFE, "/z?r", "https://a.test/z?r"),
+    (SAFE, "?r", SAFE + "?r"),
+    (SAFE, "//b.test/z", "https://b.test/z"),
+    (SAFE, "//b.test:443", "https://b.test/"),
+    (SAFE, "//b.test:80", "https://b.test:80/"),
+    (SAFE, "http://b.test/z", "http://b.test/z"),
+    ("HTTPS://a.test:8443", "z", "HTTPS://a.test:8443/z"),
     (PAGE, "mailto:me", NO_HTTP),
     (PAGE, "tel:555", NO_HTTP),
     (PAGE, "//", NO_HOST),
@@ -110,9 +123,12 @@ ADDRESSES = [
     ("http://a.test", "", "http://a.test/"),
     ("/web/start.html", "z", NO_HTTP),
     ("/web/start.html", "//b.test", "http://b.test/"),
+    ("https:/a.test/", "z", NO_HTTP),
     # The longest there is has 2047 characters.
     ("-", "a.test/" + "x" * 2033, "http://a.test/" + "x" * 2033),
     ("-", "a.test/" + "x" * 2034, TOO_LONG),
+    ("-", "https://a.test/" + "x" * 2032, "https://a.test/" + "x" * 2032),
+    ("-", "https://a.test/" + "x" * 2033, TOO_LONG),
     ("-", "a.test/" + "x" * 2030 + '"',
      "http://a.test/" + "x" * 2030 + "%22"),
     ("-", "a.test/" + "x" * 2031 + '"', TOO_LONG),
@@ -231,9 +247,8 @@ def test_answers_that_are_odd(image):
          "sense"),
     ]
     more = [
-        ("/https", page(b"", "Location: https://10.0.2.2/", status="301 x"),
-         "the server wants https: OctoOS can only do http, without "
-         "encryption!"),
+        ("/https", page(b"", "Location: https://10.0.2.2:1/", status="301 x"),
+         "10.0.2.2: connection refused"),
         ("/bad", page(b"", "Location: http://a b/", status="301 x"),
          BAD_HOST),
         ("/loop", page(b"", "Location: loop", status="301 x"),

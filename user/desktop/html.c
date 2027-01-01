@@ -130,11 +130,15 @@ static int most_of(const struct page *p)
     return p->is_picture ? PICTURE_MOST : SOURCE_MOST;
 }
 
-/* Room for so many things, of `size` bytes each. */
+/* Room for so many things, of `size` bytes each, and for more to come. There
+ * will never be more than `most`: the step to that is a large one, since each
+ * takes memory for the old ones and the new ones at the same time. */
 static void *room_for(struct page *p, void *things, int *room, int count,
-                      int size)
+                      int size, int most)
 {
     int wanted = max(count, *room + *room / 2 + 16);
+    if (wanted > most / 3 * 2)
+        wanted = most;
     if (count <= *room || p->failed)
         return things;
     /* A large source whose size nobody knows gets all that it can need: later,
@@ -159,7 +163,7 @@ static int add_one(struct page *p, void **things, struct list *l, int size,
 {
     if (l->count >= most)
         return -1;
-    *things = room_for(p, *things, &l->room, l->count + 1, size);
+    *things = room_for(p, *things, &l->room, l->count + 1, size, most);
     if (p->failed)
         return -1;
     memset((char *)*things + l->count * size, 0, (size_t)size);
@@ -172,7 +176,8 @@ static int keep(struct page *p, const char *text)
     int n = (int)strlen(text) + 1, at = p->strings_size;
     if (n == 1 && at)
         return 0;
-    p->strings = room_for(p, p->strings, &p->strings_room, at + n, 1);
+    p->strings = room_for(p, p->strings, &p->strings_room, at + n, 1,
+                          0x7FFFFFFF);
     if (p->failed)
         return 0;
     memcpy(p->strings + at, text, (size_t)n);
@@ -1897,7 +1902,8 @@ int html_add(struct page *p, const char *bytes, int n)
         p->cut = 1;
     }
     if (n > 0 && !p->ended)
-        p->source = room_for(p, p->source, &p->room, p->size + n, 1);
+        p->source = room_for(p, p->source, &p->room, p->size + n, 1,
+                             most_of(p));
     if (n > 0 && !p->ended && !p->failed) {
         memcpy(p->source + p->size, bytes, (size_t)n);
         p->size += n;

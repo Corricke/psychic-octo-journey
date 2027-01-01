@@ -30,8 +30,10 @@
 #define LATER    2              /* ticks: then more may have come */
 #define MOST     9              /* files and connections of all windows, and one
                                  * more for a page from the disk, which soon
-                                 * gives it back. The desktop can have 13, and
-                                 * others need some */
+                                 * gives it back, as the first one with https
+                                 * does with the list of those whom we trust.
+                                 * The desktop can have 13, and others need
+                                 * some */
 #define FOR_PAGES 3             /* and so many of them aren't for pictures */
 #define SAVED_IN "/Downloads"
 #define SHOW_FOLDER "<p><form><button>Show the Folder</button></form>"
@@ -533,23 +535,10 @@ static void open_file(struct window *w)
 
 /* ---- from the network --------------------------------------------------- */
 
-/* Some sites have the same pages for those who can't do that. */
-static void open_without_https(struct window *w)
-{
-    const struct web *web = w->data;
-    url_join(whole, 0, web->next.address);
-    problem(w, "This page is encrypted", *whole
-            ? "“%” begins with https. Such pages are encrypted on their way, "
-              "and OctoOS can't read them.<p>Perhaps this works: "
-              "<a href=\"$\">$</a>"
-            : "“%” begins with https. Such pages are encrypted on their way, "
-              "and OctoOS can't read them.", web->next.address, whole);
-}
-
-/* What follows "http://", if all of that is there. */
+/* What follows "http://" or "https://", if all of that is there. */
 static const char *site_in(const char *address)
 {
-    address += sizeof("http:") - 1;
+    address += length_until(address, ":") + 1;
     while (*address == '/')
         address++;
     return address;
@@ -587,30 +576,81 @@ static void no_site(struct window *w, const char *title, const char *html,
     problem(w, title, text, percent, written);
 }
 
+/* A site may answer only to https, or only to http: the same address with the
+ * other one can be tried in its place. It is in `whole` then. Not if there is a
+ * port, which is only for one of the two. */
+static int has_other_way(const char *address)
+{
+    const char *site = site_in(address);
+    snprintf(whole, sizeof(whole), "%s://%s",
+             starts(address, "https:") ? "http" : "https", site);
+    return site[length_until(site, ":/")] == '/' &&
+           strlen(address) < sizeof(whole) - 2;
+}
+
+/* The server may have sent us somewhere else. The place in the page stays.
+ * Returns 0 if there is no memory for the address. */
+static int set_address(struct window *w, const char *url)
+{
+    struct web *web = w->data;
+    const char *address = web->next.address;
+    int n = length_until(address, "#");
+    if ((int)strlen(url) == n && memcmp(url, address, (size_t)n) == 0)
+        return 1;
+    snprintf(whole, sizeof(whole), "%s%s", url, address + n);
+    char *copy = copy_of(whole);
+    if (!copy)
+        return 0;
+    free(web->next.address);
+    web->next.address = copy;
+    redraw_address(w);
+    return 1;
+}
+
+static void cannot_save(struct window *w, const char *why)
+{
+    const struct web *web = w->data;
+    problem(w, "The file can't be saved", "“%” can't be saved.<p>$",
+            name_of(web->next.path), why);
+}
+
 /* The request has failed. The reason can begin with the name of the computer,
  * which stays as it is; otherwise it is made a sentence. */
 static void lose(struct window *w)
 {
-    static char why[HOST_MAX + 140], text[HOST_MAX + 200];
+    static char why[HOST_MAX + 260], text[HOST_MAX + 400];
     struct web *web = w->data;
+    enum tls_trouble trouble = http_trouble(web->next.http);
+    const char *url = http_url(web->next.http);
+    int moved = !same_page(url, web->next.address), host = 0;
+    if (*url)                           /* it is that one that has failed */
+        set_address(w, url);
     const char *address = web->next.address;
-    int safe = url_is_https(http_error(web->next.http)), host = 0;
+    int safe = starts(address, "https:") != 0;
+    /* The site itself knows best where to go. */
+    int other = !moved && has_other_way(address);
     snprintf(why, sizeof(why), "%s.", http_error(web->next.http));
     while (why[host] && !(why[host] == ':' && why[host + 1] == ' '))
         host++;
     if (!why[host] && why[0] >= 'a' && why[0] <= 'z')
         why[0] = (char)(why[0] - 'a' + 'A');
 
-    if (safe) {
-        problem(w, "This page is encrypted", "“%” leads on to an address that "
-                "begins with https. Such pages are encrypted on their way, and "
-                "OctoOS can't read them.", address, 0);
+    if (trouble == TLS_NO_MEMORY && !web->next.page && web->next.out < 0) {
+        stop_reading(web);              /* `come` tries it without the old page,
+                                         * or says so */
+    } else if (trouble == TLS_UNPROVEN) {
+        problem(w, "This site can't prove who it is", "%<p>Somebody could be "
+                "in between, and read or change what is sent. So Web doesn't "
+                "show “$”.", why, address);
+    } else if (web->next.out >= 0 && trouble == TLS_CUT) {
+        cannot_save(w, why);            /* perhaps all of it is there */
     } else if (web->next.out >= 0) {
         problem(w, "The file isn't complete", "The rest of “%” hasn't come, so "
                 "nothing of it was saved.<p>$", name_of(web->next.path), why);
     } else if (web->next.page) {        /* what there is can be read */
-        snprintf(text, sizeof(text), "The rest of this page hasn't come. %s",
-                 why);
+        snprintf(text, sizeof(text), "%s %s", trouble == TLS_CUT
+                 ? "Perhaps there is more of this page."
+                 : "The rest of this page hasn't come.", why);
         stop_reading(web);
         html_end(web->next.page, text);
     } else if (why[host] && starts(why + host + 2, net_error(NET_NO_NAME))) {
@@ -619,8 +659,20 @@ static void lose(struct window *w)
                 "Is its name spelled right? It can be changed above.", why);
     } else if (why[host] && starts(why + host + 2, net_error(NET_REFUSED))) {
         why[host] = '\0';
-        problem(w, "There is no web server", "The computer “%” is there, but "
-                "it has no web server at this address.", why, 0);
+        problem(w, "There is no web server", other && !safe
+                ? "The computer “%” is there, but it has no web server at this "
+                  "address.<p>Perhaps it has one with encryption: "
+                  "<a href=\"$\">$</a>"
+                : "The computer “%” is there, but it has no web server at this "
+                  "address.", why, whole);
+    } else if (other && (trouble == TLS_FOREIGN ||
+                         /* (What net_error says can also be about a cable.) */
+                         (!safe && why[host] &&
+                          strcmp(why + host, ": no answer.") == 0))) {
+        snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s<p>Perhaps it "
+                 "%s encryption: <a href=\"$\">$</a>", why,
+                 trouble == TLS_FOREIGN ? "works without" : "answers with");
+        problem(w, "This page can't be loaded", text, address, whole);
     } else if (!is_site(address)) {
         no_site(w, "There is no such site", "“%” can't be the name of a site. "
                 "Such names look like example.com, without spaces. It can be "
@@ -629,13 +681,6 @@ static void lose(struct window *w)
         snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s", why);
         no_site(w, "This page can't be loaded", text, address);
     }
-}
-
-static void cannot_save(struct window *w, const char *why)
-{
-    const struct web *web = w->data;
-    problem(w, "The file can't be saved", "“%” can't be saved.<p>$",
-            name_of(web->next.path), why);
 }
 
 /* Does another window save something under this name? */
@@ -734,23 +779,6 @@ static enum format format_of(const char *type, const char *s, int n)
     return n > 0 && *s == '<' ? HTML : TEXT;
 }
 
-/* The server may have sent us somewhere else. The place in the page stays. */
-static void set_address(struct window *w, const char *url)
-{
-    struct web *web = w->data;
-    const char *address = web->next.address;
-    int n = length_until(address, "#");
-    if ((int)strlen(url) == n && memcmp(url, address, (size_t)n) == 0)
-        return;
-    snprintf(whole, sizeof(whole), "%s%s", url, address + n);
-    char *copy = copy_of(whole);
-    if (!copy)
-        return;
-    free(web->next.address);
-    web->next.address = copy;
-    redraw_address(w);
-}
-
 /* Whatever the server calls it. */
 static int is_picture(const char *bytes, int n)
 {
@@ -766,7 +794,10 @@ static int begin(struct window *w, const char *bytes, int n)
     const struct http_info *info = http_info(web->next.http);
     enum format format = format_of(info->type, bytes, n);
     char text[sizeof(info->reason)];
-    set_address(w, info->url);
+    if (!set_address(w, info->url)) {
+        stop_reading(web);
+        return 0;
+    }
     const char *address = web->next.address;
     web->next.size = info->length;
     if (format != HTML && info->status < 300 && is_picture(bytes, n))
@@ -853,12 +884,12 @@ static void open_next(struct window *w)
     web->next.begun = 1;
     if (address[0] == '/')
         open_file(w);
-    else if (starts(address, "https:"))
-        open_without_https(w);
-    else if (url_scheme(address) && !starts(address, "http:"))
+    else if (url_scheme(address) && !starts(address, "http:") &&
+             !starts(address, "https:"))
         problem(w, "This isn't for Web", "Web only knows addresses that begin "
-                "with http:// and files on the disk, such as /web/start.html. "
-                "“%” is neither. It can be changed above.", address, 0);
+                "with http:// or https:// and files on the disk, such as "
+                "/web/start.html. “%” is neither. It can be changed above.",
+                address, 0);
     else
         web->next.http = http_open(address);
 }
@@ -961,8 +992,8 @@ static int read_some(struct window *w)
     struct web *web = w->data;
     int n = web->next.http ? http_read(web->next.http, bytes, PIECE)
                            : read(web->next.fd, bytes, PIECE);
-    if (n == HTTP_LATER)
-        return 0;
+    if (n == HTTP_LATER && web->next.http)  /* or it is busy with encryption */
+        return http_wants(web->next.http) == HTTP_BUSY;
     if (n < 0 && web->next.http) {
         lose(w);
     } else if (n < 0) {
@@ -1001,13 +1032,18 @@ static unsigned come(struct window *w)
         return 0;
     }
     if (state == HTML_FAILED) {
+        int some = p != 0;
         html_free(p);                   /* to say so takes memory, too */
         web->next.page = 0;
         if (web->next.what == PAGE) {
-            problem(w, web->next.source == SOURCE_PICTURE
-                    ? "This picture is too large" : "This page is too large",
-                    "“%” needs more memory than there is.", address_now(web),
-                    0);
+            int is_picture = web->next.source == SOURCE_PICTURE;
+            problem(w, !some ? is_picture ? "This picture can't be loaded"
+                                          : "This page can't be loaded"
+                       : is_picture ? "This picture is too large"
+                                    : "This page is too large", some
+                    ? "“%” needs more memory than there is."
+                    : "There isn't enough memory to load “%”.",
+                    address_now(web), 0);
             return 0;
         }
     } else if (!html_height(p)) {       /* it hasn't been read yet */
@@ -1313,6 +1349,44 @@ static void how_much(const struct web *web, char *text, int size)
         snprintf(text, (size_t)size, "%s", got);
 }
 
+/* Has the page that is shown come encrypted, from a site that has proved who it
+ * is? */
+static int is_safe(const struct web *web)
+{
+    return web->page && web->what == PAGE && !web->next.address &&
+           starts(address_shown(web), "https:");
+}
+
+/* If an address is too long, some of it is left out. But never the end of the
+ * site's name, since everybody can have one that begins like another. */
+static void draw_address(int x, int y, int width, const char *s)
+{
+    if ((starts(s, "http:") || starts(s, "https:")) &&
+        text_width(SMALL, s) - 1 > width) {
+        const char *site = site_in(s), *path = site + length_until(site, "/");
+        path += *path == '/';
+        int dots = text_width(SMALL, "…");
+        int most = width + 1 - min(dots, text_width(SMALL, path));
+        int all = bytes_width(SMALL, s, (int)(path - s)), cut = all > most;
+        if (cut) {                      /* all of it, or nearly, is the name */
+            x = draw_text(SMALL, x, y, "…", BLACK);
+            most -= dots;
+            all -= bytes_width(SMALL, s, (int)(site - s));
+            s = site;
+        }
+        while (all > most && s < path) {
+            uint32_t c;
+            int n = max(utf8_get(s, (unsigned)(path - s), &c), 1);
+            all -= bytes_width(SMALL, s, n);
+            s += n;
+        }
+        x = draw_bytes(SMALL, x, y, s, (int)(path - s), BLACK);
+        width = cut ? dots - 1 : width - all;
+        s = path;
+    }
+    draw_text_in(SMALL, x, y, width, s, BLACK, LEFT);
+}
+
 /* While the mouse is over a link, the header says where it leads to. */
 static void draw_header(struct window *w, int width)
 {
@@ -1340,8 +1414,13 @@ static void draw_header(struct window *w, int width)
                ? whole : link;
         r.x = draw_text(SMALL, r.x + 1, y, "→ ", BLACK) - 1;
         r.w -= text_width(SMALL, "→ ");
+    } else if (is_safe(web)) {
+        const struct picture *lock = &art[LOCK_SIGN];
+        draw_picture(lock, r.x + 1, y + 2, 0);
+        r.x += lock->w + 4;
+        r.w -= lock->w + 4;
     }
-    draw_text_in(SMALL, r.x + 1, y, r.w - 1, text, BLACK, LEFT);
+    draw_address(r.x + 1, y, r.w - 1, text);
 }
 
 /* ---- the mouse ---------------------------------------------------------- */

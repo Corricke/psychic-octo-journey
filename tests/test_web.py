@@ -9,7 +9,7 @@ import threading
 
 from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
                      inverted, open_menu, place, see, start, trim, type_text)
-from netpeer import Stream
+from netpeer import Bridge, Stream
 from octo import VM, utf8
 from test_desktop import RTC
 from test_fetch import chunks, page, web
@@ -213,7 +213,6 @@ def test_the_window(image):
         assert has_address(v, "/web/non.html")
         for name, title in (("/web", "This is a folder"),
                             ("/bin/calc.elf", "This isn't a page"),
-                            ("https://example.com", "This page is encrypted"),
                             ("/a/../web/./x/../more.html", "More")):
             go(v, name)
             assert see(v, title), name
@@ -239,12 +238,12 @@ def test_the_window(image):
         press(v, BACK)
         assert see(v, "More")
 
-        # Perhaps it is there without encryption.
-        go(v, "https://example.com/a?b")
-        follow(v, "http://example.com/a?b")
-        assert has_address(v, "http://example.com/a?b")
-        assert see(v, "This page can't be loaded")
-        assert shows(v, "There is no network card that OctoOS knows.")
+        for where in "http://example.com/a?b", "https://example.com/a?b":
+            go(v, where)
+            assert has_address(v, where)
+            assert see(v, "This page can't be loaded")
+            assert shows(v, "There is no network card that OctoOS knows.")
+            assert not see(v, "encryption", SMALL)
         go(v, "/web/more.html")
 
         # Two windows, one of them with a file from the window for files.
@@ -1070,6 +1069,7 @@ def test_a_site(image):
     names = {"boats.test": "10.9.0.1", "ponds.test": "10.9.0.1"}
     with machine(image, RTC, names=names) as (p, v):
         p.servers[80] = Stream.server(boats)
+        p.servers[443] = Bridge.to(1)           # there is none
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "Boats.test")
@@ -1122,22 +1122,21 @@ def test_a_site(image):
         comes(v, "Gone fishing", HEADING)
         assert see(v, "fish.html")
 
-        # What needs encryption: a link, and a server that insists on it.
-        go(v, "boats.test")
-        comes(v, "Small Boats")
-        follow(v, "News")
-        comes(v, "This page is encrypted")
-        assert has_address(v, "https://boats.test/new")
-        follow(v, "http://boats.test/new")
+        # What isn't there: a page, and a server for https, to which a link
+        # leads, or the other server.
+        go(v, "boats.test/new")
         comes(v, "There is no such page")
         assert shows(v, "The server says: 404 Not Found")
-        press(v, BACK)
-        press(v, BACK)
+        go(v, "boats.test")
         comes(v, "Small Boats")
-        follow(v, "Old news")
-        comes(v, "This page is encrypted")
-        assert has_address(v, "http://boats.test/old")
-        assert not see(v, "Perhaps", SMALL)
+        for link, where in (("News", "https://boats.test/new"),
+                            ("Old news", "https://boats.test/old")):
+            follow(v, link)
+            comes(v, "There is no web server")
+            assert has_address(v, where)
+            assert not see(v, "Perhaps it has one", SMALL)
+            press(v, BACK)
+            comes(v, "Small Boats")
 
         go(v, "baots.test")
         comes(v, "There is no such site")
@@ -1228,8 +1227,10 @@ def test_what_servers_send(image):
                 ("odd", failed, "10.0.2.2: that is not a web server."),
                 ("loop", failed, "10.0.2.2: it only sends us from one place "
                  "to the next."),
-                ("ftp", failed, "Only addresses with http:// work."),
-                ("file", failed, "Only addresses with http:// work."),
+                ("ftp", failed,
+                 "Only addresses with http:// or https:// work."),
+                ("file", failed,
+                 "Only addresses with http:// or https:// work."),
                 ("nothing", "nothing", None), ("marked", "Marked", "By three"),
                 ("evil", "</title>", "Harmless")):
             go(v, f"{v.url[7:]}/{path}")

@@ -1,6 +1,9 @@
 #include "desktop.h"
 #include "document.h"
 
+#define SPARE 16384             /* bytes that a long text has room for before it
+                                 * needs more memory */
+
 /* ---- the bytes ---------------------------------------------------------- */
 
 static void move_gap(struct document *d, int pos)
@@ -26,7 +29,7 @@ int doc_reserve(struct document *d, int n)
 {
     int need = d->size + n, tail = d->size - d->gap;
     /* Some to spare, or every key would have to move all of it. */
-    int room = max(need, min(need + need / 8 + 1024, DOC_MOST));
+    int room = max(need, min(need + min(need / 8, SPARE) + 1024, DOC_MOST));
     if (need <= d->room)
         return 1;
     char *bytes = realloc(d->bytes, (size_t)room);

@@ -53,8 +53,7 @@ char *net_text(unsigned ip, char text[16])
     return text;
 }
 
-/* Four numbers and nothing else. */
-static int parse_ip(const char *s, unsigned *ip)
+int net_address(const char *s, unsigned *ip)
 {
     *ip = 0;
     for (int i = 0; i < 4; i++) {
@@ -62,11 +61,11 @@ static int parse_ip(const char *s, unsigned *ip)
         for (; *s >= '0' && *s <= '9' && digits < 4; s++, digits++)
             n = n * 10 + (unsigned)(*s - '0');
         if (!digits || digits > 3 || n > 255 || *s != (i < 3 ? '.' : '\0'))
-            return -1;
+            return 0;
         s++;
         *ip = *ip << 8 | n;
     }
-    return 0;
+    return 1;
 }
 
 /* ---- DNS --------------------------------------------------------------- */
@@ -197,7 +196,7 @@ void net_lookup_begin(struct net_lookup *l, const char *host)
     memset(l, 0, sizeof(*l));
     l->fd = -1;
     l->began = ticks();
-    if (parse_ip(host, &l->ip) == 0)
+    if (net_address(host, &l->ip))
         return;
     int n = put_name(q + 12, host);
     if (!n) {

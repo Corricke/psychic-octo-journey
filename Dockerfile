@@ -14,6 +14,7 @@ COPY kernel kernel
 COPY user user
 COPY examples examples
 COPY web web
+COPY certificates certificates
 RUN make -j4 CC=i686-linux-gnu-gcc LD=i686-linux-gnu-ld os.img
 
 FROM ubuntu:24.04
@@ -31,9 +32,11 @@ COPY --from=build /novnc/usr/share/doc/novnc/copyright container/web/
 COPY examples examples
 COPY web web
 COPY versions.md5 ./
+COPY certificates certificates
 COPY container container
 # Whoever fetched OctoOS may have a umask that lets nobody else read it.
-RUN chmod -R a+rX Makefile README.md versions.md5 examples web container && \
+RUN chmod -R a+rX Makefile README.md versions.md5 examples web certificates \
+                  container && \
     ln -s /data/disk.img disk.img && install -d -o www-data /data
 USER www-data
 CMD ["container/start"]
