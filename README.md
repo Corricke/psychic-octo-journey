@@ -1013,11 +1013,14 @@ computer with 4 MB of memory, about 300 KB are the most.
 Most sites want `https` today: then all that goes over the wire is encrypted,
 and the site has to prove first who it is. A small lock before the address says
 that the page has come so. It tells nothing about what is in the page, only that
-it is from this address, and that nobody on the way has read or changed it. Its
-pictures come so as well: for them, Web asks with `https` even if the page says
-`http`. What counts in an address is how the name of the site ends: whoever has
-`example.com` can put anything in front of that, such as the name of another
-site. So if an address is too long for the window, the end of the name stays.
+it is from this address, and that nobody on the way has read or changed it. An
+arrow in its place says that a link leads there, or that the page from there is
+still on its way: only without it, the address is that of the page below. The
+pictures of a page with a lock have come encrypted, too: for them, Web asks with
+`https` even if the page says `http`. What counts in an address is how the name
+of the site ends: whoever has `example.com` can put anything in front of that,
+such as the name of another site. So if an address is too long for the window,
+the end of the name stays.
 
 To prove that, a site shows a certificate: somebody whom OctoOS knows vouches
 for the name of the site, until a certain day. If that isn't all as it should

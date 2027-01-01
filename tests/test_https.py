@@ -18,8 +18,9 @@ from test_http import came, results
 from test_make import ROOT
 from test_net import nothing_leaked, used
 from test_storage import fill
-from test_web import (BACK, HEIGHT, HTML, LINK, RELOAD, WIDTH, X, Y, address,
-                      comes, follow, go, has_address, press, shows)
+from test_web import (ADDRESS, BACK, HEIGHT, HTML, LINK, RELOAD, WIDTH, X, Y,
+                      address, at, comes, follow, go, has_address, press,
+                      shows)
 from test_web_pictures import all_there, gif, noise, png, spot
 
 GOOD = "https://good.test"
@@ -351,9 +352,9 @@ def test_a_site(image):
         assert has_address(v, GOOD + "/") and has_lock(v)
         # It is that of the page: not of a link, or of what is typed.
         v.move_to(*place(v, "Up", LINK))
-        assert has_address(v, "http://good.test/up") and not has_lock(v)
+        assert has_address(v, "→ http://good.test/up") and not has_lock(v)
         v.move_to(*place(v, "Down", LINK))
-        assert has_address(v, GOOD + "/old") and not has_lock(v)
+        assert has_address(v, f"→ {GOOD}/old") and not has_lock(v)
         v.move_to(*AWAY)
         assert has_lock(v)
         v.press("tab", "tab")
@@ -384,7 +385,7 @@ def test_a_site(image):
         comes(v, "Sails")
         assert has_address(v, "https://a.many.test/sails#red") and has_lock(v)
         v.move_to(*place(v, "There", LINK))
-        assert has_address(v, "http://good.test/x/y")
+        assert has_address(v, "→ http://good.test/x/y")
 
         go(v, GOOD + "/dir/words.txt")
         comes(v, "words.txt")
@@ -586,7 +587,13 @@ def test_pictures(image):
 
 def test_whose_page_it_is(image):
     """An address that is too long keeps the end of the site's name, which says
-    whose it is: the beginning can be anything."""
+    whose it is: the beginning can be anything. And one that stands over the
+    page of somebody else, as its own is still coming, is behind an arrow."""
+    quiet = threading.Event()
+
+    def silent(s):
+        quiet.wait(60)
+
     way = "octopus/life-and-food-of-the-octopus.html"
     links = {f"Number {i}": f"https://{name}/{path}" for i, (name, path) in
              enumerate((name, path) for name in LONG for path in ("", way))}
@@ -594,8 +601,11 @@ def test_whose_page_it_is(image):
     site = Site({to[8:]: page(b"<title>Octopus</title>Here", HTML)
                  for to in links.values()}, context("long"))
     end = "wikipedia.org.wiki.octopus.somebody.test/"
-    with secure(image, {443: site}, LONG, args=RTC, setup=lambda v: v.put(
-            "/web/start.html", first.encode())) as v:
+    with secure(image, {443: site, 444: Site(silent)}, LONG, args=RTC,
+                setup=lambda v: v.put("/web/start.html", first.encode())) as v:
+        v.peer.servers[80] = plain({"good.test/": page(
+            b"<title>Good Bank</title><p><a href=https://good.test:444/in>Log "
+            b"in</a>", HTML)})
         start(v)
         choose(v, "OctoOS", "Web")
         for link, shown in zip(links, (
@@ -606,13 +616,39 @@ def test_whose_page_it_is(image):
             assert has_address(v, shown) and has_lock(v), shown
             press(v, BACK)
         v.move_to(*place(v, "Number 3", LINK))
-        assert has_address(v, f"…{LONG[1]}/…")
+        assert has_address(v, f"→ …{LONG[1]}/…")
+
+        go(v, "good.test")
+        comes(v, "Good Bank")
+        follow(v, "Log in")
+        assert has_address(v, f"→ {GOOD}:444/in")
+        comes(v, "Waiting…", SMALL)
+        assert has_address(v, f"→ {GOOD}:444/in") and see(v, "Good Bank")
+        v.click(*ADDRESS)
+        type_text(v, "abc")             # that leads nowhere yet: it has none
+        v.move_to(*AWAY)
+        assert at(v, "abc")[0] == 92 + 5
+        v.press("esc", "esc")
+        assert has_address(v, "http://good.test/")
+        press(v, BACK)
+        # The same one again, if it doesn't come at once.
+        follow(v, "Number 0")
+        comes(v, "Octopus")
+        pages, site.answer = site.answer, silent
+        press(v, RELOAD)
+        comes(v, "Waiting…", SMALL)
+        assert has_address(v, f"→ https://en.{end}") and see(v, "Octopus")
+        v.press("esc")
+        assert has_address(v, f"https://en.{end}") and has_lock(v)
+        site.answer = pages
+        press(v, BACK)
         drag(v, X + WIDTH + 8, Y + HEIGHT - 8, X + 300, Y + 200)
         for link, shown in ("Number 0", f"…n.{end}"), ("Number 1", f"…{end}…"):
             follow(v, link)
             comes(v, "Octopus")
             assert shows(v, shown)
             press(v, BACK)
+        quiet.set()
 
 
 def test_no_memory_for_encryption(image):
@@ -759,10 +795,11 @@ def test_files_and_pages_that_break_off(image):
         comes(v, "Less")
         assert SMALL.find(v.picture(), "The rest of this page hasn't come. "
                           "good.test: the connection ended too early.")
-        # What comes has its address there already, but no lock yet.
+        # What comes has its address there already, but behind an arrow, as it
+        # isn't that of this page, and without a lock.
         go(v, GOOD + "/silent")
         v.wait_for(lambda: len(site.asked) == 3, 30)
-        assert has_address(v, GOOD + "/silent") and not has_lock(v)
+        assert has_address(v, f"→ {GOOD}/silent") and not has_lock(v)
         assert see(v, "Less")
         v.press("esc")
         assert has_address(v, GOOD + "/less") and has_lock(v)
