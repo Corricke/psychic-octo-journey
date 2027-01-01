@@ -13,7 +13,8 @@ static struct {
     unsigned at;
 } places[PLACES];
 static int count;
-static int known;               /* all of them */
+static int known;               /* all of them, */
+static const void *found_by;    /* and who has just read the file for that */
 
 /* The last one that was needed. Most connections of a program are to a few
  * sites, and it takes 25 ms in QEMU to read the file again. */
@@ -69,6 +70,8 @@ void roots_leave(const void *who)
 {
     if (reading && reading->who == who)
         stop();
+    if (found_by == who)
+        found_by = 0;
 }
 
 /* Nothing that was found out counts any more. */
@@ -195,8 +198,9 @@ static int index_step(void)
         (got && !certificate_read(&c, r->bytes, (size_t)r->size)))
         return fail(is_broken);
     if (!got) {
-        stop();
         known = 1;
+        found_by = r->who;
+        stop();
         return CRYPTO_BUSY;
     }
     places[count].name = sum_of(&c.subject);
@@ -264,8 +268,13 @@ int roots_find(const void *who, const struct bytes *name, int *from,
     int got = load_step(places[*from].at);
     if (got == CRYPTO_BUSY)
         return CRYPTO_BUSY;
-    if (got < 0)
-        return fail(is_broken);
+    if (got < 0) {
+        int rc = fail(is_broken);
+        if (found_by == who)
+            return rc;
+        *from = 0;              /* it isn't the file that it was: read all of */
+        return CRYPTO_BUSY;     /* it again */
+    }
     got = hand_over(reading->bytes, (size_t)reading->size, name, c, bytes);
     if (got < 0)
         return got;
