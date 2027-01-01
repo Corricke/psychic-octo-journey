@@ -11,8 +11,8 @@ from contextlib import contextmanager
 
 from certificates import (Site, certificates, chain, context, pem, roots,
                           secure, sign)
-from insider import (AGAIN, CERTIFICATE, DATA, EXTENSIONS, FINISHED, HANDSHAKE, PROOF,
-                     REQUEST, UPDATE, Insider, message)
+from insider import (AGAIN, CERTIFICATE, DATA, EXTENSIONS, FINISHED, HANDSHAKE,
+                     KEY, PROOF, REQUEST, UPDATE, Insider, message)
 from netpeer import Bridge
 from octo import PROMPT
 from test_make import ROOT
@@ -621,6 +621,8 @@ def test_a_greeting_that_is_encrypted(image):
             instead(2, (PROOF, Insider.proof("good", 0x0503, "sha384"))),
             OFFER),
         "no signature": (instead(2), TURN),
+        # What a true server signs in 1.2 says nothing about the keys of 1.3.
+        "the proof of 1.2": (instead(2, (KEY, b"x")), TURN),
         "no certificate": (instead(1), TURN),
         "neither": (lambda one, m: [m[0], (FINISHED, one.finished)], TURN),
         "no extensions": (instead(0), TURN),
@@ -645,6 +647,8 @@ def test_a_greeting_that_is_encrypted(image):
             instead(0, (EXTENSIONS, b"\0\x08" + bytes(8))), TWICE),
         "something behind": (
             instead(0, (EXTENSIONS, b"\0\0x")), SENSE),
+        "less than it says": (
+            instead(0, (EXTENSIONS, b"\0\x09" + bytes(8))), SENSE),
         "one that isn't encrypted": (
             lambda one, m: [m[0], lambda before: record(22, b"\x0b")],
             RULES + "(a record that isn't encrypted)"),
@@ -766,9 +770,10 @@ def test_a_server_that_wants_to_begin_anew(image):
 
 def test_a_greeting_of_older_encryption(image):
     """In 1.2 most of it can be read by anybody, and so changed."""
+    site = Site(context=context(versions=("TLSv1_2",) * 2,
+                                ciphers="ECDHE+CHACHA20"))
+
     def only(i, change, kind=HANDSHAKE):
-        site = Site(context=context(versions=("TLSv1_2",) * 2,
-                                    ciphers="ECDHE+CHACHA20"))
         return Between(site.port, lambda n, one: one if n != i else
                        record(kind, change(one[5:])))
 
@@ -785,8 +790,11 @@ def test_a_greeting_of_older_encryption(image):
         "a curve that we don't have": (key(5, 0, 25), NOT_OURS),
         "another number": (key(20, 0, 0), "unproven: it can't prove that the "
                                           "certificate is its own"),
-        "no number": (only(2, lambda m: message(12, b"\3\0\x1d\0" +
+        "no number": (only(2, lambda m: message(KEY, b"\3\0\x1d\0" +
                                                 m[8 + m[7]:])), NOT_OURS),
+        "a number that is too long": (only(2, lambda m: message(
+            KEY, b"\3\0\x1d\xff" + bytes(255) + m[8 + m[7]:])), NOT_OURS),
+        "the proof of 1.3": (only(2, lambda m: message(PROOF, m[4:])), TURN),
         "the certificate of an RSA key": (
             only(1, lambda m: certificates_of("rsa")), NOT_OURS),
         "no certificate": (only(1, lambda m: message(11, bytes(3))),
@@ -797,6 +805,10 @@ def test_a_greeting_of_older_encryption(image):
             only(3, lambda m: message(14, b"x")), LONG),
         "a change to something else": (only(4, lambda m: b"\2", 20), TURN),
         "no change": (only(4, lambda m: message(14, b"")), TURN),
+        # All after it is encrypted, and the key is zero until there is one.
+        "a change before the certificate": (Between(
+            site.port, lambda n, one: record(20, b"\1") + one if n == 1
+            else one), TURN),
         "a wrong end": (end((FINISHED, bytes(12))), CHANGED),
         "a short end": (end((FINISHED, bytes(11))), SENSE),
         "another end": (end((UPDATE, b"\0")), TURN),
@@ -804,9 +816,11 @@ def test_a_greeting_of_older_encryption(image):
     with secure(image, {}) as v:
         said_about(v, {what: (one, came(b"", want))
                        for what, (one, want) in ways.items()})
-        site = Insider(lambda one, m: m, old=True)
-        v.peer.servers[443] = Bridge.to(site.site.port)
+        one = Insider(lambda one, m: m, old=True)
+        v.peer.servers[443] = Bridge.to(one.site.port)
         assert ask(v, 443)[1] == came(b"hello\n")
+        assert not site.asked
+    site.close()
 
 
 # ---- servers that are no good ------------------------------------------------
@@ -886,6 +900,8 @@ def test_nonsense(image):
         (hello(session=b"", suite=0xC02B, more=SAFE + SAFE),
          RULES + "(it says something twice)"),
         (hello(session=b"", suite=0xC02B, more=SAFE + b"\0\5\0\0"), asked),
+        (hello(session=b"", suite=0xC02B,
+               more=SAFE + b"\0\x10\0\5\0\3\2h2"), asked),
         (hello(session=b"", suite=0xC02B, more=b"\xff\1\0\2\1x"),
          RULES + "(it goes on with something old)"),
         (hello(more=NEW + SHARE + b"\0\x10\0\0"), asked),
