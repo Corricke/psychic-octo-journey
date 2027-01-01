@@ -11,6 +11,9 @@
 #define TOP        8
 #define BOTTOM     10
 #define STEP       1500         /* so many letters at a time */
+#define LINE_MOST  3000         /* bytes in a line: a page can have any number
+                                 * of things that can't be seen, and whoever
+                                 * looks at a line goes past all of them */
 #define CELL_GAP   14           /* between two cells. If need be it is less, */
 #define LEAST_GAP  5            /* for columns that are below each other */
 #define TALL_GAP   7            /* where the cells of a row are below each */
@@ -534,7 +537,7 @@ static void begin_cell(struct page *p, const struct cursor *before,
     const struct table *t = &p->tables[number(data)];
     int now = data[3] & (TALL | LONG), aligned = t->in[p->making].aligned;
     int own_line = now || data[2] == NO_COLUMN || p->cell_before;
-    int gap = now == TALL || p->cell_before == TALL;
+    int gap = now == TALL || p->cell_before == TALL, was_aligned = p->aligned;
     /* A text with several lines would only begin at the foot of a picture. */
     if (now == TALL && before->begun && p->above > BESIDE)
         aligned = 0;
@@ -552,7 +555,7 @@ static void begin_cell(struct page *p, const struct cursor *before,
         may_bend(p, &p->cursor, before->x);
     else
         p->cursor.x = p->area;
-    if (!before->begun && !p->aligned && gap)
+    if (!before->begun && !(p->aligned && was_aligned) && gap)
         add_gap(p, ROW_GAP);
     p->cell_before = now;
 }
@@ -658,6 +661,10 @@ void make_lines(struct page *p)
             lines_made(p)->height = p->y;
             p->laid_out = 1;
             return;
+        }
+        if (before.at - p->first.at > LINE_MOST) {
+            end_line(p, &before, before.x);
+            continue;
         }
         next_piece(p, p->making, &p->cursor, &got);
         switch (got.code) {
@@ -787,7 +794,7 @@ void each_image(const struct page *p, int top, int bottom,
     for (int i = max(line_with(p, -1, top), 0);
          i < l->count && line_at(l, i)->y < bottom; i++) {
         struct cursor c = line_start(line_at(l, i));
-        int end = end_of(p, i);
+        int end = height_of(line_at(l, i)) ? end_of(p, i) : 0;
         while (c.at < end && c.x < p->width) {
             next_piece(p, p->shown, &c, &got);
             int image = got.code == C_OBJECT
@@ -816,7 +823,8 @@ int html_text_at(const struct page *p, int y, int bottom, int *is_text)
     const struct lines *l = lines_shown(p);
     for (int i = max(line_with(p, -1, y), 0);
          i < l->count && line_at(l, i)->y < bottom; i++)
-        if (line_at(l, i)->y >= y && has_letter(p, i)) {
+        if (line_at(l, i)->y >= y && height_of(line_at(l, i)) &&
+            has_letter(p, i)) {
             *is_text = 1;
             return line_at(l, i)->at;
         }
@@ -1227,7 +1235,8 @@ void html_draw(const struct page *p, int top, int bottom,
     int i = max(line_with(p, -1, top - OVER), 0);
     for (; i < lines->count && line_at(lines, i)->y < bottom + OVER; i++) {
         const struct line *l = line_at(lines, i);
-        if (is_seen(0, l->y - OVER, p->width, height_of(l) + 2 * OVER))
+        if (height_of(l) &&
+            is_seen(0, l->y - OVER, p->width, height_of(l) + 2 * OVER))
             draw_line_of(p, i, m);
     }
 }
