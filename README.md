@@ -764,7 +764,8 @@ until `CLOSE`, or until the program comes to its end, which saves all that is
 still open. *Stop*, closing the window and the end by a mistake don't: they
 leave the old file as it was. A file that is open is in memory as a whole, so it
 can't have more than about 500 KB in a window. And no program in BASIC can
-change what is in `/bin`, where the programs of OctoOS are.
+change what is in `/bin`, where the programs of OctoOS are, or `/startup`, which
+could do that at the next start. All other files are open to it.
 
 **When something goes wrong.** A mistake is told with its line, counted from the
 top of the text as an editor does it: `Line 12: there is no FOR for this NEXT.`
@@ -787,7 +788,7 @@ CLOSE #1
 END
 
 oops:
-PRINT ERROR$
+PRINT "Sorry, "; ERROR$
 CLOSE #1
 RESUME again
 ```
@@ -806,7 +807,7 @@ Often there is a shorter way: just go on, and look whether something was wrong.
 ON ERROR RESUME NEXT
 OPEN "best.txt" FOR OUTPUT AS #1
 IF ERR = 0 THEN PRINT #1, best: CLOSE #1
-IF ERR THEN PRINT "This isn't saved: "; ERROR$
+IF ERR THEN PRINT "Sorry, "; ERROR$
 ```
 
 | | |

@@ -530,12 +530,13 @@ static void sound(void *data, unsigned hz)
 
 static char file_path[PATH_SIZE];       /* what these are about */
 
-/* With the reason, in the words of the desktop. */
+/* With the reason, in the words of the desktop. For a full disk, which is 61,
+ * it is there already. */
 static const char *explain(const char *wrong)
 {
     static char text[300];
     const char *reason = kernel_says();
-    if (!wrong || !*wrong || !*reason)
+    if (!wrong || !*wrong || !*reason || starts(wrong, "61 "))
         return wrong;
     snprintf(text, sizeof(text), "%s %s", wrong, reason);
     return text;
