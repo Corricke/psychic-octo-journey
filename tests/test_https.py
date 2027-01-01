@@ -21,7 +21,8 @@ from test_storage import fill
 from test_web import (ADDRESS, BACK, HEIGHT, HTML, LINK, RELOAD, WIDTH, X, Y,
                       address, at, comes, follow, go, has_address, press,
                       shows)
-from test_web_pictures import all_there, gif, noise, places, png, spot
+from test_web_pictures import (all_there, gif, leave, noise, places, png,
+                               spot)
 
 GOOD = "https://good.test"
 NOBODY = "nobody whom OctoOS knows vouches for its certificate"
@@ -640,6 +641,27 @@ def test_pictures_in_little_memory(image):
         assert [len(places(v, part)) for part in parts] == [1] * 6
         asked = [head.split(" ")[1] for head in site.asked]
         assert all(asked.count(f"/{i}.gif") < 3 for i in range(6)), asked
+
+
+def test_pictures_with_hardly_any_memory(image):
+    """It is enough for the greeting of one server, but not of four at the same
+    time. Nobody is closed in the middle of his own, and all come later."""
+    parts = [noise(60, 40, seed) for seed in range(6)]
+    pages = {
+        "good.test/": page(b"<title>Six</title>" + b"".join(
+            b"<img src=%d.gif alt=Part> " % i for i in range(6)), HTML),
+        **{f"good.test/{i}.gif": page(gif(part))
+           for i, part in enumerate(parts)}}
+    for size in 140, 184, 192:
+        with secure(image, {443: Site(pages, context())},
+                    args=(*RTC, "-m", "4M")) as v:
+            start(v)
+            choose(v, "OctoOS", "Web")
+            leave(v, size)
+            go(v, GOOD)
+            comes(v, "Six")
+            all_there(v, 60)
+            assert [len(places(v, part)) for part in parts] == [1] * 6, size
 
 
 def test_whose_page_it_is(image):

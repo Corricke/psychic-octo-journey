@@ -1087,6 +1087,80 @@ def test_who_waits_for_memory(image):
         assert slow.calls.empty()
 
 
+def leave(v, size):
+    """From now on, so many KB are all that is left for who needs some."""
+    v.send(f"test/leave.elf {size} &\r")
+    v.expect("are left", 30)
+
+
+def test_others_get_as_much_as_they_need(image):
+    """Of four files that come, more than one has to go for a program in BASIC.
+    They come once more when it is over."""
+    slow, parts = Slow(), [noise(50, 50, seed) for seed in range(4)]
+    with web(image, {
+            "/four": page(b"<title>Four</title>" + b"".join(
+                b"<img src=%d.gif width=50 height=50> " % i
+                for i in range(4)), HTML),
+            **{f"/{i}.gif": slow for i in range(4)}}, (*RTC, "-m", "4M"),
+             setup=lambda v: put(v, (
+                 "take", "INPUT n\nDIM a(n)\nPRINT \"All of it\""))) as v:
+        start(v)
+        click_icon(v, "OctoOS", 2)
+        open_program(v, "take")
+        run(v, "take")
+        choose(v, "OctoOS", "Web")
+        leave(v, 600)
+        go(v, v.url[7:] + "/four")
+        comes(v, "Four")
+        calls = [slow.call() for _ in range(4)]
+        whole = [page(gif(part) + bytes(100_000)) for part in parts]
+        for call in calls:
+            call.send(whole[int(call.path[1])][:50_000])
+        v.settle(ticks=5)
+        bring(v, "take")
+        type_text(v, f"{240 * 1024 // 8}\n")
+        Program(v, "take").says(f"? {240 * 1024 // 8}", "All of it")
+        v.press("ctrl-w")
+        for call in calls:
+            try:
+                call.send(whole[int(call.path[1])][50_000:])
+            except ConnectionError:
+                pass                    # one of those that had to go
+            call.hang_up()
+
+        def all_here():
+            while not slow.calls.empty():
+                calls.append(slow.call())
+                calls[-1].send(whole[int(calls[-1].path[1])])
+                calls[-1].hang_up()
+            return all(places(v, part) for part in parts)
+        v.wait_for(all_here, 30)
+        assert len(calls) <= 8
+
+
+def test_one_that_needs_more_than_there_is(image):
+    """It is found out while it is read, when nobody has anything to give back:
+    only this one is lost."""
+    one, two = noise(50, 50), noise(40, 40)
+    large = make_jpeg(8, 8, lambda x, y: [x * 9], ((1, 1),), scans=[
+        ((0,), 0, 0, 0, 0), ((0,), 1, 63, 0, 0)])
+    at = large.index(b"\xff\xc2") + 5
+    large = large[:at] + struct.pack(">HH", 900, 1000) + large[at + 4:]
+    with web(image, {
+            "/page": page(b"<title>Page</title><img src=one.gif><p><img "
+                          b"src=large.jpg width=300 alt=Large><p>"
+                          b"<img src=two.gif>", HTML),
+            "/one.gif": page(gif(one)), "/two.gif": page(gif(two)),
+            "/large.jpg": page(large)}, (*RTC, "-m", "4M")) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        leave(v, 300)
+        visit(v, "/page", "Page")
+        all_there(v)
+        assert see(v, "Large", SMALL)
+        assert spot(v, one) and spot(v, two)
+
+
 def test_servers_that_stop_in_the_middle(image):
     """What has come is shown, also if it had to wait for memory before that:
     nobody is asked for it again."""
