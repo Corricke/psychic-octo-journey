@@ -16,7 +16,7 @@
  *   BMP   with 1, 4, 8, 24 or 32 bits for each dot, not packed
  *
  * What is transparent is white. What is only black and white, and isn't made
- * smaller, stays exactly as it is.
+ * smaller, stays exactly as it is. An icon that is pale all over gets darker.
  *
  * It is used like this, once all the bytes are there:
  *

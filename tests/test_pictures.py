@@ -47,6 +47,11 @@ def shown(grey, w, h):
                     begin = stop
     if h < len(grey):
         dark = smaller(dark, h)
+    # An icon that is pale all over gets darker, as far as 170 of 255.
+    most = max(map(max, dark)) // 256
+    if w * h <= 4096 and 0 < most < 170:
+        times = min(4 * 256, 170 * 256 // most)
+        dark = [[v * times // 256 for v in row] for row in dark]
     grey = [[255 - (row[x * len(row) // w] + 128) // 256 for x in range(w)]
             for row in (dark[y * len(dark) // h] for y in range(h))]
 

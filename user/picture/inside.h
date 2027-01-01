@@ -36,6 +36,7 @@ struct dots {
                                  * them, */
     int all;                    /* or if this is 0 only two, by turns: a row of
                                  * the file lies in two of them at most */
+    unsigned times;             /* so much darker all of it gets, in UNITs */
     int ready;                  /* so many rows of the grid are complete, */
     int next;                   /* and so many of the screen are known */
     unsigned char *near[3];     /* the last three of them, with one more dot at

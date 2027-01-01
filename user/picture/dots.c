@@ -3,6 +3,13 @@
 /* From the dots of a file, in any order and number, to black and white ones in
  * the size that is wanted. */
 
+/* A yellow sun or a light grey arrow would only be some loose dots. So a picture
+ * with no more dots than this, an icon, gets darker until the darkest of them
+ * is DARK, but not more than MOST times as dark. */
+#define SMALL 4096
+#define DARK  170
+#define MOST  4
+
 static int axis_begin(struct picture_reader *r, struct axis *a,
                       const struct side *side, int screen)
 {
@@ -41,7 +48,8 @@ int dots_begin(struct picture_reader *r, const struct side *x,
     int w = r->want_w, h = r->want_h;
     if (!axis_begin(r, &d->x, x, w) || !axis_begin(r, &d->y, y, h))
         return 0;
-    d->all = !in_order;
+    d->all = !in_order || w * h <= SMALL;
+    d->times = UNIT;
     unsigned rows = d->all ? (unsigned)d->y.grid : 2;
     /* One more, for the last dot of the file: it gives nothing to what comes
      * behind the row, but it does so, too. */
@@ -153,14 +161,26 @@ static void make_black(unsigned char *const near[3], unsigned char *out, int w,
     }
 }
 
+/* All of the grid is there. */
+static void find_times(struct dots *d)
+{
+    unsigned most = 0;
+    for (int i = 0; i < d->x.grid * d->y.grid; i++)
+        most = d->grid[i] > most ? d->grid[i] : most;
+    most /= UNIT;
+    if (most && most < DARK)
+        d->times = most * MOST < DARK ? MOST * UNIT : DARK * UNIT / most;
+}
+
 /* The next row of the grid, or the same again. */
 static void take_row(struct dots *d, int y, unsigned char *row)
 {
     int w = d->x.screen, from = shown_at(&d->y, y);
     unsigned short *grid = grid_row(d, from);
-    for (int x = 0; x < w; x++)
-        row[x + 1] = (unsigned char)
-                     (255 - (grid[shown_at(&d->x, x)] + UNIT / 2) / UNIT);
+    for (int x = 0; x < w; x++) {
+        unsigned dark = grid[shown_at(&d->x, x)] * d->times / UNIT;
+        row[x + 1] = (unsigned char)(255 - (dark + UNIT / 2) / UNIT);
+    }
     row[0] = row[1];
     row[w + 1] = row[w];
     if (!d->all && (y + 1 == d->y.screen || shown_at(&d->y, y + 1) != from))
@@ -171,6 +191,8 @@ int dots_make(struct dots *d)
 {
     int w = d->x.screen, y = d->next++;
     unsigned char *last = d->near[0];
+    if (y == 0 && w * d->y.screen <= SMALL)
+        find_times(d);
     d->near[0] = d->near[1];
     d->near[1] = d->near[2];
     d->near[2] = last;
