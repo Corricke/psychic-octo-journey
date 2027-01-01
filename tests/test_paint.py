@@ -1113,6 +1113,37 @@ def test_reading(image):
         assert read_bmp(v.disk_file("/dots.bmp")) == rows
 
 
+def test_as_in_web(image):
+    """Colours become the same dots there. Only, a file that begins with its
+    last row is read in that order here."""
+    def color(x, y):
+        """Something round, in front of colours that change slowly."""
+        near = (x - 60) ** 2 + (y - 40) ** 2
+        return x * 0x20000 + y * 0x300 + 99 if near > 900 else \
+            0xE0C080 if near > 200 else 0x103050
+
+    w, h = 120, 80
+    with VM(image, args=RTC, setup=lambda v: (
+            v.put("/web/round.bmp", make_bmp(w, h, 24, color, top_first=True)),
+            v.put("/web/icon.bmp", make_bmp(
+                40, 40, 24, lambda x, y: 0xFFE0A0 if 9 < x < 30 else 0xFFFFFF,
+                top_first=True)))) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        for name, w, h in ("round.bmp", w, h), ("icon.bmp", 40, 40):
+            v.press("tab")
+            type_text(v, f"/web/{name}\n")
+            v.wait_for(lambda: see(v, name))
+            v.settle()
+            there = [row[24 + 10:][:w] for row in v.picture()[73 + 8:][:h]]
+            v.press("ctrl-g")
+            here = Paint(v).dots()
+            assert there == [row[(W - w) // 2:][:w]
+                             for row in here[(H - h) // 2:][:h]]
+            assert 0.1 < sum(row.count("#") for row in there) / w / h < 0.8
+            v.press("ctrl-w")
+
+
 def test_files_that_lie(image):
     """Nothing in a file is true only because it says so."""
     good = make_bmp(50, 40, 8, lambda x, y: x, [0] * 256)
