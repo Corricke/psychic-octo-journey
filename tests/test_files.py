@@ -1036,6 +1036,14 @@ def let_go(v, stop):
     v.button(0)
 
 
+def press_esc(v):
+    """That is the button Stop, too. The disk stays slow until it has worked: a
+    fast one could be done with all the rest before anybody looks for a key."""
+    v.press("esc")
+    v.wait_for(lambda: not SYSTEM.find(v.picture(), "Stop"), 60)
+    slow(v, 0)
+
+
 def pointer_in_bar(v):
     """What the pointer looks like in the menu bar, where nothing else is. A
     picture can be taken while it is being drawn, so two have to be the same."""
@@ -1147,8 +1155,7 @@ def test_stopping_a_copy(image):
         slow(v, 10)
         v.press("ctrl-i")
         wait_for_work(v, "Looking into “letters”")
-        v.press("esc")
-        slow(v, 0)
+        press_esc(v)
         v.settle()
         assert not see(v, "Stop") and not see(v, "Kind: folder")
         assert selected(v, "few copy", "letters") == ["letters"]
@@ -1161,9 +1168,7 @@ def test_stopping_a_copy(image):
         slow(v, 60, only_writes=True)
         v.press("ctrl-d")
         wait_for_work(v, "Copying “letters”", 40)
-        v.press("esc")
-        slow(v, 0)
-        v.wait_for(lambda: not SYSTEM.find(v.picture(), "Stop"))
+        press_esc(v)
         v.send("\x03")
         v.expect("^C")
         v.settle()
@@ -1324,11 +1329,8 @@ def test_stopping_moves_and_deletions(image):
         slow(v, 20)
         v.press("ret")
         wait_for_work(v, "Looking through the disk")
-        wait_for_work(v, "Emptying the trash")
-        slow(v, 6)                      # or little is left on a busy computer
         wait_for_work(v, "Emptying the trash", 20)
-        v.press("esc")
-        slow(v, 0)
+        press_esc(v)
         v.settle()
         assert not see(v, "Stop") and selected(v, "Trash") == ["Trash"]
         left = list_of(v, "Trash")
@@ -1338,7 +1340,7 @@ def test_stopping_moves_and_deletions(image):
         there = files(v, "/Trash")
         assert {path.split("/")[2] for path in there if path[1:]} == \
             {"", *left}
-        assert 3 < len(there) < 44
+        assert 3 < len(there) < 44, len(there)
         for path in there:
             if path[-1] != "/":     # it was in there, or has been moved there
                 at = path.replace("Trash", "many")
@@ -1525,8 +1527,7 @@ def test_long_work_without_an_fpu(image):
         v.press("ctrl-d")
         wait_for_work(v, "Copying “letters”", 30)
         assert bar(v, "Copying") < 256
-        v.press("esc")
-        slow(v, 0)
+        press_esc(v)
         v.settle()
         assert shows(v, "OctoOS") and not see(v, "Stop")
         assert "letters copy" not in list_of(v, "/")
