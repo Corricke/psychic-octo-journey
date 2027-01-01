@@ -430,10 +430,10 @@ static struct page *page_about_file(const struct window *w, int saving)
                         "be shown. It can be saved in the folder Downloads."
                         "<p><form><button>Save</button></form>", name, more)
            : starts(info->type, "image/")
-           ? page_about(w, "This picture can't be shown", "“%”$ can't be shown. "
-                        "OctoOS only knows .gif, .png, .jpg and .bmp. It can "
-                        "be saved in the folder Downloads.<p><form><button>"
-                        "Save</button></form>", name, more)
+           ? page_about(w, "This picture can't be shown", "“%”$ can't be "
+                        "shown. OctoOS only knows .gif, .png, .jpg and .bmp. "
+                        "It can be saved in the folder Downloads.<p><form>"
+                        "<button>Save</button></form>", name, more)
            : page_about(w, "This isn't a page", "“%”$ isn't a page. It can be "
                         "saved in the folder Downloads.<p><form><button>Save"
                         "</button></form>", name, more);
@@ -679,8 +679,8 @@ static void lose(struct window *w)
         if (other)
             snprintf(more, sizeof(more), offer, safe ? "has one without"
                                                      : "has one with");
-        snprintf(text, sizeof(text), "The computer “%%” is there, but it has no "
-                 "web server at this address.%s", more);
+        snprintf(text, sizeof(text), "The computer “%%” is there, but it has "
+                 "no web server at this address.%s", more);
         problem(w, "There is no web server", text, why, whole);
     } else if (other && (trouble == TLS_FOREIGN ||
                          /* (What net_error says can also be about a cable.) */
