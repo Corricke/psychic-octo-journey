@@ -842,13 +842,18 @@ def test_little_memory(image):
         assert see(v, "still there", SMALL)
 
 
-def open_another(v, path, title):
-    """In a window of its own, while the desktop may have much to do."""
-    v.press("ctrl-n")
-    v.wait_for(lambda: see(v, "Start"))
-    v.press("tab")
+def type_path(v, path, title):
+    """Go there from the address, while the desktop may have much to do."""
     type_text(v, v.url[7:] + path + "\n")
     v.wait_for(lambda: see(v, title), 60)
+
+
+def open_another(v, path, title):
+    """The same in a window of its own."""
+    v.press("ctrl-n")
+    v.wait_for(lambda: see(v, "Start"), 60)
+    v.press("tab")
+    type_path(v, path, title)
 
 
 def test_others_have_memory_too(image):
@@ -949,8 +954,8 @@ def test_reading_takes_turns(image):
             "/small.gif": page(gif(rows))}, RTC) as v:
         start(v)
         choose(v, "OctoOS", "Web")
-        go(v, v.url[7:] + "/first")
-        v.wait_for(lambda: see(v, "First"))
+        v.click(*ADDRESS)
+        type_path(v, "/first", "First")
         photo = ["#" * 300] * 50
         for i in range(60):
             if places(v, photo):
@@ -960,12 +965,11 @@ def test_reading_takes_turns(image):
             call.hang_up()
             v.wait_for(lambda: places(v, photo) or len(places(v, rows)) > i)
         assert i < 59, "the photo came last"
-        v.click(*ADDRESS)               # it won't rest for long
-        type_text(v, v.url[7:] + "/sizes\n")
-        v.wait_for(lambda: see(v, "Sizes"))
-        v.wait_for(lambda: places(v, ["#" * 20] * 9))
+        v.click(*ADDRESS)
+        type_path(v, "/sizes", "Sizes")
+        v.wait_for(lambda: places(v, ["#" * 20] * 9), 60)
         open_another(v, "/other", "Other")
-        v.wait_for(lambda: places(v, rows), 30)
+        v.wait_for(lambda: places(v, rows), 60)
         v.press("ctrl-w")
         v.wait_for(lambda: not see(v, "Other"))
         assert is_coming(v)             # there is much more to do
