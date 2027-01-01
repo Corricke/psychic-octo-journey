@@ -13,7 +13,7 @@
 #define KEPT_MOST (1024 * 1024) /* bytes, for all pages together */
 #define GREETING  65536         /* what one with https may need until it comes */
 #define LATER     2             /* ticks: then more may have come */
-#define SOON      (10 * SECOND)
+#define SOON      (10 * SECOND) /* what happens later has other reasons */
 
 static unsigned smaller(unsigned a, unsigned b)
 {

@@ -606,10 +606,13 @@ def test_pictures(image):
             spot(v, rows)
         assert see(v, "Who", SMALL) and has_lock(v)
         assert not asked and not nobody.asked
-        # One alone is a page like others.
-        go(v, GOOD + "/one.gif")
+        # One alone is a page like others, and comes as it did in this one.
+        x, y = spot(v, one)
+        v.click(X + x + 9, Y + y + 9, 2)
+        v.move_to(*AWAY)
         comes(v, "one.gif")
-        assert has_lock(v)
+        assert has_address(v, GOOD + "/one.gif") and has_lock(v)
+        assert not asked
         # A page without a lock takes what there is.
         go(v, "/web/mine.html")
         comes(v, "Mine")

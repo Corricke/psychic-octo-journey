@@ -1038,7 +1038,7 @@ def test_who_waits_for_memory(image):
     with web(image, {
             "/page": page(b"<title>Page</title><img src=a.gif>", HTML),
             "/a.gif": slow}, (*RTC, *LITTLE), setup=lambda v: put(v, (
-                "wait", "ON ERROR GOTO wait\nDIM a(120000)\nEND\n"
+                "wait", "ON ERROR GOTO wait\nDIM a(130000)\nEND\n"
                         "wait: n = n + 1: LOCATE 1, 1: PRINT n\n"
                         "PAUSE 0.1\nRESUME"))) as v:
         start(v)

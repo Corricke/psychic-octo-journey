@@ -100,7 +100,7 @@ struct spot {
     int place;                  /* the closest one between two letters */
     int link;                   /* what is at this very dot, or -1 */
     int control;                /* also for the words beside a box to tick */
-    int image;
+    int image;                  /* also if that isn't there, or is a link */
 };
 struct spot html_look(const struct page *p, int x, int y);
 
