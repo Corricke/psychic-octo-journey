@@ -222,9 +222,9 @@ def test_servers_that_keep_us_waiting(image):
             s.sendall(b"x")
 
     def busy(s):
-        """Records that mean nothing, as many as can be."""
-        while not over.wait(0.002):
-            s.sendall(b"\x14\3\3\0\1\1" * 3000)
+        """Records that mean nothing, more than we can read."""
+        while not over.is_set():
+            s.sendall(b"\x14\3\3\0\1\1" * 10000)
 
     def asked(s):
         s.sendall(page(TEXT)[:-4])
@@ -234,6 +234,8 @@ def test_servers_that_keep_us_waiting(image):
              446: Site(lambda s: over.wait(120), context()),
              447: Site(asked, context()), 448: Site(busy)}
     with secure(image, sites) as v:
+        for _ in range(8):      # so that we are slower than the one who is busy
+            v.spin()
         said = results(v.cmd("test/http.elf " + " ".join(
             f"{GOOD}:{port}/" for port in [443, *sites]), 150))
         silent = "good.test: it has stopped answering"
