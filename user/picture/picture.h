@@ -97,8 +97,10 @@ void picture_end(struct picture_reader *r);
  * first calls, and none of it is given back before picture_end. When there
  * isn't enough, the picture has failed, and that is all.
  *
- * It is about 100 KB at most, with the dots themselves (W * H / 8 bytes), and
- * more for those that don't come from the top to the bottom:
+ * It is about 50 KB, with 4 bytes for each row and each column of the file, two
+ * rows of the file in a PNG, and the dots themselves (W * H / 8 bytes). A photo
+ * for a page needs 100 KB of that kind, and nothing more than 1.5 MB. Some come
+ * in another order than from the top to the bottom, and need more:
  *   - interlaced GIF and PNG: 2 bytes for each dot on the screen
  *   - progressive JPEG: 2 bytes for each dot of the file, or 0.6 if it becomes
  *     at least 2 times smaller, 0.12 for 4 times and 0.03 for 8 times. For 480

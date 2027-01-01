@@ -535,6 +535,7 @@ def test_damaged(image):
     frame = jpg.index(b"\xff\xc0") + 4
     codes = jpg.index(b"\xff\xc4") + 4
     pixels = png.index(b"IDAT") + 4
+    part = gif.index(b",", 13 + 3 * 256)        # behind the colours
 
     def head(w, h, depth=8, kind=2, interlaced=0, data=b""):
         return b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(
@@ -564,6 +565,13 @@ def test_damaged(image):
         "cut.png": (png[:pixels + 900], "but it " + short),
         "change.png": (png[:pixels + 900] + bytes(300) + png[pixels + 1200:],
                        "but it " + broken),
+        # A part of it that is much larger than all of it: nobody would ever see
+        # those dots. And so many blocks with nothing in them that it must not
+        # matter.
+        "part.gif": (gif[:part + 5] + b"\xff" * 4 + gif[part + 9:],
+                     "it " + large),
+        "empty.png": (head(5, 5, data=b"\x78\x01" +
+                           b"\x02\x08\x20\x80\x00" * 400_000), "it " + short),
         "cut.gif": (gif[:-500], "but it " + short),
         "none.gif": (gif[:13] + bytes(600) + b";", "it " + broken),
         "cut.jpg": (jpg[:-500], "but it " + short),

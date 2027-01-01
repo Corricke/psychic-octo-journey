@@ -17,6 +17,7 @@ enum { PALETTE = 1, COLOR = 2, ALPHA = 4 };     /* bits of the kind */
 
 struct png {
     const unsigned char *chunk; /* the next one */
+    int empty;                  /* so many had nothing in them */
     int depth, kind;
     int each, bits;             /* bytes and bits of a dot */
     unsigned char bright[256];  /* of each value, if a dot has 8 bits or less */
@@ -91,14 +92,16 @@ static const unsigned char *take_chunk(const struct picture_reader *r,
     return b + 8;
 }
 
-/* For inflate: the rows go on in the next chunk. */
+/* For inflate: the rows go on in the next chunk. Hardly any file has one that is
+ * empty. */
 static int more(struct inflate *z)
 {
     struct picture_reader *r = z->data;
+    struct png *p = r->own;
     int n = 0;
     while (!n) {
-        const unsigned char *b = take_chunk(r, r->own, "IDAT", &n);
-        if (!b)
+        const unsigned char *b = take_chunk(r, p, "IDAT", &n);
+        if (!b || (!n && ++p->empty > 1000))
             return 0;
         z->at = b;
         z->end = b + n;
@@ -247,11 +250,10 @@ static int png_step(struct picture_reader *r)
     if (!p->z.more)
         return read_chunk(r, p);
     if (!p->n) {
-        int before = p->z.state;
         p->bytes = inflate(&p->z, AT_ONCE, &p->n);
         if (!p->n && p->z.state >= Z_ENDED)
             picture_give_up(r, p->z.state == Z_WRONG ? is_damaged : is_cut_off);
-        return p->n + (before == Z_BLOCK ? 1000 : 10);
+        return p->n + p->z.work + 10;
     }
     if (p->filter < 0) {
         p->filter = *p->bytes++;

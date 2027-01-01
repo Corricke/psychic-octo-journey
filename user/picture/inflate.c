@@ -28,6 +28,8 @@ static unsigned take_bits(struct inflate *z, int n)
 
 /* ---- codes -------------------------------------------------------------- */
 
+#define CODES_WORK 3000         /* to make all codes for a block */
+
 /* From the number of bits that each symbol has. 0 if there can't be such a
  * code. One that leaves some bits without a meaning is fine until they come. */
 static int make_code(struct code *c, const unsigned char *bits, int n)
@@ -100,6 +102,8 @@ static int read_codes(struct inflate *z)
     int literals = (int)take_bits(z, 5) + 257;
     int distances = (int)take_bits(z, 5) + 1;
     int lengths = (int)take_bits(z, 4) + 4;
+    z->work = CODES_WORK;
+    z->usual = 0;
     if (literals > 286)
         return 0;
     for (int i = 0; i < lengths; i++)
@@ -129,6 +133,10 @@ static int read_codes(struct inflate *z)
 static void usual_codes(struct inflate *z)
 {
     unsigned char bits[288];
+    if (z->usual)
+        return;
+    z->work = CODES_WORK;
+    z->usual = 1;
     memset(bits, 8, 144);
     memset(bits + 144, 9, 256 - 144);
     memset(bits + 256, 7, 280 - 256);
@@ -144,6 +152,7 @@ static void begin_block(struct inflate *z)
         z->state = Z_ENDED;
         return;
     }
+    z->work = 20;
     z->last = (int)take_bits(z, 1);
     unsigned kind = take_bits(z, 2);
     z->state = kind == 0 ? Z_STORED : kind == 3 ? Z_WRONG : Z_CODES;
@@ -186,6 +195,7 @@ const unsigned char *inflate(struct inflate *z, int most, int *n)
     unsigned char *begin = z->window + z->out % WINDOW, *to = begin;
     int room = (int)(WINDOW - z->out % WINDOW);
     unsigned char *end = to + (most < room ? most : room);
+    z->work = 0;
     if (z->state == Z_BEGIN) {
         unsigned head = take_bits(z, 8) << 8;
         head |= take_bits(z, 8);

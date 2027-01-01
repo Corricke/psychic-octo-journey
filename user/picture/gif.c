@@ -101,6 +101,10 @@ static void begin_picture(struct picture_reader *r, struct gif *g)
         picture_give_up(r, is_damaged);
         return;
     }
+    if (g->w > DOTS_MOST / g->h) {      /* most of it isn't to be seen */
+        picture_give_up(r, is_too_large);
+        return;
+    }
     g->clear = 1 << g->min_size;
     for (int i = 0; i < g->clear; i++)
         g->dot[i] = g->bright[i];

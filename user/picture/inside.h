@@ -73,6 +73,10 @@ int dots_make(struct dots *d);
 
 /* ---- picture.c ---------------------------------------------------------- */
 
+/* More dots than this would take too long, and nobody puts them in a page. But
+ * a small file can say that it has more than that. */
+#define DOTS_MOST 40000000
+
 #define BLOCKS 12
 
 struct picture_reader {

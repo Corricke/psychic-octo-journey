@@ -7,10 +7,7 @@
 #define SLICE 40000
 #endif
 
-/* More dots than this would take too long, and nobody puts them in a page. But
- * a small file can say that it has more than that. */
-#define DOTS_MOST 40000000
-#define SIDE_MOST 65535         /* and so many in one direction, */
+#define SIDE_MOST 65535         /* so many dots in one direction, */
 #define WIDEST    32767         /* or on the screen */
 
 const char is_damaged[] = "is damaged.";

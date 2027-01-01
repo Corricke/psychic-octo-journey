@@ -30,6 +30,8 @@ struct inflate {
         Z_ENDED, Z_WRONG, Z_CUT_OFF             /* nothing more comes */
     } state;
     int last;                   /* the block that is being read */
+    int work;                   /* so much of it was done besides the bytes: 1
+                                 * is about as long as one of them takes */
     unsigned hold;              /* bits that have been taken from the bytes */
     int bits;
     int missing;                /* bits of it that aren't in the file */
@@ -38,6 +40,7 @@ struct inflate {
     int length;                 /* so many are still to be copied, */
     unsigned distance;          /* from so far back */
     struct code literals, distances;
+    int usual;                  /* these are the usual ones */
     unsigned out;               /* bytes that have come out, more or less: it
                                  * stays above WINDOW once it is there */
     unsigned char window[WINDOW];
