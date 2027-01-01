@@ -867,8 +867,8 @@ def test_all_of_a_file_or_nothing(image):
         for i, line in (1, 4), (2, 3):
             assert v.cmd(f"basic {i}.bas", 60) == \
                 "now\ndisk full or write error: /keep.txt not saved\n" \
-                f"Line {line}: keep.txt couldn't be saved. The disk is full.\n" \
-                "exit code 1\n"
+                f"Line {line}: keep.txt couldn't be saved. The disk is " \
+                "full.\nexit code 1\n"
             assert v.cmd("cat keep.txt") == "old\n"
         assert v.cmd("cat s") == "no such file or directory: /s\n"
         check(v)
