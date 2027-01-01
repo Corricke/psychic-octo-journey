@@ -540,6 +540,13 @@ static int set_address(struct window *w, const char *url)
     return 1;
 }
 
+static void cannot_save(struct window *w, const char *why)
+{
+    const struct web *web = w->data;
+    problem(w, "The file can't be saved", "“%” can't be saved.<p>$",
+            name_of(web->next.path), why);
+}
+
 /* The request has failed. The reason can begin with the name of the computer,
  * which stays as it is; otherwise it is made a sentence. */
 static void lose(struct window *w)
@@ -568,6 +575,8 @@ static void lose(struct window *w)
         problem(w, "This site can't prove who it is", "%<p>Somebody could be "
                 "in between, and read or change what is sent. So Web doesn't "
                 "show “$”.", why, address);
+    } else if (web->next.out >= 0 && trouble == TLS_CUT) {
+        cannot_save(w, why);            /* perhaps all of it is there */
     } else if (web->next.out >= 0) {
         problem(w, "The file isn't complete", "The rest of “%” hasn't come, so "
                 "nothing of it was saved.<p>$", name_of(web->next.path), why);
@@ -605,13 +614,6 @@ static void lose(struct window *w)
         snprintf(text, sizeof(text), "“%%” can't be loaded.<p>%s", why);
         no_site(w, "This page can't be loaded", text, address);
     }
-}
-
-static void cannot_save(struct window *w, const char *why)
-{
-    const struct web *web = w->data;
-    problem(w, "The file can't be saved", "“%” can't be saved.<p>$",
-            name_of(web->next.path), why);
 }
 
 /* Does another window save something under this name? */

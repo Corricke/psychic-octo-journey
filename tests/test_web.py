@@ -1131,7 +1131,7 @@ def test_a_site(image):
         go(v, "boats.test")
         comes(v, "Small Boats")
         for link, where in (("News", "https://boats.test/new"),
-                            ("Old news", "http://boats.test/old")):
+                            ("Old news", "https://boats.test/old")):
             follow(v, link)
             comes(v, "There is no web server")
             assert has_address(v, where)

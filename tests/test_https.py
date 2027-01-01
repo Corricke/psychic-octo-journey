@@ -686,10 +686,15 @@ def test_files_and_pages_that_break_off(image):
         s.sendall(page(data, "Content-Type: application/zip")[:200_000])
         s.shutdown(socket.SHUT_WR)
 
+    def unsure(s):
+        s.sendall(page(data, "Content-Type: application/zip", length=False))
+        s.shutdown(socket.SHUT_WR)
+
     site = Site({"good.test/half": cut, "good.test/less": less,
                  "good.test/boats.zip": slow,
                  "good.test/silent": lambda s: go_on.wait(60),
-                 "good.test/broken.zip": broken}, context())
+                 "good.test/broken.zip": broken,
+                 "good.test/unsure.zip": unsure}, context())
     with secure(image, {443: site}, args=RTC) as v:
         start(v)
         choose(v, "OctoOS", "Web")
@@ -723,6 +728,13 @@ def test_files_and_pages_that_break_off(image):
         press(v, place(v, "Save"))
         comes(v, "The file isn't complete")
         assert shows(v, "good.test: the connection ended too early.")
-        assert "broken" not in v.cmd("ls /Downloads")
+        go(v, GOOD + "/unsure.zip")
+        comes(v, "This isn't a page")
+        press(v, place(v, "Save"))
+        comes(v, "The file can't be saved")
+        assert shows(v, "good.test: it hung up without saying whether this is "
+                     "all.")
+        found = v.cmd("ls /Downloads")
+        assert "broken" not in found and "unsure" not in found
         v.poweroff()
         assert v.disk_file("/Downloads/boats.zip") == data
