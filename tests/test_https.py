@@ -160,6 +160,19 @@ def test_many_at_once(image):
         nothing_leaked(v, before)
 
 
+def test_who_has_other_things_to_do(image):
+    """Only one can read whom we trust at a time. If he stops in the middle, as
+    a window of Web does while a list is open in it, others go on."""
+    site = Site({"good.test/a": page(b"one"), "good.test/b": page(b"two")},
+                context())
+    with secure(image, {443: site}, setup=lambda v: v.put(
+            "/bin/roots.pem", b"# nothing at all\n" * 200_000 + roots())) as v:
+        v.peer.servers[80] = plain({"good.test/b": moved(GOOD + "/b")})
+        said = v.cmd(f"test/http.elf -w 300 {GOOD}/ a http://good.test/b", 60)
+        assert list(results(said)) == [2, 1]
+        assert came(b"two") in said and came(b"one") in said
+
+
 def test_answers_that_are_cut(image):
     """What was read is right, but it isn't called complete unless something
     says how much there should be."""
