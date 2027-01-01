@@ -277,7 +277,8 @@ struct page {
     int laid_out;               /* all of them are there */
     int changed;                /* pictures have another size than in these
                                  * lines */
-    int fitted;                 /* goes up when the pictures get sizes */
+    int fitted;                 /* goes up when the pictures get sizes, and
+                                 * when there are lines to look for them in */
     int is_measured;            /* the columns of all tables are, as they have
                                  * to be before there are lines. Or it is */
     struct cursor ruler;        /* here, */

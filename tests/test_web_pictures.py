@@ -161,6 +161,23 @@ width=16 height=32> <img src=two.png width=16></center>
         assert set("".join(rows[-10:])) == {"."}
 
 
+def test_what_is_below_lost_ones(image):
+    """When large ones can't be had, others come up into the window, and are
+    asked for then. On a long page that takes some time."""
+    rows = noise(50, 50)
+    with web(image, {
+            "/page": page(b"<title>Long</title>" + b"".join(
+                b"<p><img src=none%d.gif width=300 height=470 alt=Gone>" % i
+                for i in range(3)) + b"<p><img src=good.gif width=50 "
+                b"height=50>" + b"<p>Words that fill a line" * 9000, HTML),
+            "/good.gif": page(gif(rows))}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, v.url[7:] + "/page")
+        v.wait_for(lambda: places(v, rows), 60)
+        assert len(v.asked) == 5
+
+
 def test_what_can_be_seen(image):
     """A dot makes bars and lines. But what is only white is its text."""
     dot, line, white = gif(["#"]), gif(["#" * 200] * 2), gif(["." * 60] * 20)

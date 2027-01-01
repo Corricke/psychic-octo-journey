@@ -339,6 +339,7 @@ void html_replace(struct page *p)
 {
     free_lines(p, p->shown);
     p->shown = p->making;
+    p->fitted++;
     drop_dots(p);
 }
 
@@ -660,6 +661,7 @@ void make_lines(struct page *p)
             p->y += BOTTOM;
             lines_made(p)->height = p->y;
             p->laid_out = 1;
+            p->fitted++;
             return;
         }
         if (before.at - p->first.at > LINE_MOST) {
