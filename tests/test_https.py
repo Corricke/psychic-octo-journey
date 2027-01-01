@@ -419,18 +419,19 @@ def test_who_it_is(image):
              448: Site(lambda s: s.recv(4096)),
              8443: Site(FRONT, context())}
     names = ["bad.test", "weak.test", "old.test", "only.many.test",
-             "quiet.many.test"]
+             "quiet.many.test", "shut.many.test"]
     with secure(image, sites, names, args=RTC, setup=lambda v: v.put(
             "/more.pem", b"# One line more\n" + roots())) as v:
         v.peer.names["weak.test"] = "10.9.0.7"
         v.peer.names["quiet.many.test"] = "10.9.0.8"
         v.peer.names["old.test"] = "10.9.0.9"
+        v.peer.names["shut.many.test"] = "10.9.0.10"
         good, tcp = v.peer.servers[443], v.peer.handle_tcp
 
         def by_address(*args):
-            other = {"10.9.0.7": 446, "10.9.0.9": 448}.get(args[-1])
-            return Bridge.to(sites[other].port)(*args) if other else \
-                good(*args)
+            other = {"10.9.0.7": sites[446].port, "10.9.0.9": sites[448].port,
+                     "10.9.0.10": 1}.get(args[-1])      # the last isn't there
+            return (Bridge.to(other) if other else good)(*args)
 
         def not_all(dst, data):
             """Nobody answers there."""
@@ -494,6 +495,14 @@ def test_who_it_is(image):
                      "Perhaps it works without encryption:")
         assert see(v, "http://old.test/", LINK)
 
+        # There is somebody, but not for https: that says nothing against him,
+        # and nothing for http either.
+        go(v, "https://shut.many.test/x")
+        comes(v, "There is no web server")
+        assert shows(v, "The computer “shut.many.test” is there, but it has no "
+                     "web server at")
+        assert not see(v, "Perhaps", SMALL)
+        assert not see(v, "http://shut.many.test/x", LINK)
         go(v, "only.many.test")
         comes(v, "There is no web server")
         assert shows(v, "Perhaps it has one with encryption:")
