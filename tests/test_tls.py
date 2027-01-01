@@ -113,9 +113,26 @@ SITES = {
 }
 
 
+def showing(name, sends):
+    """A site that shows these certificates. Some are so wrong that not every
+    OpenSSL takes them for its own: they are put in on the way, where TLS 1.2
+    isn't encrypted yet."""
+    try:
+        return Site(context=context(name, sends))
+    except ssl.SSLError:
+        true = Site(context=context(versions=("TLSv1_2",) * 2))
+
+    def sized(data):
+        return struct.pack(">I", len(data))[1:] + data
+    shown = b"".join(sized(ssl_bytes(text.encode())) for text in re.findall(
+        "-----BEGIN.+?-----END CERTIFICATE-----\n", sends.decode(), re.S))
+    shown = record(HANDSHAKE, message(CERTIFICATE, sized(shown)))
+    return Between(true.port, lambda n, one: shown if n == 1 else one).site
+
+
 def test_certificates(image):
     """Of each kind one that is wrong in one way only: nothing is sent to it."""
-    sites = {port: Site(context=context(name))
+    sites = {port: showing(name, chain(name))
              for port, name in enumerate(SITES, 443)}
     with secure(image, sites) as v:
         ports = list(sites)
@@ -234,7 +251,7 @@ def test_chains(image):
         assert old in data
         data = ssl_text(data.replace(old, new))
         sends[what] = (data + mid if first is good else good + data), want
-    sites = {443 + i: Site(context=context(sends=what))
+    sites = {443 + i: showing("good", what)
              for i, (what, _) in enumerate(sends.values())}
     with secure(image, sites) as v:
         ports, wants = list(sites), list(sends.items())
