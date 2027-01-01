@@ -20,6 +20,7 @@ from test_net import nothing_leaked, used
 from test_storage import fill
 from test_web import (BACK, HEIGHT, HTML, LINK, RELOAD, WIDTH, X, Y, address,
                       comes, follow, go, has_address, press, shows)
+from test_web_pictures import all_there, gif, noise, png, spot
 
 GOOD = "https://good.test"
 NOBODY = "nobody whom OctoOS knows vouches for its certificate"
@@ -530,6 +531,57 @@ def test_who_it_is(image):
         assert has_address(v, GOOD + ":444/")
         assert SMALL.find(v.picture(), f"show “{GOOD}:444/”.")
 
+
+
+def test_pictures(image):
+    """Nothing in a page with a lock has come without encryption, whatever the
+    addresses of its pictures say, or the servers that are asked for them."""
+    drawings = [noise(20 + 10 * i, 16) for i in range(5)]
+    one, two, three, four, five = drawings
+    asked = []
+
+    def without(request):
+        asked.append(request.split(b" ")[1].decode())
+        return page(gif(five))
+
+    safe = {
+        "good.test/": page(b"""<title>Safe</title>
+<base href="http://good.test/x/"><p><img src="http://good.test/one.gif">
+<img src="//a.many.test/two"> <img src=three.png>
+<img src="https://good.test:445/no.gif" alt="Who">""", HTML),
+        "good.test/one.gif": page(gif(one)),
+        "a.many.test/two": moved("http://a.many.test/2.png"),
+        "a.many.test/2.png": page(png(two)),
+        "good.test/x/three.png": page(png(three)),
+        "good.test/four.gif": moved("http://good.test/five.gif"),
+    }
+    site = Site(safe, context())
+    nobody = Site(page(gif(four)), context("lost"))
+    with secure(image, {443: site, 445: nobody}, ["a.many.test"], args=RTC,
+                setup=lambda v: v.put("/web/mine.html", (
+                    "<title>Mine</title><p><img src=http://good.test/five.gif> "
+                    f"<img src={GOOD}/one.gif><p>"
+                    f"<img src={GOOD}/four.gif>").encode())) as v:
+        v.peer.servers[80] = Stream.server(without)
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, GOOD + "/")
+        comes(v, "Safe")
+        all_there(v)
+        for rows in one, two, three:
+            spot(v, rows)
+        assert see(v, "Who", SMALL) and has_lock(v)
+        assert not asked and not nobody.asked
+        # One alone is a page like others.
+        go(v, GOOD + "/one.gif")
+        comes(v, "one.gif")
+        assert has_lock(v)
+        # A page without a lock takes what there is.
+        go(v, "/web/mine.html")
+        comes(v, "Mine")
+        all_there(v)
+        spot(v, one)
+        assert asked == ["/five.gif"] * 2 and not has_lock(v)
 
 
 def test_whose_page_it_is(image):

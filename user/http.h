@@ -71,6 +71,10 @@ struct http *http_open(const char *url);
  * for the server to know. Right after http_open; the text isn't copied. */
 void http_accept(struct http *h, const char *types);
 
+/* Ask for it with https even if the address says http, and so for all that the
+ * server sends us to. Right after http_open. */
+void http_encrypt(struct http *h);
+
 /*
  * The next bytes of the data, at most n of them, which is 1 or more. 0 at the
  * end of them, -1 if it has failed, also in the middle (see http_error), and

@@ -950,6 +950,14 @@ static void add_visit(struct web *web, char *address)
     web->visits[web->here] = (struct visit){ address, { 0, -8, 0 } };
 }
 
+/* Has the page that is shown come encrypted, from a site that has proved who it
+ * is? */
+static int is_safe(const struct web *web)
+{
+    return web->page && web->what == PAGE && !web->next.address &&
+           starts(address_shown(web), "https:");
+}
+
 /* There is enough of the new page to show it, or no memory for any. */
 static void arrive(struct window *w, int all)
 {
@@ -977,7 +985,7 @@ static void arrive(struct window *w, int all)
     show_title(w);
     w->scroll = 0;
     if (web->page && web->what == PAGE)
-        images_begin(&web->images, web->page);
+        images_begin(&web->images, web->page, is_safe(web));
     if (web->page)
         to_goal(w);
     else
@@ -1347,14 +1355,6 @@ static void how_much(const struct web *web, char *text, int size)
         snprintf(text, (size_t)size, "%s of %s", got, all);
     else
         snprintf(text, (size_t)size, "%s", got);
-}
-
-/* Has the page that is shown come encrypted, from a site that has proved who it
- * is? */
-static int is_safe(const struct web *web)
-{
-    return web->page && web->what == PAGE && !web->next.address &&
-           starts(address_shown(web), "https:");
 }
 
 /* If an address is too long, some of it is left out. But never the end of the

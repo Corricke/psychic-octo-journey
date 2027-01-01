@@ -29,6 +29,7 @@ struct images {
         int size, room;
         int waits, has_waited;  /* for more room */
     } coming[AT_ONCE];
+    int encrypted;              /* as the page is, so they have to be, too */
     int stopped;                /* nobody wants more of them */
     int top, bottom;            /* these lines were looked at last, */
     int fitted;                 /* when the pictures had these sizes, */
@@ -45,8 +46,10 @@ struct images {
     struct images *next;
 };
 
-/* A page is shown now, or it isn't any more: that comes before html_free. */
-void images_begin(struct images *m, struct page *p);
+/* A page is shown now, or it isn't any more: that comes before html_free. If it
+ * has come `encrypted`, nothing else may be in it: for all pictures https is
+ * asked, whatever their addresses say. */
+void images_begin(struct images *m, struct page *p, int encrypted);
 void images_end(struct images *m);
 
 /*

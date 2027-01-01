@@ -215,6 +215,7 @@ struct http {
     int cut;                    /* which isn't all of that address */
     int has_info;               /* it won't change any more */
     const char *accept;         /* see http_accept */
+    int encrypt;                /* and http_encrypt */
     const char *error;          /* one that is always there, or text[] */
     struct http_info info;
 
@@ -282,6 +283,15 @@ static void tls_fails(struct http *h)
 /* Begin with the address in info.url. */
 static void start(struct http *h)
 {
+    size_t size = strlen(h->info.url) + 1;
+    if (h->encrypt && !is_encrypted(h)) {
+        if (size == URL_MAX) {
+            fail(h, too_long);
+            return;
+        }
+        memmove(h->info.url + 5, h->info.url + 4, size - 4);
+        h->info.url[4] = 's';
+    }
     const char *s = h->info.url + start_of(h->info.url);
     int n = 0;
     for (; *s != ':' && *s != '/'; s++)
@@ -318,6 +328,13 @@ struct http *http_open(const char *url)
 void http_accept(struct http *h, const char *types)
 {
     h->accept = types;
+}
+
+void http_encrypt(struct http *h)
+{
+    h->encrypt = 1;
+    if (h->state != FAILED)
+        start(h);
 }
 
 /* Somebody has answered the phone. */

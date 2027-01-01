@@ -11,6 +11,7 @@
 #define SMALL     65536         /* and so much of it any file gets, */
 #define LARGE     (256 * 1024)  /* but no more if the others have so much */
 #define KEPT_MOST (1024 * 1024) /* bytes, for all pages together */
+#define GREETING  65536         /* what one with https may need until it comes */
 #define LATER     2             /* ticks: then more may have come */
 
 static unsigned smaller(unsigned a, unsigned b)
@@ -228,6 +229,27 @@ static int others_go_on(const struct coming *c, unsigned *room)
     return go_on;
 }
 
+/* Open a connection. Null if there isn't enough memory. */
+static struct http *connect(const struct images *m, const char *url)
+{
+    struct http *http = http_open(url);
+    if (!http)
+        return 0;
+    if (m->encrypted)
+        http_encrypt(http);
+    if (starts(http_url(http), "https:")) {
+        /* It is better to know that now than in the middle of it. */
+        void *room = malloc(GREETING);
+        free(room);
+        if (!room) {
+            http_close(http);
+            return 0;
+        }
+    }
+    http_accept(http, PICTURE_TYPES);
+    return http;
+}
+
 /* Ask for a file. Returns 0 if that isn't possible now. The page may come from
  * somewhere else than its pictures, but one from the network gets nothing from
  * the disk: see join_address. */
@@ -240,8 +262,6 @@ static int begin_coming(struct images *m, struct coming *c, int file,
     unsigned others;
     *c = (struct coming){ .file = file, .fd = -1 };
     p->files[file].coming = 1;
-    /* If the page is encrypted and this isn't, here is the place to ask for it
-     * with https as well. */
     if (!join_address(url, base, p->strings + p->files[file].address)) {
         url[0] = '\0';
     } else if (url[0] == '/') {
@@ -254,16 +274,14 @@ static int begin_coming(struct images *m, struct coming *c, int file,
         int go_on = others_go_on(c, &others);
         growing = c;
         can_wait = go_on;
-        c->http = http_open(url);
+        c->http = connect(m, url);
         growing = 0;
         if (!c->http && go_on) {
             end_coming(m, c);
             return 0;
         }
     }
-    if (c->http) {
-        http_accept(c->http, PICTURE_TYPES);
-    } else if (c->fd < 0) {
+    if (!c->http && c->fd < 0) {
         lose(m, file, 0);
         end_coming(m, c);
     }
@@ -325,11 +343,16 @@ static int collect(struct images *m, struct coming *c)
         return 0;
     if (c->file < 0)
         return 1;
+    unsigned others;
     int n = min(c->room - c->size, PIECE), known = 0;
+    int go_on = c->http && others_go_on(c, &others);
+    growing = c;                        /* encryption needs memory, too */
+    can_wait = go_on;
     n = c->http ? http_read(c->http, c->bytes + c->size, n)
                 : read(c->fd, c->bytes + c->size, n);
-    if (n == HTTP_LATER)
-        return 0;
+    growing = 0;
+    if (n == HTTP_LATER && c->http)     /* or it is busy with that */
+        return http_wants(c->http) == HTTP_BUSY;
     if (n > 0) {
         c->size += n;
         const struct http_info *info = c->http ? http_info(c->http) : 0;
@@ -346,7 +369,8 @@ static int collect(struct images *m, struct coming *c)
     /* If the connection has been cut, what there is can be shown. But it can
      * be that the server didn't want to wait for us: then it comes again. */
     forget();
-    if (n < 0 && c->has_waited) {
+    if (n < 0 && (c->has_waited ||
+                  (go_on && http_trouble(c->http) == TLS_NO_MEMORY))) {
         end_coming(m, c);
         return 1;
     }
@@ -508,13 +532,14 @@ static int look(struct images *m, const char *base, int most)
 
 /* ---- what others call --------------------------------------------------- */
 
-void images_begin(struct images *m, struct page *p)
+void images_begin(struct images *m, struct page *p, int encrypted)
 {
     struct machine now;
     memset(m, 0, sizeof(*m));
     for (int i = 0; i < AT_ONCE; i++)
         m->coming[i].file = m->coming[i].fd = -1;
     m->page = p;
+    m->encrypted = encrypted;
     m->look = 1;
     m->next = all;
     all = m;
