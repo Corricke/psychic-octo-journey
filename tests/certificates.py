@@ -64,6 +64,8 @@ KINDS = {
         ",permitted;DNS:good.test")),
     "mid-mask": ("P-256", "root", ca(
         "nameConstraints=critical,excluded;IP:172.0.0.0/255.0.255.0")),
+    "mid-crowd": ("P-256", "root", ca("nameConstraints=critical," + ",".join(
+        f"excluded;DNS:n{i}.no.test" for i in range(900)))),
 
     "good": ("P-256", "mid", site("DNS:good.test,DNS:*.many.test,"
                                   "IP:10.9.0.1")),
@@ -96,6 +98,8 @@ KINDS = {
     "not-net": ("P-256", "mid-net", site("DNS:good.test,IP:10.10.0.1")),
     "no-net": ("P-256", "mid-net", site("DNS:good.test,IP:10.9.129.1")),
     "by-mask": ("P-256", "mid-mask", site("DNS:good.test")),
+    "crowd": ("P-256", "mid-crowd", site("DNS:good.test" + "".join(
+        f",DNS:n{i}.test" for i in range(900)))),
     "all": ("P-256", "mid", site("DNS:*.test")),
     "nameless": ("P-256", "mid", "keyUsage=digitalSignature"),
     "client": ("P-256", "mid", "extendedKeyUsage=clientAuth\n"

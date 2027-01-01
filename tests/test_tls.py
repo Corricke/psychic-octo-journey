@@ -78,6 +78,8 @@ SITES = {
               "for this name",
     "by-mask": "unproven: whoever vouches for its certificate may not do that "
                "for this name",
+    "crowd": "unproven: there are too many names to check in its "
+             "certificates",
     "all": "unproven: its certificate is for *.test",
     "nameless": "unproven: its certificate is for somebody else",
     "client": "unproven: its certificate isn't one for a server",
