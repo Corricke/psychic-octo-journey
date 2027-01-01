@@ -5,7 +5,7 @@
 /* No font has more rows than the system font, and none has a character wider
  * than 15 dots. */
 #define ROWS       16
-#define CHARACTERS 960          /* of all fonts together, and */
+#define CHARACTERS 960          /* of all fonts together (they have 957), and */
 #define OTHERS     120          /* so many of one that aren't in latin[] */
 
 struct glyph {
