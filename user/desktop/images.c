@@ -250,11 +250,12 @@ static int begin_coming(struct images *m, struct coming *c, int file,
         }
         forget();                       /* nobody has to hear why not */
     } else {
+        int go_on = others_go_on(c, &others);
         growing = c;
-        can_wait = others_go_on(c, &others);
+        can_wait = go_on;
         c->http = http_open(url);
         growing = 0;
-        if (!c->http && can_wait) {
+        if (!c->http && go_on) {
             end_coming(m, c);
             return 0;
         }
@@ -268,10 +269,11 @@ static int begin_coming(struct images *m, struct coming *c, int file,
     return 1;
 }
 
-/* Null if there isn't enough memory; then it has what it had. */
-static char *resize(struct coming *c, unsigned room)
+/* Null if there isn't enough memory: then it has what it had. */
+static char *resize(struct coming *c, unsigned room, int modest)
 {
     growing = c;
+    can_wait = modest;
     char *new = realloc(c->bytes, room);
     growing = 0;
     return new;
@@ -284,19 +286,24 @@ static int grow(struct images *m, struct coming *c)
     const struct http_info *info = c->http ? http_info(c->http) : 0;
     unsigned length = info ? info->length : c->length, others;
     unsigned room = c->room ? (unsigned)c->room * 4 : FIRST;
+    unsigned least = c->room ? (unsigned)c->room / 2 * 3 : FIRST;
+    int go_on = others_go_on(c, &others);
     char *new = 0;
     /* A server can promise anything. It is believed when a quarter of that is
      * here. There is room for one byte more, to see the end. */
     if (length && length >= (unsigned)c->room &&
         (c->fd >= 0 || length / 4 <= (unsigned)c->size))
-        room = length + 1;
-    if (room > PICTURE_MOST && c->room < PICTURE_MOST)
-        room = PICTURE_MOST;
-    can_wait = others_go_on(c, &others);
-    c->waits = can_wait && room > SMALL && others > LARGE;
+        room = least = length + 1;
+    if (c->room < PICTURE_MOST) {
+        room = smaller(room, PICTURE_MOST);
+        least = smaller(least, PICTURE_MOST);
+    }
+    c->waits = go_on && room > SMALL && others > LARGE;
     if (!c->waits && room <= PICTURE_MOST) {
-        new = resize(c, room);
-        c->waits = !new && can_wait;
+        new = resize(c, room, 1);
+        if (!new)                       /* then only what has to be */
+            new = resize(c, room = least, go_on);
+        c->waits = !new && go_on;
     }
     c->has_waited |= c->waits;
     if (new) {
@@ -344,7 +351,7 @@ static int collect(struct images *m, struct coming *c)
     }
     if (f->w) {
         /* No larger than it is: there can be hundreds of small ones. */
-        char *less = resize(c, (unsigned)c->size);
+        char *less = resize(c, (unsigned)c->size, 1);
         f->bytes = less ? less : c->bytes;
         f->size = c->size;
         c->bytes = 0;
