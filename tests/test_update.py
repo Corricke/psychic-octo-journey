@@ -1,0 +1,467 @@
+"""update.sh, which brings an older disk up to date. test_make.py has what it
+does with the files there."""
+
+import os
+import re
+import resource
+import shutil
+import signal
+import struct
+import subprocess
+from pathlib import Path
+
+from octo import FAT_OFFSET, QEMU, ROOT, VM
+from test_make import Project, program
+
+UPDATED = "has the new OctoOS now, and your files are as they were.\n"
+OURS = b"Hello from the OctoOS filesystem!\n"       # hello.txt
+
+
+def update(new, disk, shell="sh", env=(), script=ROOT / "update.sh",
+           **options):
+    """(how it ended, what it said)"""
+    r = subprocess.run([shell, script, new, disk],
+                       env={**os.environ, "QEMU": QEMU, **dict(env)},
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True, **options)
+    return r.returncode, r.stdout
+
+
+def contents(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def outdated(v):
+    """A new os.img, with a little that the disk of this VM doesn't have yet.
+    The disk also has files of its owner."""
+    p = Project(v)
+    with open(p.image, "r+b") as f:
+        f.seek(512)
+        f.write(b"another kernel")
+    p.change_program("greet", 9000)
+    p.append("/README.md", b"new\n")
+    p.put_new("/web/new.html", b"new\n")
+    subprocess.run(["mdel", "-i", f"{p.image}@@{FAT_OFFSET}", "::hello.txt"],
+                   check=True)
+    v.put("/mine.txt", b"mine\n" * 1000)
+    v.mtools("mmd", "::My Letters")
+    v.put("/My Letters/a [1].txt", b"Dear A.\n")
+    return p
+
+
+def is_done(v, p):
+    return (program(v, "greet"), v.disk_file("/README.md"),
+            v.disk_file("/web/new.html"), v.disk_file("/hello.txt"),
+            v.disk_file("/mine.txt")) == \
+        (p.new_file("/bin/greet.elf"), p.new_file("/README.md"), b"new\n",
+         None, b"mine\n" * 1000) and \
+        contents(v.img)[512:526] == b"another kernel" and v.fsck()[0]
+
+
+class Tools:
+    """Other commands for update.sh than this computer has, in front of
+    them."""
+
+    def __init__(self, v):
+        self.dir = v.dir + "/tools"
+        os.mkdir(self.dir)
+        self.env = {"PATH": f"{self.dir}:{os.environ['PATH']}"}
+
+    def add(self, name, script):
+        """$real is the one that this computer has."""
+        path = Path(self.dir, name)
+        real = shutil.which(QEMU if name == "qemu" else name)
+        path.write_text(f"#!/bin/sh\nreal={real}\n{script}")
+        path.chmod(0o755)
+
+
+def test_shells_and_odd_names(image):
+    """It works in any sh, and with any name of a disk, also if the name only
+    leads to it. What else is in the directory stays as it is."""
+    with VM(image) as v:
+        v.poweroff()
+        p = outdated(v)
+        before = contents(v.img)
+        names = ["a disk, mine.img", "-a@@b.img", "$(x) 'y' \"z\" \\n*.img"]
+        shells = [s for s in ("sh", "dash", "bash") if shutil.which(s)]
+        for name, shell in zip(names, shells * 3):
+            there = Path(p.dir, "a folder" + name)
+            there.mkdir()
+            disk = there / name
+            disk.write_bytes(before)
+            disk.chmod(0o666)
+            (there / "link").symlink_to(name)
+            # Seen from there, as somebody types it.
+            code, said = update("../os.img", "link", shell, cwd=there)
+            assert (code, said) == (0, "link " + UPDATED), said
+            assert sorted(os.listdir(there)) == sorted([name, "link"])
+            assert (there / "link").is_symlink()
+            assert disk.stat().st_mode & 0o777 == 0o666
+            shutil.copy(disk, v.img)
+            assert is_done(v, p), name
+            # Once more, and nothing happens to it.
+            now = disk.stat()
+            assert update("../os.img", f"./{name}", shell, cwd=there) == \
+                (0, f"./{name} has this OctoOS already.\n")
+            assert disk.stat() == now
+
+
+def test_what_no_longer_belongs_to_octoos(image):
+    """It goes, if it is as OctoOS has brought it."""
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        # Here these have no older version that versions.md5 would know.
+        for name in "greet", "ticker", "hello":
+            p.was_ours(f"/bin/{name}.elf", program(v, name))
+        gone = "/bin/greet.elf", "/bin/ticker.elf", "/bin/hello.elf", \
+            "/hello.txt", "/lorem.txt"
+        subprocess.run(["mdel", "-i", f"{p.image}@@{FAT_OFFSET}",
+                        *("::" + name for name in gone)], check=True)
+        v.put("/hello.txt", OURS + b"and from me\n")
+        v.put("/bin/ticker.elf", b"my own ticker")
+        v.put("/settings", b"sound no\n")
+        p.put_new("/settings", b"windows yes\n")
+        v.put("/My Letter", OURS)
+        assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
+        for name in gone:
+            assert v.disk_file(name) == {
+                "/hello.txt": OURS + b"and from me\n",
+                "/bin/ticker.elf": b"my own ticker"}.get(name), name
+        assert v.disk_file("/settings") == b"sound no\n"
+        assert v.disk_file("/My Letter") == OURS
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_a_larger_disk(image):
+    """It has another partition table, perhaps a number from Windows, and
+    larger clusters."""
+    with VM(image) as v:
+        v.poweroff()
+        p = outdated(v)
+        sectors, part = 200_000, v.dir + "/part"
+        with open(part, "wb") as f:
+            f.truncate(sectors * 512)
+        subprocess.run(["mkfs.fat", "-F", "16", "-s", "8", part], check=True,
+                       stdout=subprocess.DEVNULL)
+        everything = v.dir + "/everything"
+        os.mkdir(everything)
+        v.mtools("mcopy", "-s", "::*", everything)
+        start = bytearray(contents(v.img)[:FAT_OFFSET])
+        struct.pack_into("<I", start, 446 + 12, sectors)
+        start[440:446] = b"ours"b"\0\0"
+        with open(v.img, "wb") as f:
+            f.write(start + contents(part))
+        names = sorted(f"{everything}/{name}"
+                       for name in os.listdir(everything))
+        v.mtools("mcopy", "-s", *names, "::")
+
+        # The sizes are counted in the clusters of this disk: in smaller ones
+        # it would be more.
+        p.put_new("/bin/greet.elf", bytes(5 * 4096 + 3000))
+        old, new = ([-(-len(f("/bin/greet.elf")) // 4096),
+                     -(-len(f("/README.md")) // 4096)]
+                    for f in (v.disk_file, p.new_file))
+        p.leave_free(v, (sum(new) - sum(old) - 1) * 4096)
+        before = contents(v.img)
+        code, said = update(p.image, v.img)
+        assert code == 2 and "has 4 KB too little room" in said, said
+        assert contents(v.img) == before
+        v.mtools("mdel", "::BIG")
+
+        assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
+        assert is_done(v, p)
+        assert contents(v.img)[440:512] == start[440:512]
+        assert len(contents(v.img)) == FAT_OFFSET + sectors * 512
+        # It starts, with a kernel that is one.
+        assert update(image, v.img)[0] == 0
+        v.start()
+        assert v.cmd('cat "My Letters/a [1].txt"') == "Dear A.\n"
+
+
+def test_it_is_never_half_done(image):
+    """Killed before any of the commands that write to the copy of the disk,
+    or that put it in the disk's place, it leaves the disk as it was. Ctrl-C
+    leaves nothing else, either, also before those that calculate."""
+    with VM(image) as v:
+        v.poweroff()
+        p = outdated(v)
+        before, tools, count = contents(v.img), Tools(v), v.dir + "/count"
+        for name in "cp", "dd", "mcopy", "mmd", "mdel", "mv", "od":
+            tools.add(name, f"""
+                case "$*" in
+                *copy* | -An*)
+                    echo {name} >> "{count}"
+                    [ $(wc -l < "{count}") != "$AT" ] || kill -$SIG 0 ;;
+                esac
+                exec $real "$@"
+                """)
+
+        def run(at, name="KILL"):
+            """What the disk was like when it began doesn't matter here."""
+            Path(count).write_text("")
+            code, said = update(
+                p.image, v.img, start_new_session=True,
+                env={**tools.env, "AT": str(at), "SIG": name},
+                # Even if these tests run where Ctrl-C is ignored.
+                preexec_fn=lambda: signal.signal(signal.SIGINT,
+                                                 signal.SIG_DFL))
+            return code, Path(count).read_text().split()
+
+        code, commands = run(0)
+        assert code == 0 and is_done(v, p)
+        assert commands[-1] == "mv" and "mv" not in commands[:-1]
+        assert {"cp", "dd", "mcopy", "mdel"} < set(commands), commands
+        Path(v.img).write_bytes(before)
+        for at in range(1, len(commands) + 1):
+            for name in "KILL", "INT" if at % 3 else "TERM":
+                code, done = run(at, name)
+                assert code != 0 and len(done) >= at, (at, name, code)
+                assert contents(v.img) == before, (at, name)
+                left = [n for n in os.listdir(v.dir)
+                        if n.startswith("disk.img.")]
+                if name != "KILL":
+                    assert (code, left) == (130 if name == "INT" else 143,
+                                            []), (at, name, code, left)
+                for n in left:
+                    shutil.rmtree(f"{v.dir}/{n}")
+        assert run(0)[0] == 0 and is_done(v, p)
+
+
+def test_a_folder_that_has_to_grow(image):
+    """A new name in /bin may need a cluster of its own."""
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        p.put_new("/bin/new.elf", bytes(3000))
+        before, count = contents(v.img), 0
+        while re.search(rb"<\d+>$", v.mtools("mshowfat", "::bin").strip()):
+            count += 1
+            v.put(f"/bin/F{count}", b"")
+        # With one file less it is full, but hasn't grown yet.
+        Path(v.img).write_bytes(before)
+        for i in range(1, count):
+            v.put(f"/bin/F{i}", b"")
+        p.leave_free(v, 2 * 2048)
+        before = contents(v.img)
+        code, said = update(p.image, v.img)
+        assert code == 2 and "has 2 KB too little room" in said, said
+        assert contents(v.img) == before
+        v.mtools("mdel", "::BIG")
+        p.leave_free(v, 3 * 2048)
+        assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
+        # (The last cluster has something now: see test_make.py.)
+        r = subprocess.run(["mtype", "-i", f"{v.img}@@{FAT_OFFSET}",
+                            "::bin/new.elf"], capture_output=True,
+                           env={**os.environ, "MTOOLS_SKIP_CHECK": "1"})
+        assert r.stdout == bytes(3000), r
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_damaged_disks(image):
+    """mtools would do harm there. They only get the new kernel, which can
+    repair some of that."""
+    with VM(image) as v:
+        v.poweroff()
+        p = outdated(v)
+        # Or nobody would notice that a file is in the same place.
+        p.put_new("/bin/greet.elf", bytes(9000) + program(v, "greet"))
+        fine = contents(v.img)
+        reserved, fats, entries, _, _, size = \
+            struct.unpack_from("<HBHHBH", fine, FAT_OFFSET + 14)
+        fat, root = reserved * 512, (reserved + fats * size) * 512
+
+        def first_cluster(name):
+            said = v.mtools("mshowfat", "::" + name).decode()
+            return int(re.search(r"<(\d+)", said)[1])
+
+        def second_table():
+            v.poke(fat + size * 512 + 2 * first_cluster("mine.txt"), b"\0\0")
+
+        def both_tables():
+            for i in range(2):
+                v.poke(fat + i * size * 512 + 2 * first_cluster("mine.txt"),
+                       b"\0\0")
+
+        def two_in_one_place():
+            entry = fine.index(b"MINE    TXT", FAT_OFFSET + root) - FAT_OFFSET
+            v.poke(entry + 26,
+                   struct.pack("<H", first_cluster("bin/greet.elf")))
+
+        def folder_in_itself():
+            letters = first_cluster("My Letters")
+            at = root + entries * 32 + (letters - 2) * fine[FAT_OFFSET + 13] \
+                * 512 + 32 * 4      # behind the last one
+            v.poke(at, b"LOOP       \x10" + bytes(14) +
+                   struct.pack("<H", letters) + bytes(4))
+
+        # What is in a folder within itself would fill up this computer, and
+        # where the tables are wrong, mtools may come to no end when it writes.
+        tools, log = Tools(v), Path(v.dir, "log")
+        tools.add("mcopy", f"""
+            case "$*" in
+            "-s -n -i disk@@1M "*) echo reads >> "{log}" ;;
+            "-D "*) echo writes >> "{log}" ;;
+            esac
+            exec $real "$@"
+            """)
+        for damage, does in ((second_table, set()),
+                             (folder_in_itself, set()),
+                             (both_tables, {"reads"}),
+                             (two_in_one_place, {"reads", "writes"})):
+            Path(v.img).write_bytes(fine)
+            damage()
+            log.write_text("")
+            before = contents(v.img)
+            code, said = update(p.image, v.img, env=tools.env)
+            assert set(log.read_text().split()) == does, damage.__name__
+            assert code == 2 and "is damaged, so only its kernel" in said, \
+                (damage.__name__, said)
+            now = contents(v.img)
+            assert now[512:526] == b"another kernel", damage.__name__
+            assert now[FAT_OFFSET:] == before[FAT_OFFSET:], damage.__name__
+
+        # Without these it is not.
+        Path(v.img).write_bytes(fine)
+        assert update(p.image, v.img)[0] == 0 and is_done(v, p)
+
+
+def test_it_looks_at_both_disks_first(image):
+    """What isn't what it should be is left alone, and so is the other one."""
+    with VM(image) as v:
+        v.poweroff()
+        p = outdated(v)
+        mine, new = contents(v.img), contents(p.image)
+        no_list, started = p.dir + "/no-list", p.dir + "/started"
+        shutil.copy(p.image, no_list)
+        subprocess.run(["mdel", "-i", f"{no_list}@@{FAT_OFFSET}",
+                        "::bin/versions.md5"], check=True)
+        shutil.copy(v.img, started)
+        others = bytearray(mine)
+        others[3:446] = bytes(443)
+        elsewhere = bytearray(mine)
+        struct.pack_into("<I", elsewhere, 446 + 8, 63)
+        empty = bytearray(mine)
+        empty[FAT_OFFSET:FAT_OFFSET + 512] = bytes(512)
+        for first, second, why in (
+                (None, None, "There is no file"),
+                (new, None, "There is no file"),
+                (started, mine, "has been started already"),
+                (no_list, mine, "isn't OctoOS 1.0 or anything newer"),
+                (new[:FAT_OFFSET + 500_000], mine, "or it is damaged"),
+                (b"", mine, "or it is damaged"),
+                (new, others, "isn't a disk of OctoOS"),
+                (new, elsewhere, "isn't a disk of OctoOS"),
+                (new, empty, "isn't a disk of OctoOS"),
+                (new, b"", "isn't a disk of OctoOS")):
+            names = []
+            for name, data in ("first", first), ("second", second):
+                names.append(f"{p.dir}/{name}")
+                Path(names[-1]).unlink(missing_ok=True)
+                if data is not None:
+                    Path(names[-1]).write_bytes(
+                        contents(data) if isinstance(data, str) else data)
+            before = [os.path.exists(n) and contents(n) for n in names]
+            code, said = update(*names)
+            assert code == 1 and why in said and said.count("\n") == 1, \
+                (why, said)
+            assert [os.path.exists(n) and contents(n) for n in names] == \
+                before, why
+            assert not [n for n in os.listdir(p.dir) if "second." in n]
+        for words in [], [p.image], [p.image, v.img, v.img]:
+            r = subprocess.run(["sh", ROOT / "update.sh", *words],
+                               capture_output=True, text=True)
+            assert r.returncode == 1 and "octoos.img my-disk.img" in r.stderr
+        assert contents(v.img) == mine
+
+
+def test_when_the_computer_is_in_the_way(image):
+    """A full disk around OctoOS, files that aren't there although nobody has
+    said so, and an OctoOS that is started from the disk meanwhile."""
+    with VM(image) as v:
+        v.poweroff()
+        p = outdated(v)
+        v.put("/web/start.html", v.disk_file("/web/start.html").replace(
+            b"</ul>\n", b'<li><a href="/a">a</a>\n</ul>\n', 1))
+        p.was_ours("/web/start.html", p.new_file("/web/start.html"))
+        p.append("/web/start.html", b"new\n")
+        before = contents(v.img)
+
+        def stays(code, why, kernel=False, **options):
+            """Or only the kernel is new."""
+            result = update(p.image, v.img, **options)
+            assert result[0] == code and why in result[1], result
+            now = contents(v.img)
+            if kernel:
+                assert now[512:526] == b"another kernel", why
+                assert now[FAT_OFFSET:] == before[FAT_OFFSET:], why
+                Path(v.img).write_bytes(before)
+            assert contents(v.img) == before, why
+            assert not [n for n in os.listdir(v.dir) if "disk.img." in n], why
+
+        stays(2, "stays as it is", preexec_fn=lambda: resource.setrlimit(
+            resource.RLIMIT_FSIZE, (8_000_000, 8_000_000)))
+        no_room = "echo 'x: No space left on device' >&2 ; exit "
+        for name, what, code, why in (
+                ("df", "*) echo; echo x 9999999 9 20000 1% / ; exit ;;", 2,
+                 "isn't enough room on this computer"),
+                # It doesn't always end with an error then.
+                ("mcopy", f"*::bin/greet.elf) {no_room} 0 ;;", 2,
+                 "isn't enough room on this computer"),
+                ("mcopy", f"*all) {no_room} 1 ;;", 2,
+                 "isn't enough room on this computer"),
+                ("mcopy", f"*new) {no_room} 0 ;;", 2,
+                 "isn't enough room on this computer"),
+                ("mcopy", "*::bin/greet.elf) exit 0 ;;", 2, "is damaged"),
+                # Neither the new one gets there nor the old one again.
+                ("mcopy", "*copy*::web/start.html) exit 1 ;;", 2,
+                 "is damaged"),
+                ("mv", "*) exit 1 ;;", 2, "stays as it is"),
+                ("mktemp", "*) exit 1 ;;", 2, "stays as it is"),
+                ("qemu", "*) [ -e disk ] && [ ! -e copy ] || {\n"
+                 "echo 'Failed to get \"write\" lock'; exit 1; } ;;", 1,
+                 "is in use: shut down that OctoOS first."),
+                ("qemu", "*) echo 'no such option'; exit 1 ;;", 1,
+                 "no such option")):
+            tools = Tools(v)
+            tools.add(name, f'case "$*" in\n{what}\nesac\nexec $real "$@"\n')
+            env = {**tools.env, "QEMU": "qemu"} if name == "qemu" else \
+                tools.env
+            stays(code, why, why == "is damaged", env=env)
+            shutil.rmtree(tools.dir)
+
+        # mcopy has been seen to go round in circles, and only a limit ends it.
+        text = (ROOT / "update.sh").read_text()
+        assert "\nulimit -t 60 " in text
+        script = Path(p.dir, "update.sh")
+        script.write_text(text.replace("ulimit -t 60 ", "ulimit -t 1 "))
+        tools = Tools(v)
+        tools.add("mcopy", 'case "$1" in -D) while :; do :; done ;; esac\n'
+                  'exec $real "$@"\n')
+        stays(2, "is damaged", True, env=tools.env, script=script)
+
+        assert update(p.image, v.img)[0] == 0 and is_done(v, p)
+        assert b'<li><a href="/a">a</a>\n</ul>' in \
+            v.disk_file("/web/start.html")
+
+
+def test_as_on_a_mac(image):
+    """There QEMU takes a disk that is in use, and the sums come from another
+    program. (Only as far as that can be tried elsewhere.)"""
+    with VM(image) as v:
+        v.poweroff()
+        p = outdated(v)
+        before, tools = contents(v.img), Tools(v)
+        tools.add("uname", "echo Darwin\n")
+        tools.add("md5sum", "exit 127\n")
+        tools.add("md5", f"[ $1 = -q ] && {shutil.which('md5sum')} | "
+                         "cut -c 1-32\n")
+        tools.add("lsof", f'[ "$1" = "{v.img}" ]\n')
+        assert update(p.image, v.img, env=tools.env) == \
+            (1, f"{v.img} is in use: shut down that OctoOS first.\n")
+        assert contents(v.img) == before
+        tools.add("lsof", "exit 1\n")
+        assert update(p.image, v.img, env=tools.env) == \
+            (0, f"{v.img} {UPDATED}")
+        assert is_done(v, p)

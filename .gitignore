@@ -2,4 +2,5 @@ build/
 os.img
 __pycache__/
 disk.img
+disk.img.*
 .env

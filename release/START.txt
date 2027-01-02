@@ -1,0 +1,25 @@
+OctoOS VERSION, a small operating system with windows in black and white
+
+It needs QEMU, from https://www.qemu.org/download/. (On Windows, add its folder
+to the Path, such as C:\Program Files\qemu.) In a terminal, in this folder, make
+a disk of your own first, and keep octoos.img as it is:
+    cp octoos.img my-disk.img        (on Windows: copy octoos.img my-disk.img)
+This starts OctoOS, on Linux, a Mac and Windows:
+
+qemu-system-i386 -drive format=raw,file=my-disk.img -rtc base=localtime -cpu qemu32,+rdrand -nic user,hostfwd=tcp:127.0.0.1:8080-:80
+
+What you save stays on my-disk.img. QEMU's menu View makes the window larger.
+To switch off, choose Shut Down in the menu System.
+
+Files out and in: open Share in the menu with the octopus, and then go to
+http://localhost:8080/files/ in the browser of your computer.
+
+A newer OctoOS: shut yours down, put my-disk.img into the folder of the new one,
+and bring it up to date there. Your files stay. (On Linux, a Mac or WSL, and it
+needs mtools, too.)
+    sh update.sh octoos.img my-disk.img
+
+More: https://github.com/Corricke/psychic-octo-journey
+OctoOS is under the MIT licence, see LICENSE. The list of certificates on the
+disk (/bin/roots.pem) is Mozilla's, under the Mozilla Public License 2.0: see
+MPL-2.0.txt.

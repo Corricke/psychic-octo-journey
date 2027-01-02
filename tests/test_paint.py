@@ -1115,6 +1115,23 @@ def test_reading(image):
         assert read_bmp(v.disk_file("/dots.bmp")) == rows
 
 
+def test_the_picture_among_the_examples(image):
+    """It fits into the window, and is as Paint itself would write it."""
+    data = (ROOT / "examples/harbour.bmp").read_bytes()
+    with VM(image, args=RTC) as v:
+        start(v)
+        for name in "OctoOS", "examples", "harbour.bmp":
+            open_file(v, name)
+            v.settle()
+        p = Paint(v, "harbour.bmp")
+        assert p.dots() == read_bmp(data)
+        choose(v, "File", "Save As")
+        type_text(v, "/mine\n")
+        Paint(v, "mine.bmp")
+        v.poweroff()
+        assert v.disk_file("/mine.bmp") == data
+
+
 def test_as_in_web(image):
     """Colours become the same dots there. Only, a file that begins with its
     last row is read in that order here."""

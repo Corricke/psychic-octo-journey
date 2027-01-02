@@ -6,9 +6,8 @@
 #   LBA 2047       empty; the boot sector marks the disk here at every start
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
-# "make run" boots disk.img, a copy that keeps the files saved in it: only
-# the kernel, what is in /bin, README.md and what nobody has changed in
-# /examples and /web are brought up to date.
+# "make run" boots disk.img, a copy that keeps the files saved in it: see
+# update.sh for what gets onto it from a newer os.img.
 
 KERNEL_SECTORS := 320
 FAT_SECTORS    := 30720
@@ -19,11 +18,17 @@ LD      := ld
 NASM    := nasm
 QEMU    := qemu-system-i386
 
+# An option that only some compilers know, or nothing. (gcc needs to be told
+# that there can be something in the first page of the memory.)
+known = $(shell $(CC) -m32 -Werror $1 -c -x c /dev/null -o /dev/null \
+                2> /dev/null && echo '$1')
+
 # For a Pentium and everything after it; compilers tend to assume more.
 CFLAGS  := -m32 -march=i586 -mtune=generic -ffreestanding -fno-pie \
            -fno-stack-protector -fno-builtin \
            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
-           --param min-pagesize=0 -fno-asynchronous-unwind-tables \
+           $(call known,--param min-pagesize=0) \
+           -fno-asynchronous-unwind-tables \
            -Wall -Wextra -Wredundant-decls -O2 -g -MMD
 # User programs may use floating point, but only the x87 instructions that
 # every machine has. A double has more digits while it is in a register;
@@ -34,44 +39,52 @@ LDFLAGS := -m elf_i386 -T kernel/linker.ld --oformat binary -nostdlib
 
 BUILD   := build
 
-C_SRCS  := $(wildcard kernel/*.c)
+# The same order on all computers.
+files    = $(sort $(wildcard $1))
+
+C_SRCS  := $(call files,kernel/*.c)
 C_OBJS  := $(patsubst kernel/%.c,$(BUILD)/%.o,$(C_SRCS))
 OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
            $(BUILD)/realmode.o $(C_OBJS)
 
 # Every program links crt0 (startup) and whatever it uses of the others.
-TLS        := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/tls/*.c))
+TLS        := $(patsubst %.c,$(BUILD)/%.o,$(call files,user/tls/*.c))
 USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
               inet http server) $(TLS)
-USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
-              snake blocks net ping fetch serve basic
+USER_PROGS := cp wc grep head sort more edit calc sleep snake blocks net \
+              ping fetch serve basic
 # The interpreter for BASIC.
-BASIC      := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/basic/*.c))
+BASIC      := $(patsubst %.c,$(BUILD)/%.o,$(call files,user/basic/*.c))
 # What reads GIF, PNG, JPEG and BMP.
-PICTURE    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/picture/*.c))
+PICTURE    := $(patsubst %.c,$(BUILD)/%.o,$(call files,user/picture/*.c))
 # The desktop is one program made of several files.
-DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
+DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(call files,user/desktop/*.c)) \
               $(BUILD)/user/settings.o $(BASIC) $(PICTURE)
 # And how the pages begin that `serve` and the window Share make.
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop) \
               $(BUILD)/user/server.html
 
-# Programs in BASIC for people to read and change, and a sheet.
-EXAMPLES   := $(wildcard examples/*.bas examples/*.sheet)
+# Programs in BASIC for people to read and change, a sheet and a picture.
+EXAMPLES   := $(call files,examples/*.bas examples/*.sheet examples/*.bmp)
 # The first page of Web, and one about writing pages.
-PAGES      := $(wildcard web/*.html)
-# Whom programs trust to say who a site is.
-ROOTS      := certificates/roots.pem
+PAGES      := $(call files,web/*.html)
+# Whom programs trust to say who a site is, and what update.sh has to know
+# about older disks.
+BIN        := $(USER_BINS) certificates/roots.pem versions.md5
 
-# Programs that misbehave on purpose; only the test image gets them.
-TEST_PROGS := $(patsubst tests/user/%.c,%,$(wildcard tests/user/*.c))
+# Small examples of programs, which the tests use. Only the test image gets
+# them.
+SMALL_BINS := $(patsubst %,$(BUILD)/user/%.elf,hello ticker greet)
+# Programs that misbehave on purpose, for the test image as well.
+TEST_PROGS := $(patsubst tests/user/%.c,%,$(call files,tests/user/*.c))
+TEST_TEXTS := $(BUILD)/hello.txt $(BUILD)/lorem.txt
 TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 
-.PHONY: all disk run run-vga run-web test clean
+.PHONY: all disk run run-vga run-web test release clean
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
-.SECONDARY: $(USER_BINS:.elf=.o) $(TEST_BINS:.elf=.o) $(USER_RT) $(DESKTOP) \
-            $(BASIC) $(PICTURE)
+.SECONDARY: $(USER_BINS:.elf=.o) $(SMALL_BINS:.elf=.o) $(TEST_BINS:.elf=.o) \
+            $(USER_RT) $(DESKTOP) $(BASIC) $(PICTURE)
 
 all: os.img
 
@@ -98,26 +111,42 @@ $(BUILD)/test.img: $(BUILD)/boot.bin $(BUILD)/kernel.bin \
                    $(BUILD)/fat-test.img $(BUILD)/test/oddbios.bin
 	$(call disk_image,$(BUILD)/fat-test.img)
 
-# The normal filesystem plus the test programs in /test.
-$(BUILD)/fat-test.img: $(BUILD)/fat.img $(TEST_BINS)
-	cp $< $@.tmp
-	mmd -i $@.tmp ::test
-	mcopy -i $@.tmp $(TEST_BINS) ::test/
+# A FAT16 filesystem with these files ($1) at the top, and these ($2) in /bin.
+# The same source gives the same image, whenever and wherever it is built. So
+# the day of these files isn't today, but the last one in CHANGELOG.md.
+define filesystem
+	rm -f $@.tmp
+	truncate -s $$(( $(FAT_SECTORS) * 512 )) $@.tmp
+	mkfs.fat --invariant -F 16 -n OCTOOS $@.tmp > /dev/null
+	mcopy -i $@.tmp $1 ::
+	mmd -i $@.tmp ::bin ::examples ::web
+	mcopy -i $@.tmp $2 ::bin/
+	mcopy -i $@.tmp $(EXAMPLES) ::examples/
+	mcopy -i $@.tmp $(PAGES) ::web/
+endef
+DAY  := $(shell sed -n 's/^## .* \(20..-..-..\)$$/\1/p' CHANGELOG.md \
+                2> /dev/null | head -n 1)
+TIME := $(shell date -u -d "$(DAY)" +%s)
+$(BUILD)/fat.img $(BUILD)/fat-test.img: export TZ := UTC0
+$(BUILD)/fat.img $(BUILD)/fat-test.img: export SOURCE_DATE_EPOCH ?= $(TIME)
+
+# The disk of the user. It starts with the windows.
+$(BUILD)/fat.img: README.md $(BIN) $(EXAMPLES) $(PAGES) CHANGELOG.md \
+                  Makefile | $(BUILD)
+	echo "windows yes" > $(BUILD)/settings
+	$(call filesystem,README.md $(BUILD)/settings,$(BIN))
 	mv $@.tmp $@
 
-# FAT16 filesystem populated with starter files and user programs.
-$(BUILD)/fat.img: README.md $(USER_BINS) $(ROOTS) $(EXAMPLES) $(PAGES) \
-                  Makefile | $(BUILD)
-	truncate -s $$(( $(FAT_SECTORS) * 512 )) $@.tmp
-	mkfs.fat -F 16 -n OCTOOS $@.tmp > /dev/null
+# The one for the tests begins with a prompt. It has more files and programs,
+# also in /test.
+$(BUILD)/fat-test.img: README.md $(SMALL_BINS) $(BIN) $(EXAMPLES) $(PAGES) \
+                       $(TEST_BINS) CHANGELOG.md Makefile | $(BUILD)
 	echo "Hello from the OctoOS filesystem!" > $(BUILD)/hello.txt
 	seq -f "line %.0f of a file big enough to span several clusters" 1 700 \
 	    > $(BUILD)/lorem.txt
-	mcopy -i $@.tmp README.md $(BUILD)/hello.txt $(BUILD)/lorem.txt ::
-	mmd -i $@.tmp ::bin ::examples ::web
-	mcopy -i $@.tmp $(USER_BINS) $(ROOTS) ::bin/
-	mcopy -i $@.tmp $(EXAMPLES) ::examples/
-	mcopy -i $@.tmp $(PAGES) ::web/
+	$(call filesystem,README.md $(TEST_TEXTS),$(SMALL_BINS) $(BIN))
+	mmd -i $@.tmp ::test
+	mcopy -i $@.tmp $(TEST_BINS) ::test/
 	mv $@.tmp $@
 
 # User programs: static ELF executables linked at USER_BASE.
@@ -131,10 +160,12 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 # two files that do the calculating for https.
 # The stack needn't be kept a multiple of 16 for anybody here, and not doing so
 # saves 9 KB.
+SMALL_STACK := $(or $(call known,-mpreferred-stack-boundary=2),\
+                    $(call known,-mstack-alignment=4))
 $(filter-out %/draw.o %/text.o %/run.o $(PICTURE),$(DESKTOP)) \
 $(BUILD)/user/http.o $(BUILD)/user/inet.o $(BUILD)/user/server.o \
 $(filter-out %/number.o %/cipher.o,$(TLS)): \
-        USER_CFLAGS += -Os -mpreferred-stack-boundary=2
+        USER_CFLAGS += -Os $(SMALL_STACK)
 
 # The programs use these two files of the kernel, too.
 $(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \
@@ -143,7 +174,7 @@ $(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \
 	$(CC) $(USER_CFLAGS) -c $< -o $@
 
 LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
-	    --no-warn-rwx-segments $(filter %.o,$^) -o $@
+	    $(filter %.o,$^) -o $@
 
 $(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
@@ -197,106 +228,15 @@ $(BUILD)/%.o: kernel/%.asm Makefile | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# An OctoOS that is running from disk.img would not notice the changes and
-# ruin the filesystem. QEMU doesn't start (and with -S it doesn't run
-# anything) if another QEMU has the disk. If something else is wrong with
-# it, that says nothing about the disk, so better leave that alone too.
-TRY_DISK = echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
-	       -drive format=raw,file=disk.img 2>&1
-
-is_there = mdir -i disk.img@@1M ::$1 > /dev/null 2>&1
-
-# How many KB are missing on disk.img for this OctoOS, which may be larger than
-# the one there? mcopy deletes the old file before it writes the new one, and
-# the disk has clusters of 2 KB. What gets smaller doesn't count, as it may come
-# after one that gets larger.
-clusters = ($$($1 | wc -c) + 2047) / 2048
-define find_missing
-missing=0 ; \
-	    for file in README.md $(USER_BINS) $(ROOTS) ; do \
-	        name=bin/$${file##*/} ; [ $$file != README.md ] || name=$$file ; \
-	        more=$$(( $(call clusters,cat $$file) - $(call clusters, \
-	            mcopy -i disk.img@@1M ::$$name - 2>/dev/null) )) ; \
-	        [ $$more -le 0 ] || missing=$$((missing + 2 * more)) ; \
-	    done ; \
-	    free=$$(mdir -i disk.img@@1M :: | tail -n 2 | tr -dc 0-9) ; \
-	    missing=$$((missing - free / 1024))
-endef
-
-# What "Keep This Page" in Web adds to the start page is such a line.
-LINK := /^<li><a href="[^"]*">.*<\/a>$$/
-
-# Is the file $1 of disk.img an older version of $2, apart from such lines? They
-# are in $$kept then. $$old is its text, with a point behind it, as the shell
-# drops empty lines at the end.
-is_older = old=$$(mcopy -i disk.img@@1M ::$1 - 2>/dev/null ; echo .) ; \
-	   kept=$$(printf %s "$$old" | LC_ALL=C sed -n '$(LINK)p') ; \
-	   sum=$$(printf %s "$${old%.}" | LC_ALL=C sed '$(LINK)d' | md5sum) && \
-	   grep -q "^$${sum%% *}  $1$$" versions.md5 && \
-	   ! md5sum $2 | grep -q "^$${sum%% *} "
-
-# The file $1, with $$kept at the end of its first list.
-with_kept = sed '/^<\/ul>/,$$d' $1 ; \
-	    printf '%s\n' "$$kept" ; \
-	    sed -n '/^<\/ul>/,$$p' $1
-
-# Those of the files ($2) that the folder $1 of disk.img doesn't have, or only
-# as an earlier OctoOS has brought them: such a one comes back if there is no
-# room for the newest. All else that is there may be somebody's own by now, even
-# if it isn't a folder. When mcopy reads from a pipe, only its words tell that
-# something has gone wrong.
-define add_files
-mmd -D s -i disk.img@@1M ::$1 > /dev/null 2>&1 ; \
-	    if $(call is_there,$1/.) || ! $(call is_there,$1) ; then \
-	        for file in $2 ; do \
-	            name=$1/$${file##*/} ; old= ; kept= ; \
-	            if ! $(call is_there,$$name) || \
-	               { $(call is_older,$$name,$$file) ; } ; then \
-	                if [ ! "$$kept" ] ; then \
-	                    mcopy -D o -i disk.img@@1M $$file ::$1/ ; \
-	                else \
-	                    ! { $(call with_kept,$$file) ; } | \
-	                        mcopy -D o -i disk.img@@1M - ::$$name 2>&1 | \
-	                        grep . ; \
-	                fi || { \
-	                    echo "There is no room for /$$name on disk.img." ; \
-	                    [ ! "$$old" ] || printf %s "$${old%.}" | \
-	                        mcopy -D o -i disk.img@@1M - ::$$name ; \
-	                } ; \
-	            fi ; \
-	        done ; \
-	    fi
-endef
-
-# mtools takes a FAT that uses the last cluster for damaged: SKIP_CHECK.
+# The disk that keeps what is saved in OctoOS. What happens to an older one,
+# and when that isn't possible, is in update.sh. With 2 it can't bring the disk
+# up to date, but OctoOS can be started from it.
 disk: os.img
 	@if [ -e disk.img ]; then \
-	    said=$$($(TRY_DISK)) || { \
-	        case "$$said" in \
-	        *'" lock'*) echo "disk.img is in use:" \
-	                         "shut down that OctoOS first." ;; \
-	        *) echo "$$said" ;; \
-	        esac ; \
-	        exit 1 ; \
-	    } ; \
-	    export MTOOLS_SKIP_CHECK=1 ; \
-	    $(find_missing) ; \
-	    if [ $$missing -gt 0 ] ; then \
-	        echo "disk.img has $$missing KB too little room for the new" \
-	             "OctoOS, so the one on it stays as it is. Delete something" \
-	             "there, empty the trash, shut down and start it again." ; \
-	        exit ; \
-	    fi ; \
-	    dd if=os.img of=disk.img bs=512 count=$(FAT_START) conv=notrunc \
-	        status=none && \
-	    { mmd -D s -i disk.img@@1M ::bin 2>/dev/null || true; } && \
-	    mcopy -D o -i disk.img@@1M $(USER_BINS) $(ROOTS) ::bin/ && \
-	    mcopy -D o -i disk.img@@1M README.md :: || \
-	        echo "Not all of /bin and README.md on disk.img could be updated." ; \
-	    $(call add_files,examples,$(EXAMPLES)) ; \
-	    $(call add_files,web,$(PAGES)) ; \
+	    QEMU="$(QEMU)" ./update.sh os.img disk.img > /dev/null || \
+	        [ $$? = 2 ] ; \
 	else \
-	    cp os.img disk.img ; \
+	    cp os.img disk.img.tmp && mv disk.img.tmp disk.img ; \
 	fi
 
 # mon: gives OctoOS all keys, Ctrl-C included, except for one that QEMU
@@ -339,8 +279,13 @@ run run-web run-vga: disk
 
 # Boot the test image in QEMU and check behaviour from the outside.
 # One test: make test T=name
-test: $(BUILD)/test.img
+test: os.img $(BUILD)/test.img
 	python3 tests/run.py $(BUILD)/test.img $(T)
+
+# What people get who don't build it: build/octoos-1.0.zip, and SHA256SUMS.
+# GitHub does the same for a tag: see .github/workflows/release.yml.
+release: os.img
+	python3 release/release.py pack $(BUILD)
 
 # Leaves disk.img alone; delete that yourself to start afresh.
 clean:

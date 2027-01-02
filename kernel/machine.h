@@ -5,7 +5,7 @@
 
 /* The computer as a whole: what there is to know about it, and its end. */
 
-#define VERSION "0.9"           /* of OctoOS */
+#define VERSION "1.0"           /* of OctoOS */
 
 struct machine {                /* also in user/screen.h */
     int year, month, day, hour, minute, second;
