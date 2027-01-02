@@ -1,6 +1,8 @@
 *
 !Makefile
 !README.md
+!CHANGELOG.md
+!update.sh
 !versions.md5
 !boot
 !kernel

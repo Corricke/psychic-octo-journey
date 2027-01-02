@@ -1,4 +1,5 @@
-"""What "make run" does to disk.img before it starts QEMU."""
+"""What "make run" does to disk.img before it starts QEMU. test_update.py has
+more about update.sh, which does the work."""
 
 import os
 import re
@@ -8,28 +9,23 @@ import subprocess
 from hashlib import md5
 from pathlib import Path
 
-from octo import FAT_OFFSET, QEMU, VM
+from octo import FAT_OFFSET, QEMU, UTF8, VM
 
 ROOT = Path(__file__).resolve().parent.parent
 IN_USE = "disk.img is in use: shut down that OctoOS first."
 
 
 class Project:
-    """A copy of the project as far as "make disk" needs it. os.img is as
-    it was built, and disk.img is the disk of a VM."""
+    """A directory with what "make disk" needs, which is not much. os.img is
+    as it was built, and disk.img is the disk of a VM."""
 
-    def __init__(self, v):
+    def __init__(self, v, image):
         self.dir = v.dir + "/project"
-        self.disk = v.img
         os.mkdir(self.dir)
-        for file in "Makefile", "README.md", "versions.md5":
+        for file in "Makefile", "update.sh":
             shutil.copy(ROOT / file, self.dir)
-        for folder in "examples", "web", "certificates":
-            shutil.copytree(ROOT / folder, f"{self.dir}/{folder}")
-        programs = self.dir + "/build/user"
-        os.makedirs(programs)
-        v.mtools("mcopy", "::bin/*", programs)
-        shutil.copy(v.img, self.dir + "/os.img")
+        self.image = self.dir + "/os.img"
+        shutil.copy(image, self.image)
         os.symlink(v.img, self.dir + "/disk.img")
 
     def make_disk(self, options=""):
@@ -41,9 +37,26 @@ class Project:
                                 if not k.startswith("MAKE")})
         return r.returncode == 0, r.stdout + r.stderr
 
+    def new_file(self, path):
+        """What the new os.img has under that name."""
+        return subprocess.run(["mtype", "-i", f"{self.image}@@{FAT_OFFSET}",
+                               "::" + path], capture_output=True).stdout
+
+    def put_new(self, path, data):
+        subprocess.run(["mcopy", "-o", "-i", f"{self.image}@@{FAT_OFFSET}",
+                        "-", "::" + path], input=data, check=True, env=UTF8)
+
+    def append(self, path, data):
+        """A newer version has more in that file, or brings it."""
+        self.put_new(path, self.new_file(path) + data)
+
+    def was_ours(self, path, data):
+        """An older version brought that file."""
+        self.append("/bin/versions.md5",
+                    f"{md5(data).hexdigest()}  {path[1:]}\n".encode())
+
     def change_program(self, name, size):
-        with open(f"{self.dir}/build/user/{name}.elf", "ab") as f:
-            f.write(bytes(size))
+        self.append(f"/bin/{name}.elf", bytes(size))
 
     def leave_free(self, v, size):
         """A file takes the rest of the disk."""
@@ -57,7 +70,7 @@ def program(v, name):
 
 def test_the_disk_of_a_running_system_is_left_alone(image):
     with VM(image) as v:
-        p = Project(v)
+        p = Project(v, image)
         p.change_program("greet", 9000)
         v.cmd("write note.txt mine")
         with open(v.img, "rb") as f:
@@ -85,19 +98,20 @@ def test_the_disk_of_a_running_system_is_left_alone(image):
 def test_a_new_disk(image):
     with VM(image) as v:
         v.poweroff()
-        p = Project(v)
+        p = Project(v, image)
         os.unlink(p.dir + "/disk.img")
         assert p.make_disk() == (True, "")
-        with open(p.dir + "/disk.img", "rb") as f, \
-                open(p.dir + "/os.img", "rb") as g:
+        with open(p.dir + "/disk.img", "rb") as f, open(p.image, "rb") as g:
             assert f.read() == g.read()
+        assert sorted(os.listdir(p.dir)) == ["Makefile", "disk.img", "os.img",
+                                             "update.sh"]
 
 
 def test_what_a_disk_of_an_older_version_gets(image):
     """Its own programs and texts stay as they are, but this one is ours."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v)
+        p = Project(v, image)
         guess, shopping = ((ROOT / "examples" / name).read_bytes()
                            for name in ("guess.bas", "shopping.bas"))
         v.put("/examples/guess.bas", b"PRINT 1\n")
@@ -159,12 +173,11 @@ def test_an_older_disk_gets_what_nobody_has_changed(image):
     in these folders stay."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v)
+        p = Project(v, image)
         old = b"' an older version\n"
-        with open(p.dir + "/versions.md5", "a") as f:
-            for name in "examples/life.bas", "examples/tune.bas", \
-                    "web/start.html":
-                f.write(f"{md5(old).hexdigest()}  {name}\n")
+        for name in "/examples/life.bas", "/examples/tune.bas", \
+                "/web/start.html":
+            p.was_ours(name, old)
         others = {"/examples/tune.bas": old + b"' changed\n",
                   "/examples/guess.bas": old,       # this never was one
                   "/examples/mine.bas": old, "/web/page.html": b""}
@@ -181,11 +194,9 @@ def test_an_older_disk_gets_what_nobody_has_changed(image):
 
         # Without room for the newest one the old one stays, and as it was.
         old += b"\n\n"
-        with open(p.dir + "/versions.md5", "a") as f:
-            f.write(f"{md5(old).hexdigest()}  examples/life.bas\n")
+        p.was_ours("/examples/life.bas", old)
         v.put("/examples/life.bas", old)
-        with open(p.dir + "/examples/life.bas", "ab") as f:
-            f.write(bytes(9000))
+        p.append("/examples/life.bas", bytes(9000))
         p.leave_free(v, 0)
         no_room = "There is no room for /examples/life.bas on disk.img."
         for _ in range(2):
@@ -194,8 +205,8 @@ def test_an_older_disk_gets_what_nobody_has_changed(image):
             assert v.disk_file("/examples/life.bas") == old
         v.mtools("mdel", "::BIG")
         assert p.make_disk() == (True, "")
-        with open(p.dir + "/examples/life.bas", "rb") as f:
-            assert v.disk_file("/examples/life.bas") == f.read()
+        assert v.disk_file("/examples/life.bas") == \
+            p.new_file("/examples/life.bas")
         assert v.fsck()[0], v.fsck()[1]
 
 
@@ -204,15 +215,15 @@ def test_all_versions_are_known(image):
     lines = (ROOT / "versions.md5").read_text().splitlines()
     newest = {name: sum for sum, name in (line.split() for line in lines
                                           if not line.startswith("#"))}
-    files = [*(ROOT / "examples").glob("*.bas"),
-             *(ROOT / "web").glob("*.html")]
+    files = [*(ROOT / "examples").iterdir(), *(ROOT / "web").iterdir()]
     assert files
     for f in files:
         name = f"{f.parent.name}/{f.name}"
+        assert re.fullmatch(r"[\w./-]+", name), "no blanks: see update.sh"
         line = f"{md5(f.read_bytes()).hexdigest()}  {name}"
         assert newest.get(name) == line.split()[0], \
             f"add this line behind the others of this file: {line}"
-        # Or "make disk" takes that for a link that somebody has kept.
+        # Or update.sh takes that for a link that somebody has kept.
         assert not re.search(rb'(?m)^<li><a href="[^"]*">.*</a>$',
                              f.read_bytes()), name
 
@@ -229,9 +240,8 @@ def test_kept_links_are_no_change(image):
     before, end, after = newest.partition(b"</ul>\n")
     with VM(image) as v:
         v.poweroff()
-        p = Project(v)
-        with open(p.dir + "/versions.md5", "a") as f:
-            f.write(f"{md5(page % (b'', b'')).hexdigest()}  web/start.html\n")
+        p = Project(v, image)
+        p.was_ours("/web/start.html", page % (b"", b""))
         for old, new in (
                 (page % (links, b""), before + links + end + after),
                 (before + links + end + after, before + links + end + after),
@@ -257,18 +267,16 @@ def test_a_disk_without_room_for_a_new_version(image):
     is no help, as it may be written last."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v)
+        p = Project(v, image)
         sizes = [len(program(v, "greet"))]
         p.change_program("greet", 60000)
         sizes.append(sizes[0] + 60000)
-        with open(p.dir + "/build/user/desktop.elf", "r+b") as f:
-            f.truncate(200000)
-        with open(p.dir + "/os.img", "r+b") as f:
+        p.put_new("/bin/desktop.elf", p.new_file("/bin/desktop.elf")[:200000])
+        with open(p.image, "r+b") as f:
             f.seek(512)
             f.write(b"another kernel")
-        for name in "README.md", "examples/life.bas", "web/new.html":
-            with open(f"{p.dir}/{name}", "ab") as f:
-                f.write(b"new\n")
+        for name in "/README.md", "/examples/life.bas", "/web/new.html":
+            p.append(name, b"new\n")
         old, new = (-(-size // 2048) for size in sizes)
         p.leave_free(v, (new - old - 1) * 2048)
         with open(v.img, "rb") as f:
@@ -283,10 +291,8 @@ def test_a_disk_without_room_for_a_new_version(image):
         p.leave_free(v, (new - old) * 2048)
         assert p.make_disk() == (True, "")
         for name in "greet", "desktop", "serve":
-            with open(f"{p.dir}/build/user/{name}.elf", "rb") as f:
-                assert program(v, name) == f.read()
-        with open(p.dir + "/README.md", "rb") as f:
-            assert v.disk_file("/README.md") == f.read()
+            assert program(v, name) == p.new_file(f"/bin/{name}.elf")
+        assert v.disk_file("/README.md") == p.new_file("/README.md")
         with open(v.img, "rb") as f:
             assert f.read(526)[512:] == b"another kernel"
         assert v.disk_file("/web/new.html") == b"new\n"
@@ -297,7 +303,7 @@ def test_a_file_in_the_last_cluster(image):
     """mtools takes that for damage if it is told to check the disk."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v)
+        p = Project(v, image)
         with open(v.img, "rb") as f:
             f.seek(FAT_OFFSET)
             boot = f.read(512)

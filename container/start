@@ -3,16 +3,14 @@
 # OctoOS from it, with its screen and its speaker on port 8080.
 set -e
 
-# disk.img leads to /data. A new disk starts with the windows, as nobody
-# types "desktop" into a web page.
-if [ ! -e disk.img ]; then
+# disk.img leads to /data. If there is a disk already, it may be older than this
+# container. When that can't be helped (2), OctoOS starts as it is.
+if [ -e disk.img ]; then
+    ./update.sh os.img disk.img > /dev/null || [ $? = 2 ]
+else
     cp os.img /data/new.img
-    echo "windows on" | mcopy -i /data/new.img@@1M - ::settings
     mv /data/new.img /data/disk.img
 fi
-
-# The disk may be older than this container. This is what "make run" does.
-make -s -o os.img disk
 
 # By which port a browser gets here, for the window Share.
 echo "${WEB_PORT:-8080}" | MTOOLS_SKIP_CHECK=1 \

@@ -175,7 +175,8 @@ const char *disk_write(const char *path, const char *name, const char *bytes,
         discard(fd);
         return no;
     }
-    saved = (write(fd, bytes, n) == n) & (close(fd) == 0);
+    saved = write(fd, bytes, n) == n;
+    saved = close(fd) == 0 && saved;
     return saved ? 0 :
            is_full(n) ? wrong(DISK_FULL, name,
                               "couldn't be saved. The disk is full.") :

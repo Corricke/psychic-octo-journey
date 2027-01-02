@@ -1,7 +1,8 @@
-# All versions that the files in examples/ and web/ have had, and as the last
-# one of each the file as it is now. If an older disk has one of the others,
-# nobody has changed it, and "make disk" replaces it by the newest. So whoever
-# changes a file adds what it is then: md5sum examples/life.bas
+# All versions that the files of OctoOS have had which somebody may have changed
+# on his disk: those in examples/ and web/, with the last line of each as the
+# file is now, and some that OctoOS doesn't have any more. If an older disk has
+# a file as it is here, nobody has changed it, and update.sh replaces or deletes
+# it. So whoever changes a file adds what it is then: md5sum examples/life.bas
 0a44a9a406582501db1877a30fa623ab  examples/bricks.bas
 03a9f85df92f7a1523f24ab1fe75a381  examples/bricks.bas
 61449d5ef46959d0a8ee2c3d6b25b787  examples/bricks.bas
@@ -33,3 +34,19 @@ f275fdd85818dda44b0f2e2820e9110c  web/page.html
 5914bc09e28e4fc302cdad4fc2a2ade0  web/start.html
 f92a4e876b9c3fe7fb50b91e74729744  web/start.html
 484aa464637b58c4278c499d3c04d09c  web/start.html
+7e5da56eb307ad541c05a5f2ba3b85b8  hello.txt
+3c5beba58411bac95c93be801bc3c6ca  lorem.txt
+ba3edcb59695db9af96b89443aaaf01b  bin/hello.elf
+5f2936e4735a6302503dab48a1c3575a  bin/ticker.elf
+7d2aba55704b2b86874c0762abbdea38  bin/ticker.elf
+547195354f96e79331787120134828c3  bin/greet.elf
+439a00829396eeea804b63b4f0623c87  bin/greet.elf
+5db56ae986bee64f7890aea5c47198bb  bin/greet.elf
+9365ef50a9dfe7d16a91922bc7c1c354  bin/greet.elf
+79b26e6cbdf8388478f0796d9223ffa0  bin/greet.elf
+dc7213e0bc2a077beb51e6d1f8135a92  bin/greet.elf
+99819d4d7cd055e5253b708cfd98208e  bin/greet.elf
+8b45e2edc2489ad04db1af1c5ebd4d99  bin/greet.elf
+8b86f5db097ced0fbc451b9056d1ae83  bin/greet.elf
+87358f3a7e2707b13723caf1de3e7a29  bin/greet.elf
+1f0ef00a83e1828b0379f641ef274a99  bin/greet.elf
