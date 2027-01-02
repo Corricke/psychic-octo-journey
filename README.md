@@ -342,12 +342,14 @@ meanwhile, also on the serial port. *Restart* and *Shut Down* are there, too.
 A menu opens with a click, and another one chooses; or hold the button from the
 title to the item. Items that mean nothing now are grey. In an open menu, the
 arrows, Enter and Esc work as well, and Ctrl with the letter beside an item
-does the same without the menu. Clicking on a window brings it to the front.
-Drag it by its title, and click on the box at the left of that to close it.
-Many windows have a box at the bottom right to change their size, and above it
-a bar that scrolls. In a dialog, Enter is the button with the thick ring, and
-Esc is *Cancel*. Without a mouse, Ctrl with an arrow moves the pointer, and
-Ctrl with the space bar clicks.
+does the same without the menu. The menus are for the window in front, and some
+have one of their own in the place of *View*, such as *Go* in Web.
+
+Clicking on a window brings it to the front. Drag it by its title, and click on
+the box at the left of that to close it. Many windows have a box at the bottom
+right to change their size, and above it a bar that scrolls. In a dialog, Enter
+is the button with the thick ring, and Esc is *Cancel*. Without a mouse, Ctrl
+with an arrow moves the pointer, and Ctrl with the space bar clicks.
 
 *Windows* lists all windows in the order in which they were opened, with a tick
 at the active one. Choose one to bring it to the front, also from below others.
