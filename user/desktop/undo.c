@@ -130,17 +130,16 @@ int turn_round(struct deed *d)
     static const char gone[] = "It isn't there any more.";
     const char *from = d->path[d->done];
     char to[PATH_SIZE];
-    unsigned start = d->start || d->what == MADE ? start_of(from) : 0;
     int ok;
     to[0] = '\0';
     if (d->what == MADE && !d->done) {
         snprintf(to, sizeof(to), "%s", d->path[1]);
         ok = make_folder(to);
         d->start = ok ? start_of(to) : 0;
-    } else if (start != d->start) {
-        ok = because(gone);
+    } else if (start_of(from) != d->start) {
+        ok = because(gone);     /* or a folder is there and a file was */
     } else if (d->what == MADE) {       /* and never a file of that name */
-        ok = start ? remove_empty(from) : because(gone);
+        ok = d->start ? remove_empty(from) : because(gone);
     } else if (d->what == COPIED && d->done && d->now != d->mark) {
         ok = because(d->now ? "It has been changed since then." : gone);
     } else {

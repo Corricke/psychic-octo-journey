@@ -900,85 +900,6 @@ void empty_trash(void)
     show_report(&r, "deleted");
 }
 
-/* ---- undo --------------------------------------------------------------- */
-
-static int count_deeds(int done)
-{
-    int n = 0;
-    EACH_DEED(d, done)
-        n++;
-    return n;
-}
-
-int can_undo_files(int redo)
-{
-    return redo ? count_deeds(0) > 0 : deeds != 0;
-}
-
-/* What couldn't be turned round stays as it is, and the same can be tried once
- * more. Only when all is taken back, Undo does it again. */
-void undo_files(int redo)
-{
-    static char from[PATH_SIZE], folder[PATH_SIZE];
-    static struct dir_entry e;
-    struct list turned = { 0 };
-    struct report r = { 0 };
-    int done = !redo && count_deeds(1) > 0, n = count_deeds(done), trash = 0;
-    const char *name = 0, *how = "moved";
-    EACH_DEED(d, done) {
-        const char *now = d->path[done], *there = d->path[!done];
-        if (!is_sure(now))
-            return;
-        if (name)
-            continue;
-        /* All of them go from one folder to another one. */
-        name = name_of(d->what == MADE ? d->path[1] : now);
-        folder_around(folder, *there || d->what == MADE ? there : TRASH "/");
-        folder_around(from, now);
-        trash = same_path(folder, TRASH);
-        if (d->what == MADE)
-            how = done ? "removed" : "made";
-        else if (d->what == MOVED && same_path(folder, from))
-            how = "renamed";
-        else if (trash)
-            how = "moved to the trash";
-        else if (d->what == COPIED || done)
-            how = "put back";
-    }
-    if (!name || (trash && !trash_is_there(0, n)))
-        return;
-    int icon = trash ? FULL_BIN : FOLDER;
-    begin_work(icon, saying("Looking into", n, name), 0);
-    int go = !done || look_at_copies(0, work_goes_on);
-    if (go)
-        work_begins(icon, saying("Moving", n, name), n);
-    EACH_DEED(d, done) {
-        snprintf(from, sizeof(from), "%s", d->path[done]);
-        if (!go || !work_goes_on(from, 1))
-            break;
-        int ok = turn_round(d);
-        add_to_report(&r, *from ? from : d->path[1], ok);
-        if (!ok)
-            continue;
-        const char *to = d->path[!done];
-        if (*from && *to)
-            moved(from, to);
-        else if (*from)
-            path_changed(from, 0);
-        if (*to) {
-            snprintf(e.name, sizeof(e.name), "%s", name_of(to));
-            e.is_dir = d->start != 0;
-            add_to(&turned, &e);
-        }
-    }
-    end_work();
-    update();
-    if (r.done)
-        show_these(folder, &turned);
-    free_list(&turned);
-    show_report(&r, how);
-}
-
 /* ---- opening ------------------------------------------------------------ */
 
 static void open_folder(const char *path, int view)
@@ -1263,6 +1184,17 @@ static int finish_rename(struct window *w, int quiet)
     return ok;
 }
 
+/* Clicking on another window, or doing something there, means that the name is
+ * right. It gets it before anything else is done: Undo is about the last. */
+static void finish_others(void)
+{
+    EACH_WINDOW(w) {
+        struct folder *f = w->data;
+        if (f->renaming >= 0 && w != active && !f->tried)
+            f->tried = !finish_rename(w, 1);
+    }
+}
+
 void new_folder(void)
 {
     static char path[PATH_SIZE];
@@ -1273,6 +1205,7 @@ void new_folder(void)
     struct folder *f = w->data;
     if (f->renaming >= 0 && !finish_rename(w, 0))
         return;
+    finish_others();
     if (!new_path(path, f->path, "New Folder", "", 1) ||
         !make_folder(path)) {
         char text[200];
@@ -1289,6 +1222,87 @@ void new_folder(void)
         start_rename(w, i);
         f->is_new = 1;
     }
+}
+
+/* ---- undo --------------------------------------------------------------- */
+
+static int count_deeds(int done)
+{
+    int n = 0;
+    EACH_DEED(d, done)
+        n++;
+    return n;
+}
+
+int can_undo_files(int redo)
+{
+    return redo ? count_deeds(0) > 0 : deeds != 0;
+}
+
+/* What couldn't be turned round stays as it is, and the same can be tried once
+ * more. Only when all is taken back, Undo does it again. */
+void undo_files(int redo)
+{
+    static char from[PATH_SIZE], folder[PATH_SIZE];
+    static struct dir_entry e;
+    struct list turned = { 0 };
+    struct report r = { 0 };
+    const char *name = 0, *how = "moved";
+    int trash = 0;
+    finish_others();
+    int done = !redo && count_deeds(1) > 0, n = count_deeds(done);
+    EACH_DEED(d, done) {
+        const char *now = d->path[done], *there = d->path[!done];
+        if (!is_sure(now))
+            return;
+        if (name)
+            continue;
+        /* All of them go from one folder to another one. */
+        name = name_of(d->what == MADE ? d->path[1] : now);
+        folder_around(folder, *there || d->what == MADE ? there : TRASH "/");
+        folder_around(from, now);
+        trash = same_path(folder, TRASH);
+        if (d->what == MADE)
+            how = done ? "removed" : "made";
+        else if (d->what == MOVED && same_path(folder, from))
+            how = "renamed";
+        else if (trash)
+            how = "moved to the trash";
+        else if (d->what == COPIED || done)
+            how = "put back";
+    }
+    if (!name || (trash && !trash_is_there(0, n)))
+        return;
+    int icon = trash ? FULL_BIN : FOLDER;
+    begin_work(icon, saying("Looking into", n, name), 0);
+    int go = !done || look_at_copies(0, work_goes_on);
+    if (go)
+        work_begins(icon, saying("Moving", n, name), n);
+    EACH_DEED(d, done) {
+        snprintf(from, sizeof(from), "%s", d->path[done]);
+        if (!go || !work_goes_on(from, 1))
+            break;
+        int ok = turn_round(d);
+        add_to_report(&r, *from ? from : d->path[1], ok);
+        if (!ok)
+            continue;
+        const char *to = d->path[!done];
+        if (*from && *to)
+            moved(from, to);
+        else if (*from)
+            path_changed(from, 0);
+        if (*to) {
+            snprintf(e.name, sizeof(e.name), "%s", name_of(to));
+            e.is_dir = d->start != 0;
+            add_to(&turned, &e);
+        }
+    }
+    end_work();
+    update();
+    if (r.done)
+        show_these(folder, &turned);
+    free_list(&turned);
+    show_report(&r, how);
 }
 
 /* ---- dragging ----------------------------------------------------------- */
@@ -1335,10 +1349,10 @@ static void drag_frame(struct window *w, int x, int y, int mods)
 }
 
 /* With Ctrl or Alt, what is dragged stays, and a copy goes there. But nobody
- * needs a copy in the trash. */
+ * needs a copy in the trash, where Undo would put it. */
 static int is_copied(const char *target)
 {
-    return mouse_mods & (MOD_CTRL | MOD_ALT) && compare(target, TRASH) != 0;
+    return mouse_mods & (MOD_CTRL | MOD_ALT) && !rest_of_path(target, TRASH);
 }
 
 /*
@@ -1473,6 +1487,7 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
         if (!finish_rename(w, 0) || f->seen != seen)
             return;
     }
+    finish_others();
     f->rename_at = 0;
     f->typed[0] = '\0';
     int twice = clicks == 2 && !(mods & MOD_SHIFT);
@@ -1611,13 +1626,13 @@ static int can(struct window *w, int command)
     case DO_REDO:
         return can_undo_files(command == DO_REDO);
     case DO_OPEN:
-    case DO_DUPLICATE:
         return n > 0;
     case DO_GET_INFO:
     case DO_RENAME:
         return n == 1;
     case DO_RUN:
         return n == 1 && is_to_run(f);
+    case DO_DUPLICATE:          /* see is_copied */
     case DO_TRASH:
         return n > 0 && !rest_of_path(f->path, TRASH);
     case DO_SELECT_ALL:
@@ -1655,10 +1670,12 @@ static void command(struct window *w, int command)
             place_field(w);
             return;
         }
-        /* What was selected may be gone now. */
-        if (!finish_rename(w, 0) || !can(w, command))
+        if (!finish_rename(w, 0))
             return;
     }
+    finish_others();
+    if (!can(w, command))       /* what was selected may be gone now */
+        return;
     f->rename_at = 0;
     f->typed[0] = '\0';
     switch (command) {
@@ -1704,11 +1721,9 @@ static void tick(struct window *w)
     if (hands_off)
         return;
     if (f->renaming >= 0) {
-        /* Clicking on another window means that the name is right. */
         if (w == active)
             f->tried = 0;
-        else if (!f->tried)
-            f->tried = !finish_rename(w, 1);
+        finish_others();
         redraw_part(w, r->x, r->y, r->w, r->h);
         return;
     }
