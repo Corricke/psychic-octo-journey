@@ -995,6 +995,7 @@ def test_cut(image):
         assert not see(v, "• c.sheet")          # nothing has changed yet
         use_cells(v, "Insert Rows")
         t.click("F5")
+        t.pointed("A1", "A3", False)
         t.pointed("A2", "A4", False)
         v.press("ctrl-v")
         t.click("F12")
@@ -1037,6 +1038,11 @@ def test_cut(image):
         # All that uses a whole column follows it.
         v.click(*t.letter("A")[0])
         v.press("ctrl-x")
+        t.click("D5")
+        v.press("ctrl-v")
+        t.click("C2")
+        t.line("=SUM(D5:D9999)")
+        v.press("ctrl-z")
         v.click(*t.letter("D")[0])
         v.press("ctrl-v")
         t.click("C2")
