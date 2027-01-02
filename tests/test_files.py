@@ -1251,7 +1251,7 @@ def test_stopping_a_copy(image):
         assert not see(v, "Removing the unfinished copy")
         assert selected(v, "few copy", "few2", "letters", "bin") == \
             ["few copy"]
-        assert shows(v, "9 items", SMALL)
+        assert shows(v, "8 items", SMALL)
         assert pointer_in_bar(v) == arrow
 
         # Looking into a folder can be stopped as well. Esc is the button.
@@ -1276,7 +1276,7 @@ def test_stopping_a_copy(image):
         v.send("\x03")
         v.expect("^C")
         v.settle()
-        assert shows(v, "9 items", SMALL)
+        assert shows(v, "8 items", SMALL)
         check(v)
         assert files(v) == v.before | {"/few2": b"x\n", "/few copy/": None,
                                        "/few copy/words": b"few"}

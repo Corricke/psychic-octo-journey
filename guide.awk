@@ -5,11 +5,11 @@
 # It knows the Markdown that is used there, and no more: headings, paragraphs,
 # lists, tables, programs, links, **bold**, *slanted* and `code`. The headings
 # get the names that GitHub gives them, so links within the text work in both
-# places. If there are no such links before the first chapter, a list of the
-# chapters goes there. test_guide.py compares the two texts.
+# places. test_guide.py compares the two texts.
 #
-# Web has no slanted letters, so what is slanted is bold here. And a table
-# whose first column would take half of the window becomes a list of terms.
+# Web has no slanted letters, so what is slanted is bold here. A table whose
+# first column would take half of the window becomes a list of terms. And there
+# are no pictures: they show what whoever reads this page has before him.
 
 function plain(s) {             # as it has to be written in HTML
     gsub(/&/, "\\&amp;", s)
@@ -32,7 +32,7 @@ function target(s) {
 
 # The marks within a paragraph, from the left to the right.
 function inline(s,    out, c, n, i, mark, code, bold, slanted, after) {
-    while (match(s, /[`\\*[]/)) {
+    while (match(s, /[`\\*[!]/)) {
         out = out plain(substr(s, 1, RSTART - 1))
         c = substr(s, RSTART, 1)
         s = substr(s, RSTART + 1)
@@ -58,6 +58,9 @@ function inline(s,    out, c, n, i, mark, code, bold, slanted, after) {
         } else if (c == "*" && (slanted || s !~ /^ /)) {
             slanted = !slanted
             out = out (slanted ? "<b>" : "</b>")
+        } else if (c == "!" && s ~ /^\[/ && (i = index(s, "](")) > 0) {
+            s = substr(s, i)
+            s = substr(s, index(s, ")") + 1)
         } else if (c == "[" && (i = index(s, "](")) > 0 &&
                    substr(s, 1, i - 1) !~ /[][]/) {
             # The address goes before the text, which can have marks, too.
@@ -77,7 +80,9 @@ function inline(s,    out, c, n, i, mark, code, bold, slanted, after) {
 # What is between two blocks has been read: write it.
 function flush() {
     if (text != "")
-        print open inline(text)
+        text = inline(text)
+    if (text != "")
+        print open text
     text = ""
     open = "<p>"
 }
@@ -88,10 +93,10 @@ function end_table() {
     in_table = 0
 }
 
-function end_lists(depth) {     # all that are deeper than this
+function end_lists() {
     flush()
     end_table()
-    while (lists > depth)
+    while (lists)
         print "</" kind[lists--] ">"
 }
 
@@ -160,7 +165,7 @@ END {
             flush()
             end_table()
             if (!indent)
-                end_lists(0)
+                end_lists()
             printf "<pre>"
             for (i++; i <= NR && line[i] !~ /^ *```/; i++)
                 print plain(substr(line[i], indent + 1))
@@ -171,23 +176,11 @@ END {
             blank = 1
             continue
         } else if (s ~ /^#+ /) {
-            end_lists(0)
+            end_lists()
             n = index(s, " ") - 1
             s = substr(s, n + 2)
             if (!titled++)
                 print "<title>" plain(s) "</title>"
-            if (n == 2 && !chapters++ && !has_links) {
-                print "<ul>"
-                for (j = i; j <= NR; j++) {
-                    if (line[j] ~ /^ *```/)
-                        in_program = !in_program
-                    if (!in_program && line[j] ~ /^## /)
-                        print "<li><a href=\"#" name_of(substr(line[j], 4)) \
-                              "\">" inline(substr(line[j], 4)) "</a>"
-                }
-                print "</ul>"
-                split("", names)
-            }
             print "<h" n " id=\"" name_of(s) "\">" inline(s) "</h" n ">"
         } else if (s ~ /^ *[|]/) {
             flush()
@@ -196,7 +189,7 @@ END {
                 in_table = kind_of_table(i)
                 print (in_table == 1 ? "<table>" : "<dl>")
             }
-            if (s !~ /^ *[|][-| :]+$/ || s ~ /^[| ]*$/)
+            if (s !~ /^ *[|][-| :]+$/)
                 row(s, heading)
         } else if (s ~ /^ *(-|[0-9]+[.]) / &&
                    (text == "" || lists || s ~ /^ *(-|1[.])/)) {
@@ -222,9 +215,7 @@ END {
                     print "</" kind[lists--] ">"
             text = text (text == "" ? "" : " ") substr(s, indent + 1)
         }
-        if (!chapters && s ~ /\]\(#/)
-            has_links = 1
         blank = 0
     }
-    end_lists(0)
+    end_lists()
 }

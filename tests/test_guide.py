@@ -97,7 +97,10 @@ One *slanted* and **bold
 word**, `a < b`, `` ` ``, 2 * 3 * 4 in
 1984. Then, \*, Ctrl-\\ and "[x]".
 See [the `file`](README.md#a), [a page](web/page.html), [x](https://x.test/?a&b)
-or [1984. One](#one).
+or [1984. One](#one). Yes!
+
+![A (small) picture, which
+isn't there](pictures/a.png)
 
 ## One
 
@@ -144,10 +147,11 @@ PAGE = """<!DOCTYPE html>
 <title>A &amp; B</title>
 <h1 id="a--b">A &amp; B</h1>
 <p>One <b>slanted</b> and <b>bold word</b>, <code>a &lt; b</code>, \
-<code>`</code>, 2 * 3 * 4 in 1984. Then, *, Ctrl-\\ and "[x]". See <a href="{0}/blob/main/\
-README.md#a">the <code>file</code></a>, <a href="page.html">a page</a>, \
-<a href="https://x.test/?a&amp;b">x</a> or <a href="#one">1984. One</a>.
-{1}<h2 id="one">One</h2>
+<code>`</code>, 2 * 3 * 4 in 1984. Then, *, Ctrl-\\ and "[x]". See \
+<a href="{0}/blob/main/README.md#a">the <code>file</code></a>, \
+<a href="page.html">a page</a>, \
+<a href="https://x.test/?a&amp;b">x</a> or <a href="#one">1984. One</a>. Yes!
+<h2 id="one">One</h2>
 <ul>
 <li>a point that goes on
 <li><a href="#two">another</a>:
@@ -181,12 +185,6 @@ README.md#a">the <code>file</code></a>, <a href="page.html">a page</a>, \
 <pre># &lt;no&gt; heading
 </pre>
 """
-CHAPTERS = """<ul>
-<li><a href="#one">One</a>
-<li><a href="#two">Two</a>
-<li><a href="#one-1">One</a>
-</ul>
-"""
 
 
 def test_the_script_for_the_guide(image):
@@ -195,7 +193,7 @@ def test_the_script_for_the_guide(image):
             if shutil.which(name)]
     if shutil.which("busybox"):
         awks.append(["busybox", "awk"])
-    want = PAGE.format(REPOSITORY, "").encode()
+    want = PAGE.replace("{0}", REPOSITORY).encode()
     guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
     for awk in awks:
         got = make_page(SAMPLE, awk)
@@ -204,11 +202,6 @@ def test_the_script_for_the_guide(image):
         for locale in "C.UTF-8", "tr_TR.UTF-8", "de_DE.ISO-8859-1":
             assert make_page(SAMPLE, awk, locale) == want
             assert make_page(guide, awk, locale) == make_page(guide)
-        # Without links to the chapters above them they get a list.
-        text = SAMPLE.replace("[1984. One](#one)", "1984. One")
-        want_list = PAGE.format(REPOSITORY, CHAPTERS).replace(
-            '<a href="#one">1984. One</a>', "1984. One")
-        assert make_page(text, awk) == want_list.encode()
     Page(want.decode())
 
 
@@ -258,6 +251,7 @@ def words_of(text):
                 for marks, title in re.findall(r"(?m)^(#+) (.*)$", text)]
     headings = [(depth, name_on_github(title, seen))
                 for depth, title in headings]
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)       # pictures
     links = re.findall(r"\]\(([^)]*)\)", text)
     text = re.sub(r"(?m)^#+ ", "", text)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
@@ -328,8 +322,8 @@ def test_the_pictures(image):
         subprocess.run([sys.executable, ROOT / "tests/pictures.py",
                         ROOT / "os.img", d, "sheet"], check=True,
                        stdout=subprocess.DEVNULL)
-        assert dots(Path(d, "sheet.png")) == dots(ROOT / "pictures/sheet.png"), \
-            "type 'make pictures', and look at them"
+        assert dots(Path(d, "sheet.png")) == \
+            dots(ROOT / "pictures/sheet.png"), "type 'make pictures'"
 
 
 def choose_help(v):
