@@ -38,10 +38,6 @@ int join(char path[PATH_SIZE], const char *folder, const char *name);
 int new_path(char path[PATH_SIZE], const char *folder, const char *name,
              const char *more, int is_folder);
 
-/* What tells the kind of a file, from the last dot in its name on: ".txt". ""
- * if there is none, as in "Dr. No". */
-const char *ending_of(const char *path);
-
 /* Take the spaces away that are around a name. Returns where it begins. */
 const char *trim(char *name);
 /* Can something have this name? */

@@ -387,6 +387,10 @@ void open_page(const char *path);
 /* What was at `from` is at `to` now, for path_changed. */
 void pages_follow(const char *from, const char *to);
 
+/* How many files and connections Share may have open: a program can't have more
+ * than 16. */
+int share_files(void);
+
 /* Terminal: bring its window to the front and type this command there, with
  * Enter, if the shell is waiting for one. */
 void run_in_terminal(const char *command);

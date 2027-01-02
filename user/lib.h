@@ -74,6 +74,14 @@ int end_output(int complete);
 int parse_count(const char *word);
 int hex_digit(char c);          /* 0 to 15, or -1 */
 
+/* What tells the kind of a file, from the last dot in its name on: ".txt". ""
+ * if there is none, as in "Dr. No". */
+const char *ending_of(const char *path);
+/* Make a name of this that a file here can have, in at most `size` bytes with
+ * the NUL: what OctoOS doesn't have in names is replaced or left out. Nothing
+ * may be left of it. */
+void file_name(char *text, int size);
+
 /* If s begins with this, in small or capital letters, what follows it; else
  * null. `with` has no capitals. */
 const char *starts(const char *s, const char *with);

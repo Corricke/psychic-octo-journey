@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>OctoOS</title>
+<link rel="icon" href="data:,">
+<!-- This is how server.c begins the page of a folder. A row for each thing in it
+     follows, and then a call of show(). It looks like a window of OctoOS. -->
+<style>
+html { background: repeating-conic-gradient(#000 0 25%, #fff 0 50%)
+       0 0 / 4px 4px; }
+body { max-width: 40em; margin: 2em auto; background: #fff; color: #000;
+       border: 1px solid; box-shadow: 1px 1px;
+       font: 16px sans-serif; overflow-wrap: anywhere; }
+h1 { margin: 0; padding: 5px; border-bottom: 1px solid; font-size: 1em;
+     text-align: center; background: content-box
+     repeating-linear-gradient(#fff 0 2px, #000 0 3px); }
+h1 span { padding: 0 .5em; background: #fff; }
+p, table { margin: 1em; }
+#said p { margin: .3em 1em; }
+button { padding: .2em .8em; font: inherit; color: #000; background: #fff;
+         border: 1px solid; border-radius: 6px; }
+button:active, .over button { background: #000; color: #fff; }
+table { width: calc(100% - 2em); border-spacing: 0; border-top: 3px double; }
+td { width: 100%; padding: .4em 0; vertical-align: top; }
+td + td { width: auto; padding-left: 1em; text-align: right; white-space: nowrap; }
+a { color: #000; }
+td:first-child a { display: block; text-decoration: none; }
+td:first-child a:hover { text-decoration: underline; }
+.folder td:first-child a, .file td:first-child a {
+    padding-left: 22px; background: 0 1px no-repeat; }
+.folder td:first-child a { background-image: url("data:image/svg+xml,\
+%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E\
+%3Cpath d='M.5 14.5v-11l1-1h4l1 1h8v11z M.5 6.5h14' fill='none'\
+ stroke='%23000'/%3E%3C/svg%3E"); }
+.file td:first-child a { background-image: url("data:image/svg+xml,\
+%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E\
+%3Cpath d='M2.5 2.5h7l3 3v10h-10z M9.5 2.5v3h3' fill='none'\
+ stroke='%23000'/%3E%3C/svg%3E"); }
+</style>
+
+<h1><span></span></h1>
+<p><button onclick="pick.click()">Put files into OctoOS…</button>
+or drop them here. They go into the folder Downloads<span id="room"></span>.
+<input id="pick" type="file" multiple hidden
+       onchange="put([...this.files]); this.value = ''">
+<div id="said"></div>
+
+<script>
+const $ = what => document.querySelector(what);
+
+/* ---- the folder --------------------------------------------------------- */
+
+const path = location.pathname.split("/").filter(name => name);
+if (path[0] === "files")
+    path.shift();
+const called = n => decodeURIComponent(path.at(n) ?? "OctoOS");
+document.title = $("h1 span").textContent = called(-1);
+
+let free;                       /* KB on the disk */
+const size = kb => kb < 1024 ? kb + " KB"
+    : Math.floor(kb / 102.4) / 10 + " MB";
+
+/* All rows are there. They are sorted here, where there is memory for that and
+ * somebody knows the alphabet. */
+function show(kb) {
+    const table = $("table"), name = row => row.cells[0].textContent;
+    for (const row of table.rows) {
+        const link = row.querySelector("a");
+        if (link.textContent === "..") {
+            row.className = "up";
+            link.textContent = "← " + called(-2);
+        } else if (link.pathname.endsWith("/")) {
+            row.className = "folder";
+            link.textContent = link.textContent.slice(0, -1);
+        } else {
+            row.className = "file";
+            row.cells[1].textContent =
+                size(Math.ceil(row.cells[1].textContent / 1024));
+            const save = link.cloneNode();
+            save.download = "";
+            save.textContent = "Save";
+            row.insertCell().append(save);
+        }
+    }
+    /* Backwards, these three words are in the right order. */
+    table.append(...[...table.rows].sort((a, b) =>
+        b.className.localeCompare(a.className) ||
+        name(a).localeCompare(name(b))));
+    if (!table.querySelector(".folder, .file"))
+        table.insertRow().insertCell().textContent = "This folder is empty.";
+    free = kb;
+    $("#room").textContent = ", which has room for " + size(free);
+}
+
+/* ---- new files ---------------------------------------------------------- */
+
+let queue = Promise.resolve(), waiting = 0;
+
+function put(files) {
+    for (const file of files) {
+        const line = $("#said").appendChild(document.createElement("p"));
+        const say = (text, all) =>
+            line.textContent = all ? text : file.name + ": " + text;
+        if (file.isDirectory) {
+            say("This is a folder. Only files can be put here.");
+        } else if (file.size > 1024 * free) {
+            say("There isn't enough room for it on the disk.");
+        } else {
+            say("…");
+            waiting++;
+            queue = queue.then(() => send(file, say)).then(look_again);
+        }
+    }
+}
+
+const send = (file, say) => new Promise(done => {
+    const x = new XMLHttpRequest();
+    x.upload.onprogress = e =>
+        say(Math.floor(100 * e.loaded / (e.total || 1)) + "%");
+    x.onloadend = () => {
+        const text = /^text.plain/.test(x.getResponseHeader("content-type"));
+        /* If it has come, that says what it's called now. */
+        say(text ? x.response
+                 : "OctoOS doesn't answer. Is the window Share open there?",
+            x.status === 201);
+        done();
+    };
+    x.open("PUT", "/files/" + encodeURIComponent(file.name.normalize()));
+    x.send(file);
+});
+
+async function look_again() {
+    if (--waiting)
+        return;
+    const text = await fetch("").then(r => r.text()).catch(() => "");
+    const now = new DOMParser().parseFromString(text, "text/html");
+    const kb = /show\((\d+)\)/.exec(text);
+    if (kb) {
+        $("table").replaceWith(now.querySelector("table"));
+        show(+kb[1]);
+    }
+}
+
+const over = yes => document.body.className = yes ? "over" : "";
+ondragover = e => { e.preventDefault(); over(true); };
+ondragleave = () => over(false);
+ondrop = e => {
+    e.preventDefault();
+    over(false);
+    put([...e.dataTransfer.items].filter(item => item.kind === "file")
+        .map(item => {
+            const entry = item.webkitGetAsEntry();
+            return entry?.isDirectory ? entry : item.getAsFile();
+        }));
+};
+onbeforeunload = e => { if (waiting) e.preventDefault(); };
+</script>
+
+<table>

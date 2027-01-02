@@ -85,15 +85,6 @@ int follow(char path[PATH_SIZE], const char *from, const char *to)
     return 1;
 }
 
-const char *ending_of(const char *path)
-{
-    const char *name = last_name(path), *end = name + strlen(name), *dot = end;
-    for (const char *s = name; s < end; s++)
-        if (*s == '.' && s != name)
-            dot = s;
-    return strlen(dot) <= 16 && !strchr(dot, ' ') ? dot : end;
-}
-
 static const char *reason = "";         /* for why() */
 static const char too_long[] =
     "The names of the folders around it are too long.";

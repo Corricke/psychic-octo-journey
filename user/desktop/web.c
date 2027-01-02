@@ -859,10 +859,10 @@ static int begin(struct window *w, const char *bytes, int n)
 
 /* ---- loading ------------------------------------------------------------ */
 
-/* What all windows have open, now or soon. */
+/* What all windows have open, now or soon, and Share as well. */
 static int in_use(const struct window *me)
 {
-    int n = 0;
+    int n = share_files();
     for (const struct window *w = windows; w; w = w->below) {
         const struct web *web = w->data;
         if (w->kind != me->kind)

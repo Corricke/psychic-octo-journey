@@ -35,8 +35,8 @@ def server(image, setup=None, args=(), **options):
         v.port = int(port)
         v.mark = len(v.out)
         v.send("serve\r")
-        v.expect("the files are at http://10.0.2.15/ now, until you press "
-                 "Ctrl-C", 30)
+        v.expect("the files are at http://localhost:8080/files/ now, until "
+                 "you press Ctrl-C", 30)
         yield v
 
 
@@ -83,33 +83,33 @@ def test_files_and_directories(image):
         status, head, body = get(v, "/")
         text = body.decode()
         assert status == 200 and head["Content-Type"].startswith("text/html")
-        assert '<a href="/docs/">docs/</a>' in text
-        assert '<a href="/hello.txt">hello.txt</a>' in text
+        assert '<a href="/files/docs/">docs/</a>' in text
+        assert '<a href="/files/hello.txt">hello.txt</a>' in text
         assert text.endswith("</table>\n") and "34\n" in text
         # Every link leads somewhere.
         for path in ("/docs", "/docs/", "//docs//"):
-            links = re.findall('href="([^"]*)"',
+            links = re.findall('href="(/[^"]*)"',
                                get(v, path)[2].decode())
-            assert len(links) == 5 and links[0] == "/", links
+            assert len(links) == 5 and links[0] == "/files/", links
             for link in links:
                 assert get(v, link)[0] == 200, link
-        assert "/docs/%7Bb%7D%26%20100%25.html" in links
+        assert "/files/docs/%7Bb%7D%26%20100%25.html" in links
         assert "{b}&amp; 100%.html<" in get(v, "/docs")[2].decode()
         assert get(v, "/docs/{b}%26%20100%25.html")[2] == b"<p>hi\n"
         assert get(v, "/docs/deep/x.txt")[2] == b"deep\n"
         assert get(v, "/docs/nothing.txt")[2] == b""
-        assert '"/docs/"' in get(v, "/docs/deep/")[2].decode()
+        assert '"/files/docs/"' in get(v, "/docs/deep/")[2].decode()
         assert get(v, "/docs/big.bin")[2] == BIG
 
         # Letters outside ASCII, and a directory whose path has more than
         # 255 bytes.
-        path = "/" + quote("Größe") + "/"
+        path = "/files/" + quote("Größe") + "/"
         assert f'"{path}">Größe/<' in get(v, "/")[2].decode()
         path += quote(long) + "/"
         assert f'"{path}">{long}/<' in \
             get(v, "/" + quote("Größe"))[2].decode()
         path += quote("Жуки") + "/"
-        links = re.findall('href="([^"]*)">([^<]*)<',
+        links = re.findall('href="(/[^"]*)">([^<]*)<',
                            get(v, path)[2].decode())
         assert (path + quote("Жук €.txt"), "Жук €.txt") in links
         assert sorted(get(v, link)[2] for link, name in links[1:]) == \
@@ -235,7 +235,7 @@ def test_strange_requests(image):
             got = status(line + b"\r\n\r\n")
             assert got == (400 if line.startswith(b"GET ") else 405) or \
                 not line and got in (400, 405), (line, got)
-        for method in ("POST", "PUT", "DELETE", "OPTIONS"):
+        for method in ("POST", "DELETE", "OPTIONS", "PATCH"):
             out = raw(v, method.encode() + b" /hello.txt HTTP/1.1\r\n"
                       b"Content-Length: 0\r\n\r\n")
             assert out.startswith(b"HTTP/1.1 405 ") and b"Allow: GET" in out

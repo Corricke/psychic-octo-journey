@@ -42,7 +42,7 @@ OBJS    := $(BUILD)/entry.o $(BUILD)/isr.o $(BUILD)/ctx.o \
 # Every program links crt0 (startup) and whatever it uses of the others.
 TLS        := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/tls/*.c))
 USER_RT    := $(patsubst %,$(BUILD)/user/%.o,crt0 lib decimal math utf8 game \
-              inet http) $(TLS)
+              inet http server) $(TLS)
 USER_PROGS := hello ticker greet cp wc grep head sort more edit calc sleep \
               snake blocks net ping fetch serve basic
 # The interpreter for BASIC.
@@ -52,7 +52,9 @@ PICTURE    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/picture/*.c))
 # The desktop is one program made of several files.
 DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
               $(BUILD)/user/settings.o $(BASIC) $(PICTURE)
-USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
+# And how the pages begin that `serve` and the window Share make.
+USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop) \
+              $(BUILD)/user/server.html
 
 # Programs in BASIC, for people to read and change.
 EXAMPLES   := $(wildcard examples/*.bas)
@@ -128,7 +130,7 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 # is made for speed. What is for the network has to wait anyway, except for the
 # two files that do the calculating for https.
 $(filter-out %/draw.o %/text.o %/run.o $(PICTURE),$(DESKTOP)) \
-$(BUILD)/user/http.o $(BUILD)/user/inet.o \
+$(BUILD)/user/http.o $(BUILD)/user/inet.o $(BUILD)/user/server.o \
 $(filter-out %/number.o %/cipher.o,$(TLS)): USER_CFLAGS += -Os
 
 # The programs use these two files of the kernel, too.
@@ -142,6 +144,10 @@ LINK_USER = $(LD) -m elf_i386 -T user/user.ld -s -nostdlib --gc-sections \
 
 $(BUILD)/user/%.elf: $(BUILD)/user/%.o $(USER_RT) user/user.ld
 	$(LINK_USER)
+
+$(BUILD)/user/server.html: user/server.html | $(BUILD)
+	@mkdir -p $(@D)
+	cp $< $@
 
 $(BUILD)/user/basic.elf: $(BASIC)
 
