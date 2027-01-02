@@ -24,13 +24,13 @@ struct printing {
     int width, height;          /* of this room, if it isn't PAPER_W and
                                  * PAPER_H: then all of it is made larger or
                                  * smaller, to fill the paper */
-    /* These may be missing. */
-    const char *path;           /* the file in the window: the new one goes
-                                 * beside it */
-    int (*done)(struct window *w);      /* so many thousandths of all are on the
-                                         * pages so far */
-    /* From now on, or with 0 not any more, the window has to show the same: this
-     * comes before the question, and after all pages. */
+    /* All that follows may be missing. */
+    const char *path;           /* of the file in the window, or "": the new
+                                 * one goes into the same folder */
+    /* How much of it is on the pages so far, in thousandths? */
+    int (*done)(struct window *w);
+    /* This comes before the question, and with 0 after the last page: what the
+     * window shows has to stay the same between them. */
     void (*hold)(struct window *w, int on);
     /* How much isn't there yet? It is asked again and again until that is 0,
      * while everything else goes on, and then the pages are drawn. */
@@ -40,8 +40,8 @@ struct printing {
 /* Ask for a name, and write the file. */
 void save_as_pdf(struct window *w);
 
-/* While a page is drawn: a click there leads to this address, which has to begin
- * with http. Does nothing on the screen. */
+/* While a page is drawn: a click there leads to this address, which has to
+ * begin with http. Does nothing on the screen. */
 void link_area(const struct rect *r, const char *address);
 
 #endif

@@ -5,8 +5,8 @@ import random
 import re
 import threading
 
-from desktop import (SMALL, SYSTEM, TERMINAL, answer, choose, drag, open_menu,
-                     place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
+                     open_menu, place, see, start, type_text)
 from octo import LITTLE, VM
 from pdf import Pdf
 from test_desktop import RTC
@@ -17,8 +17,7 @@ from test_make import ROOT
 from test_notes import LINE, Note, is_changed, says, wrap
 from test_paint import Paint, make_bmp
 from test_storage import check, fill
-from test_web import (BOLD, HEIGHT, HTML, OFFLINE, Faint, X, Y, comes, go,
-                      pages)
+from test_web import BOLD, HEIGHT, HTML, OFFLINE, X, Y, comes, go, pages
 
 W, H = 480, 680                 # the room on a page, in dots
 ROWS = H // LINE                # of a text
@@ -236,13 +235,16 @@ def test_pictures(image):
 # ---- pages ------------------------------------------------------------------
 
 STYLES = """<title>Boats: new/old? 5 €</title><h1>Two boats</h1>
-<p>A <b>bold</b> word, <a href=x.html>gypy</a> and <a href="http://h.test/(b)?c=d&amp;e=é\\#f">
-a link that is so long that it goes on in the next line of the page</a>, H<sub>2</sub>O and 10<sup>6</sup>, <code>x = 1</code>, <s>not</s>.
+<p>A <b>bold</b> word, <a href=x.html>gypy</a> and
+<a href="http://h.test/(b)?c=d&amp;e=é\\#f">a link that is so long that it goes
+on in the next line of the page</a>, H<sub>2</sub>O and 10<sup>6</sup>,
+<code>x = 1</code>, <s>not</s>.
 <table><tr><th>Boat<th>Length<tr><td>Anna<td>7.5 m<tr><td>Ćma<td>12 m</table>
 <hr><ul><li>one<li>two</ul><form action=x><p><input value="mmmmmmmmmmmmmmmmm">
 <input placeholder="What for?"> <input type=checkbox checked> Oars
 <input type=radio checked> Sail <input type=radio> Steam
-<p><select><option>May<option selected>June</select> <button>Order</button></form>"""
+<p><select><option>May<option selected>June</select> <button>Order</button>
+<select disabled><option>Never</select></form>"""
 
 
 def test_a_page(image):
@@ -250,44 +252,42 @@ def test_a_page(image):
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/a.html")
+        # What is grey is so on all of the screen and on all of the paper. Here
+        # both are the same.
+        drag(v, 120, 40, 125, 40)
+        left = X + 5
+        v.press("ctrl-a")               # that isn't to be seen on paper
         pdf = save(v, "page", "Boats_ new_old_ 5 €.pdf", folder="web",
                    typed="/a.pdf")
         assert pdf.title == "Boats: new/old? 5 €" and len(pdf.pages) == 1
         area, number = pdf.draw(0)
-        left, bottom, scale, high = area.at
+        x, bottom, scale, high = area.at
         assert number is None and abs(scale - W / 406) < 1e-5
-        assert abs(left - 57) < .01 and abs(bottom + high * scale - 744) < .01
+        assert abs(x - 57) < .01 and abs(bottom + high * scale - 744) < .01
 
-        # All is as on the screen, where the page begins 8 dots further down
-        # and the margin on paper is 2. Only what is grey depends on where the
-        # window is.
-        for odd in 0, 1:
-            hint = Faint(SYSTEM, odd).find(
-                [row + "." * 32 for row in area.rows(W, 342)], "What for?")
-            if hint:
-                break
-        (x, y), = hint
-        grey = {(i, j) for i in range(x - 1, x + 90)
-                for j in range(y - 3, y + 14)}
+        # The page begins 8 dots below the edge of the window, and 2 below that
+        # of the paper.
+        v.click(left + 300, Y + 100)
+        v.move_to(*AWAY)
+        v.settle()
         picture = v.picture()
-        screen = {(i, j - 6) for i in range(400) for j in range(HEIGHT)
-                  if picture[Y + j][X + i] == "#"}
-        assert area.black - grey == screen - grey
-        assert len(screen) > 2000
+        screen = {(i, j - 6) for i in range(406) for j in range(HEIGHT)
+                  if picture[Y + j][left + i] == "#"}
+        assert area.black == screen and len(screen) > 2000
 
         text = area.text()
         assert text[0] == "Two boats"
         for want in ("A bold word, gypy and a link that is", "Boat\tLength",
-                     "Anna\t7.5 m", "Ćma\t12 m", "•\tone", "What\tfor?", "June", "Order"):
+                     "Anna\t7.5 m", "Ćma\t12 m", "•\tone", "What\tfor?", "June",
+                     "Order", "Never"):
             assert any(want in line for line in text), (want, text)
-        assert BOLD.find(area.rows(W, 342), "bold")
+        rows = [row + "." * 32 for row in area.rows(W, 342)]
+        assert BOLD.find(rows, "bold")
         # The letter that the edge of the field cuts through is only dots.
-        field = next(line for line in text if "Oars" in line)
-        room = len("mmmmmmmmmmmmmmmmm") - len(field.split("\t")[0])
-        assert set(field.split("\t")[0]) == {"m"} and room > 0, field
-        x, y = SMALL.find([row + "." * 32 for row in area.rows(W, 342)],
-                          "m" * (17 - room))[0]
-        x += len(SMALL.draw("m" * (17 - room))[0]) + 1
+        field = next(line for line in text if "Oars" in line).split("\t")[0]
+        assert set(field) == {"m"} and len(field) < 17, field
+        x, y = SMALL.find(rows, field)[0]
+        x += len(SMALL.draw(field)[0]) + 1
         assert any("#" in row for row in area.rows(5, 5, x, y + 2))
 
         # One link, in two lines. That to the disk would lead nowhere.
@@ -298,6 +298,16 @@ def test_a_page(image):
             assert h == 13 and 9 <= x < x + w <= 400
             assert any("#" in row for row in area.rows(w, h, x, y))
         assert links[1][2] == links[0][2] + 13
+
+        # What is being typed is there, and somebody can go on with it.
+        v.press("tab")
+        type_text(v, "Ada")
+        pdf = save(v, "page", "Boats_ new_old_ 5 €.pdf", folder="web",
+                   typed="/b.pdf")
+        assert any(line.startswith("Ada\t") for line in pdf.draw(0)[0].text())
+        type_text(v, "x")
+        v.settle()
+        assert see(v, "Adax", SMALL)
         check(v)
 
 

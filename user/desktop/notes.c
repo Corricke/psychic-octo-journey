@@ -133,12 +133,11 @@ static int draw_page(struct window *w, int page)
 {
     struct note *n = w->data;
     struct document *d = &n->text;
-    int at = page ? n->printed : 0, end;
+    int at = page ? n->printed : 0;
     if (page && at == d->size)
         return 0;
     for (int y = 0; at >= 0 && y + LINE <= PAPER_H; y += LINE) {
-        int start = at;
-        end = doc_row_on_paper(d, start, PAPER_W, &at);
+        int start = at, end = doc_row_on_paper(d, start, PAPER_W, &at);
         draw_bytes_of(d, start, end - start, 0, y);
     }
     n->printed = at < 0 ? d->size : at;

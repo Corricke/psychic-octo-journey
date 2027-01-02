@@ -24,8 +24,6 @@
 #define WIDER      6            /* a text with 80 columns fits into the largest
                                  * window if its right margin is less */
 #define NARROW     70           /* no indent makes a line shorter than that */
-#define OVER       2            /* raised and lowered letters reach so far into
-                                 * the lines beside them */
 #define TOUCH_GAP  4            /* as wide as a space */
 #define PARAGRAPH  5            /* a gap as large as this is an empty line in
                                  * the text that is copied */

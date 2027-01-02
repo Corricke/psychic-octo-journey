@@ -8,10 +8,10 @@
  * come between two pieces, as an object can't be inside of another.
  *
  * Letters and shapes are made of rectangles. All of one letter, and all shapes
- * of a page, are one path: if each rectangle was filled by itself, most programs
- * would show fine white lines between them wherever their edges aren't between
- * two dots of the other screen. Our letters are fonts of "Type 3", where each
- * letter is a drawing.
+ * of a page, are one path: if each rectangle was filled by itself, most
+ * programs would show fine white lines between them wherever their edges aren't
+ * between two dots of the other screen. Our letters are fonts of "Type 3",
+ * where each letter is a drawing.
  */
 
 /* These have fixed numbers, as others name them before they are written. */
@@ -142,17 +142,21 @@ static int kind_of(int number)
     return pdf.failed ? PLAIN : (int)(pdf.places[number] >> PLACE_BITS);
 }
 
-/* One with any bytes in it. They are written twice, to count them first. */
-static void put_stream(int kind, const char *dictionary, void contents(void))
+/* How many bytes does this write? */
+static int count(void contents(void))
 {
-    begin_object(0, kind);
     pdf.counting = 1;
     pdf.length = 0;
     contents();
     pdf.counting = 0;
-    put("<<");
-    put(dictionary);
-    put_f("/Length %d>>stream\n", pdf.length);
+    return pdf.length;
+}
+
+/* One with any bytes in it. */
+static void put_stream(int kind, const char *dictionary, void contents(void))
+{
+    begin_object(0, kind);
+    put_f("<<%s/Length %d>>stream\n", dictionary, count(contents));
     contents();
     put("\nendstream\nendobj\n");
 }
@@ -294,13 +298,9 @@ void pdf_dots(const struct rect *r, const struct bitmap *b, int x, int y,
     dots.b = b;
     dots.pattern = pattern;
     dots.across = (r->w + 7) / 8;
-    pdf.counting = 1;
-    pdf.length = 0;
-    put_dots();
-    pdf.counting = 0;
     put_f("q %d 0 0 %d %d %d cm ", r->w, r->h, r->x,
           pdf.height - r->y - r->h);
-    if (pdf.length <= SMALL_PICTURE) {
+    if (count(put_dots) <= SMALL_PICTURE) {
         put_f("BI/W %d/H %d/BPC 1/IM true/F/RL ID ", r->w, r->h);
         put_dots();
         put("\nEI Q\n");

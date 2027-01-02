@@ -381,7 +381,7 @@ again, the line at its top says so until there is.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture from Paint (`.bmp`) there, other pictures (`.gif`, `.png`, `.jpg`) and pages (`.html` or `.htm`) in Web. OctoOS can't show other files. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture from Paint (`.bmp`) there, other pictures (`.gif`, `.png`, `.jpg`) and pages (`.html` or `.htm`) in Web. OctoOS can't show other files, not even the PDFs that it makes. Up to 20 at once |
 | run | *Run*, or Ctrl-G: a program in BASIC opens and runs at once. Others run in the Terminal, as with *Open* |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
@@ -950,7 +950,7 @@ there may be more.
 | copy | drag over the text, or click twice on a word, or *Select All*; then *Copy*. A picture with nothing else beside it is copied as it is shown, for Paint |
 | see a picture alone | click twice on it. That leads to its own address, where *File → Save As* saves its file. The way back is the same as ever |
 | keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. That is an ordinary page: *Edit* there to take one out again |
-| save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did |
+| save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did. For paper, or for another computer, there is [Save as PDF](#save-as-pdf) |
 
 **Pictures** come after the text, first those in the window and shortly below
 it, and others when you scroll there. Until one is there, its room is kept, with
@@ -1067,6 +1067,31 @@ What you should know before you rely on it:
   Nearly all sites have some of that.
 - On a slow computer, each page takes a moment longer, since every connection
   begins with a good deal of calculating.
+
+### Save as PDF
+
+*File → Save as PDF*, or Ctrl-P, makes a file of what a window of Notes, BASIC,
+Paint or Web shows, for other computers, where it can be read, printed and sent
+to somebody. [Running](#running) tells how to get it there; OctoOS itself can't
+show it. It asks for a name as *Save As* does, but that only makes the PDF: what
+is in the window counts as saved or not as before.
+
+On paper all looks as it does on the screen, with the same letters, as it came
+from the first printers for computers with windows: 72 dots in an inch. But the
+letters are sharp at any size, and they are a text: somebody can look for a word
+in it or copy it, also what is only a box here. The pages fit on A4 and on US
+Letter, and if there are several, they have numbers.
+
+| | |
+|---|---|
+| a text | has lines as long as the paper is wide, whatever the window is |
+| a program | has its own letters, 80 in a line |
+| a picture | is in the middle, and smaller if it doesn't fit |
+| a page from Web | has the same lines as in its window, and is up to a quarter larger. All of it is there, with what you have typed: pictures that you haven't scrolled to are loaded first. No page ends within a line, or within a picture that fits on one. Links to the network can be clicked there |
+
+What takes long shows how far it is, and *Stop* ends it. Then nothing is left of
+the file, nor if the disk is full, and one that had its name before is as it
+was.
 
 ### Settings
 
@@ -1512,6 +1537,7 @@ user/desktop/      the desktop and its applications:
   notes.c          Notes; document.c: a text with its lines and Undo
   paint.c          Paint; canvas.c: a picture with Undo; bmp.c: its files
   paper.c          what both know about their file: saving, and the questions
+  print.c          Save as PDF, for any window; pdf.c: what is drawn, as a file
   program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window
   web.c            Web: its window, what comes for it, and the way back
@@ -1521,12 +1547,14 @@ user/desktop/      the desktop and its applications:
   images.c         the pictures of a page: what comes, and what is kept
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones
-  draw.c           areas, lines and pictures; text.c: text in three fonts
+  draw.c           areas, lines and pictures; text.c: text in three fonts. Both
+                   draw on the screen, and on paper for pdf.c
   font_*.c, art.c  the fonts, icons and pointers as drawings
   desktop.c        the icons, commands for all, and the start
 user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/desktop.py   finds texts on the desktop's screen, and clicks there
+tests/pdf.py       reads the files of Save as PDF, and draws their pages
 tests/netpeer.py   the other end of the network cable, for the tests
 tests/certificates.py  sites with https, and certificates for them; insider.py:
                    somebody in between who can even change what is encrypted

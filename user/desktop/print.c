@@ -55,7 +55,7 @@ static int write_pages(struct window *w, const struct printing *p, int fd,
 /* Returns 0 if another name can be tried. */
 static int write_file(struct window *w, struct printing *p, const char *path)
 {
-    char text[NAME_SIZE + 300], why[200];
+    char text[NAME_SIZE + 300];
     int done = 0, fd = -1;
     if (!wait_for_rest(w, p))
         return work_ends();
@@ -71,11 +71,12 @@ static int write_file(struct window *w, struct printing *p, const char *path)
         else
             discard(fd);                /* no half of a file stays */
     }
-    snprintf(why, sizeof(why), "%s", kernel_says());
-    if (work_ends() || done)
-        return 1;
+    /* In work_ends, others could do something that the kernel complains of. */
+    const char *why = done ? "" : kernel_says();
     snprintf(text, sizeof(text), "“%s” couldn't be saved.\n%s", name_of(path),
              *why ? why : "There isn't enough memory for it.");
+    if (work_ends() || done)
+        return 1;
     ask(CAUTION, text, "OK");
     return 0;
 }

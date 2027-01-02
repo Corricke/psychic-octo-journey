@@ -1365,8 +1365,6 @@ static void draw(struct window *w)
 
 #define NARROWEST (PAPER_W * 4 / 5)     /* nothing gets larger than by a
                                          * quarter */
-#define OVER 2                  /* raised and lowered letters reach so far out
-                                 * of their lines */
 
 /* The page that is drawn, for at_link. */
 static const struct web *on_sheet;

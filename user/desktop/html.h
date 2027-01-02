@@ -132,6 +132,8 @@ struct marks {
 /* What lies between two heights, at the origin. */
 void html_draw(const struct page *p, int top, int bottom,
                const struct marks *m);
+/* Raised and lowered letters reach so far into the lines beside them. */
+#define OVER 2
 /* On paper, a page is so high and begins with the first line that has something
  * in it, from this height on: -1 if there is none. It ends before the next line
  * that it hasn't room for. Only one that is higher than a page goes on on the
