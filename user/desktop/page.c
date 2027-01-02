@@ -1284,14 +1284,23 @@ void html_draw(const struct page *p, int top, int bottom,
                const struct marks *m)
 {
     const struct lines *lines = lines_shown(p);
+    const struct rect here = { 0, top, p->width, bottom - top };
     /* What a line on another page has here isn't wanted. */
     int over = on_paper ? 0 : OVER;
     int i = max(line_with(p, -1, top - over), 0);
     for (; i < lines->count && line_at(lines, i)->y < bottom + over; i++) {
         const struct line *l = line_at(lines, i);
-        if (height_of(l) &&
-            is_seen(0, l->y - OVER, p->width, height_of(l) + 2 * OVER))
-            draw_line_of(p, i, m);
+        int h = height_of(l);
+        if (!h || !is_seen(0, l->y - OVER, p->width, h + 2 * OVER))
+            continue;
+        /* One that goes on on another page ends exactly there. */
+        struct rect before = here;
+        int is_cut = on_paper && (l->y < top || l->y + h > bottom);
+        if (is_cut)
+            before = clip_to(&here);
+        draw_line_of(p, i, m);
+        if (is_cut)
+            clip_back(&before);
     }
 }
 

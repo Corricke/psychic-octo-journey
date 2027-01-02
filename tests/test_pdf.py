@@ -363,8 +363,9 @@ def test_the_pages_of_a_page(image):
         part = high - 4
         for i, area in enumerate(others):
             rows = range(i * part, min(i * part + part, 1000))
-            assert {(x, y) for x, y in area.black if y - 2 in
-                    range(len(rows))} == \
+            # Nothing of it is there twice, and only the text is below it.
+            assert {(x, y) for x, y in area.black
+                    if i == 0 or y < 2 + len(rows)} == \
                 {(x + 10, y - rows[0] + 2) for x, y in tall[0] if y in rows}
         assert others[1].text() == ["The end."]
 
