@@ -450,25 +450,29 @@ def test_a_folder_that_became_a_copy(image):
             v.start()
 
 
-def test_a_folder_that_became_a_copy_of_the_root(image):
-    """There it can be seen from two places now that files are the same ones, and
-    the root's get their own. Those in the copy stay as they are, also the first
-    two, where "." and ".." were."""
-    was = {}
+def test_a_folder_that_lost_its_dots(image):
+    """Where "." and ".." were is an entry for a file that has another name as
+    well, and shares its end with a third one. That gets its own, but what is
+    here isn't changed, and its room isn't given to others."""
+    data = random_bytes(20_000)
 
     def setup(v):
         v.mtools("mmd", "::/SUB")
-        _, root, _, _ = layout(v)
-        v.poke(cluster_at(v, chain(v, "/SUB")[0]), read(v, root, 512))
-        was.update((name, v.disk_file("/" + name)) for name in
-                   ("README.md", "hello.txt", "lorem.txt"))
+        v.put("/FILE", data)
+        v.put("/ONE", bytes(9000))
+        link(v, chain(v, "/ONE")[1], chain(v, "/FILE")[5])
+        v.poke(cluster_at(v, chain(v, "/SUB")[0]),
+               read(v, dirent_offset(v, b"FILE       "), 32) + bytes(480))
 
     with VM(image, setup=setup) as v:
-        assert said(v)[0] == HOPELESS
+        assert said(v) == [HOPELESS, "the folder /SUB is damaged", *(
+            f"/{name} is damaged: a part of it may be from another file"
+            for name in ("FILE", "ONE")),
+            "what has lost its name is called /Found 1 now"]
+        assert v.cmd("cp lorem.txt new.txt").endswith("bytes copied\n")
         v.poweroff()
-        for name, text in was.items():
-            assert v.disk_file("/" + name) == text, name
-            assert v.disk_file("/SUB/" + name) == text, name
+        for path in "/FILE", "/SUB/FILE":
+            assert v.disk_file(path) == data, path
 
 
 def test_a_folder_without_a_cluster(image):
