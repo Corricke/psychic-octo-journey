@@ -22,16 +22,6 @@ int same_path(const char *a, const char *b)
     return rest && !*rest;
 }
 
-/* Where the last name in a path begins. */
-static char *last_name(const char *path)
-{
-    const char *name = path;
-    for (; *path; path++)
-        if (*path == '/')
-            name = path + 1;
-    return (char *)name;
-}
-
 const char *name_of(const char *path)
 {
     return path[1] ? last_name(path) : "OctoOS";
@@ -52,15 +42,6 @@ int follow(char path[PATH_SIZE], const char *from, const char *to)
     snprintf(new, sizeof(new), "%s%s", to, rest);
     memcpy(path, new, sizeof(new));
     return 1;
-}
-
-const char *ending_of(const char *path)
-{
-    const char *name = last_name(path), *end = name + strlen(name), *dot = end;
-    for (const char *s = name; s < end; s++)
-        if (*s == '.' && s != name)
-            dot = s;
-    return strlen(dot) <= 16 && !strchr(dot, ' ') ? dot : end;
 }
 
 static const char *reason = "";         /* for why() */

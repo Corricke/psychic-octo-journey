@@ -422,6 +422,52 @@ const char *starts(const char *s, const char *with)
     return s;
 }
 
+char *last_name(const char *path)
+{
+    const char *name = path;
+    for (; *path; path++)
+        if (*path == '/')
+            name = path + 1;
+    return (char *)name;
+}
+
+const char *ending_of(const char *path)
+{
+    const char *name = last_name(path), *end = name + strlen(name), *dot = end;
+    for (const char *s = name; s < end; s++)
+        if (*s == '.' && s != name)
+            dot = s;
+    return strlen(dot) <= 16 && !strchr(dot, ' ') ? dot : end;
+}
+
+void file_name(char *text, int size)
+{
+    int n = 0, length;
+    for (const char *s = text; *s; s += length ? length : 1) {
+        uint32_t c = 0;
+        length = utf8_get(s, 4, &c);
+        if (utf8_plain(c) && (c > 0x7F || !strchr("\"*/:<>?\\|", (int)c)))
+            n += utf8_put(c, text + n);
+        else if (c < 0x300 || c >= 0x370)
+            text[n++] = '_';
+        /* else it's an accent as a character of its own, as other systems can
+         * write them */
+    }
+    while (n && (text[n - 1] == '.' || text[n - 1] == ' '))
+        n--;
+    text[n] = '\0';
+
+    /* What is too long keeps its ending. */
+    const char *ending = ending_of(text);
+    int most = size - 1 - (int)strlen(ending);
+    n = (int)(ending - text);
+    if (n > most)
+        n = most;
+    while (n > 0 && (text[n] & 0xC0) == 0x80)
+        n--;
+    memmove(text + n, ending, strlen(ending) + 1);
+}
+
 int end_output(int complete)
 {
     if (complete)

@@ -14,7 +14,12 @@ fi
 # The disk may be older than this container. This is what "make run" does.
 make -s -o os.img disk
 
+# By which port a browser gets here, for the window Share.
+echo "${WEB_PORT:-8080}" | MTOOLS_SKIP_CHECK=1 \
+    mcopy -D o -i disk.img@@1M - ::bin/web-port || true
+
 nginx -c /octoos/container/nginx.conf
+echo "OctoOS is at http://localhost:${WEB_PORT:-8080}/"
 
 # tb-size: what QEMU has translated shouldn't fill up the memory over time.
 # There is no sound card here, but who asks for it hears the speaker through
@@ -23,8 +28,10 @@ nginx -c /octoos/container/nginx.conf
 # A page needs two connections, one for the picture and one for the sound.
 # When OctoOS switches the computer off, QEMU ends, and so does the container.
 # rdrand: the random numbers of this computer, for the keys of https.
+# hostfwd: for nginx, the way to the window Share in OctoOS.
 exec qemu-system-i386 -m 32 -accel tcg,tb-size=32 -cpu qemu32,+rdrand \
     -drive format=raw,file=disk.img -rtc base=localtime \
+    -nic user,hostfwd=tcp:127.0.0.1:8081-:80 \
     -audiodev none,id=speaker,out.frequency=32000,timer-period=5000 \
     -machine pcspk-audiodev=speaker -display none \
     -vnc 127.0.0.1:0,websocket=127.0.0.1:5700,audiodev=speaker,connections=64 \

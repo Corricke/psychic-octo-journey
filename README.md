@@ -33,8 +33,9 @@ octo:/> kill 4
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
 mouse: files with a trash, Notes for writing, Paint for drawing, Sheet for
-numbers, BASIC for programs of one's own, Web for simple pages, the command line
-in a window, a calculator, a clock and a puzzle.
+numbers, BASIC for programs of one's own, Web for simple pages, Share for files
+from and to your own computer, the command line in a window, a calculator, a
+clock and a puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
@@ -368,8 +369,8 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
-- **BASIC**, **Notes**, **Paint**, **Sheet**, **Terminal** and **Web** have
-  their own sections below.
+- **BASIC**, **Notes**, **Paint**, **Share**, **Sheet**, **Terminal** and
+  **Web** have their own sections below.
 
 ### Files and the trash
 
@@ -1145,8 +1146,8 @@ a name that ends in `.html`, Notes has *Show* in the same place, which leads
 back to Web. If its file gets another name in a window for files, a page goes
 along. Pictures in it can be on the disk, too, such as those from Paint. A link
 to a folder leads to a page with a button that opens it.
-[`serve`](#user-programs) lets others read them. (OctoOS can't call itself, so
-the way to your own pages is their path, not `http://127.0.0.1/`.)
+[Share](#share) lets browsers read them. (OctoOS can't call itself, so the way
+to your own pages is their path, not `http://127.0.0.1/`.)
 
 Of HTML, Web knows headings, paragraphs, `br`, `hr`, `center`, `blockquote`,
 lists with dots, numbers and terms, `pre` and `code`, bold, raised, lowered and
@@ -1225,8 +1226,8 @@ What you should know before you rely on it:
 ### Save as PDF
 
 *File → Save as PDF*, or Ctrl-P, makes a file of what a window of Notes, BASIC,
-Paint or Web shows, for other computers, where it can be read, printed and sent
-to somebody. [Running](#running) tells how to get it there; OctoOS itself can't
+Paint, Sheet or Web shows, for other computers, where it can be read, printed
+and sent to somebody. With [Share](#share) it gets there; OctoOS itself can't
 show it. It asks for a name as *Save As* does, but that only makes the PDF: what
 is in the window counts as saved or not as before.
 
@@ -1241,11 +1242,53 @@ several, they have numbers.
 | a text | has lines as long as the paper is wide, whatever the window is |
 | a program | has its own letters, 80 in a line |
 | a picture | is in the middle, and smaller if it doesn't fit |
+| a sheet | has its rows and lines, but not their numbers and the letters of the columns. If it is wider than the paper, all rows come first with as many columns as fit, and then with the next ones |
 | a page from Web | has the same lines as in its window, and is up to a quarter larger. All of it is there, with what you have typed: pictures that you haven't scrolled to are loaded first, and if there isn't room for all of them at the same time, once more when it is their turn. No page ends within a line, or within a picture that fits on one. Links to the network can be clicked there |
 
 What takes long shows how far it is, and *Stop* ends it. If it is stopped, or the
 disk is full, no half of a file stays, and one that had that name before is as
 it was.
+
+### Share
+
+With this, files get out of OctoOS and into it while it runs. Open *Share* in
+the menu at the left end, and then the address in its window,
+http://localhost:8080/files/, in a browser on your computer. The page there
+shows what is on the disk. A click on a name shows the file, if the browser can
+do that, and *Save* beside it puts it on your computer. *Put files into OctoOS…*
+is for the other direction, and files can also be dropped anywhere on the page.
+All of them go into the folder `/Downloads`. The window says what was taken or
+has come last.
+
+All that works as long as the window is open, and not before or after. What is
+on its way when you close it has to be sent again.
+
+- New files never take the place of others: the second `photo.jpg` becomes
+  `photo 2.jpg`. Nothing else on the disk can be changed or deleted in this way.
+- A file comes as a whole or not at all. If there isn't enough room for it on
+  the disk, the page says so before it is sent. Folders can't be put there, only
+  the files in them.
+- Letters that OctoOS doesn't have in names, such as Japanese ones, become `_`.
+- The page doesn't show `/bin` and the trash, but who knows a path in there can
+  read it. Two visitors can get something at the same time, and others wait for
+  their turn.
+- There is no password. With QEMU's own network, as `make run` and the container
+  have it, only programs on your computer can get there. In any other network
+  the window shows the address that OctoOS has in it, and everybody there can
+  read all files while the window is open.
+- Pages on the web can't read your files through your browser, send any, or find
+  out which ones there are. For that, OctoOS only answers to the name
+  `localhost` and to numbers, a link on another site can only lead to the first
+  page, and scripts in a page from the disk don't run when you look at it there.
+
+Other programs on your computer can do the same, such as `curl`:
+
+```sh
+curl -T a.txt http://localhost:8080/files/
+curl -O http://localhost:8080/files/letters/ada.txt
+```
+
+In the shell, [`serve`](#user-programs) does it without a window.
 
 ### Settings
 
@@ -1307,13 +1350,15 @@ make clean      # removes what was built, but not disk.img with your files
 ```sh
 make run        # QEMU, serial console on stdio (headless)
 make run-vga    # QEMU with its window, for the desktop, and stdio as well
-make run-web    # like run, and a browser can look at the files
 ```
 
 Ctrl-C and the other keys go to OctoOS. To leave QEMU, type `shutdown`. Ctrl-]
 and then x ends it as well, but that, or closing its window, is like pulling the
 plug: what is saved stays, and what was just being written is lost. The editor,
 `more` and the games need a terminal of at least 80x24 characters.
+
+In the window, each dot of OctoOS is 2x2 of the screen, which the menu *View*
+can change. `GDK_SCALE=1 make run-vga` shows them as they are.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel, what is in `/bin` and this text on
@@ -1328,18 +1373,18 @@ Delete `disk.img` to start afresh. Only one OctoOS at a time can run from it.
 
 The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
-round nobody can reach OctoOS, except with `make run-web`: then type `serve`,
-and a browser on the same computer shows the files at http://127.0.0.1:8080/,
-as it says when it starts.
-If QEMU says that it could not set up a "host forwarding rule", another
-program has that port: `make run-web WEB_PORT=9000` takes another one.
+round, only programs on this computer can reach OctoOS, through the port 8080,
+and only while the window [Share](#share) is open there or `serve` runs. If
+another program has that port, such as a second OctoOS, this one starts without
+it, and a line says so: `make run-vga WEB_PORT=9000` takes another one. Share
+knows which one it is from the file `/bin/web-port`, which is written at each
+start.
 
-There are two ways to exchange files with OctoOS:
+Share is the way to exchange files with OctoOS. Without it, there are two more:
 
 - While it runs, over the network. In a directory with files for OctoOS, type
   `python3 -m http.server --bind 127.0.0.1 8000` on your computer, and in
   OctoOS `fetch http://10.0.2.2:8000/a.txt a.txt`: 10.0.2.2 is your computer.
-  For the other direction there are `make run-web` and `serve`.
 - While it is off, with mtools: `mcopy -i disk.img@@1M a.txt ::` copies a file
   to its disk, and `mcopy -i disk.img@@1M ::a.txt .` gets one from there.
 
@@ -1366,13 +1411,17 @@ browser says about changes: open it again, and all is as it was.
   them to OctoOS, and Esc has to be held down to get out again.
 - The PC speaker is heard in the page, but browsers keep it silent until you
   have clicked there or typed something. *System → Settings* switches it off.
-- Text can't be copied between OctoOS and your computer.
+- The button *Files* below the picture leads to the files of OctoOS, once the
+  window [Share](#share) is open there. They can be taken from the page that it
+  opens, and new ones put there. Text can't be copied between OctoOS and your
+  computer in any other way.
 - 10.0.2.2 is the container here, and not your computer. For Web and `fetch`, a
   server on your computer is at 172.17.0.1 with Docker on Linux, if it is
   started like this: `python3 -m http.server --bind 172.17.0.1 8000`. With
   Docker Desktop, your computer is called `host.docker.internal`.
 - The clock shows UTC, unless a file `.env` in this directory says where you
-  are: `TZ=Europe/Berlin`. The line `WEB_PORT=9000` there takes another port.
+  are: `TZ=Europe/Berlin`. The line `WEB_PORT=9000` there takes another port,
+  also for the files.
 - Only this computer can reach the page, as there is no password: whoever sees
   it can use OctoOS, and its network is yours. If it runs on a server, type
   `ssh -L 8080:localhost:8080 server` on your own computer, and the page is at
@@ -1382,16 +1431,6 @@ The files you save are on a disk of their own, in the volume `octoos_disk`.
 `docker compose down --volumes` deletes them. After fetching a newer version,
 shut OctoOS down and start it with `docker compose up --build`: what is new gets
 onto that disk as with `make run`, and your files stay as they are.
-
-To get a file from there, or to put one there, shut OctoOS down first. It
-wouldn't notice a new file, and ruin the disk:
-
-```sh
-docker compose run --rm -T octoos mcopy -i disk.img@@1M ::tree.bmp - > tree.bmp
-docker compose run --rm -T octoos mcopy -o -i disk.img@@1M - ::a.txt < a.txt
-```
-
-On Windows, type these two in the Command Prompt: PowerShell can't do that.
 
 ### On a real PC
 
@@ -1460,7 +1499,8 @@ GitHub runs them for every push (`.github/workflows/test.yml`), once with
 QEMU emulating the processor and once with KVM, on a real one, each time in two
 halves side by side (`TEST_PART=1/2 make test`). For a real processor: `make
 test QEMU_ARGS="-accel kvm -cpu host"`. It also starts the
-container, looks at its page in Chrome and listens to it:
+container, looks at its page in Chrome, takes a file and brings one, and
+listens:
 `python3 tests/container.py`.
 
 ## User programs
@@ -1518,7 +1558,7 @@ filesystem image:
 | `ping.elf` | `ping <host> [-n N]`: how long does an answer take? |
 | `fetch.elf` | `fetch <url> [file]`: get something from a web server and print or save it |
 | `desktop.elf` | the [desktop](#the-desktop); the shell's `desktop` starts it |
-| `serve.elf` | `serve [port]`: a web server that shows the files on the disk (port 80) |
+| `serve.elf` | `serve [port]`: a web server for the files on the disk (port 80), as [Share](#share) |
 | `basic.elf` | `basic <file>`: run a program in [BASIC](#basic) |
 
 Where a file is optional, the program reads its input instead: `ls | sort`.
@@ -1540,13 +1580,15 @@ work, too, if the site can [prove who it is](#who-is-this-site). Without either,
 IPv4 is known, and only addresses given out by DHCP. In the background `fetch`
 doesn't show how far it is.
 
-`serve` can't change any file, but shows all of them to everybody who can reach
-the machine. Ctrl-C stops it, or `kill` with its number if it was started with
-`serve &`. It takes care of five visitors at a time, and others wait for their
-turn. The files can be of any size. A visitor has 5 minutes to take his, and
-more for a large one, but who takes nothing for 20 seconds has to go if others
-need the place. A file whose name doesn't tell its type, such as `/startup`, is
-shown as text if it begins like one.
+`serve` does what the window [Share](#share) does, and prints a line for each
+visitor: it can't change any file, but shows all of them to everybody who can
+reach the machine, and takes new ones into `/Downloads`. Ctrl-C stops it, or
+`kill` with its number if it was started with `serve &`. It takes care of five
+visitors at a time, and others wait for their turn. The files can be of any
+size. A visitor has 5 minutes for his, and more for a large one, but who takes
+or sends nothing for 20 seconds has to go if others need the place. A file whose
+name doesn't tell its type, such as `/startup`, is shown as text if it begins
+like one.
 
 In QEMU, `ping` may only get answers from 10.0.2.2, which is the computer that
 QEMU runs on.
@@ -1595,7 +1637,8 @@ certificates/      whom OctoOS believes when a site says who it is: Mozilla's
                    list as roots.pem, and what makes that from a newer one
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
-container/         what it does when it starts, and its page: screen and sound
+container/         what it does when it starts, and its pages: screen, sound,
+                   and one that waits for the files
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   entry stub: stack, .bss zeroing, call kmain
 kernel/kmain.c     init order and banner
@@ -1653,6 +1696,8 @@ user/decimal.c     doubles to decimal text and back
 user/math.c        sqrt, pow, sin and other math functions
 user/inet.c        starting the network, names to addresses (DNS), messages
 user/http.c        addresses of web pages, and requests that never wait
+user/server.c      the other end: the files for browsers, in steps that never
+                   wait, for `serve` and Share; server.html: the page for that
 user/tls/          what https needs:
   hash.c           SHA-256, 384 and 512, and the keys made with them
   cipher.c         AES-GCM and ChaCha20-Poly1305
@@ -1704,6 +1749,7 @@ user/desktop/      the desktop and its applications:
   html.c           from the source of a page to what it consists of, with
                    letter.c for its letters; page.c: its lines, and drawing them
   images.c         the pictures of a page: what comes, and what is kept
+  share.c          Share: a window for server.c
   settings.c       the window for settings, which writes their file
   about.c, calculator.c, clock.c, puzzle.c  the small ones
   draw.c           areas, lines and pictures; text.c: text in three fonts. Both
@@ -1718,7 +1764,7 @@ tests/netpeer.py   the other end of the network cable, for the tests
 tests/certificates.py  sites with https, and certificates for them; insider.py:
                    somebody in between who can even change what is encrypted
 tests/run.py       test runner
-tests/container.py starts the container, looks at its page and listens to it
+tests/container.py starts the container, looks at its pages and listens to it
 tests/test_*.py    the tests
 tests/user/*.c     programs for the tests, most misbehave on purpose
 tests/boot/*.asm   a BIOS that misbehaves

@@ -25,7 +25,8 @@ RUN apt-get update -q && \
 # What "make disk" needs to bring an older disk up to date, and the page.
 WORKDIR /octoos
 COPY --from=build /octoos/os.img /octoos/Makefile /octoos/README.md ./
-COPY --from=build /octoos/build/user/*.elf build/user/
+COPY --from=build /octoos/build/user/*.elf /octoos/build/user/*.html \
+     build/user/
 COPY --from=build /novnc/usr/share/novnc/core container/web/core/
 COPY --from=build /novnc/usr/share/novnc/vendor container/web/vendor/
 COPY --from=build /novnc/usr/share/doc/novnc/copyright container/web/

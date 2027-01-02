@@ -13,6 +13,7 @@
 void open_calculator(void);
 void open_clock(void);
 void open_puzzle(void);
+void open_share(void);
 void open_terminal(void);
 
 const struct application applications[] = {
@@ -22,6 +23,7 @@ const struct application applications[] = {
     { "Notes", open_notes },
     { "Paint", open_paint },
     { "Puzzle", open_puzzle },
+    { "Share", open_share },
     { "Sheet", open_sheets },
     { "Terminal", open_terminal },
     { "Web", open_web },

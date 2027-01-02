@@ -152,44 +152,18 @@ void address_of(char address[LINK_SIZE], const char *path)
     address[n] = '\0';
 }
 
-/* What a name can have in OctoOS. */
-static int is_plain(uint32_t c)
+/* What is left of this, for a file. */
+static void make_name(char name[NAME_SIZE], char *all)
 {
-    return utf8_plain(c) && (c > 0x7F || !strchr("\"*/:<>?\\|", (int)c));
-}
-
-/* Make a name of n bytes. */
-static void make_name(char name[NAME_SIZE], char *all, int size)
-{
-    int n = 0, length;
-    /* Other systems can write an accent as a character of its own. */
-    for (int i = 0; i < size; i += length) {
-        uint32_t c = 0;
-        length = max(utf8_get(all + i, (unsigned)(size - i), &c), 1);
-        if (is_plain(c))
-            n += utf8_put(c, all + n);
-        else if (c < 0x300 || c >= 0x370)
-            all[n++] = '_';
-    }
-    while (n && (all[n - 1] == '.' || all[n - 1] == ' '))
-        n--;
-    all[n] = '\0';
-
-    /* What is too long keeps its ending. */
-    const char *ending = ending_of(all);
-    length = min((int)(ending - all), NAME_SIZE - 1 - (int)strlen(ending));
-    while (length > 0 && (all[length] & 0xC0) == 0x80)
-        length--;
-    memcpy(name, all, (size_t)length);
-    snprintf(name + length, (size_t)(NAME_SIZE - length), "%s",
-             n ? ending : "page");
+    file_name(all, NAME_SIZE);
+    snprintf(name, NAME_SIZE, "%s", *all ? all : "page");
 }
 
 void name_for(char name[NAME_SIZE], const char *title)
 {
     char all[NAME_SIZE];
     snprintf(all, sizeof(all), "%s", title);
-    make_name(name, all, (int)strlen(all));
+    make_name(name, all);
 }
 
 void name_in(char name[NAME_SIZE], const char *address)
@@ -206,7 +180,8 @@ void name_in(char name[NAME_SIZE], const char *address)
     int host = address[0] != '/' && from - address <= 8;
     while (from < end && !(host && *from == ':'))
         all[size++] = take_char(&from);
-    make_name(name, all, size);
+    all[size] = '\0';
+    make_name(name, all);
 }
 
 /* ---- the start page ----------------------------------------------------- */
