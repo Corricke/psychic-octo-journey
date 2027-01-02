@@ -141,11 +141,13 @@ static void free_list(struct list *l)
     memset(l, 0, sizeof(*l));
 }
 
+/* As on the disk, where seconds have steps of two and years begin in 1980. So
+ * all of it fits, and the later one is the larger one. */
 unsigned time_of(const struct dir_entry *e)
 {
-    return (unsigned)e->year << 20 | (unsigned)e->month << 16 |
-           (unsigned)e->day << 11 | (unsigned)e->hour << 6 |
-           (unsigned)e->minute;
+    return (unsigned)(e->year - 1980) << 25 | (unsigned)e->month << 21 |
+           (unsigned)e->day << 16 | (unsigned)e->hour << 11 |
+           (unsigned)e->minute << 5 | (unsigned)e->second / 2;
 }
 
 /* Null if there isn't enough memory. */
@@ -401,15 +403,16 @@ struct date {
 
 static void split_date(struct date *d, unsigned when)
 {
-    unsigned month = when >> 16 & 15, day = when >> 11 & 31, minute = when & 63;
+    unsigned month = when >> 21 & 15, day = when >> 16 & 31;
+    unsigned minute = when >> 5 & 63;
     memset(d, 0, sizeof(*d));
     d->month = "";
     if (month < 1 || month > 12 || !day)
         return;
     d->month = month_names[month - 1];
     snprintf(d->day, sizeof(d->day), "%u", day);
-    snprintf(d->year, sizeof(d->year), "%u", when >> 20);
-    snprintf(d->time, sizeof(d->time), "%u:%u%u", when >> 6 & 31, minute / 10,
+    snprintf(d->year, sizeof(d->year), "%u", 1980 + (when >> 25));
+    snprintf(d->time, sizeof(d->time), "%u:%u%u", when >> 11 & 31, minute / 10,
              minute % 10);
 }
 
