@@ -272,6 +272,7 @@ void paper_prints(const struct paper *p, const char *what,
     name[ending_of(name) - name] = '\0';
     to->what = what;
     to->name = name;
+    to->unnamed = !*p->path;
     to->path = p->path;
 }
 

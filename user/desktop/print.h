@@ -16,7 +16,10 @@
  */
 struct printing {
     const char *what;           /* "note", for the question */
-    const char *name;           /* for the file, without an ending */
+    const char *name;           /* for the file, without an ending. It is also
+                                 * the title, */
+    int unnamed;                /* unless it has none yet: then the name that
+                                 * the file gets is */
     /* Draw this page, from 0 on: 0, 0 is at its left top, and there is room for
      * PAPER_W and PAPER_H. 0 if there is no such page: then nothing is
      * drawn. The pages are asked for one after the other. */
@@ -33,8 +36,10 @@ struct printing {
      * window shows has to stay the same between them. */
     void (*hold)(struct window *w, int on);
     /* How much isn't there yet? It is asked again and again until that is 0,
-     * while everything else goes on, and then the pages are drawn. */
-    int (*waits)(struct window *w);
+     * while everything else goes on: with ALL_PAGES for what has to be known to
+     * tell where pages end, and then for each page before it is drawn. */
+    int (*waits)(struct window *w, int page);
+#define ALL_PAGES -1
 };
 
 /* Ask for a name, and write the file. */

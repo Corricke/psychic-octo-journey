@@ -14,22 +14,25 @@ void link_area(const struct rect *r, const char *address)
         pdf_link(&seen, address);
 }
 
-/* Perhaps what the window shows isn't all there yet. Returns 0 if somebody
- * doesn't want to wait for that. */
-static int wait_for_rest(struct window *w, const struct printing *p,
-                         const char *path)
+/* Perhaps something for this page, or ALL_PAGES, isn't there yet. Returns 0 if
+ * somebody doesn't want to wait for it. */
+static int wait_for(struct window *w, const struct printing *p, int page,
+                    const char *path)
 {
     char text[60];
-    int left = p->waits ? p->waits(w) : 0, go_on = 1;
-    if (!left)
-        return 1;
-    snprintf(text, sizeof(text), "Loading the rest of this %s first",
-             p->what);
-    work_begins(PDF_FILE, text, left);
-    for (int now; go_on && (now = p->waits(w)) > 0; left = now) {
-        go_on = work_goes_on(path, left - now);
-        hold_on(1);
+    int left = p->waits ? p->waits(w, page) : 0, go_on = 1;
+    if (left && page == ALL_PAGES) {
+        snprintf(text, sizeof(text), "Loading the rest of this %s first",
+                 p->what);
+        work_begins(PDF_FILE, text, left);
     }
+    while (left && go_on) {
+        int now = p->waits(w, page);
+        go_on = work_goes_on(path, page == ALL_PAGES ? left - now : 0);
+        hold_on(1);
+        left = now;
+    }
+    forget();                   /* what the kernel has said about that */
     return go_on;
 }
 
@@ -39,8 +42,12 @@ static int write_pages(struct window *w, const struct printing *p, int fd,
 {
     int w_dots = p->width ? p->width : PAPER_W, more = 1;
     int h_dots = p->height ? p->height : PAPER_H, before = 0;
-    pdf_begin(fd, p->name);
-    for (int page = 0; pdf_page(w_dots, h_dots); page++) {
+    char name[NAME_SIZE];
+    snprintf(name, sizeof(name), "%s", name_of(path));
+    name[ending_of(name) - name] = '\0';
+    pdf_begin(fd, p->unnamed ? name : p->name);
+    for (int page = 0; wait_for(w, p, page, path) && pdf_page(w_dots, h_dots);
+         page++) {
         more = p->draw(w, page);
         pdf_page_ends(more || page == 0);       /* there has to be one */
         if (!more || !pdf_works())      /* the kernel has just said why */
@@ -58,7 +65,7 @@ static int write_file(struct window *w, struct printing *p, const char *path)
 {
     char text[NAME_SIZE + 300];
     int done = 0, fd = -1;
-    if (!wait_for_rest(w, p, path))
+    if (!wait_for(w, p, ALL_PAGES, path))
         return work_ends();
     snprintf(text, sizeof(text), "Saving “%s”", name_of(path));
     work_begins(PDF_FILE, text, p->done ? 1000 : 0);

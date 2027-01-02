@@ -18,6 +18,7 @@ from test_notes import LINE, Note, is_changed, says, wrap
 from test_paint import Paint, make_bmp
 from test_storage import check, fill
 from test_web import BOLD, HEIGHT, HTML, OFFLINE, X, Y, comes, go, pages
+from test_web_pictures import all_there, places
 
 W, H = 480, 680                 # the room on a page, in dots
 ROWS = H // LINE                # of a text
@@ -68,7 +69,7 @@ def test_a_note(image):
     letters = all_letters()
     assert len(letters) > 250
     rows = ["".join(letters[i:i + 28]) for i in range(0, len(letters), 28)]
-    rows += ["", "  (a\\b)) \xa0 ((c)", "\tx\tyy\tz"]
+    rows += ["", "  (a\\b)) \xa0 ((c)", "Sunday\t113", "\tx\tyy\tz"]
     with VM(image, args=RTC, setup=lambda v: v.put(
             "/Letter.txt", "\n".join(rows).encode())) as v:
         open_disk(v)
@@ -84,7 +85,9 @@ def test_a_note(image):
         area, number = pdf.draw(0)
         assert number is None and area.at == (57, 64, 1, H)
 
-        # A tab is as many spaces as there is room for.
+        # A tab is as many spaces as there is room for, or one if there is none:
+        # behind this word is only one dot.
+        rows[-3] = "Sunday 113"
         rows[-2] = 8 * " " + "x" + 6 * " " + "\tyy" + 5 * " " + "\tz"
         assert lines(area) == dict((i, row) for i, row in enumerate(rows)
                                    if row)
@@ -104,14 +107,24 @@ def test_a_note(image):
 def test_what_the_font_has_not(image):
     """It is a box on paper, too, but who copies it gets what it was."""
     text = "日本 😀 x\x02 é ｅ́"
-    with VM(image, args=RTC, setup=lambda v: v.put(
-            "/a.txt", text.encode() + b" \xFF.")) as v:
+
+    def setup(v):
+        v.put("/a.txt", text.encode() + b" \xFF.")
+        v.put("/b.html", "<title>Sea 😀</title>日本 &#128512; 😀.".encode())
+
+    with VM(image, args=OFFLINE, setup=setup) as v:
         open_disk(v)
         click_icon(v, "a.txt", 2)
         note = Note(v, "a.txt")
         area, _ = save(v, "note", "a.pdf").draw(0)
         assert area.text() == [text.replace("\x02", "\uFFFD") + " \uFFFD."]
         same(v, note.left, note.top, 360, LINE, area)
+
+        choose(v, "OctoOS", "Web")
+        go(v, "/b.html")
+        pdf = save(v, "page", "Sea _.pdf")
+        assert pdf.title == "Sea 😀"
+        assert pdf.draw(0)[0].text() == ["日本 😀 😀."]
 
 
 def test_a_long_text(image):
@@ -433,6 +446,50 @@ def test_pictures_come_first(image):
                 y <= j < y + 40} == {(x + i, y + j) for i, j in dots}
 
 
+def test_more_pictures_than_memory(image):
+    """If they can't all be there at once, they are asked for once more when it
+    is the turn of their sheet. The window can have them again, too."""
+    some = []
+    for seed in range(3):
+        rng = random.Random(seed)
+        dots = {(x, y) for y in range(270) for x in rng.sample(range(380), 3)}
+        some.append((dots, make_bmp(380, 270, 1, lambda x, y, dots=dots:
+                                    (x, y) in dots, (0xFFFFFF, 0))))
+    count = 110
+    source = "<title>Album</title>" + "".join(
+        f"<p><img src={i}.bmp alt=No>" for i in range(count))
+    site = {"/": page(source.encode(), HTML), **{
+        f"/{i}.bmp": page(some[i % 3][1], "Content-Type: image/bmp")
+        for i in range(count)}}
+    files = []
+    for memory in (), LITTLE:
+        with web(image, site, [*RTC, *memory]) as v:
+            start(v)
+            choose(v, "OctoOS", "Web")
+            comes(v, "Start")
+            go(v, v.url[7:] + "/")
+            comes(v, "Album")
+            files.append(save(v, "page", "Album.pdf"))
+            assert (len(v.asked) > count + 1) == (memory == LITTLE)
+            v.press("end")
+            all_there(v)
+            last = ["".join(".#"[(x, y) in some[(count - 1) % 3][0]]
+                            for x in range(380)) for y in range(200, 270)]
+            assert places(v, last) and not see(v, "No", SMALL)
+            check(v)
+    pdf, with_little = files
+    assert with_little.data == pdf.data and len(pdf.pages) == count // 2
+    for i in range(count // 2):
+        area, _ = pdf.draw(i)
+        assert not area.letters
+        one, two = some[2 * i % 3][0], some[(2 * i + 1) % 3][0]
+        first = {(x + 10, y + 2) for x, y in one}
+        rest = area.black - first
+        top = min(y for _, y in rest)   # each row has some dots
+        assert area.black >= first and top >= 272
+        assert rest == {(x + 10, y + top) for x, y in two}
+
+
 # ---- the file ---------------------------------------------------------------
 
 def test_the_name(image):
@@ -534,7 +591,9 @@ def test_no_memory_for_it(image):
         v.settle()
         type_text(v, "a\n")
         v.settle()
-        assert not Pdf(v.disk_file("/a.pdf")).draw(0)[0].black
+        pdf = Pdf(v.disk_file("/a.pdf"))
+        # It has no name yet, and "Untitled" would be none.
+        assert not pdf.draw(0)[0].black and pdf.title == "a"
         check(v)
 
 
