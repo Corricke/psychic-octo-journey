@@ -2031,14 +2031,15 @@ static int is_in_a_file(uint16_t here, uint16_t first)
     return 1;
 }
 
-/* Is this file whole with the second FAT as well, and the same? */
-static int is_same_there(const struct dirent *d)
+/* Is this file whole with the second FAT as well? If it is `sure` that it is with
+ * the first, it has to be the same. */
+static int is_same_there(const struct dirent *d, int sure)
 {
     uint16_t at = d->cluster_lo;
     if (!cluster_ok(at))
         return 1;               /* it is empty */
     /* (The entry of a directory can say any size.) */
-    for (uint32_t n = cluster_bytes(); n < d->size && cluster_ok(at);
+    for (uint32_t n = cluster_bytes(); sure && n < d->size && cluster_ok(at);
          n += cluster_bytes()) {
         if (second[at] != table[at])
             return 0;
@@ -2208,7 +2209,7 @@ static int go_through(enum job what, uint8_t fine)
             marks[here] |= fine;
         if (second && !(wrong & NONSENSE) &&
             ((here != w.dir && !(marks[here] & FINE_2)) ||
-             (!(wrong & BROKEN) && !is_same_there(&f.d))))
+             (!(wrong & BROKEN) && !is_same_there(&f.d, !(wrong & (DOUBLE | LOOSE))))))
             worse = 1;
         if (!wrong || !is_sure(f.dir))
             continue;           /* of such a directory only itself counts */
@@ -2405,21 +2406,26 @@ static int clear_up(enum fate fate)
 
 /* The two FATs aren't the same. After a power cut both are right, but with one
  * that is damaged something doesn't fit. Make both like the good one, which is
- * in `table` then. -1 if perhaps both are damaged, or on an error. */
+ * in `table` then. -1 if perhaps both are damaged, or on an error: something is
+ * only whole with one, and something else with the other, which has other faults
+ * as well. */
 static int choose_fat(uint16_t *other, uint32_t sectors)
 {
     uint16_t *first = table;
     uint32_t lba = fs.fat_lba + fs.fat_sectors;
-    int better = 0;
+    int better = 0, perfect;
     table = other;
     go_through(LOOK, FINE_2);
+    perfect = !odd;
+    for (uint32_t c = 2; c <= fs.max_cluster; c++)
+        perfect &= !is_lost((uint16_t)c);
     table = first;
     second = other;
     go_through(LOOK, FINE);
     second = 0;
     for (uint32_t c = 2; c <= fs.max_cluster; c++)
         better |= (marks[c] & (FINE | FINE_2)) == FINE_2;
-    if (unreadable || (better && worse))
+    if (unreadable || (better && worse && !perfect))
         return -1;
     if (better) {
         table = other;

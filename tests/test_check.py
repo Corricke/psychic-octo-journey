@@ -337,7 +337,16 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
         fat, root, _, _ = layout(v)
         v.poke((fat + root) // 2 + 512, random_bytes(512))
 
-    for damage in zeros, nonsense, short, second:
+    def differently(v):
+        """Even if something else looks as if it was whole with the first."""
+        for i, name in enumerate(("/ONE", "/TWO", "/OLD")):
+            v.put(name, DATA[i])
+        one, two, old = [chain(v, p) for p in ("/ONE", "/TWO", "/OLD")]
+        v.mtools("mdel", "::/OLD")
+        link(v, one[1], 0, [0])
+        goes_on(v, two[1], old[2:])
+
+    for damage in zeros, nonsense, short, differently, second:
         with VM(image, setup=damage) as v:
             assert said(v) == ([] if damage == second else [
                 "the disk was damaged, and is right again"]), damage.__name__
@@ -345,6 +354,9 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
             whole(v, damage.__name__)
             if damage == short:
                 assert v.disk_file("/LARGE/F69") == b"69"
+            if damage == differently:
+                assert v.disk_file("/ONE") == DATA[0]
+                assert v.disk_file("/TWO") == DATA[1]
             again(v)
 
 
@@ -371,6 +383,12 @@ def test_a_fat_that_cannot_be_read(image):
             whole(v)
 
 
+def goes_on(v, c, free):
+    """With the first FAT a file goes on where another one was."""
+    for at, to in zip((c, *free), (*free, 0xFFFF)):
+        link(v, at, to, [0])
+
+
 def test_damage_in_both_fats(image):
     """Each has something that the other hasn't, or has differently. So nobody
     knows what is right, and nothing is changed."""
@@ -380,6 +398,7 @@ def test_damage_in_both_fats(image):
             v.put(name, random_bytes(9000, i))
         one, two, old = [chain(v, p) for p in ("/ONE", "/TWO", "/OLD")]
         v.mtools("mdel", "::/OLD")
+        lose(v, 1)              # else the second one could be right everywhere
         link(v, one[2], 0, [0])
         if what == "a file":
             link(v, two[2], 0, [1])
@@ -391,9 +410,8 @@ def test_damage_in_both_fats(image):
             link(v, chain(v, "/LARGE/LAST")[2], 0)
             link(v, one[2], one[3], [1])
             link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
-        else:                           # it goes on where the old file was
-            for at, to in zip((two[1], *old[2:]), (*old[2:], 0xFFFF)):
-                link(v, at, to, [0])
+        else:
+            goes_on(v, two[1], old[2:])
         shutil.copyfile(v.img, v.dir + "/before")
 
     for what in "a file", "a folder", "a name", "differently":
