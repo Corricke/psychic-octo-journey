@@ -303,12 +303,10 @@ static void welcome(void)
 /* What the start has said about the disk was only to be seen for a moment. */
 static void tell_about_disk(void)
 {
-    static char said[2000], text[2100];
-    if (disk_report(said, sizeof(said)) > 0) {
-        snprintf(text, sizeof(text), "Found on the disk at the start:\n\n%s",
-                 said);
+    char text[2300] = "Found on the disk at the start:\n\n";
+    int n = (int)strlen(text);
+    if (disk_report(text + n, (int)sizeof(text) - n) > 0)
         ask(CAUTION, text, "OK");
-    }
 }
 
 int main(const char *args)

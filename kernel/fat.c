@@ -1836,11 +1836,11 @@ enum {
 /* If more than this is damaged, it was no small accident. Perhaps not even
  * what is believed here about the disk is true: then leave it alone. */
 #define A_FEW 8
-#define NAMED 4                 /* how many of them are named */
 
 static int damaged, odd;        /* how much is, and how much isn't as it should
                                  * be at all */
-static int told;
+#define NAMED 4                 /* so many are told by name, */
+static int told;                /* of so many */
 
 /* What there is to say. The worst comes first, but is only known at the end:
  * there is room for it in front. */
@@ -1970,9 +1970,15 @@ static int examine(const struct found *f, struct chain *c, int take)
     uint16_t first = d->cluster_lo;
     int wrong = 0;
 
-    *c = (struct chain){ 0 };
-    if (is_nonsense(d))
+    if (is_nonsense(d)) {
+        /* If all else fits, only the name is damaged. */
+        *c = follow(first, 0);
+        if (take && IS_EOC(c->end) && !(c->marks & OWNED) &&
+            d->size <= c->room && d->size + cluster_bytes() > c->room)
+            follow(first, 1);
         return NONSENSE;
+    }
+    *c = (struct chain){ 0 };
     if (!first && !d->size)
         return 0;
 
@@ -2031,9 +2037,9 @@ static const char *path_of_dir(uint16_t dir)
 
 static void tell(const struct found *f, const struct chain *c, int wrong)
 {
-    static uint16_t last;       /* the directory with the last NONSENSE */
+    static uint16_t last = NOWHERE;     /* there was NONSENSE in this one */
     int nonsense = wrong & NONSENSE;
-    if (nonsense && told && last == f->dir)
+    if (nonsense && last == f->dir)
         return;
     if (nonsense)
         last = f->dir;
@@ -2087,7 +2093,8 @@ static int drop_name(const struct found *f)
         delete_entry(gone) < 0)
         return 0;
     tidy(gone->first, gone->parts);
-    say("%s was in two places, and is in one again\n", path_of(stays));
+    if (++told <= NAMED)
+        say("%s was in two places, and is in one again\n", path_of(stays));
     return 1;
 }
 
@@ -2137,7 +2144,7 @@ static int go_through(enum job what, uint8_t fine)
     struct found f;
     struct chain c;
     const char *path = 0;
-    int done = 0, patience = 50;        /* looking for a name takes long */
+    int done = 0, patience = 20;        /* looking for a name takes long */
     if (what == LOOK) {
         damaged = odd = 0;
         for (uint32_t i = 0; i <= fs.max_cluster; i++)
@@ -2186,8 +2193,6 @@ static int go_through(enum job what, uint8_t fine)
                 break;          /* the marks aren't right any more */
         }
     }
-    if (what == TELL && told > NAMED)
-        say("and %d more\n", told - NAMED);
     if (unreadable && !told++)
         say("the folder %s can't be read\n",
             path ? path : path_of_dir(w.dir));
@@ -2213,7 +2218,7 @@ static int join(uint16_t dir)
     while (dir_next(&it, &d, &l) > 0)
         lost |= d.name[0] != DELETED && !is_nonsense(&d) &&
                 is_lost(d.cluster_lo);
-    if (!lost)
+    if (!lost || unreadable)
         return 0;
     dir_begin(&it, dir);
     while (dir_next(&it, &d, &l) > 0) {
@@ -2331,6 +2336,15 @@ static int clear_up(enum fate fate)
     return keep && first;
 }
 
+/* What can't be read of a FAT is nonsense, so that the other one is better. */
+static void read_fat(uint32_t lba, uint32_t sectors, uint16_t *to)
+{
+    if (disk_read(lba, sectors, to) < 0)
+        for (uint32_t i = 0; i < sectors; i++, to += 256)
+            if (disk_read(lba + i, 1, to) < 0)
+                memset(to, 0xF0, SECTOR_SIZE);
+}
+
 /* The two FATs aren't the same. After a power cut both are right, but with one
  * that is damaged something doesn't fit. Make both like the good one, which is
  * in `table` then. -1 if perhaps both are damaged, or on an error. */
@@ -2372,15 +2386,13 @@ static void put_right(void)
 
 static void check(uint16_t *other, uint32_t sectors)
 {
-    uint32_t bytes = sectors * SECTOR_SIZE;
     int leave = 0;              /* don't touch anything */
     report_end = IN_FRONT;
     memset(marks, 0, fs.max_cluster + 1);
-    if (disk_read(fs.fat_lba, sectors, table) < 0)
-        memset(table, 0xF0, bytes);     /* with that nothing is right */
-    if (fs.num_fats > 1 &&
-        disk_read(fs.fat_lba + fs.fat_sectors, sectors, other) == 0 &&
-        memcmp(table, other, bytes) != 0)
+    read_fat(fs.fat_lba, sectors, table);
+    if (fs.num_fats > 1)
+        read_fat(fs.fat_lba + fs.fat_sectors, sectors, other);
+    if (fs.num_fats > 1 && memcmp(table, other, sectors * SECTOR_SIZE) != 0)
         leave = choose_fat(other, sectors) < 0;
     else
         go_through(LOOK, FINE);
@@ -2390,12 +2402,14 @@ static void check(uint16_t *other, uint32_t sectors)
         put_right();
     if (damaged)
         go_through(TELL, 0);
+    if (told > NAMED)
+        say("and %d more\n", told - NAMED);
 
     enum fate fate = damaged ? KEEP : DECIDE;
     int patience = 2 * A_FEW, more = 1;
     while (!leave && more && patience-- > 0) {
         more = damaged > A_FEW ? -1 : clear_up(fate);
-        leave = more < 0;
+        leave = more < 0 || unreadable;
         /* When all has a name, the rest is only what copy leaves. */
         fate = more ? KEEP : GIVE_BACK;
         if (!leave && !more && damaged)

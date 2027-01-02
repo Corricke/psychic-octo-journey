@@ -69,22 +69,27 @@ void rtc_shift(int minutes)
     shift = minutes;
 }
 
+static int days_in_month(const struct datetime *t)
+{
+    return t->month == 2 && (t->year % 4 || t->year == 2100)
+           ? 28 : days[t->month - 1];
+}
+
 /* Less than a day, so the date changes by one at most. */
 static void add_shift(struct datetime *t)
 {
     struct datetime was = *t;
     int now = t->hour * 60 + t->minute + shift, day = 24 * 60;
-    int february = t->year % 4 || t->year == 2100 ? 28 : 29;
     if (now < 0) {
         now += day;
         if (!--t->day) {
             t->month = t->month > 1 ? t->month - 1 : 12;
             t->year -= t->month == 12;
-            t->day = t->month == 2 ? february : days[t->month - 1];
+            t->day = days_in_month(t);
         }
     } else if (now >= day) {
         now -= day;
-        if (++t->day > (t->month == 2 ? february : days[t->month - 1])) {
+        if (++t->day > days_in_month(t)) {
             t->day = 1;
             t->month = t->month % 12 + 1;
             t->year += t->month == 1;

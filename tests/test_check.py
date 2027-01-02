@@ -6,7 +6,7 @@ import re
 import shutil
 import struct
 
-from desktop import open_menu, place, see, start
+from desktop import open_menu, place as place_of, see, start
 from octo import FAT_OFFSET, LITTLE, PROMPT, VM
 from test_storage import (FAULTY, FOUND, LOGGED, clusters, dirent_offset,
                           fail_to_read, layout, lose, random_bytes,
@@ -137,6 +137,41 @@ def test_two_names_become_one(image):
         whole(v)
 
 
+def test_a_name_that_leads_to_another_file(image):
+    """Two names again, but on a disk where another file has one of them, too,
+    and comes first. Without the other name nobody could find this one."""
+    data = random_bytes(5000)
+
+    def setup(v):
+        v.mtools("mmd", "::/D")
+        v.put("/D/REAL.TXT", data)
+        v.put("/SAME.TXT", b"first")
+        v.put("/SAM2.TXT", b"")
+        same_start(v, "/D", b"REAL    TXT", "/", b"SAM2    TXT")
+        v.poke(dirent_offset(v, b"SAM2    TXT"), b"SAME")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == ["/D/REAL.TXT was in two places, and is in one again"]
+        whole(v)
+        assert v.disk_file("/D/REAL.TXT") == data
+        assert v.disk_file("/SAME.TXT") == b"first"
+
+
+def test_a_folder_that_was_removed_under_its_other_name(image):
+    """By OctoOS 0.9, after a move that was cut short. It was empty, and its
+    cluster must not go to somebody else while this name leads there."""
+    def setup(v):
+        v.mtools("mmd", "::/GONE")
+        link(v, chain(v, "/GONE")[0], 0)
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == ["the folder /GONE is damaged"]
+        assert v.cmd("cp lorem.txt gone/lorem.txt").endswith("bytes copied\n")
+        whole(v)
+        assert v.disk_file("/GONE/LOREM.TXT").count(b"\n") == 700
+        again(v)
+
+
 def test_two_files_in_the_same_place(image):
     """They begin with the same cluster, but aren't the same: one was changed
     since. So none goes, and each gets its own."""
@@ -163,6 +198,7 @@ def test_two_files_that_share_their_end(image):
     """What was read before is read after that, and one can be removed without
     harm to the other. What nothing leads to any more gets a name."""
     one, two = random_bytes(200_000), random_bytes(200_000, 2)
+    place = []
 
     def setup(v):
         v.mtools("mmd", "::/D")
@@ -170,6 +206,7 @@ def test_two_files_that_share_their_end(image):
         v.put("/D/TWO.TXT", two)
         a, b = chain(v, "/D/ONE.TXT"), chain(v, "/D/TWO.TXT")
         link(v, a[9], b[10])
+        place.extend(b)
 
     with VM(image, setup=setup) as v:
         assert said(v) == [
@@ -180,6 +217,7 @@ def test_two_files_that_share_their_end(image):
         size = layout(v)[3]
         assert v.disk_file("/D/ONE.TXT") == one[:10 * size] + two[10 * size:]
         assert v.disk_file("/Found 1")[:200_000 - 10 * size] == one[10 * size:]
+        assert chain(v, "/D/TWO.TXT") == place      # one copy is enough
         again(v)
         assert v.cmd("rm d/one.txt") == ""
         assert v.cmd("cp lorem.txt new.txt").endswith("bytes copied\n")
@@ -284,6 +322,22 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
             again(v)
 
 
+def test_the_first_fat_cannot_be_read(image):
+    """What comes from the second is written there, and that often helps. So
+    here it can be read at the third time."""
+    def setup(v):
+        with open(v.dir + "/rules", "w") as f:
+            f.write('[inject-error]\nevent = "read_aio"\nonce = "on"\n'
+                    'errno = "5"\nsector = '
+                    f'"{2048 + layout(v)[0] // 512 + 3}"\n' * 2)
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        assert said(v) == ["the disk was damaged, and is right again"]
+        v.poweroff()
+        unchanged(v)
+
+
 def test_damage_in_both_fats(image):
     """Each has something that the other hasn't. So nobody knows what is right,
     and nothing is changed."""
@@ -324,7 +378,11 @@ def test_a_folder_that_makes_no_sense(image):
         """Its first entry doesn't lead to itself."""
         v.poke(at + 26, b"\x02\x00")
 
-    for damage in text, noise, other:
+    def name(v, at):
+        """Only that of a file, which can still be read by what is shown."""
+        v.poke(at + 64 + 2, b"\x07")
+
+    for damage in text, noise, other, name:
         def setup(v):
             v.mtools("mmd", "::/DOCS", "::/DOCS/SUB")
             v.put("/DOCS/SUB/LETTER", data)
@@ -341,6 +399,10 @@ def test_a_folder_that_makes_no_sense(image):
                     "what has lost its name is called /Found 1 now"
                     ] * (damage == text)
             v.poweroff()
+            if damage == name:
+                v.start()
+                assert v.cmd("wc docs/sub/le:07ter").endswith(" 3000 bytes\n")
+                continue
             there = v.disk_file("/Found 1" if damage == text
                                 else "/DOCS/SUB/LETTER")
             assert there[:3000] == data, damage.__name__
@@ -494,11 +556,11 @@ def test_the_desktop_tells_it_once(image):
         v.send("desktop\r")
         v.expect(PROMPT, 30)
         v.wait_for(lambda: see(v, "Found on the disk at the start:"), 30)
-        assert place(v, "/ONE is damaged, and only its")
+        assert place_of(v, "/ONE is damaged, and only its")
         v.press("ret")
         v.settle()
         open_menu(v, "System")
-        v.click(*place(v, "Text Screen"))
+        v.click(*place_of(v, "Text Screen"))
         v.wait_for(v.is_text)
         start(v)
         assert not see(v, "Found on the disk at the start:")
