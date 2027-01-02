@@ -2,8 +2,8 @@
 
 import random
 
-from desktop import (AWAY, H, SMALL, SYSTEM, answer, choose, drag, inverted,
-                     open_menu, place, reads, see, start, type_text)
+from desktop import (AWAY, H, SMALL, SYSTEM, answer, asks_where, choose, drag,
+                     inverted, open_menu, place, reads, see, start, type_text)
 from octo import LITTLE, VM
 from test_desktop import FORM, RTC
 from test_storage import check, fill
@@ -118,7 +118,7 @@ def is_changed(v):
     return says(v, "•")
 
 
-def new_note(v, name="Untitled"):
+def new_note(v, name="New Note"):
     choose(v, "OctoOS", "Notes")
     return Note(v, name)
 
@@ -155,7 +155,7 @@ def test_writing_and_saving(image):
         text = "Dear Ada,\n\nthank you for your letter. It has made me glad " \
             "on a grey day, and I have read it twice.\n\tGrace"
         type_text(v, text)
-        assert says(v, "• Untitled")
+        assert says(v, "• New Note")
         rows = wrap(text[:text.index("\t")])[:-1]
         assert len(rows) == 4
         note.rows(0, *rows)
@@ -166,30 +166,31 @@ def test_writing_and_saving(image):
         # Without a name, Save asks for one. A second text has another name,
         # and each window has its own text.
         open_menu(v, "File")
-        assert see(v, "New Note") and not see(v, "New Folder")
+        assert len(SYSTEM.find(v.picture(), "New Note")) == 2   # and its title
+        assert not see(v, "New Folder")
         v.press("esc", "ctrl-n")
-        second = Note(v, "Untitled 2")
+        second = Note(v, "New Note 2")
         type_text(v, "ab")
         v.press("ctrl-s")
-        assert says(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         v.press("esc", "ctrl-w")
-        assert says(v, "Save changes to “Untitled 2”?")
+        assert says(v, "Save changes to “New Note 2”?")
         answer(v, "Cancel")
         second.shows("ab")
         v.press("ctrl-z")
         second.shows("")
         v.press("ctrl-w")           # there is nothing in it to be lost
-        assert not says(v, "Untitled 2") and place(v, "• Untitled")
-        second = new_note(v, "Untitled 2")
+        assert not says(v, "New Note 2") and place(v, "• New Note")
+        second = new_note(v, "New Note 2")
         v.press("ctrl-s")
         type_text(v, "empty")
         v.press("ret")
-        assert says(v, "empty.txt") and not says(v, "Untitled 2")
+        assert says(v, "empty.txt") and not says(v, "New Note 2")
         v.press("ctrl-w")
 
         v.press("ctrl-s")
         v.settle()
-        assert SYSTEM.find(inverted(v.picture()), "Untitled.txt")
+        assert SYSTEM.find(inverted(v.picture()), "New Note.txt")
         type_text(v, "/bin/../Letter.txt")
         v.press("ret")
         note = Note(v, "Letter.txt")
@@ -211,7 +212,7 @@ def test_writing_and_saving(image):
         type_text(v, "gone")
         v.press("ctrl-w")
         answer(v, "Don't Save")
-        assert not says(v, "Untitled") and not says(v, "Save")
+        assert not says(v, "New Note") and not says(v, "Save")
 
         # A new text goes into the folder in front, but not to the programs.
         v.cmd("mkdir letters")
@@ -221,13 +222,13 @@ def test_writing_and_saving(image):
             assert place(v, name)
             new_note(v)
             v.press("x", "ctrl-s")
-            assert says(v, f"Save this text in “{folder}” as:")
+            assert asks_where(v, "Save this text in", folder)
             type_text(v, name + ".txt\n")
             Note(v, name + ".txt")
             v.press("ctrl-w", "ctrl-w")
         check(v)
         assert v.disk_file("/Letter.txt") == text.encode() + b"."
-        assert v.disk_file("/Untitled.txt") is None
+        assert v.disk_file("/New Note.txt") is None
         assert v.disk_file("/empty.txt") == b""
         assert v.disk_file("/letters/letters.txt") == b"x"
         assert v.disk_file("/bin.txt") == b"x"
@@ -512,23 +513,23 @@ def test_cancel_leaves_all_windows_open(image):
     in front of them."""
     with VM(image, args=RTC) as v:
         start(v)
-        for name in "Untitled", "Untitled 2":
+        for name in "New Note", "New Note 2":
             new_note(v, name)
             type_text(v, name[-1] + " is here")
         choose(v, "OctoOS", "Paint")
         # The one that is asked about comes to the front.
-        for item, *names in (("Shut Down", "Untitled 2", "Untitled"),
-                             ("Text Screen", "Untitled", "Untitled 2")):
+        for item, *names in (("Shut Down", "New Note 2", "New Note"),
+                             ("Text Screen", "New Note", "New Note 2")):
             choose(v, "System", item)
             for name, button in zip(names, ("Don't Save", "Cancel")):
                 assert says(v, f"Save changes to “{name}”?")
                 answer(v, button)
             Note(v, "• " + name).rows(0, name[-1] + " is here")
-        for name in "Untitled 2", "Untitled":
+        for name in "New Note 2", "New Note":
             Note(v, "• " + name).rows(0, name[-1] + " is here")
             v.press("ctrl-w")
             answer(v, "Don't Save")
-        assert place(v, "Untitled")         # the picture
+        assert place(v, "New Picture")         # the picture
         open_menu(v, "System")
         v.click(*place(v, "Text Screen"))
         v.wait_for(v.is_text)
@@ -630,7 +631,7 @@ def test_saving_fails(image):
         Note(v, "mine.txt")
         assert not is_changed(v)
         choose(v, "File", "Save As…")
-        assert says(v, "Save this text in “docs” as:")
+        assert asks_where(v, "Save this text in", "docs")
         v.press("esc")
 
         # A full disk leaves the old text there, and the new one here.
@@ -717,7 +718,7 @@ def test_what_others_do_to_a_file(image):
         assert says(v, "The folder isn't there any more.")
         v.press("ret")
         choose(v, "File", "Save As…")
-        assert says(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         v.press("esc")
         v.cmd("mv other papers")
         v.press("ctrl-s")
@@ -743,7 +744,7 @@ def test_what_others_do_to_a_file(image):
         v.press("ctrl-w")
         assert says(v, "Save changes to “b.txt”?")
         v.press("ret")
-        assert says(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         v.press("ret")
         assert not says(v, "b.txt")
         check(v)
@@ -879,7 +880,7 @@ def test_random_writing(image):
         v.press("ctrl-s", "ret")
         v.settle()
         check(v)
-        assert v.disk_file("/Untitled.txt") == text.encode()
+        assert v.disk_file("/New Note.txt") == text.encode()
 
 
 def test_finding(image):

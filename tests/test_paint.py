@@ -4,8 +4,8 @@ screen, and as files that other programs can read."""
 import re
 import struct
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, is_grey,
-                     open_menu, place, see, start, trim, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, asks_where, choose, drag,
+                     is_grey, open_menu, place, see, start, trim, type_text)
 from octo import VM
 from test_desktop import RTC
 from test_make import ROOT
@@ -30,7 +30,7 @@ class Paint:
     """The active window, found by its title. Places are dots of the part of
     the picture that it shows."""
 
-    def __init__(self, v, name="Untitled"):
+    def __init__(self, v, name="New Picture"):
         self.v = v
         v.wait_for(lambda: SYSTEM.find(v.picture(), name))
         v.settle()
@@ -143,7 +143,7 @@ def says(v, *lines):
     return all(see(v, line) for line in lines)
 
 
-def new_picture(v, name="Untitled"):
+def new_picture(v, name="New Picture"):
     choose(v, "OctoOS", "Paint")
     return Paint(v, name)
 
@@ -257,7 +257,7 @@ def test_every_tool(image):
         for picture in seen[-2::-1]:
             v.press("ctrl-z")
             assert p.dots() == picture
-        assert place(v, "Untitled") and not says(v, "•")
+        assert place(v, "New Picture") and not says(v, "•")
         open_menu(v, "Edit")
         assert says(v, "Redo", "Select All") and not see(v, "Undo")
         v.press("esc")
@@ -415,7 +415,7 @@ def test_undo(image):
         assert says(v, "Redo", "Select All") and not see(v, "Undo")
         # That isn't how it was at first.
         v.press("esc", "ctrl-w")
-        assert says(v, "Save changes to “Untitled”?")
+        assert says(v, "Save changes to “New Picture”?")
         answer(v, "Don't Save")
 
         # A step of this one has 128 KB, so there would be room for two. But
@@ -440,11 +440,11 @@ def test_several_pictures(image):
         pictures = [new_picture(v)]
         for i in range(2, 7):
             v.press("ctrl-n")
-            pictures.append(Paint(v, f"Untitled {i}"))
+            pictures.append(Paint(v, f"New Picture {i}"))
             if i == 4:                  # the upper edge of the first
                 first = pictures[0]
                 v.click(first.left + 60, first.top - 18)
-                assert Paint(v, "Untitled").top == first.top
+                assert Paint(v, "New Picture").top == first.top
         assert len({(p.left, p.top) for p in pictures}) == 6
 
 
@@ -544,14 +544,14 @@ def test_selecting(image):
         middle = 192 - 22 - 18, 128 - 17 - 18
         assert has((0, 0), middle)
         v.press("ctrl-n")
-        p = Paint(v, "Untitled 2")
+        p = Paint(v, "New Picture 2")
         v.press("ctrl-v")
         p.draw((190, 120), (90, 120))       # it can be moved at once
         v.press("ctrl-c", "esc", "ctrl-v", "esc")
         assert has((middle[0] - 100, middle[1]), middle)
         v.press("ctrl-a", "ctrl-c", "backspace")
         assert has()
-        assert place(v, "• Untitled 2")
+        assert place(v, "• New Picture 2")
         v.press("ctrl-v", "right", "right", "esc")
         assert has((middle[0] - 98, middle[1]), (middle[0] + 2, middle[1]))
 
@@ -563,7 +563,7 @@ def test_selecting(image):
         assert says(v, "Select All") and not see(v, "Paste")
         v.press("esc", "ctrl-s", "ctrl-v")
         assert SYSTEM.find([row.translate({35: 46, 46: 35})
-                            for row in v.picture()], "Untitled.txt")
+                            for row in v.picture()], "New Note.txt")
         v.press("esc", "ctrl-a", "ctrl-c")
         v.click(p.left + 4, p.top - 10)     # to the front
         v.settle()
@@ -605,14 +605,14 @@ def test_dashes_behind_another_picture(image):
         below = new_picture(v)
         below.tool("select")
         below.draw((20, 2), (300, 220))
-        p = new_picture(v, "Untitled 2")
+        p = new_picture(v, "New Picture 2")
         p.tool("select")
         p.draw((20, 2), (300, 6))
         for _ in range(4):
             before = p.dots()[2]
-            x, y = place(v, "Untitled 2")
+            x, y = place(v, "New Picture 2")
             drag(v, x, y, x, y + 20)
-            p = Paint(v, "Untitled 2")
+            p = Paint(v, "New Picture 2")
             v.wait_for(lambda: p.dots()[2] != before)
         x, y = below.at(20, 2)
         side = "".join(row[x] for row in v.picture()[y:p.top - 20])
@@ -682,9 +682,9 @@ def test_writing(image):
         assert p.dots() == line
         v.press("ctrl-y")
         v.press("ctrl-s", "ret")
-        Paint(v, "Untitled.bmp")
+        Paint(v, "New Picture.bmp")
         check(v)
-        assert read_bmp(v.disk_file("/Untitled.bmp")) == text
+        assert read_bmp(v.disk_file("/New Picture.bmp")) == text
 
 
 def test_long_texts(image):
@@ -903,14 +903,14 @@ def test_saving(image):
         open_menu(v, "File")
         assert says(v, "New Picture") and not see(v, "New Folder")
         v.press("esc", "ctrl-w")        # nothing would be lost
-        assert not says(v, "Untitled")
+        assert not says(v, "New Picture")
         p = new_picture(v)
         p.draw((10, 10), (20, 20))
         choose(v, "System", "Shut Down")
-        assert says(v, "Save changes to “Untitled”?")
+        assert says(v, "Save changes to “New Picture”?")
         answer(v, "Cancel")
         v.press("ctrl-s")
-        assert says(v, "Save this picture in “OctoOS” as:")
+        assert asks_where(v, "Save this picture in", "OctoOS")
         type_text(v, "docs/b.bmp\n")
         assert says(v, "There is a file “b.bmp” already. Replace")
         v.press("ret", "ctrl-a")
@@ -1018,7 +1018,7 @@ def test_a_full_disk(image):
                 answer(v, "Replace")
             assert says(v, sentence, "The disk is full, or something is wrong")
             v.press("ret", "esc")
-        assert place(v, "• Untitled")
+        assert place(v, "• New Picture")
         assert "new.bmp" not in v.cmd("ls")
         v.press("ctrl-w", "ret", "ret")
         assert says(v, "couldn't be saved.")
@@ -1107,7 +1107,7 @@ def test_reading(image):
 
         # It is a new picture: the file isn't touched.
         v.press("ctrl-s")
-        assert says(v, "Save this picture in “OctoOS” as:")
+        assert asks_where(v, "Save this picture in", "OctoOS")
         type_text(v, "dots\n")
         Paint(v, "dots.bmp")
         check(v)

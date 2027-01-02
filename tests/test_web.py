@@ -7,9 +7,9 @@ import random
 import re
 import threading
 
-from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, Faint, answer, choose,
-                     drag, inverted, open_menu, place, see, start, trim,
-                     type_text)
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, Faint, answer, asks_where,
+                     choose, drag, inverted, open_menu, place, see, start,
+                     trim, type_text)
 from netpeer import Bridge, Stream
 from octo import LITTLE, VM, utf8
 from test_desktop import RTC
@@ -1837,7 +1837,7 @@ def test_keeping_pages(image):
 
         # A page can be saved. Its links go on leading to where it was.
         choose(v, "File", "Save As…")
-        assert see(v, "Save this page in “OctoOS” as:")
+        assert asks_where(v, "Save this page in", "OctoOS")
         type_text(v, "/web/cats\n")
         v.settle()
         assert see(v, title) and has_address(v, v.url + "/cats?a=1&b=2")
@@ -1875,7 +1875,7 @@ def test_keeping_pages(image):
         comes(v, "Half")
         choose(v, "File", "Save As…")
         says(v, "Only the beginning of this page is")
-        assert not see(v, "Save this page in “OctoOS” as:")
+        assert not asks_where(v, "Save this page in", "OctoOS")
 
 
 def test_writing_a_page(image):

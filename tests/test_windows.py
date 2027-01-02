@@ -86,15 +86,16 @@ def test_finding_windows(image):
         click_icon(v, "OctoOS", 2)
         choose(v, "OctoOS", "Paint")
         open_menu(v, "Windows")
-        assert rows(v, *FIRST, "Clock", "OctoOS", "✓Untitled") and see(v, "^E")
+        assert rows(v, *FIRST, "Clock", "OctoOS", "✓New Picture")
+        assert see(v, "^E")
         v.click(*place(v, "Clock"))
         assert is_active(v, "Clock")
         open_menu(v, "Windows")
-        assert rows(v, *FIRST, "✓Clock", "OctoOS", "Untitled")
+        assert rows(v, *FIRST, "✓Clock", "OctoOS", "New Picture")
 
         # The first of them goes behind the others, each time.
         v.press("down", "ret")
-        assert is_active(v, "Untitled") and not see(v, "Clock")
+        assert is_active(v, "New Picture") and not see(v, "Clock")
         v.press("ctrl-e")
         assert is_active(v, "OctoOS")
         v.press("ctrl-e")
@@ -105,7 +106,7 @@ def test_finding_windows(image):
         # Beside all windows, none is active.
         v.click(490, 200)
         open_menu(v, "Windows")
-        assert rows(v, *FIRST, "Clock", "OctoOS", "Untitled")
+        assert rows(v, *FIRST, "Clock", "OctoOS", "New Picture")
         v.press("up", "up", "ret")
         assert is_active(v, "OctoOS")
         v.click(490, 200)
@@ -118,7 +119,7 @@ def test_finding_windows(image):
         choose(v, "OctoOS", "Notes")
         type_text(v, "x")
         open_menu(v, "Windows")
-        assert rows(v, *FIRST, "Clock", "Untitled", "✓• Untitled")
+        assert rows(v, *FIRST, "Clock", "New Picture", "✓• New Note")
         v.press("esc", "ctrl-w", "ctrl-e")
         assert place(v, "Cancel")
         v.press("esc")
@@ -126,13 +127,14 @@ def test_finding_windows(image):
         # In the Terminal the keys belong to the program.
         choose(v, "OctoOS", "Terminal")
         open_menu(v, "Windows")
-        assert rows(v, *FIRST, "Clock", "Untitled", "• Untitled", "✓Terminal")
+        assert rows(v, *FIRST, "Clock", "New Picture", "• New Note",
+                    "✓Terminal")
         assert not see(v, "^E")
         v.press("esc", "ctrl-e")
         assert is_active(v, "Terminal")
         open_menu(v, "Windows")
         v.click(*place(v, "Next Window"))
-        assert is_active(v, "• Untitled")
+        assert is_active(v, "• New Note")
 
 
 def test_changes_while_it_is_open(image):
@@ -196,13 +198,48 @@ def test_changes_while_it_is_open(image):
         v.wait_for(has_closed)
 
 
+def test_new_ones_say_what_they_are(image):
+    """In their titles, in this menu, and when they are saved."""
+    with VM(image) as v:
+        start(v)
+        new = []
+        for application, name, ending in (
+                ("Notes", "New Note", ".txt"),
+                ("BASIC", "New Program", ".bas"),
+                ("Paint", "New Picture", ".bmp"),
+                ("Sheet", "New Sheet", ".sheet"),
+                ("BASIC", "New Program 2", ".bas"),
+                ("Notes", "New Note 2", ".txt")):
+            choose(v, "OctoOS", application)
+            assert is_active(v, name)
+            new.append(name)
+            open_menu(v, "Windows")
+            assert len(new) < 2 or rows(v, *FIRST, *new[:-1], "✓" + name)
+            v.press("esc", "ctrl-s")
+            v.settle()
+            assert SYSTEM.find(inverted(v.picture()), name + ending)
+            v.press("esc")
+        # A PDF gets the same one, and a name that is free again is used.
+        v.press("x", "ctrl-p")
+        v.settle()
+        assert SYSTEM.find(inverted(v.picture()), "New Note 2.pdf")
+        v.press("esc", "backspace")
+        open_menu(v, "Windows")
+        v.press("down", "down", "ret")
+        assert is_active(v, "New Note")
+        v.press("ctrl-w")
+        assert is_active(v, "• New Note 2")
+        v.press("ctrl-n")
+        assert is_active(v, "New Note")
+
+
 def test_more_than_fit(image):
     with VM(image) as v:
         start(v)
         choose(v, "OctoOS", "Notes")
         v.press(*["ctrl-n"] * 29)
-        names = ["Next Window", "-", "Untitled",
-                 *(f"Untitled {i}" for i in range(2, 30)), "✓Untitled 30"]
+        names = ["Next Window", "-", "New Note",
+                 *(f"New Note {i}" for i in range(2, 30)), "✓New Note 30"]
         begin = *names[:MOST - 1], "▼"
         end = "▲", *names[1 - MOST:]
         title = place(v, "Windows")[0] + 30, BAR        # right of its name
@@ -221,9 +258,9 @@ def test_more_than_fit(image):
         v.wait_for(lambda: rows(v, *end[:-1], ">" + end[-1]))
         move_to(v, MOST - 3)
         v.settle()
-        assert rows(v, *end[:-3], ">Untitled 28", *end[-2:])
+        assert rows(v, *end[:-3], ">New Note 28", *end[-2:])
         v.click(100, 200)               # beside it
-        assert is_active(v, "Untitled 30")
+        assert is_active(v, "New Note 30")
 
         # With the button down it can also be too far below. Then up again.
         v.move_to(*title)
@@ -237,23 +274,23 @@ def test_more_than_fit(image):
         assert rows(v, *begin)
         move_to(v, 3)
         v.button(0)
-        assert is_active(v, "Untitled 2")
+        assert is_active(v, "New Note 2")
 
         # The keys move them as well: from the first row up to the last one,
         # and down from there.
-        names[3], names[-1] = "✓Untitled 2", "Untitled 30"
+        names[3], names[-1] = "✓New Note 2", "New Note 30"
         v.click(*title)
         v.press("down", "up")
         v.settle()
-        assert rows(v, *end[:-1], ">Untitled 30")
+        assert rows(v, *end[:-1], ">New Note 30")
         v.press(*["up"] * (MOST - 2))
         v.settle()
-        assert rows(v, "▲", ">Untitled 13", *names[-MOST + 2:])
+        assert rows(v, "▲", ">New Note 13", *names[-MOST + 2:])
         v.press("up")
         v.settle()
-        assert rows(v, "▲", ">Untitled 12", *names[-MOST + 1:-2], "▼")
+        assert rows(v, "▲", ">New Note 12", *names[-MOST + 1:-2], "▼")
         v.press(*["down"] * (MOST - 1))
         v.settle()
-        assert rows(v, "▲", *names[-MOST + 1:-1], ">Untitled 30")
+        assert rows(v, "▲", *names[-MOST + 1:-1], ">New Note 30")
         v.press("ret")
-        assert is_active(v, "Untitled 30")
+        assert is_active(v, "New Note 30")

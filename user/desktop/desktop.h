@@ -169,6 +169,9 @@ struct window *window_at(int x, int y); /* a place on the screen */
  * scroll_into_view. */
 int mouse_held(struct window *w, int *x, int *y);
 
+/* Whether Shift, Ctrl or Alt were held with that: MOD_SHIFT and so on. */
+extern int mouse_mods;
+
 /* The same without waiting: where is it now, and is the button down? */
 int mouse_in(const struct window *w, int *x, int *y);
 
@@ -205,7 +208,7 @@ enum {
     DO_DUPLICATE, DO_RENAME, DO_TRASH,
     DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
     DO_FIND, DO_FIND_NEXT,
-    DO_ICONS, DO_LIST,
+    DO_ICONS, DO_LIST, DO_BY_DATE,      /* see view in files.c */
     DO_SETTINGS, DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
     DO_NEXT_WINDOW,
     DO_STOP,                    /* if it is possible, the menu has it in the
@@ -233,6 +236,9 @@ int has_room(const char *text);         /* or is it longer? */
  * are there to begin with. */
 int ask_text(int icon, const char *text, char *answer, int size,
              const char *buttons);
+/* The same for something to be saved, with Save and Cancel: text in FOLDER as:
+ * and the folder, which has all PATH_SIZE bytes, can be changed there. */
+int ask_where(const char *text, char *folder, char *answer, int size);
 /* If its height isn't 0, dialogs leave this part of the screen free as far as
  * there is room: what they are about. */
 extern struct rect keep_in_sight;
@@ -254,6 +260,7 @@ struct choice {
     int on;                     /* it has a tick */
     int grey, is_title;         /* it can't be chosen; and it is only a name
                                  * for what follows */
+    int indent;                 /* so many dots further to the right */
 };
 /* The list opens over everything, like a menu. */
 struct choices {
@@ -270,6 +277,8 @@ struct choices {
  * or nothing. r is on the screen, and what is chosen now is there with its name
  * 8 dots from the left. */
 void choose_from(const struct choices *c, const struct rect *r);
+/* Choose another folder than this one, with that list. In where.c. */
+void choose_folder(char *folder, const struct rect *r);
 
 /* ---- work that takes long ------------------------------------------------ */
 
@@ -387,11 +396,17 @@ void open_directory(const char *path) PERHAPS;
 /* The one in the window for files that is nearest to the front, or "/". It
  * is where something new belongs. */
 const char *directory_in_front(void) PERHAPS;
+/* That of the window after so many others, from the front on, or null. */
+const char *window_folder(int i) PERHAPS;
 /* Make a new folder there, for the user to type its name. */
 void new_folder(void) PERHAPS;
 /* Ask first. The directory needn't exist. */
 #define TRASH "/Trash"
 void empty_trash(void) PERHAPS;
+/* Take back what was done with files last, in whatever window, or do that
+ * again. */
+int can_undo_files(int redo) PERHAPS;
+void undo_files(int redo) PERHAPS;
 
 /* Notes: a window for a new text, or for a new program in BASIC. */
 void open_notes(void);
@@ -463,6 +478,8 @@ int papers_changed(void);               /* is there anything to be saved? */
 int programs_run(void);                 /* any in BASIC? */
 void open_about(void);
 void open_settings(void);
+int kept_view(void);                    /* how windows for files look: the */
+void keep_view(int view);               /* number of the item in View */
 extern int background;                  /* of the ground: one of patterns */
 
 struct application {

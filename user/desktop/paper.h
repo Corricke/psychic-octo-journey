@@ -39,9 +39,10 @@ struct paper_kind {
     void (*renamed)(struct window *w);          /* may be missing */
 };
 
-/* With a file, or as something new if path is empty. */
+/* With a file, or as something new if path is empty: then this is its name, and
+ * from the second one on there is a number behind it. */
 void paper_init(struct paper *p, const struct paper_kind *kind,
-                const char *path);
+                const char *path, const char *fresh);
 /* It has its window. From now on the paper has to know about the file. */
 void paper_opened(struct paper *p, struct window *w);
 /* If this file has a window already, that comes to the front: 1. But if
@@ -67,9 +68,11 @@ void paper_prints(const struct paper *p, const char *what,
  * trash, in the folder that is in front. */
 void folder_beside(char folder[PATH_SIZE], const char *path);
 /* Ask for a name until a file can be written there, or not any more: 0. What is
- * there already is asked about. `name` has the first answer. One that has no
- * ending gets this one, and with `always` one with another ending as well. */
-int ask_for_path(const char *text, const char *folder, char name[256],
+ * there already is asked about. `text` is the beginning of the question: "Save
+ * this text in". Both the folder and `name` have the first answer. A name that
+ * has no ending gets this one, and with `always` one with another ending as
+ * well. */
+int ask_for_path(const char *text, char folder[PATH_SIZE], char name[256],
                  const char *ending, int always, char path[PATH_SIZE]);
 
 /* “name” what: with what the kernel has said about it. */

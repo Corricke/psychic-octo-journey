@@ -138,6 +138,22 @@ def place(v, text, font=SYSTEM):
             found[1] + font.rows // 2)
 
 
+def asks_where(v, text, folder):
+    """Is this the question: "Save this text in" FOLDER "as:"? The folder is
+    what a list shows that is closed."""
+    v.settle()
+    at, picture = see(v, text), v.picture()
+    if not at:
+        return False
+    x, y = at[0] + 8, at[1] + 20
+    width = len(SYSTEM.draw(folder)[0])
+    left = max(width + 35, 78)          # of what goes on behind it
+    return (x, y) in SYSTEM.find(picture, folder) and \
+        picture[y + 1][x + width:x + width + 6] == "." * 6 and \
+        any(line == y and abs(at - x - left) < 3
+            for at, line in SYSTEM.find(picture, "as:"))
+
+
 def answer(v, button):
     """Click on a button. The question above it may have the same word."""
     v.settle()

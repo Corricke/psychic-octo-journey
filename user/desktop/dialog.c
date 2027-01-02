@@ -14,6 +14,8 @@
 struct dialog {
     int icon;
     const char *text;
+    char *folder;               /* or null: a list to choose it from, */
+    int list_y;                 /* there */
     struct field *field;        /* or null */
     int count;
     char names[BUTTONS][32];
@@ -36,6 +38,24 @@ void draw_button(const struct rect *r, const char *name, int first)
                  CENTER);
 }
 
+/* As wide as its name, so that what follows goes on like a sentence. */
+#define LIST_MOST (TEXT_W - 30)
+static struct rect list_of(const struct dialog *d)
+{
+    int w = text_width(SYSTEM, name_of(d->folder)) + 36;
+    return (struct rect){ TEXT_X, d->list_y, limit(w, 80, LIST_MOST), 20 };
+}
+
+static void open_list(struct window *w)
+{
+    struct dialog *d = w->data;
+    struct rect r = list_of(d);
+    r.x += w->x;
+    r.y += w->y;
+    choose_folder(d->folder, &r);
+    redraw(w);
+}
+
 static void draw(struct window *w)
 {
     const struct dialog *d = w->data;
@@ -44,6 +64,11 @@ static void draw(struct window *w)
     struct rect before = clip_to(&r);
     draw_paragraph(SYSTEM, r.x, r.y, r.w, d->text, 0);
     clip_back(&before);
+    if (d->folder) {
+        r = list_of(d);
+        draw_list(&r, r.y + 14, name_of(d->folder), BLACK);
+        draw_text(SYSTEM, r.x + r.w + 6, r.y + 2, "as:", BLACK);
+    }
     if (d->field) {
         r = d->field->r;
         frame(r.x - 4, r.y - 3, r.w + 8, r.h + 6);
@@ -67,6 +92,11 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
         if (inside(&d->buttons[i], x, y) &&
             press(w, &d->buttons[i], BUTTON_RADIUS))
             d->answer = i;
+    if (d->folder) {
+        struct rect r = list_of(d);
+        if (inside(&r, x, y))
+            open_list(w);
+    }
     if (d->field && inside(&d->field->r, x, y))
         field_click(w, d->field, x, clicks, mods);
 }
@@ -89,6 +119,8 @@ static void key(struct window *w, int key, const struct event *e)
         int i = key == 27 ? for_esc(d) : 0;
         flash(w, &d->buttons[i], BUTTON_RADIUS);
         d->answer = i;
+    } else if (d->folder && (key == KEY_UP || key == KEY_DOWN)) {
+        open_list(w);           /* as in Web */
     } else if (d->field && field_key(d->field, key, e)) {
         redraw_field(w);
     }
@@ -124,7 +156,7 @@ static void add_buttons(struct dialog *d, const char *names, int y)
     }
 }
 
-static int run(int icon, const char *text, struct field *field,
+static int run(int icon, const char *text, char *folder, struct field *field,
                const char *names)
 {
     struct dialog d;
@@ -135,8 +167,13 @@ static int run(int icon, const char *text, struct field *field,
     memset(&d, 0, sizeof(d));
     d.icon = icon;
     d.text = text;
+    d.folder = folder;
     d.field = field;
     d.answer = -1;
+    if (folder) {
+        d.list_y = TEXT_Y + h + 2;
+        h += 23;
+    }
     if (field) {
         field->r.y = TEXT_Y + h + 9;
         h += 12 + field->r.h;
@@ -162,19 +199,30 @@ int has_room(const char *text)
 
 int ask(int icon, const char *text, const char *buttons)
 {
-    return run(icon, text, 0, buttons);
+    return run(icon, text, 0, 0, buttons);
 }
 
-int ask_text(int icon, const char *text, char *answer, int size,
-             const char *buttons)
+static int ask_line(int icon, const char *text, char *folder, char *answer,
+                    int size, const char *buttons)
 {
     static const struct rect place = { TEXT_X + 4, 0, TEXT_W - 8, 16 };
     static struct field field;          /* it would be much for the stack */
     field_init(&field, SYSTEM, &place, answer, size);
     caret_now();
-    int button = run(icon, text, &field, buttons);
+    int button = run(icon, text, folder, &field, buttons);
     snprintf(answer, (size_t)size, "%s", field.text);
     return button;
+}
+
+int ask_text(int icon, const char *text, char *answer, int size,
+             const char *buttons)
+{
+    return ask_line(icon, text, 0, answer, size, buttons);
+}
+
+int ask_where(const char *text, char *folder, char *answer, int size)
+{
+    return ask_line(NOTE, text, folder, answer, size, "Save|Cancel");
 }
 
 void complain(const char *what)

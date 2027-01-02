@@ -1230,18 +1230,26 @@ static const struct command *find_command(const char *name)
     return 0;
 }
 
+static void help_for(const struct command *c)
+{
+    outf("  %s %s", c->name, c->usage);
+    for (uint32_t n = strlen(c->name) + strlen(c->usage); n < 22; n++)
+        outf(" ");
+    outf("%s\n", c->help);
+}
+
 static void cmd_help(char *args)
 {
-    (void)args;
+    const struct command *one = find_command(args);
+    if (one) {
+        help_for(one);
+        return;
+    }
     outf("'desktop' starts windows and a mouse. All built-in commands:\n");
     for (uint32_t i = 0; i < NCOMMANDS; i++) {
         const struct command *c = &commands[i];
-        if (!*c->usage)
-            continue;
-        outf("  %s %s", c->name, c->usage);
-        for (uint32_t n = strlen(c->name) + strlen(c->usage); n < 22; n++)
-            outf(" ");
-        outf("%s\n", c->help);
+        if (*c->usage)
+            help_for(c);
     }
     outf("  run <file> [args]      run a program, whatever its name is\n"
          "These need no arguments:\n ");
@@ -1457,8 +1465,13 @@ static int spawn(const struct stage *s, struct file *in, struct file *to,
     if (!image)
         return -1;
     if (size < 4 || memcmp(image, "\x7f" "ELF", 4) != 0) {
-        kprintf("%s is not a program (to run it as a script: do %s)\n",
-                s->path, s->path);
+        /* A text has no byte that is 0, and can also be a script. */
+        uint32_t n = 0, most = size < 512 ? size : 512;
+        while (n < most && ((char *)image)[n])
+            n++;
+        kprintf(n < most ? "%s is not a program\n" : "%s is not a program: "
+                "more \"%s\" shows it, do \"%s\" runs it\n",
+                s->path, s->path, s->path);
         kfree(image);
         return -1;
     }
@@ -1480,8 +1493,11 @@ static void cmd_desktop(char *args)
     reap_zombies();             /* it may have ended just now */
     int found = fat_is_file(s.path);
     /* It may be there, but not have the screen yet. */
-    const char *problem = task_by_pid(desktop_pid) ? "it is running already"
-                                                   : screen_problem();
+    const char *problem = screen_problem();
+    if (task_by_pid(desktop_pid)) {
+        console_puts("the desktop is running already\n");
+        return;
+    }
     if (problem) {
         kprintf("the desktop can't start: %s\n", problem);
         return;

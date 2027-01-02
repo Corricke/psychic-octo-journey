@@ -138,7 +138,7 @@ def test_somebody_types_meanwhile(image):
             ThreadPoolExecutor(2) as pool:
         share(v)
         choose(v, "OctoOS", "Notes")
-        place(v, "Untitled")
+        place(v, "New Note")
         others = [pool.submit(f) for f in (take, bring)]
         try:
             for i in range(8):

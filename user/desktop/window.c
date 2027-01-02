@@ -11,6 +11,7 @@ int window_count;
 struct machine machine;
 
 static int mouse_x = SCREEN_W / 2, mouse_y = SCREEN_H / 2, mouse_down;
+int mouse_mods;
 static unsigned next_tick;
 static int ticking;             /* a function for tick, console or run is
                                  * called */
@@ -1100,6 +1101,7 @@ int wait_event(struct event *e, unsigned n)
         mouse_x = e->x;
         mouse_y = e->y;
         mouse_down = e->buttons & 1;
+        mouse_mods = e->mods;
         return 1;
     }
 }

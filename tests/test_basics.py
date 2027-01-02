@@ -60,6 +60,35 @@ def test_help_fits_on_the_screen(image):
             assert f" {word} " in out.replace("\n", " "), word
 
 
+def test_words_that_are_no_commands(image):
+    """What is typed leads somewhere."""
+    def setup(v):
+        v.put("/letter.txt", b"Dear Ada\n")
+        v.put("/two words.txt", b"print me\n")
+        v.put("/picture.bmp", b"BM" + bytes(1000))
+        v.put("/empty", b"")
+
+    with VM(image, setup=setup) as v:
+        whole = v.cmd("help")
+        for line in "help ls", "help   ls ":
+            assert v.cmd(line) == "  ls [-l] [path]         list a " \
+                "directory, with -l also the times\n"
+        assert v.cmd("help ls") in whole
+        assert v.cmd("help uptime") == "  uptime                 time since " \
+            "boot\n"
+        assert v.cmd("help me") == whole
+        # A text, and how it is read.
+        for name in "letter.txt", "./letter.txt", "'two words.txt'", "empty":
+            said = v.cmd(name)
+            path = name.strip("'")
+            assert said.startswith(f"{path} is not a program: "), said
+            way, = re.findall(': (more ".*?") shows it', said)
+            assert "print me" in v.cmd(way) or "Dear Ada" in v.cmd(way) or \
+                path == "empty"
+        # Anything else isn't for reading.
+        assert v.cmd("picture.bmp") == "picture.bmp is not a program\n"
+
+
 def test_background_program_interleaves(image):
     with VM(image) as v:
         v.cmd("run bin/ticker.elf &")

@@ -631,8 +631,8 @@ def test_windows_that_cannot_start(image):
             BOTH + missing + "/startup: stopped at line 1\n"
         v.cmd("rm startup")
         assert switch_on(v, ("/bin/desktop.elf", b"a text")) == STARTING + \
-            "/bin/desktop.elf is not a program (to run it as a script: " \
-            "do /bin/desktop.elf)\n" + not_started
+            "/bin/desktop.elf is not a program: more \"/bin/desktop.elf\" " \
+            "shows it, do \"/bin/desktop.elf\" runs it\n" + not_started
 
         assert switch_on(v, ("/bin/desktop.elf", v.program[:4000])) == \
             STARTING + "not a valid executable\n" + not_started

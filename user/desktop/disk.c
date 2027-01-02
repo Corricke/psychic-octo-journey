@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include "disk.h"
+#include "walk.h"
 #include "../picture/picture.h"
 
 /* Paths, and what the windows with files do on the disk. */
@@ -49,6 +50,7 @@ static const char too_long[] =
     "The names of the folders around it are too long.";
 static const char no_folder[] = "The folder isn't there any more.";
 static const char damaged[] = "Something is wrong with the disk.";
+static const char taken[] = "There is something of that name already.";
 static int failed(void);
 
 const char *trim(char *name)
@@ -97,6 +99,22 @@ static int without(const char *name, int length, const char *more)
            ? end - n : length;
 }
 
+/* Is there nothing of that name? Else `reason` may say that the disk can't
+ * tell. */
+static int is_missing(const char *path)
+{
+    forget();
+    int fd = open(path, O_TRY);
+    if (fd == E_MISSING)
+        return 1;
+    reason = taken;
+    if (fd >= 0)
+        close(fd);
+    else
+        failed();
+    return 0;
+}
+
 int new_path(char path[PATH_SIZE], const char *folder, const char *name,
              const char *more, int is_folder)
 {
@@ -119,17 +137,10 @@ int new_path(char path[PATH_SIZE], const char *folder, const char *name,
         snprintf(new + keep, NAME_SIZE - (size_t)keep, "%s", end);
         if (!join(path, folder, new))
             return 0;
-        forget();
-        int fd = open(path, O_TRY);
-        if (fd == E_MISSING)
+        if (is_missing(path))
             return 1;
-        if (fd >= 0) {
-            close(fd);
-        } else {
-            failed();
-            if (reason == damaged)      /* and each try can take seconds */
-                return 0;
-        }
+        if (reason == damaged)          /* and each try can take seconds */
+            return 0;
         snprintf(number, sizeof(number), " %d", n);
     }
     reason = "No name could be found for it.";
@@ -152,7 +163,6 @@ static int contains(const char *text, const char *part)
     return 0;
 }
 
-static const char taken[] = "There is something of that name already.";
 static const char no_letters[] =
     "OctoOS doesn't know all letters of that name.";
 static const char long_name[] = "This name is too long.";
@@ -172,10 +182,15 @@ int is_for_trash(const char *path)
     return 1;
 }
 
+int because(const char *sentence)
+{
+    reason = sentence;
+    return 0;
+}
+
 int no_memory(void)
 {
-    reason = memory;
-    return 0;
+    return because(memory);
 }
 
 const char *kernel_says(void)
@@ -293,6 +308,21 @@ int look_up(const char *path, struct dir_entry *e)
     return found;
 }
 
+/* Any sum would do (this is FNV-1a). */
+static unsigned add_up(unsigned mark, const void *data, size_t n)
+{
+    for (const unsigned char *p = data; n; n--)
+        mark = (mark ^ *p++) * 16777619;
+    return mark;
+}
+
+unsigned entry_mark(unsigned mark, const char *name,
+                    const struct dir_entry *e)
+{
+    mark = add_up(mark, name, strlen(name) + 1);
+    return add_up(mark, &e->is_dir, sizeof(*e) - sizeof(e->name));
+}
+
 int is_unchanged(const struct dir_entry *a, const struct dir_entry *b)
 {
     /* A time has steps of two seconds. But whoever writes a file puts it in
@@ -333,42 +363,22 @@ char *read_all(const char *path, int *size)
 
 /* ---- a walk through a folder -------------------------------------------- */
 
-/*
- * All that is in a folder, and in the folders there, as deep as they go. No
- * function calls itself for that, as the stack is small. What was found last
- * may be deleted before the next step, and somebody else may change anything:
- * what is left keeps its place in its folder.
- */
-struct walk {
-    char path[PATH_SIZE];       /* what this step is about */
-    size_t top;                 /* the length of the first folder's path */
-    int depth;                  /* so many folders further down */
-    enum step {
-        FIRST, A_FILE,
-        INTO,                   /* a folder, before all that is in it, */
-        OUT_OF,                 /* and once more after that */
-        LOST,                   /* here it can't go on, but further up */
-        LAST
-    } step;
-    struct dir_entry e;
-    unsigned pos[PATH_SIZE / 2];        /* where to go on, at each depth */
-};
-
-static void walk_into(struct walk *w, const char *folder)
+void walk_into(struct walk *w, const char *folder)
 {
     memset(w, 0, sizeof(*w));
     snprintf(w->path, sizeof(w->path), "%s", folder);
     w->top = strlen(w->path);
 }
 
-static enum step next_step(struct walk *w)
+enum step next_step(struct walk *w)
 {
     int got = 0;
     forget();
     if (w->step == A_FILE || w->step == OUT_OF)
         last_name(w->path)[-1] = '\0';
     if (w->step != LOST)
-        while ((got = list_dir(w->path, &w->pos[w->depth], &w->e)) == 1)
+        while ((got = list_dir(*w->path ? w->path : "/",
+                               &w->pos[w->depth], &w->e)) == 1)
             if (!is_dots(w->e.name))
                 break;
     if (got < 0)
@@ -385,14 +395,12 @@ static enum step next_step(struct walk *w)
     return w->step = OUT_OF;
 }
 
-/* Is this step about something that no other was about? */
-static int is_next(const struct walk *w)
+int is_next(const struct walk *w)
 {
     return w->step == A_FILE || w->step == INTO;
 }
 
-/* Don't look into the folder of this step. */
-static void walk_past(struct walk *w)
+void walk_past(struct walk *w)
 {
     w->depth--;
     w->step = OUT_OF;
@@ -420,6 +428,7 @@ int measure(const char *folder, struct contents *c, may_go_on *go_on)
         c->count++;
         c->bytes += size;
         c->parts += part_of(size);
+        c->mark = entry_mark(c->mark, here.path + here.top, &here.e);
     }
     return 1;
 }
@@ -513,6 +522,12 @@ int make_folder(const char *path)
     return make_dir(path) == 0 || failed();
 }
 
+int remove_empty(const char *folder)
+{
+    forget();
+    return remove(folder) == 0 || failed();
+}
+
 int give_name(const char *path, const char *new_path)
 {
     if (is_for_trash(new_path))
@@ -530,24 +545,50 @@ int give_name(const char *path, const char *new_path)
            reason == too_long || reason == no_room ? 0 : -1;
 }
 
+int is_into_itself(const char *folder, const char *path)
+{
+    return rest_of_path(folder, path) != 0 && !because(into_itself);
+}
+
+/* Could this be one that the kernel shows instead of the real name, see
+ * name_show in kernel/fatname.c? It has small letters only behind a colon. */
+static int may_be_short(const char *name)
+{
+    int small = 0;
+    for (const char *s = name; *s; s++)
+        small |= *s >= 'a' && *s <= 'z';
+    return !small || strchr(name, ':');
+}
+
 int move_into(const char *folder, const char *path, int is_folder,
               char to[PATH_SIZE])
 {
     static char inside[PATH_SIZE];
+    static struct dir_entry e;
+    unsigned start = 0, pos = 0;
     const char *name = last_name(path);
-    if (is_folder && rest_of_path(folder, path)) {
-        reason = into_itself;
+    if (is_folder && is_into_itself(folder, path))
         return 0;
-    }
     /* Without the dot, a folder that is gone would be taken for a new name
      * of what is moved. */
     if (!join(inside, folder, ".") || !join(to, folder, name) ||
         is_for_trash(to))
         return 0;
+    /* A name that can't be shown has a short one that somebody has made up. So
+     * it may look as if it was taken and isn't, and then it gets another
+     * one. */
+    int is_free = !may_be_short(name) || is_missing(to);
+    if (!is_free && look_up(path, &e))
+        start = e.start;
     forget();
-    if (rename(path, inside) == 0)
+    if ((is_free || start) && rename(path, inside) == 0) {
+        while (start && list_dir(folder, &pos, &e) == 1)
+            if (e.start == start)
+                return join(to, folder, e.name) ? 2 : 0;
         return 1;
-    failed();
+    }
+    if (is_free || start)
+        failed();
     if (reason != taken || compare(folder, TRASH) != 0)
         return 0;
     if (!new_path(to, folder, name, "", is_folder))
@@ -591,18 +632,9 @@ int copy_file(const char *path, const char *to, unsigned size, int look,
         return go ? 0 : -1;
 
     /* While a large file was copied, somebody may have made one there. */
-    if (look || size > sizeof(room.part)) {
-        forget();
-        int there = open(to, O_TRY);
-        if (there != E_MISSING) {
-            failed();
-            if (there >= 0) {
-                close(there);
-                reason = taken;
-            }
-            discard(out);
-            return 0;
-        }
+    if ((look || size > sizeof(room.part)) && !is_missing(to)) {
+        discard(out);
+        return 0;
     }
     return close(out) == 0 || failed();
 }

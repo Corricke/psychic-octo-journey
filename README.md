@@ -1569,7 +1569,7 @@ filesystem image:
 | `greet.elf` | interactive console input |
 | `cp.elf` | `cp <from> <to>`: copy a file, however large it is |
 | `wc.elf` | `wc [file]`: count lines, words and bytes |
-| `grep.elf` | `grep [-i] [-v] [-n] [-c] <text> [file]`: lines that contain a text; put it in quotes if it has spaces |
+| `grep.elf` | `grep [-i] [-v] [-n] [-c] <text> [file or folder]`: lines that contain a text; put it in quotes if it has spaces. In a folder it looks into all texts there and below, and the name of the file comes first |
 | `head.elf` | `head [-n N] [file]`: the first lines |
 | `sort.elf` | `sort [-r] [-n] [file]`: sort lines, by their bytes: `Ä` comes after `z` |
 | `more.elf` | `more [file]`: a screenful at a time (space: page, Enter: line, q: quit) |

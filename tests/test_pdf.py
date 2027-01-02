@@ -5,8 +5,8 @@ import random
 import re
 import threading
 
-from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
-                     open_menu, place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, asks_where, choose,
+                     drag, open_menu, place, see, start, type_text)
 from octo import LITTLE, VM
 from pdf import Pdf
 from test_desktop import RTC
@@ -30,7 +30,7 @@ def save(v, what, name, folder="OctoOS", typed=None):
     """Save what the active window shows, with the name that it offers or with
     another one. What is in the file?"""
     v.press("ctrl-p")
-    assert says(v, f"Save this {what} as PDF in “{folder}”")
+    assert asks_where(v, f"Save this {what} as PDF in", folder)
     assert SYSTEM.find([row.translate({35: 46, 46: 35})
                         for row in v.picture()], name)
     if typed:
@@ -180,7 +180,7 @@ def test_a_program(image):
             "/p.bas", ("\n".join(rows) + "\n\tEND").encode())) as v:
         open_disk(v)
         choose(v, "OctoOS", "BASIC")
-        Note(v, "Untitled")
+        Note(v, "New Program")
         v.press("ctrl-p")               # there is nothing to be saved
         assert not says(v, "Cancel")
         v.press("ctrl-w")
@@ -212,7 +212,7 @@ def test_sheets(image):
             setup=lambda v: v.put("/wide.sheet", wide.encode())) as v:
         open_disk(v)
         choose(v, "OctoOS", "Sheet")
-        Table(v, "Untitled")
+        Table(v, "New Sheet")
         v.press("ctrl-p")               # there is nothing to be saved
         assert not says(v, "Cancel")
         v.press("ctrl-w")
@@ -475,7 +475,7 @@ def test_pictures_come_first(image):
         comes(v, "Sea")
         assert not asked.is_set()
         v.press("ctrl-p")
-        assert says(v, "Save this page as PDF in “OctoOS” as:")
+        assert asks_where(v, "Save this page as PDF in", "OctoOS")
         v.press("ret")
         wait_for_work(v, "Loading the rest of this page first")
         assert asked.is_set()
@@ -646,7 +646,7 @@ def test_no_memory_for_it(image):
         type_text(v, "a\n")
         v.settle()
         pdf = Pdf(v.disk_file("/a.pdf"))
-        # It has no name yet, and "Untitled" would be none.
+        # It has no name yet, and "New Note" would be none.
         assert not pdf.draw(0)[0].black and pdf.title == "a"
         check(v)
 

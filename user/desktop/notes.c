@@ -719,7 +719,8 @@ static void open_note(const char *path, const char *ending)
     memset(n, 0, sizeof(*n));
     if (*path)
         busy();
-    paper_init(&n->paper, &paper_kind, path);
+    paper_init(&n->paper, &paper_kind, path,
+               ending == basic ? "New Program" : "New Note");
     n->paper.ending = ending;
     n->goal = -1;
     n->text.font = font_for(n);

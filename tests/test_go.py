@@ -3,8 +3,8 @@ finding a word in a page."""
 
 import re
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, inverted, open_menu,
-                     place, reads, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, asks_where, choose, inverted,
+                     open_menu, place, reads, see, start, type_text)
 from octo import VM, utf8
 from pdf import Pdf
 from test_fetch import page, web
@@ -377,7 +377,7 @@ def test_history(image):
         v.settle()
         assert "<h1>History</h1>" in v.cmd("cat /history.html")
         v.press("ctrl-p")
-        says(v, "Save this page as PDF in “web” as:", key=None)
+        assert asks_where(v, "Save this page as PDF in", "web")
         type_text(v, "/seen.pdf\n")
         v.settle(timeout=60)
         pdf = Pdf(v.disk_file("/seen.pdf"))

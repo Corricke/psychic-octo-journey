@@ -154,6 +154,9 @@ static int can(struct window *w, int command)
         return 1;
     case DO_OPEN:
         return w == active && selected >= 0 && open_directory;
+    case DO_UNDO:               /* not for a window that has nothing to undo */
+    case DO_REDO:
+        return w == active && undo_files && can_undo_files(command == DO_REDO);
     case DO_NEW:
         return new_folder != 0;
     case DO_EMPTY_TRASH:
@@ -192,6 +195,10 @@ static void command(struct window *w, int command)
         break;
     case DO_OPEN:
         open_directory(places[selected].path);
+        break;
+    case DO_UNDO:
+    case DO_REDO:
+        undo_files(command == DO_REDO);
         break;
     case DO_NEW:
         new_folder();
@@ -335,8 +342,8 @@ int main(const char *args)
 {
     (void)args;
     if (screen_take(1) < 0) {
-        puts("the desktop can't start: another program has the screen, or "
-             "there is none\n");
+        puts("the desktop is running already, or this computer can't show "
+             "it\n");
         return 1;
     }
     load_fonts();

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from contextlib import contextmanager
 
-from octo import FAT_OFFSET, VM, utf8
+from octo import FAT_OFFSET, LITTLE, VM, utf8
 from test_make import ROOT
 
 CTRL_C, CTRL_D = "\x03", "\x04"
@@ -136,6 +136,78 @@ def test_grep(image):
             'no such file or directory: /fox\n' \
             'grep: if fox belongs to the pattern, put that in quotes\n' \
             'exit code 1\n'
+
+
+def test_grep_in_a_folder(image):
+    """In all texts that are in there or further down."""
+    deep = "/docs" + "/folder in a folder" * 20
+    texts = {
+        "/docs/a.txt": "an apple\nand a pear\n",
+        "/docs/sub/b.txt": "Apple pie\r\n\nno end: apple",
+        "/docs/sub/none.txt": "nothing\n", "/docs/sub/empty": "",
+        "/docs/Übung/c d.txt": "apples\n", deep + "/last.md": "apple\n",
+        "/apple.txt": "apple\n"}
+
+    def setup(v):
+        v.mtools("mmd", "::/docs", "::/docs/sub", "::/docs/Übung",
+                 "::/docs/nothing",
+                 *["::" + deep[:5 + 19 * (n + 1)] for n in range(20)])
+        for path, text in texts.items():
+            v.put(path, text.encode())
+        v.put("/docs/picture.bmp", b"BM\0 apple\n")
+
+    def lines(begin, numbers=False, contain=lambda s: "apple" in s):
+        return {begin + path[len("/docs/"):] + ":" +
+                f"{i + 1}:" * numbers + line
+                for path, text in texts.items() if path.startswith("/docs/")
+                for i, line in enumerate(text.splitlines()) if contain(line)}
+
+    with VM(image, setup=setup) as v:
+        for path, begin in (("docs", "docs/"), ("docs/", "docs/"),
+                            ("/docs", "/docs/"), ("DOCS", "DOCS/")):
+            out = v.cmd("grep apple " + path, 60)
+            assert sorted(out.splitlines()) == \
+                sorted(map(utf8, lines(begin))), path
+        assert set(v.cmd("grep -in APPLE docs").splitlines()) == \
+            set(map(utf8, lines("docs/", True,
+                                lambda s: "apple" in s.lower())))
+        # Only those that have any.
+        assert sorted(v.cmd("grep -ic apple docs").splitlines()) == sorted(
+            map(utf8, ("docs/a.txt:1", "docs/sub/b.txt:2",
+                       "docs/Übung/c d.txt:1",
+                       deep[1:] + "/last.md:1")))
+        assert v.cmd("grep -v apple docs/sub").splitlines() == \
+            ["docs/sub/b.txt:Apple pie", "docs/sub/b.txt:",
+             "docs/sub/none.txt:nothing"]
+        assert v.cmd(utf8("grep apple docs/übung")) == \
+            utf8("docs/übung/c d.txt:apples\n")
+        assert v.cmd("grep apple docs/nothing") == ""
+        # Where one is, and the whole disk.
+        v.cmd("cd docs/sub")
+        assert v.cmd("grep apple .") == "./b.txt:no end: apple\n"
+        assert "../a.txt:an apple\n" in v.cmd("grep apple ..")
+        v.cmd("cd /")
+        assert {"/apple.txt:apple", "/docs/a.txt:an apple"} <= \
+            set(v.cmd("grep apple /", 60).splitlines())
+        # One file is what it was: no name.
+        assert v.cmd("grep apple docs/a.txt") == "an apple\n"
+        for path in "gone", "gone/":
+            assert v.cmd(f"grep x {path}") == \
+                f"no such file or directory: /{path}\nexit code 1\n"
+        assert v.cmd("grep x gone/a") == v.cmd("grep x gone/")
+
+
+def test_grep_goes_on_in_a_folder(image):
+    """After something that it can't read, and it says so at the end."""
+    def setup(v):
+        v.mtools("mmd", "::/docs")
+        v.put("/docs/a", b"a" * 3_000_000 + b"\napple\n")
+        v.put("/docs/b", b"apple\n")
+
+    with VM(image, args=LITTLE, setup=setup) as v:
+        assert v.cmd("grep apple docs", 60) == \
+            "grep: out of memory, a line is too long: docs/a\n" \
+            "docs/b:apple\nexit code 1\n"
 
 
 def test_grep_with_other_letters(image):

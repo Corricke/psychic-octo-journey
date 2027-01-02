@@ -7,8 +7,8 @@ import struct
 import threading
 import zlib
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, inverted,
-                     open_menu, place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, asks_where, choose, drag,
+                     inverted, open_menu, place, see, start, type_text)
 from octo import LITTLE, VM
 from test_desktop import RTC
 from test_fetch import page, web
@@ -702,7 +702,7 @@ def test_a_picture_alone(image):
         v.press("backspace")
         comes(v, "a")
         choose(v, "File", "Save As…")
-        assert see(v, "Save this picture in “OctoOS” as:")
+        assert asks_where(v, "Save this picture in", "OctoOS")
         v.press("ret")
         v.settle()
         assert spot(v, first) == (LEFT, 8)

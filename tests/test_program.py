@@ -4,9 +4,9 @@ which they run."""
 import re
 from textwrap import wrap
 
-from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
-                     inverted, is_grey, open_menu, place, reads, see, start,
-                     trim, type_text)
+from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, asks_where,
+                     choose, inverted, is_grey, open_menu, place, reads, see,
+                     start, trim, type_text)
 from octo import PROMPT, VM
 from test_desktop import RTC
 from test_files import (click as click_icon, no_pages, pointer_in_bar, slow,
@@ -178,10 +178,10 @@ def test_from_the_menu_to_the_disk(image):
     with VM(image, args=RTC) as v:
         start(v)
         choose(v, "OctoOS", "BASIC")
-        note = Text(v, "Untitled")
+        note = Text(v, "New Program")
         v.press("ctrl-g")                       # there is nothing to be run
         v.settle()
-        assert is_active(v, "Untitled")
+        assert is_active(v, "New Program")
         # A new line begins like the one before.
         type_text(v, 'for i = 1 to 3\n  print i;\nprint "x"\n')
         v.press("backspace", "backspace")
@@ -199,11 +199,11 @@ def test_from_the_menu_to_the_disk(image):
         note.shows(*written)
         v.press("ctrl-y")
         note.shows(*written, "next")
-        run(v, "Untitled").says("1x", "2x", "3x", "")
-        ended(v, "Untitled")
+        run(v, "New Program").says("1x", "2x", "3x", "")
+        ended(v, "New Program")
 
         v.press("ctrl-e", "ctrl-s")
-        assert place(v, "Save this program in “OctoOS” as:")
+        assert asks_where(v, "Save this program in", "OctoOS")
         type_text(v, "count\n")
         v.wait_for(lambda: is_active(v, "count.bas"))
         # Its window has the new name at once.
@@ -283,7 +283,7 @@ def test_the_name_says_what_it_is(image):
         v.settle()
         assert is_active(v, "plain.txt")
         choose(v, "File", "Save As…")
-        assert place(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         type_text(v, "/examples/again.BAS\n")
         Text(v, "again.BAS").shows("PRINT 1")
         # Another name from elsewhere does the same.
@@ -346,20 +346,21 @@ def test_the_next_program(image):
 
         # The next one, from the program's window and from that of a text.
         open_menu(v, "File")
-        assert see(v, "New Program")
+        item = see(v, "New Program")
+        assert item
         v.press("esc", "ctrl-n")
         type_text(v, "print 2")
-        Text(v, "• Untitled").shows("print 2")
-        run(v, "Untitled").says("2")
-        ended(v, "Untitled")
+        Text(v, "• New Program").shows("print 2")
+        run(v, "New Program").says("2")
+        ended(v, "New Program")
         v.press("ctrl-e")
-        bring(v, "• Untitled")
+        bring(v, "• New Program")
         open_menu(v, "File")
-        assert see(v, "New Program")
+        assert item in SYSTEM.find(v.picture(), "New Program")
         v.press("esc", "ctrl-n")
         type_text(v, "print 3")
-        run(v, "Untitled 2").says("3")
-        bring(v, "• Untitled 2")
+        run(v, "New Program 2").says("3")
+        bring(v, "• New Program 2")
         # A text is followed by a text.
         choose(v, "File", "Save As…")
         type_text(v, "/words.txt\n")
@@ -969,7 +970,7 @@ def test_an_endless_loop_disturbs_nobody(image):
 
         # Writing goes on as well.
         choose_now(v, "OctoOS", "Notes")
-        v.wait_for(lambda: is_front(v, "Untitled"))
+        v.wait_for(lambda: is_front(v, "New Note"))
         type_text(v, "Dear Ada, it is quick")
         v.wait_for(lambda: SMALL.find(v.picture(), "Dear Ada, it is quick"))
         v.press("ctrl-a", "backspace", "ctrl-w")
@@ -1204,8 +1205,8 @@ def test_files(image):
         # A program that isn't saved yet has its files beside all others.
         choose(v, "OctoOS", "BASIC")
         type_text(v, 'open "x.txt" for append as 1\nprint #1, "new"\n')
-        run(v, "Untitled")
-        ended(v, "Untitled")
+        run(v, "New Program")
+        ended(v, "New Program")
         assert v.disk_file("/x.txt") == b"new\n"
 
 
@@ -1367,7 +1368,7 @@ def test_a_computer_with_little_memory(image):
         # All of it is back.
         close(v, 2)
         choose(v, "OctoOS", "Paint")
-        v.wait_for(lambda: is_active(v, "Untitled"))
+        v.wait_for(lambda: is_active(v, "New Picture"))
         close(v)
         # So is that of pictures, each time that a program ends.
         open_program(v, "photo")

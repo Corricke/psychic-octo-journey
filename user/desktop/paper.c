@@ -194,11 +194,11 @@ static int new_place(char path[PATH_SIZE], const char *folder,
     return make_path(path, "/", whole);
 }
 
-int ask_for_path(const char *text, const char *folder, char name[256],
+int ask_for_path(const char *text, char folder[PATH_SIZE], char name[256],
                  const char *ending, int always, char path[PATH_SIZE])
 {
     for (;;) {
-        if (ask_text(NOTE, text, name, 256, "Save|Cancel") != 0)
+        if (ask_where(text, folder, name, 256) != 0)
             return 0;
         const char *typed = trim(name);
         if (!new_place(path, folder, typed, ending, always))
@@ -242,13 +242,11 @@ static int save_as(struct paper *p, int usual)
         usual_name(p, name, p->name);
     else
         snprintf(name, sizeof(name), "%s%s", p->name, *now ? "" : ending);
-    const char *where = name_of(folder);
     if (*p->path && !has_file(p))
-        snprintf(text, sizeof(text), "“%s” is in the trash. Save this %s "
-                 "in “%s” as:", p->name, p->what, where);
+        snprintf(text, sizeof(text), "“%s” is in the trash. Save this %s in",
+                 p->name, p->what);
     else
-        snprintf(text, sizeof(text), "Save this %s in “%s” as:", p->what,
-                 where);
+        snprintf(text, sizeof(text), "Save this %s in", p->what);
     while (ask_for_path(text, folder, name, ending, 0, path)) {
         int done = write_file(p, path);
         if (done > 0)
@@ -310,7 +308,7 @@ static struct paper *find(const struct paper_kind *kind, const char *name,
 }
 
 void paper_init(struct paper *p, const struct paper_kind *kind,
-                const char *path)
+                const char *path, const char *fresh)
 {
     memset(p, 0, sizeof(*p));
     p->kind = kind;
@@ -318,9 +316,9 @@ void paper_init(struct paper *p, const struct paper_kind *kind,
     p->ending = kind->ending;
     snprintf(p->path, sizeof(p->path), "%s", path);
     snprintf(p->name, sizeof(p->name), "%s",
-             *path ? name_of(path) : "Untitled");
+             *path ? name_of(path) : fresh);
     for (int i = 2; !*path && find(kind, p->name, 0); i++)
-        snprintf(p->name, sizeof(p->name), "Untitled %d", i);
+        snprintf(p->name, sizeof(p->name), "%s %d", fresh, i);
     if (*path)
         look_up(path, &p->entry);
 }

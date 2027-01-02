@@ -319,7 +319,7 @@ def shut_down():
 def play(hertz):
     """A program in BASIC, written and started in the page."""
     def window():
-        return SYSTEM.find(s.picture(), "Untitled")
+        return SYSTEM.find(s.picture(), "New Program")
 
     with Screen() as s:
         s.choose(*OCTOPUS, "BASIC")
