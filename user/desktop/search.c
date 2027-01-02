@@ -164,15 +164,11 @@ static void draw_header(struct window *w, int width)
 {
     const struct search *s = w->data;
     char text[NAME_SIZE + 40];
-    snprintf(text, sizeof(text), "%d item%s", s->count,
-             s->count == 1 ? "" : "s");
-    draw_text(SMALL, 8, 2, text, BLACK);
+    draw_count(s->count, width);
     snprintf(text, sizeof(text), "%sin %s", s->state == GOES_ON ? "Looking " :
              s->state == NO_ROOM ? "Not enough memory to look further " : "",
              name_of(s->folder));
     draw_text_in(SMALL, 90, 2, width - 98, text, BLACK, RIGHT);
-    fill(0, w->kind->header - 3, width, 1, BLACK);
-    fill(0, w->kind->header - 1, width, 1, BLACK);
 }
 
 /* Its name, the folder that it is in, and when it was changed last. */
@@ -254,11 +250,6 @@ static void key(struct window *w, int key, const struct event *e)
         select(w, limit(i, 0, s->count - 1));
 }
 
-static void resized(struct window *w)
-{
-    redraw(w);
-}
-
 static void let_go(struct window *w)
 {
     struct search *s = w->data;
@@ -271,8 +262,8 @@ static void let_go(struct window *w)
 
 static const struct window_kind kind = {
     .flags = SCROLLS | RESIZES, .min_w = 300, .min_h = 64, .line = ROW,
-    .header = 18, .draw = draw, .draw_header = draw_header, .click = click,
-    .key = key, .run = run, .resized = resized, .close = let_go, .can = can,
+    .header = HEADER, .draw = draw, .draw_header = draw_header, .click = click,
+    .key = key, .run = run, .resized = redraw, .close = let_go, .can = can,
     .command = command,
 };
 

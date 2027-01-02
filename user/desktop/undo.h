@@ -18,10 +18,12 @@ struct deed {
      * the number that a name can get in the trash. */
     char *path[2];
     size_t room;
-    unsigned start;             /* of a folder: see start_of. 0 for a file */
-    /* Of a copy: numbers that are the same as long as nobody changes it, when
-     * it was made and now. See look_at_copies. */
-    unsigned mark, now;
+    /* What the step has made, and what is there now: see look_at_deeds. */
+    struct look {
+        int is_there;
+        unsigned start;         /* of a folder: see start_of. 0 for a file */
+        unsigned mark;          /* the same as long as nobody changes it */
+    } was, is;
     int is_short;               /* its name isn't all of it: see move_into */
 };
 extern struct deed *deeds;
@@ -35,15 +37,15 @@ void new_step(void);
  * what a new folder was called first. Returns null if there isn't enough memory
  * for all of this step. Then none of it is known: nothing is ever taken back by
  * halves without a word. */
-struct deed *add_deed(int what, const char *from, const char *to,
-                      int is_folder);
+struct deed *add_deed(int what, const char *from, const char *to);
 void forget_deeds(void);
 /* What is in the trash is gone for good: forget that. */
 void forget_trash(void);
 
-/* What are the copies like now that this step is over? And, with made = 0,
- * what has become of them, before turn_round? 0 if it was stopped. */
-int look_at_copies(int made, may_go_on *go_on);
+/* At the end of a step, with made = 1: what has come of it? And before
+ * turn_round: what is there now? 0 if it was stopped, as what is in the folders
+ * that are copies counts as well. */
+int look_at_deeds(int is_done, int made, may_go_on *go_on);
 /* Take it back, or do it again. 1, or 0 if that isn't possible: then it is as
  * it was, and can be tried again. */
 int turn_round(struct deed *d);

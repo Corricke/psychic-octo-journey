@@ -8,7 +8,6 @@
 
 #define WIDTH   344             /* of a new window */
 #define HEIGHT  188
-#define HEADER  18
 
 /* as Icons: each one in the middle of its cell. as List: one in a row. */
 #define EDGE    4               /* at the left */
@@ -368,18 +367,24 @@ static int item_at(const struct window *w, int x, int y, int in_row)
 
 /* ---- drawing ------------------------------------------------------------ */
 
+void draw_count(int count, int width)
+{
+    char text[20];
+    snprintf(text, sizeof(text), "%d item%s", count, count == 1 ? "" : "s");
+    if (count >= 0)
+        draw_text(SMALL, 8, 2, text, BLACK);
+    fill(0, HEADER - 3, width, 1, BLACK);
+    fill(0, HEADER - 1, width, 1, BLACK);
+}
+
 static void draw_header(struct window *w, int width)
 {
     const struct folder *f = w->data;
     char text[40], size[24];
-    if (f->no_room) {
+    draw_count(f->no_room ? -1 : f->list.count, width);
+    if (f->no_room)
         draw_text_in(SMALL, 8, 2, width - 16, "Not enough memory to show "
                      "what has changed", BLACK, LEFT);
-    } else {
-        snprintf(text, sizeof(text), "%d item%s", f->list.count,
-                 f->list.count == 1 ? "" : "s");
-        draw_text(SMALL, 8, 2, text, BLACK);
-    }
     if (disk.disk_free <= disk.disk_total && !f->no_room) {
         size_text(size, disk.disk_total - disk.disk_free);
         snprintf(text, sizeof(text), "%s used", size);
@@ -388,8 +393,6 @@ static void draw_header(struct window *w, int width)
         snprintf(text, sizeof(text), "%s free", size);
         draw_text_in(SMALL, 0, 2, width - 8, text, BLACK, RIGHT);
     }
-    fill(0, HEADER - 3, width, 1, BLACK);
-    fill(0, HEADER - 1, width, 1, BLACK);
     if (over.w == w && over.item < 0)
         fill(0, 0, width, HEADER - 3, INVERTED);
 }
@@ -704,6 +707,14 @@ static int trash_is_there(const char *all, int n)
     return 0;
 }
 
+/* What has been done is done, so looking at it can't be stopped. */
+static int look_on(const char *path, int part)
+{
+    (void)part;
+    work_goes_on(path, 0);
+    return 1;
+}
+
 static void move_to(const char *folder, struct window *w)
 {
     static char to[PATH_SIZE];
@@ -725,13 +736,15 @@ static void move_to(const char *folder, struct window *w)
                 break;
             int ok = move_into(folder, p + 1, *p == FOLDER, to);
             if (ok) {
-                struct deed *d = add_deed(MOVED, p + 1, to, *p == FOLDER);
+                struct deed *d = add_deed(MOVED, p + 1, to);
                 if (d)
                     d->is_short = ok == 2;
                 moved(p + 1, to);
             }
             add_to_report(&r, p + 1, ok);
         }
+        if (r.done)
+            look_at_deeds(1, 1, look_on);
         end_work();
         update();
         show_report(&r, trash ? "moved to the trash" : "moved");
@@ -764,7 +777,7 @@ static void show_deeds(const char *folder, int is_done)
             continue;
         select_all(w, 0);
         EACH_DEED(d, is_done) {
-            int i = find_in(&f->list, d->start != 0,
+            int i = find_in(&f->list, d->was.start != 0,
                             last_name(d->path[is_done]));
             if (i >= 0)
                 f->list.items[i].selected = 1;
@@ -774,14 +787,6 @@ static void show_deeds(const char *folder, int is_done)
             show_item(w, f->last);
         }
     }
-}
-
-/* The copies are there already, so this can't be stopped. */
-static int look_on(const char *path, int part)
-{
-    (void)part;
-    work_goes_on(path, 0);
-    return 1;
 }
 
 /* A path for the copy: with its own name, unless that is taken there. */
@@ -853,12 +858,12 @@ static void copy_to(const char *folder, struct window *w)
         if (ok)
             ok = copy_item(path, to, &item[i]);
         if (ok > 0)
-            add_deed(COPIED, path, to, item[i].is_folder);
+            add_deed(COPIED, path, to);
         if (ok >= 0)
             add_to_report(&r, path, ok);
     }
     if (r.done)
-        look_at_copies(1, look_on);
+        look_at_deeds(1, 1, look_on);
     end_work();
     update();
     if (r.done)
@@ -1140,7 +1145,8 @@ static int use_new_name(struct window *w, int quiet)
         if (given > 0) {
             int is_folder = f->list.items[f->renaming].is_folder;
             new_step();
-            add_deed(f->is_new ? MADE : MOVED, path, to, is_folder);
+            add_deed(f->is_new ? MADE : MOVED, path, to);
+            look_at_deeds(1, 1, look_on);
             moved(path, to);
             stop_rename(w);
             update();
@@ -1207,7 +1213,8 @@ void new_folder(void)
         return;
     }
     new_step();
-    add_deed(MADE, path, path, 1);
+    add_deed(MADE, path, path);
+    look_at_deeds(1, 1, look_on);
     update();
     int i = find_in(&f->list, 1, name_of(path));
     if (i >= 0) {
@@ -1265,7 +1272,7 @@ void undo_files(int redo)
         return;
     int icon = trash ? FULL_BIN : FOLDER;
     begin_work(icon, saying("Looking into", n, name), 0);
-    int go = !done || look_at_copies(0, work_goes_on);
+    int go = look_at_deeds(done, 0, work_goes_on);
     if (go)
         work_begins(icon, saying("Moving", n, name), n);
     EACH_DEED(d, done) {

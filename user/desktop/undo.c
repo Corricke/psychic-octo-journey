@@ -32,7 +32,7 @@ void new_step(void)
 }
 
 /* Where a folder begins on the disk: that is the same for as long as it is
- * there, wherever it goes. 0 if it isn't there. */
+ * there, wherever it goes. 0 if it is none. */
 static unsigned start_of(const char *path)
 {
     struct dir_entry e;         /* the first one is the folder itself */
@@ -43,8 +43,7 @@ static unsigned start_of(const char *path)
     return start;
 }
 
-struct deed *add_deed(int what, const char *from, const char *to,
-                      int is_folder)
+struct deed *add_deed(int what, const char *from, const char *to)
 {
     size_t room = (size_t)max((int)strlen(from), (int)strlen(to)) +
                   sizeof(TRASH " 999");
@@ -63,10 +62,10 @@ struct deed *add_deed(int what, const char *from, const char *to,
         return 0;
     }
     memset(d, 0, sizeof(*d));
-    d->start = is_folder ? start_of(to) : 0;
+    d->was.start = what == MADE ? start_of(to) : 0;
     /* Before a new folder got its name, somebody else can have put a file in
      * its place. Then that has only got another name. */
-    d->what = what == MADE && !d->start ? MOVED : what;
+    d->what = what == MADE && !d->was.start ? MOVED : what;
     d->done = 1;
     d->room = room;
     d->path[0] = (char *)(d + 1);
@@ -78,31 +77,33 @@ struct deed *add_deed(int what, const char *from, const char *to,
     return d;
 }
 
-int look_at_copies(int made, may_go_on *go_on)
+int look_at_deeds(int is_done, int made, may_go_on *go_on)
 {
     static struct dir_entry e;
     static char folder[PATH_SIZE];
     struct contents c;
     unsigned pos = 0;
-    if (!deeds || deeds->what != COPIED)
-        return 1;
-    EACH_DEED(d, 1) {
-        d->now = 0;             /* as if it was gone */
-        if (d->start && measure(d->path[1], &c, go_on) < 0)
-            return 0;
-        if (d->start)
-            d->now = c.mark | 1;
+    *folder = '\0';
+    EACH_DEED(d, is_done) {
+        memset(&d->is, 0, sizeof(d->is));
+        folder_around(folder, d->path[is_done]);
     }
-    /* All files in one go: looking for each of them would take long. */
-    folder_around(folder, deeds->path[1]);
-    while (list_dir(folder, &pos, &e) == 1)
-        EACH_DEED(d, 1)
-            if (!d->start && compare(last_name(d->path[1]), e.name) == 0)
-                d->now = entry_mark(0, "", &e) | 1;
+    /* All are in the same one, and looking for each would take long. */
+    while (*folder && list_dir(folder, &pos, &e) == 1)
+        EACH_DEED(d, is_done)
+            if (compare(last_name(d->path[is_done]), e.name) == 0)
+                d->is = (struct look){ 1, e.is_dir ? e.start : 0,
+                                       entry_mark(0, "", &e) };
     forget();
-    EACH_DEED(d, 1)
+    EACH_DEED(d, is_done) {
+        if (d->what == COPIED && d->done && d->is.start) {
+            if (measure(d->path[1], &c, go_on) < 0)
+                return 0;
+            d->is.mark = c.mark;
+        }
         if (made)
-            d->mark = d->now;
+            d->was = d->is;
+    }
     return 1;
 }
 
@@ -117,7 +118,7 @@ static int move_over(struct deed *d, char to[PATH_SIZE])
      * name, one stays that nobody could type, or that can't be shown. */
     if (!*there || (same_path(folder, TRASH) && !same_path(now, TRASH)) ||
         d->is_short || strcmp(last_name(from), last_name(there)) == 0) {
-        int ok = move_into(folder, from, d->start != 0, to);
+        int ok = move_into(folder, from, d->was.start != 0, to);
         d->is_short |= ok == 2;
         return ok;
     }
@@ -127,7 +128,6 @@ static int move_over(struct deed *d, char to[PATH_SIZE])
 
 int turn_round(struct deed *d)
 {
-    static const char gone[] = "It isn't there any more.";
     const char *from = d->path[d->done];
     char to[PATH_SIZE];
     int ok;
@@ -135,13 +135,15 @@ int turn_round(struct deed *d)
     if (d->what == MADE && !d->done) {
         snprintf(to, sizeof(to), "%s", d->path[1]);
         ok = make_folder(to);
-        d->start = ok ? start_of(to) : 0;
-    } else if (start_of(from) != d->start) {
-        ok = because(gone);     /* or a folder is there and a file was */
-    } else if (d->what == MADE) {       /* and never a file of that name */
-        ok = d->start ? remove_empty(from) : because(gone);
-    } else if (d->what == COPIED && d->done && d->now != d->mark) {
-        ok = because(d->now ? "It has been changed since then." : gone);
+        d->was.start = ok ? start_of(to) : 0;
+    } else if (!d->is.is_there || d->is.start != d->was.start ||
+               (d->what == MADE && !(d->was.start &&
+                                     start_of(from) == d->was.start))) {
+        ok = because(gone);     /* something else may have its name */
+    } else if (d->what == MADE) {
+        ok = remove_empty(from);
+    } else if (d->what == COPIED && d->done && d->is.mark != d->was.mark) {
+        ok = because("It has been changed since then.");
     } else {
         ok = move_over(d, to);
     }
