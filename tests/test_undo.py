@@ -186,6 +186,12 @@ def test_something_has_changed(image):
             assert v.cmd(line.strip()) in ("", "ok\n")
         v.press("ctrl-z")
 
+    def pick(name):
+        """Select it. The last click can have been there, too, only just now:
+        then it would open."""
+        click(v, "bin")
+        click(v, name)
+
     gone = "It isn't there any more."
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -229,7 +235,7 @@ def test_something_has_changed(image):
         undo(v, "/b.txt")
 
         # A folder has its name now.
-        click(v, "b.txt")
+        pick("b.txt")
         again("ctrl-r", "d", "ret", "rm d.txt; mkdir d.txt")
         says(v, "“d.txt” can't be renamed.", gone)
         assert "d.txt" in list_of(v, "/")
@@ -259,7 +265,7 @@ def test_something_has_changed(image):
         assert v.cmd("cat 'New Folder 2'") == "nor is this\n"
 
         # A copy that somebody has changed is work of somebody.
-        click(v, "b.txt")
+        pick("b.txt")
         again("ctrl-d", "write 'b copy.txt' changed")
         says(v, "“b copy.txt” can't be moved to the trash.",
              "It has been changed since then.")
@@ -273,7 +279,7 @@ def test_something_has_changed(image):
         v.cmd("rm 'box copy/inside'")
         v.cmd("rm 'box copy'")
         v.wait_for(lambda: not find(v, "box copy"))
-        click(v, "box")
+        pick("box")
         again("ctrl-d", "write box/inside three")
         v.wait_for(lambda: "box copy" in list_of(v, "/Trash"))
         v.cmd("rm 'b copy.txt'")
