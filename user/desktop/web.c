@@ -53,6 +53,7 @@ struct goal {
 struct visit {
     char *address;
     struct goal goal;           /* where it was when somebody left it */
+    int is_remembered;          /* in the history */
 };
 
 enum what {
@@ -969,7 +970,7 @@ static void load(struct window *w, const char *address, int visit,
 
 /* After what is shown now, forget what somebody has been to before going
  * back. */
-static void add_visit(struct web *web, char *address)
+static void add_visit(struct web *web, char *address, int is_remembered)
 {
     while (web->count > web->here + 1)
         free(web->visits[--web->count].address);
@@ -979,7 +980,9 @@ static void add_visit(struct web *web, char *address)
                 --web->count * sizeof(web->visits[0]));
     }
     web->here = web->count++;
-    web->visits[web->here] = (struct visit){ address, { 0, -8, 0 } };
+    web->visits[web->here] = (struct visit){
+        address, { 0, -8, 0 }, is_remembered
+    };
 }
 
 /* Has the page that is shown come encrypted, from a site that has proved who it
@@ -990,22 +993,24 @@ static int is_safe(const struct web *web)
            starts(address_shown(web), "https:");
 }
 
-/* What comes is a page from the network that is shown now for the first time.
- * Going back to one, or loading it once more, doesn't count; but if it hasn't
- * worked before, this is the first time. */
-static int is_for_history(const struct web *web)
+/* A page from the network has arrived. Going back to one, or loading it once
+ * more, doesn't count; but it may not have worked before. */
+static void remember(struct web *web)
 {
-    return web->next.page && web->next.what == PAGE && !web->next.refused &&
-           web->next.address[0] != '/' &&
-           (web->next.visit == NEW ||
-            (web->next.visit == web->here && web->what != PAGE));
+    struct visit *visit = &web->visits[web->here];
+    char title[NAME_SIZE];
+    if (!web->page || web->what != PAGE || web->next.refused ||
+        visit->address[0] == '/' || visit->is_remembered)
+        return;
+    page_title(web, title);
+    remember_page(title, visit->address);
+    visit->is_remembered = 1;
 }
 
 /* There is enough of the new page to show it, or no memory for any. */
 static void arrive(struct window *w, int all)
 {
     struct web *web = w->data;
-    int is_new = is_for_history(web);
     if (web->page && web->next.visit != web->here)
         web->visits[web->here].goal = reading_now(w);
     drop_page(web);
@@ -1015,7 +1020,7 @@ static void arrive(struct window *w, int all)
     web->source = web->next.source;
     web->next.page = 0;
     if (web->next.visit == NEW) {
-        add_visit(web, web->next.address);
+        add_visit(web, web->next.address, 0);
     } else {
         web->here = web->next.visit;
         free(web->visits[web->here].address);
@@ -1035,11 +1040,7 @@ static void arrive(struct window *w, int all)
     else
         web->goal.place = -1;
     redraw(w);
-    if (is_new) {
-        char title[NAME_SIZE];
-        page_title(web, title);
-        remember_page(title, address_shown(web));
-    }
+    remember(web);
 }
 
 /* The next bytes of what comes. Returns 0 if there are none yet. */
@@ -1237,7 +1238,7 @@ static void go(struct window *w, const char *address)
     if (is_here(web, address) && strchr(address, '#') &&
         (copy = copy_of(address))) {
         web->visits[web->here].goal = reading_now(w);
-        add_visit(web, copy);
+        add_visit(web, copy, web->visits[web->here].is_remembered);
         web->goal = goal_of(web->page, copy);
         redraw(w);
         return;
@@ -1864,8 +1865,8 @@ static void copy(const struct web *web)
 
 /* Behind what is selected, or else from the top of the window on, but not in a
  * line of which hardly anything is left there. If not all of the word can be
- * seen now, it comes into the middle. There, or where it was, it also stays when
- * pictures come. */
+ * seen now, it comes into the middle. There, or where it was, it also stays
+ * when pictures come. */
 static int find(struct window *w, const char *word)
 {
     struct web *web = w->data;
