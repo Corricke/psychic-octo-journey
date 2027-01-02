@@ -114,9 +114,19 @@ def test_many_kept_pages(image):
     with VM(image, args=OFFLINE, setup=pages({
             "start.html": f'<title>Mine</title><ul id="kept">{links}</ul>',
             "p.html": "<title>One of them</title>"})) as v:
+        def reading():
+            """How much of the disk does it need to open the menu?"""
+            v.settle()
+            before = disk_reads(v)
+            open_menu(v, "Go")
+            return disk_reads(v) - before
+
         start(v)
         choose(v, "OctoOS", "Web")
-        open_menu(v, "Go")
+        first = reading()
+        v.press("esc")
+        v.cmd("write /other.txt x")     # only a look into the folder
+        assert reading() < first / 2
         assert rows(v, *FIXED, "-", *(f"Page number {i}" for i in range(1, 13)),
                     "▼", title="Go")
         v.press("up")
