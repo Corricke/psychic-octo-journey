@@ -309,6 +309,13 @@ def test_only_the_beginning_is_left(image):
         again(v)
 
 
+def large_folder(v):
+    """It needs more than one cluster."""
+    v.mtools("mmd", "::/LARGE")
+    for i in range(70):
+        v.put(f"/LARGE/F{i}", b"%d" % i)
+
+
 def test_the_second_fat_counts_if_the_first_is_damaged(image):
     """A wrong one may lead new files over old ones."""
     def zeros(v):
@@ -321,9 +328,7 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
 
     def short(v):
         """A folder that ends too early looks as if all was well with it."""
-        v.mtools("mmd", "::/LARGE")
-        for i in range(70):
-            v.put(f"/LARGE/F{i}", b"%d" % i)
+        large_folder(v)
         link(v, chain(v, "/LARGE")[0], 0xFFFF, [0])
 
     def second(v):
@@ -366,20 +371,30 @@ def test_a_fat_that_cannot_be_read(image):
 
 
 def test_damage_in_both_fats(image):
-    """Each has something that the other hasn't. So nobody knows what is right,
-    and nothing is changed."""
+    """Each has something that the other hasn't, or has differently. So nobody
+    knows what is right, and nothing is changed."""
     def setup(v):
-        v.put("/ONE", random_bytes(9000))
-        v.put("/TWO", random_bytes(9000, 2))
-        link(v, chain(v, "/ONE")[2], 0, [0])
-        link(v, chain(v, "/TWO")[2], 0, [1])
+        large_folder(v)
+        for i, name in enumerate(("/ONE", "/TWO", "/OLD")):
+            v.put(name, random_bytes(9000, i))
+        one, two, old = [chain(v, p) for p in ("/ONE", "/TWO", "/OLD")]
+        v.mtools("mdel", "::/OLD")
+        link(v, one[2], 0, [0])
+        if what == "a file":
+            link(v, two[2], 0, [1])
+        elif what == "a folder":
+            link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
+        else:                           # it goes on where the old file was
+            for at, to in zip((two[1], *old[2:]), (*old[2:], 0xFFFF)):
+                link(v, at, to, [0])
         shutil.copyfile(v.img, v.dir + "/before")
 
-    with VM(image, setup=setup) as v:
-        assert said(v) == [
-            HOPELESS, "/ONE is damaged, and only its beginning is left"]
-        v.poweroff()
-        unchanged(v)
+    for what in "a file", "a folder", "differently":
+        with VM(image, setup=setup) as v:
+            assert said(v) == [
+                HOPELESS, "/ONE is damaged, and only its beginning is left"]
+            v.poweroff()
+            unchanged(v)
 
 
 def unchanged(v):

@@ -1842,7 +1842,8 @@ static int damaged, odd;        /* how much is, and how much isn't as it should
 static const uint16_t *second;  /* the other FAT, while both are compared, */
 static int worse;               /* and is anything whole that isn't with that? */
 #define NAMED 3                 /* so many are told by name, */
-static int told;                /* of so many */
+static int told;                /* of so many, */
+static uint16_t last_told = NOWHERE;    /* the last directory with NONSENSE */
 
 /* What there is to say. The worst comes first, but is only known at the end:
  * there is room for it in front. */
@@ -2055,12 +2056,11 @@ static const char *path_of_dir(uint16_t dir)
 
 static void tell(const struct found *f, const struct chain *c, int wrong)
 {
-    static uint16_t last = NOWHERE;     /* there was NONSENSE in this one */
     int nonsense = wrong & NONSENSE;
-    if (nonsense && last == f->dir)
+    if (nonsense && last_told == f->dir)
         return;
     if (nonsense)
-        last = f->dir;
+        last_told = f->dir;
     if (++told > NAMED)
         return;
     if (nonsense || (f->d.attr & ATTR_DIR))
