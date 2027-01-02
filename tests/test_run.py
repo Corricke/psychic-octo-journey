@@ -27,8 +27,9 @@ def test_ctrl_c(image):
         p = subprocess.Popen(
             [sys.executable, Path(__file__).with_name("run.py"), image,
              "basics.files_persist_across_reboot"], stdout=subprocess.PIPE,
-            text=True, env={**os.environ, "QEMU": str(qemu),
-                            "TEST_PART": "1/1"},        # it has only one
+            text=True,
+            # That one test is all, also if these are only a part of them.
+            env={**os.environ, "QEMU": str(qemu), "TEST_PART": "1/1"},
             # Even if these tests run where Ctrl-C is ignored ('make test &').
             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         while not log.read_text():

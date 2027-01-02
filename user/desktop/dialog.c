@@ -71,12 +71,14 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
         field_click(w, d->field, x, clicks, mods);
 }
 
-/* What Esc means: Cancel, or else the last button. */
+/* What Esc means: Cancel or OK, or else the last button. */
 static int for_esc(const struct dialog *d)
 {
-    for (int i = 0; i < d->count; i++)
-        if (strcmp(d->names[i], "Cancel") == 0)
+    for (int i = 0; i < d->count; i++) {
+        const char *name = d->names[i];
+        if (strcmp(name, "Cancel") == 0 || strcmp(name, "OK") == 0)
             return i;
+    }
     return d->count - 1;
 }
 

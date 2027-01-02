@@ -54,6 +54,7 @@ struct goal {
 struct visit {
     char *address;
     struct goal goal;           /* where it was when somebody left it */
+    int is_remembered;          /* in the history */
 };
 
 enum what {
@@ -98,6 +99,8 @@ struct web {
         int out;                /* here, or -1, */
         char path[PATH_SIZE];   /* with this name */
         unsigned got, size;     /* bytes. The size is 0 if it isn't known */
+        int refused;            /* the server hasn't got it, and its page says
+                                 * so */
         unsigned since;
         int late;               /* so the header says how much there is, */
         unsigned told;          /* or was when it was drawn */
@@ -481,6 +484,12 @@ static void stop(struct window *w)
 
 /* ---- from the disk ------------------------------------------------------ */
 
+/* This file isn't a page, but there is one about it. */
+static int is_history(const char *address)
+{
+    return path_of(on_disk, address) && same_path(on_disk, HISTORY);
+}
+
 static void cannot_read(struct window *w)
 {
     problem(w, "This page can't be read", "“%” can't be read. $",
@@ -496,6 +505,11 @@ static void open_file(struct window *w)
         show_instead(w, ELSEWHERE, page_about(
             w, "This is a folder", "“%” is a folder, not a page." SHOW_FOLDER,
             on_disk, 0));
+        return;
+    }
+    if (known && is_history(web->next.address)) {
+        if ((web->next.page = history_page()))
+            html_width(web->next.page, w->w);
         return;
     }
     folder_around(folder, on_disk);
@@ -822,6 +836,7 @@ static int begin(struct window *w, const char *bytes, int n)
     }
     const char *address = web->next.address;
     web->next.size = info->length;
+    web->next.refused = info->status >= 400;
     if (format != HTML && info->status < 300 && is_picture(bytes, n))
         web->next.source = SOURCE_PICTURE;
     else
@@ -892,7 +907,7 @@ static int pictures_give_way(const struct window *me)
 /* `come` begins with it, when it is its turn. */
 static void begin_later(struct web *web)
 {
-    web->next.begun = web->next.late = 0;
+    web->next.begun = web->next.late = web->next.refused = 0;
     web->next.got = web->next.told = web->next.size = 0;
     web->next.what = PAGE;
     web->next.source = SOURCE_HTML;
@@ -959,7 +974,7 @@ static void load(struct window *w, const char *address, int visit,
 
 /* After what is shown now, forget what somebody has been to before going
  * back. */
-static void add_visit(struct web *web, char *address)
+static void add_visit(struct web *web, char *address, int is_remembered)
 {
     while (web->count > web->here + 1)
         free(web->visits[--web->count].address);
@@ -969,7 +984,9 @@ static void add_visit(struct web *web, char *address)
                 --web->count * sizeof(web->visits[0]));
     }
     web->here = web->count++;
-    web->visits[web->here] = (struct visit){ address, { 0, -8, 0 } };
+    web->visits[web->here] = (struct visit){
+        address, { 0, -8, 0 }, is_remembered
+    };
 }
 
 /* Has the page that is shown come encrypted, from a site that has proved who it
@@ -978,6 +995,20 @@ static int is_safe(const struct web *web)
 {
     return web->page && web->what == PAGE &&
            starts(address_shown(web), "https:");
+}
+
+/* A page from the network has arrived. Going back to one, or loading it once
+ * more, doesn't count; but it may not have worked before. */
+static void remember(struct web *web)
+{
+    struct visit *visit = &web->visits[web->here];
+    char title[NAME_SIZE];
+    if (!web->page || web->what != PAGE || web->next.refused ||
+        visit->address[0] == '/' || visit->is_remembered)
+        return;
+    page_title(web, title);
+    remember_page(title, visit->address);
+    visit->is_remembered = 1;
 }
 
 /* There is enough of the new page to show it, or no memory for any. */
@@ -993,7 +1024,7 @@ static void arrive(struct window *w, int all)
     web->source = web->next.source;
     web->next.page = 0;
     if (web->next.visit == NEW) {
-        add_visit(web, web->next.address);
+        add_visit(web, web->next.address, 0);
     } else {
         web->here = web->next.visit;
         free(web->visits[web->here].address);
@@ -1013,6 +1044,7 @@ static void arrive(struct window *w, int all)
     else
         web->goal.place = -1;
     redraw(w);
+    remember(web);
 }
 
 /* The next bytes of what comes. Returns 0 if there are none yet. */
@@ -1237,7 +1269,7 @@ static void go(struct window *w, const char *address)
     if (is_here(web, address) && strchr(address, '#') &&
         (copy = copy_of(address))) {
         web->visits[web->here].goal = reading_now(w);
-        add_visit(web, copy);
+        add_visit(web, copy, web->visits[web->here].is_remembered);
         web->goal = goal_of(web->page, copy);
         redraw(w);
         return;
@@ -1310,6 +1342,19 @@ static void open_elsewhere(const char *address, void open(const char *path))
         open_directory(file);
 }
 
+/* The only button on that page. */
+static void clear_history(struct window *w)
+{
+    const struct web *web = w->data;
+    unsigned arrived = web->arrived;
+    if (ask(CAUTION, "All pages in this list will be forgotten.",
+            "Cancel|Clear") != 1)
+        return;
+    forget_pages();
+    if (web->arrived == arrived)
+        load(w, HISTORY, web->here, anywhere, 0);
+}
+
 /* A button of a form was pressed, or Enter in one of its fields. */
 static void send_form(struct window *w, int control)
 {
@@ -1321,6 +1366,10 @@ static void send_form(struct window *w, int control)
     if (web->what != PAGE) {
         open_elsewhere(web->what == SAVED ? SAVED_IN : address_shown(web),
                        open_picture);
+        return;
+    }
+    if (is_history(address_shown(web))) {
+        clear_history(w);
         return;
     }
     if (html_control(web->page, control)->form < 0)
@@ -1932,6 +1981,91 @@ static void copy(const struct web *web)
     free(text);
 }
 
+/* ---- finding a word ----------------------------------------------------- */
+
+/* Behind what is selected, or else from the top of the window on, but not in a
+ * line of which hardly anything is left there. If not all of the word can be
+ * seen now, it comes into the middle. There, or where it was, it also stays
+ * when pictures come. */
+static int find(struct window *w, const char *word)
+{
+    struct web *web = w->data;
+    int first = min(web->from, web->to), last = max(web->from, web->to), to;
+    if (!web->page)
+        return NOT_FOUND;
+    int from = first != last ? last
+                             : html_place(web->page, w->scroll + LINE / 4);
+    if (html_last(web->page) > LONG)
+        busy();
+    if (!html_find(web->page, word, &from, &to)) {
+        from = 0;
+        if (!html_find(web->page, word, &from, &to))
+            return NOT_FOUND;
+    }
+    stop_typing(w);
+    select(w, from, to);
+    int top = html_top_of(web->page, from);
+    int bottom = html_end_of(web->page, to - 1);
+    int is_seen = web->goal.place < 0 && top >= w->scroll &&
+                  bottom >= 0 && bottom <= w->scroll + w->h;
+    web->goal = (struct goal){
+        from, is_seen ? w->scroll - top : LINE / 2 - w->h / 2, 0
+    };
+    to_goal(w);                         /* now, or when it has its lines */
+    if (from != first || to != last)
+        return FOUND;
+    if (web->goal.place < 0)
+        keep_in_sight = (struct rect){ w->x, w->y + top - w->scroll, w->w,
+                                       bottom - top };
+    return FOUND_SAME;
+}
+
+/* ---- the menu Go -------------------------------------------------------- */
+
+enum {
+    /* BACK, FORWARD and HOME come first, and then a line. */
+    GO_HISTORY = 4, GO_KEPT = 6
+};
+_Static_assert(GO_KEPT + LINKS_MOST <= DO_WINDOW - DO_OWN, "too many rows");
+
+static int menu(struct window *w, int row, struct own_item *item)
+{
+    static const struct own_item items[GO_KEPT] = {
+        { "Back", 0 }, { "Forward", 0 }, { "Start Page", 0 }, { 0, 0 },
+        { "History", 0 }, { 0, 0 },
+    };
+    int kept = kept_pages();
+    const char *address;
+    (void)w;
+    if (row < GO_KEPT)
+        *item = items[row];
+    else if (row < GO_KEPT + kept)
+        *item = (struct own_item){ kept_page(row - GO_KEPT, &address), 0 };
+    return kept ? GO_KEPT + kept : GO_HISTORY + 1;
+}
+
+static void menu_opens(struct window *w)
+{
+    (void)w;
+    look_at_kept();
+}
+
+static void use_menu(struct window *w, int row)
+{
+    const char *address;
+    if (row < GO_HISTORY) {
+        press_button(w, row);
+    } else if (row == GO_HISTORY) {
+        go(w, HISTORY);
+    } else {
+        kept_page(row - GO_KEPT, &address);
+        if (join_address(whole, START, address))
+            go(w, whole);
+        else
+            cannot_follow(address);
+    }
+}
+
 /* ---- pages as files ----------------------------------------------------- */
 
 static int not_so(struct window *w)
@@ -1998,7 +2132,7 @@ static void save_as(struct window *w)
     char title[NAME_SIZE], text[80];
     const char *address = address_shown(web);
     path[0] = '\0';
-    if (address[0] == '/')
+    if (address[0] == '/' && !is_history(address))      /* it is no page */
         path_of(path, address);
     paper_init(&p, &kind, path);
     p.w = w;
@@ -2042,6 +2176,9 @@ static int can(struct window *w, int command)
 {
     const struct web *web = w->data;
     int is_page = web->page && web->what == PAGE;
+    if (command >= DO_OWN && command < DO_WINDOW)
+        return command >= DO_OWN + GO_HISTORY ||
+               can_press(web, command - DO_OWN);
     switch (command) {
     case DO_NEW:        return 1;
     case DO_SAVE:       return is_page && !same_page(address_shown(web), START);
@@ -2060,13 +2197,19 @@ static void command(struct window *w, int command)
 {
     struct web *web = w->data;
     char title[NAME_SIZE];
+    if (command >= DO_OWN && command < DO_WINDOW) {
+        use_menu(w, command - DO_OWN);
+        return;
+    }
     switch (command) {
     case DO_NEW:
         open_web();
         return;
     case DO_SAVE:
         page_title(web, title);
+        web->wait = 1;                  /* its address has to stay */
         keep_page(title, address_shown(web));
+        web->wait = 0;
         return;
     case DO_SAVE_AS:
         save_as(w);
@@ -2153,7 +2296,8 @@ static const struct window_kind kind = {
     .click = click, .click_header = click_header, .key = key, .tick = tick,
     .run = run, .resized = resized, .may_close = may_stop,
     .close = close_web, .can = can, .command = command, .pointer = pointer,
-    .pointer_header = pointer_header, .print = print,
+    .pointer_header = pointer_header, .menu_name = "Go", .menu = menu,
+    .menu_opens = menu_opens, .find = find, .print = print,
 };
 
 static void open_address(const char *address)

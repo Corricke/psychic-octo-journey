@@ -263,6 +263,11 @@ void do_command(int what)
 
 /* ---- the start ---------------------------------------------------------- */
 
+const char *const month_names[12] = {
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+    "Nov", "Dec"
+};
+
 void size_text(char text[24], unsigned kib)
 {
     if (kib < 1024)

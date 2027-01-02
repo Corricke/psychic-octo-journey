@@ -1,4 +1,5 @@
 #include "art.h"
+#include "find.h"
 #include "page.h"
 #include "../picture/picture.h"
 
@@ -987,6 +988,72 @@ int html_copy(const struct page *p, int from, int to, char *text)
         last = code;
     }
     return n;
+}
+
+/* The same for what describes a picture, as long as that is all there is of it.
+ * A word can't go on behind something else that can be seen. */
+static int find_in_object(const struct page *p, const struct object *o,
+                          struct finder *f, int place)
+{
+    const char *s = p->strings + o->text;
+    struct extent room;
+    uint32_t c;
+    int found = 0;
+    measure(p, o, 0, p->shown, &room);
+    if (o->control >= 0 || !room.w)
+        return 0;
+    if (!room.framed || !*s)
+        return find_letter(f, 0, place);
+    find_letter(f, ' ', place);
+    while (*s && !found) {
+        s += utf8_get(s, 4, &c);
+        found = find_letter(f, c, place);
+    }
+    find_letter(f, ' ', place);
+    return found;
+}
+
+int html_find(const struct page *p, const char *word, int *from, int *to)
+{
+    struct finder f;
+    int at = *from, found = 0;
+    find_begin(&f, word, plain_letter);
+    while (at < p->length && !found) {
+        const unsigned char *s = contents_at(p, at);
+        int place = at;
+        uint32_t c = *s;
+        at += c >= 0x80 ? utf8_get((const char *)s, 4, &c)
+                        : c < ' ' ? 1 + code_length[c] : 1;
+        if (c == C_OBJECT)
+            found = find_in_object(p, &p->objects[number(s + 1)], &f, place);
+        else if (c >= ' ')
+            found = find_letter(&f, c, place);
+        else if (c == C_BREAK || c == C_BLOCK || c == C_CELL || c == C_SPACE)
+            find_letter(&f, ' ', place);
+    }
+    if (found) {
+        *from = f.from;
+        *to = at;
+    }
+    return found;
+}
+
+int html_next_link(const struct page *p, int *from, int *to)
+{
+    int link = 0, at = *to, next;
+    for (; at < p->length; at = next) {
+        const unsigned char *s = contents_at(p, at);
+        next = at + (*s < ' ' ? 1 + code_length[*s] : 1);
+        if (*s != C_LINK)
+            continue;
+        if (link)
+            break;
+        link = s[1] | s[2] << 8 | s[3] << 16;
+        link = is_link(p, link) ? link : 0;
+        *from = next;
+    }
+    *to = at;
+    return link - 1;
 }
 
 const struct bitmap *html_picture(const struct page *p, int from, int to)

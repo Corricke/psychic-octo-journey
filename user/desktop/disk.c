@@ -343,6 +343,44 @@ int look_up(const char *path, struct dir_entry *e)
     return found;
 }
 
+int is_unchanged(const struct dir_entry *a, const struct dir_entry *b)
+{
+    /* A time has steps of two seconds. But whoever writes a file puts it in
+     * another place on the disk, or only adds to it, and then the size is
+     * another one. */
+    return a->start == b->start && a->size == b->size &&
+           a->second == b->second && a->minute == b->minute &&
+           a->hour == b->hour && a->day == b->day && a->month == b->month &&
+           a->year == b->year;
+}
+
+char *read_all(const char *path, int *size)
+{
+    struct dir_entry e;
+    int fd, got = -1;
+    forget();
+    if ((fd = open(path, O_RDONLY)) < 0) {
+        failed();
+        return 0;
+    }
+    e.size = 0;
+    look_up(path, &e);
+    char *s = e.size < 0x7FFFFFFF ? malloc(e.size + 1) : 0;
+    forget();
+    if (!s)
+        no_memory();
+    else if ((got = read(fd, s, (int)e.size)) < 0)
+        failed();
+    close(fd);
+    if (got < 0) {
+        free(s);
+        return 0;
+    }
+    s[got] = '\0';
+    *size = got;
+    return s;
+}
+
 /* ---- a walk through a folder -------------------------------------------- */
 
 /*
@@ -475,6 +513,8 @@ int kind_by_look(const char *path)
     static const char for_others[] =
         "OctoOS can make PDF files for other computers, but not show them.";
     char text[512];
+    if (same_path(path, HISTORY))
+        return WEB_FILE;
     int named = kind_by_name(last_name(path));
     if (named == PDF_FILE || named == OTHER_FILE) {
         reason = named == PDF_FILE ? for_others : unknown;

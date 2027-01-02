@@ -281,9 +281,15 @@ class Site:
         self.said = []          # the version, the cipher, and the protocol
         self.socket = socket.create_server(("127.0.0.1", 0))
         self.port = self.socket.getsockname()[1]
-        threading.Thread(target=self.run, daemon=True).start()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
 
     def close(self):
+        """Not while the thread waits for a connection: when the process is
+        stopped for a moment, Linux begins that call again, and then the number
+        of this socket can be that of another test's server."""
+        self.socket.shutdown(socket.SHUT_RDWR)
+        self.thread.join()
         self.socket.close()
 
     def run(self):

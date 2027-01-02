@@ -17,7 +17,8 @@ KEYS = {" ": "spc", ".": "dot", ",": "comma", "/": "slash", "-": "minus",
         "'": "apostrophe", '"': "shift-apostrophe", ";": "semicolon",
         "=": "equal", "+": "shift-equal", "(": "shift-9", ")": "shift-0",
         "*": "shift-8", "$": "shift-4", "&": "shift-7", "#": "shift-3",
-        "@": "shift-2", "%": "shift-5", "\\": "backslash"}
+        "@": "shift-2", "%": "shift-5", "\\": "backslash",
+        "<": "shift-comma", ">": "shift-dot"}
 
 
 class Font:
@@ -54,6 +55,21 @@ class Font:
                     places.append((x, y))
                 x = picture[y + first].find(rows[0][1], x + 1)
         return places
+
+
+class Faint:
+    """A font with only every other dot of its letters, as for what can't be
+    chosen: these, or with `odd` the others."""
+
+    def __init__(self, font, odd):
+        self.font, self.rows, self.odd = font, font.rows, odd
+
+    def draw(self, text):
+        return ["".join("." if (x + y) % 2 == self.odd else c
+                        for x, c in enumerate(row))
+                for y, row in enumerate(self.font.draw(text))]
+
+    find = Font.find
 
 
 SYSTEM, SMALL = Font("system", 12), Font("small", 9)

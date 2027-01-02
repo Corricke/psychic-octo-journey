@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include "document.h"
+#include "find.h"
 
 #define SPARE 16384             /* bytes that a long text has room for before it
                                  * needs more memory */
@@ -103,6 +104,24 @@ int doc_word_after(struct document *d, int pos)
 int doc_word_before(struct document *d, int pos)
 {
     return pos > 0 && doc_word_after(d, doc_previous(d, pos));
+}
+
+int doc_find(struct document *d, const char *word, int *from, int *to)
+{
+    struct finder f;
+    const char *s = doc_bytes(d, 0, d->size);
+    int at = *from, length;
+    find_begin(&f, word, 0);
+    while (at < d->size) {
+        unsigned c = get(s + at, d->size - at, &length);
+        if (find_letter(&f, c, at)) {
+            *from = f.from;
+            *to = at + length;
+            return 1;
+        }
+        at += length;
+    }
+    return 0;
 }
 
 /* ---- the rows ----------------------------------------------------------- */

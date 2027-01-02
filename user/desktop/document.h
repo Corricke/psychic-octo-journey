@@ -70,6 +70,9 @@ int doc_previous(struct document *d, int pos);
 /* Is there a part of a word before this place, or after it? */
 int doc_word_before(struct document *d, int pos);
 int doc_word_after(struct document *d, int pos);
+/* The first place from *from on where these words are, see find.h. Returns 0
+ * if there is none, or 1 with both their ends. */
+int doc_find(struct document *d, const char *word, int *from, int *to);
 
 /* Put n bytes in the place of those between from and to, as a step that can
  * be undone. The caret is behind them then. A run of TYPED, BACKSPACED or

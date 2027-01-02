@@ -40,7 +40,9 @@ struct window {
 };
 
 /* An item of a window's own menu. The key is for Ctrl, or 0. Without a name it
- * is a line between two groups. */
+ * is a line between two groups. A name that is wider than MENU_ITEM loses its
+ * middle, as those of windows do. */
+#define MENU_ITEM 200           /* dots */
 struct own_item {
     const char *name;
     char key;
@@ -93,6 +95,8 @@ struct window_kind {
      * DO_OWN + 0, DO_OWN + 1 and so on, for can and command. */
     const char *menu_name;
     int (*menu)(struct window *w, int row, struct own_item *item);
+    /* This menu is about to open: as long as it is, nothing in it changes. */
+    void (*menu_opens)(struct window *w);
     /* Select the next place where this word is, after what is selected now, and
      * show it. Behind the last one the first one follows. Small and capital
      * letters are the same. See FOUND. */
@@ -101,7 +105,11 @@ struct window_kind {
     int (*print)(struct window *w, struct printing *p);
 };
 
-enum { NOT_FOUND, FOUND, FOUND_SAME };  /* the only place is selected already */
+enum {
+    NOT_FOUND, FOUND,
+    FOUND_SAME                  /* the only place is selected already. Then
+                                 * keep_in_sight can say where that is */
+};
 
 #define SCROLLS  1              /* has a scroll bar */
 #define RESIZES  2              /* and below that, not without it, a box to
@@ -204,8 +212,8 @@ void do_command(int command);
 /* ---- dialogs ------------------------------------------------------------ */
 
 /* These return when they have been answered. The buttons are given as
- * "Save|Don't Save|Cancel": the first is for Enter, and Esc means Cancel, or
- * else the last one. So Cancel comes first where Enter would be dangerous.
+ * "Save|Don't Save|Cancel": the first is for Enter, and Esc means Cancel or OK,
+ * or else the last one. So Cancel comes first where Enter would be dangerous.
  * The answer is 0 for the first, and so on. The icon is NOTE, CAUTION or
  * STOP. There is room for 13 lines of text; what goes on isn't shown. */
 int ask(int icon, const char *text, const char *buttons);
@@ -328,6 +336,8 @@ void clip_picture(const struct bitmap *b);
 /* The time, the disk and so on, not older than half a second. */
 extern struct machine machine;
 
+/* A date is shown as "29 Dec 2026". */
+extern const char *const month_names[12];
 /* How a size is shown: "24 KB", "3.1 MB". */
 void size_text(char text[24], unsigned kib);
 static inline unsigned in_kib(unsigned bytes)

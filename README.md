@@ -342,12 +342,14 @@ meanwhile, also on the serial port. *Restart* and *Shut Down* are there, too.
 A menu opens with a click, and another one chooses; or hold the button from the
 title to the item. Items that mean nothing now are grey. In an open menu, the
 arrows, Enter and Esc work as well, and Ctrl with the letter beside an item
-does the same without the menu. Clicking on a window brings it to the front.
-Drag it by its title, and click on the box at the left of that to close it.
-Many windows have a box at the bottom right to change their size, and above it
-a bar that scrolls. In a dialog, Enter is the button with the thick ring, and
-Esc is *Cancel*. Without a mouse, Ctrl with an arrow moves the pointer, and
-Ctrl with the space bar clicks.
+does the same without the menu. The menus are for the window in front, and some
+have one of their own in the place of *View*, such as *Go* in Web.
+
+Clicking on a window brings it to the front. Drag it by its title, and click on
+the box at the left of that to close it. Many windows have a box at the bottom
+right to change their size, and above it a bar that scrolls. In a dialog, Enter
+is the button with the thick ring, and Esc is *Cancel*. Without a mouse, Ctrl
+with an arrow moves the pointer, and Ctrl with the space bar clicks.
 
 *Windows* lists all windows in the order in which they were opened, with a tick
 at the active one. Choose one to bring it to the front, also from below others.
@@ -439,6 +441,12 @@ does the mouse: drag, also out of the window for more, click twice for a word,
 or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
 *Undo* goes back word by word and paste by paste, up to 1000 steps, also past a
 *Save*.
+
+*Edit → Find* (Ctrl-F) asks for a word, or several, and selects the next place
+where they are, from the caret on; behind the last one the first one follows.
+*Find Next* (Ctrl-K) goes on with the same word. Small and capital letters are
+the same, and so are straight and curly quotes, and blanks and the ends of
+lines, any number of them. This works in Web, too, and both share the word.
 
 A dot in front of the name in the title says that something hasn't been saved.
 *Save* asks for a name if there is none yet, and *Save As* always does. A name
@@ -949,8 +957,24 @@ there may be more.
 | stop | the last button, or Esc |
 | copy | drag over the text, or click twice on a word, or *Select All*; then *Copy*. A picture with nothing else beside it is copied as it is shown, for Paint |
 | see a picture alone | click twice on it. That leads to its own address, where *File → Save As* saves its file. The way back is the same as ever |
-| keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. That is an ordinary page: *Edit* there to take one out again |
+| find a word | *Edit → Find*, or Ctrl-F, and Ctrl-K for the next place. It begins behind what is selected, or else at the top of the window. The words can go on across links, bold letters and the ends of lines. What is in fields, buttons and lists doesn't count |
+| keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. For a page that is there already, *Take It Off* takes out the line that Web has written; others you can take out with *Edit*. The menu *Go* has all links in this list |
+| see where you have been | *Go → History*: see below |
 | save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did. For paper, or for another computer, there is [Save as PDF](#save-as-pdf) |
+
+The start page is an ordinary page: *Edit* there to give the links other names
+or another order, or to write some yourself. The menu *Go* shows all that are in
+the list with `id="kept"`, whoever has written them, up to 190.
+
+**History**: *Go → History* shows the pages from the network that Web has shown,
+by day, the newest first. They are in the file `/web/history`, with a line for
+each visit: the time, the address and the title. Words that you have searched
+for are in there as well, since they are a part of the address. Pages from the
+disk, pictures in pages, and what couldn't be loaded aren't. When the file has
+64 KB, the older half goes. *Clear History* on that page deletes it, and *File →
+Edit* leads to its text, where you can take out single lines. Whoever can use
+this computer can read it, and while `serve` runs, so can others, like all
+files. If the disk is full, the history only has a gap.
 
 **Pictures** come after the text, first those in the window and shortly below
 it, and others when you scroll there. Until one is there, its room is kept, with
@@ -1541,7 +1565,9 @@ user/desktop/      the desktop and its applications:
   program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window
   web.c            Web: its window, what comes for it, and the way back
-  address.c        where a link leads; keep.c: a new link in the start page
+  address.c        where a link leads; keep.c: the links in the start page, and
+                   new ones; history.c: the pages that were shown
+  find.c           Find, for all windows with a text
   html.c           from the source of a page to what it consists of, with
                    letter.c for its letters; page.c: its lines, and drawing them
   images.c         the pictures of a page: what comes, and what is kept

@@ -116,6 +116,11 @@ int html_copy(const struct page *p, int from, int to, char *text);
 const struct bitmap *html_picture(const struct page *p, int from, int to);
 /* All places are from 0 to this one. */
 int html_last(const struct page *p);
+/* The first place from *from on where a word is, in the text as it is shown:
+ * see find.h. Returns 0 if there is none, or 1 with both its ends. */
+int html_find(const struct page *p, const char *word, int *from, int *to);
+/* The next link behind *to, and both ends of its words. -1 if there is none. */
+int html_next_link(const struct page *p, int *from, int *to);
 /* The word that is there. */
 void html_word(const struct page *p, int place, int *from, int *to);
 

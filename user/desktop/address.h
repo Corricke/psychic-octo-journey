@@ -44,8 +44,28 @@ void name_for(char name[NAME_SIZE], const char *title);
  * the text begins after it then. Null at the end. */
 const char *next_escaped(const char **text, int *n);
 
-/* Add a link to the start page, and say so, or why not. */
+/* ---- the pages that somebody has kept: keep.c --------------------------- */
+
+/* Add a link to the start page, and say so, or why not. If there is one that
+ * was made so, it can be taken out again. */
 #define START "/web/start.html"
 void keep_page(const char *title, const char *address);
+
+/* The links in that list, whoever has written them, from 0 on: what each is
+ * called, and where it leads to. They only change in look_at_kept, which reads
+ * the page again if that isn't the same any more. */
+#define LINKS_MOST 190
+void look_at_kept(void);
+int kept_pages(void);
+const char *kept_page(int i, const char **address);
+
+/* ---- the pages that were shown: history.c ------------------------------- */
+
+/* This page from the network is shown now. If it can't be written down, it is
+ * only missing in the list. */
+void remember_page(const char *title, const char *address);
+/* That list, as a page with a button. Null if there isn't enough memory. */
+struct page *history_page(void);
+void forget_pages(void);
 
 #endif
