@@ -696,6 +696,32 @@ def test_a_folder_that_became_a_copy(image):
             v.start()
 
 
+def test_a_folder_that_begins_twice(image):
+    """Its second sector was overwritten with the first one of another folder.
+    The dots in there are names for that one, and must not take it along when
+    they are deleted."""
+    def setup(v):
+        v.mtools("mmd", "::/B", "::/A")
+        for i in range(20):
+            v.put(f"/A/F{i}", b"%d" % i)
+        for i in range(2):
+            v.put(f"/B/L{i}", b"letter %d" % i)
+        a, b = [cluster_at(v, chain(v, d)[0]) for d in ("/A", "/B")]
+        v.poke(a + 512, read(v, b, 512))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [*(f"/B/L{i} was /A/L{i} as well, and isn't any more"
+                             for i in range(2)),
+                           "the folder /A is damaged", NAMED]
+        assert v.cmd("ls a") == ".  <DIR>\n..  <DIR>\n" + "".join(
+            f"F{i}  {len(str(i))} bytes\n" for i in range(14))
+        whole(v)
+        assert [v.disk_file(f"/Found/{i}") for i in range(1, 7)] == \
+            [b"%d" % i for i in range(14, 20)]
+        assert v.disk_file("/B/L1") == b"letter 1"
+        again(v)
+
+
 def test_a_folder_that_lost_its_dots(image):
     """Where "." and ".." were is an entry for a file that has another name as
     well, and shares its end with a third one. That gets its own, but what is
@@ -1087,7 +1113,7 @@ def test_the_disk_refuses_to_write_meanwhile(image):
 
 def test_the_desktop_tells_it_once(image):
     """The text is covered by the windows at once. If it is too long for a
-    dialog, that says how much more there is, and where."""
+    dialog, that says where there is more."""
     def setup(v):
         v.mtools("mmd", "::/Letters")
         names = ["/ONE"] + [f"/Letters/A letter to somebody far away {i}.txt"
@@ -1102,7 +1128,7 @@ def test_the_desktop_tells_it_once(image):
         v.expect(PROMPT, 30)
         v.wait_for(lambda: see(v, "Found on the disk at the start:"), 30)
         assert place_of(v, "/ONE is damaged, and only its")
-        assert see(v, "and 4 more, on the Text Screen")
+        assert see(v, "and more, on the Text Screen")
         v.press("ret")
         v.settle()
         open_menu(v, "System")

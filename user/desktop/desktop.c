@@ -304,18 +304,19 @@ static void welcome(void)
 static void tell_about_disk(void)
 {
     static char text[7000] = "Found on the disk at the start:\n";
-    const int size = (int)sizeof(text) - 50, first = (int)strlen(text);
+    static const char more[] = "and more, on the Text Screen";
+    const int size = (int)(sizeof(text) - sizeof(more));
+    const int first = (int)strlen(text);
     int end = first + disk_report(text + first, size - first);
     if (end <= first)
         return;
-    for (int more = 1; !has_room(text); more++) {       /* one line less */
-        int line = end - 1;
-        while (text[line - 1] != '\n')
-            line--;
-        if (line == first)
+    while (!has_room(text)) {           /* one line less */
+        do
+            end--;
+        while (text[end - 1] != '\n');
+        if (end == first)
             break;
-        end = line;
-        snprintf(text + end, 50, "and %d more, on the Text Screen", more);
+        memcpy(text + end, more, sizeof(more));
     }
     ask(CAUTION, text, "OK");
 }
