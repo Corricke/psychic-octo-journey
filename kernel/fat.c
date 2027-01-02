@@ -1951,6 +1951,7 @@ enum {
     DOUBLE = 4,                 /* it shares clusters with another */
     DAMAGE = NONSENSE | BROKEN | DOUBLE,
     ASTRAY = 8,                 /* its ".." leads to another place */
+    MASKED = 32,                /* it is a directory, but not by its entry */
     LOOSE = 16,                 /* it is whole, but its chain doesn't end */
 };
 
@@ -1986,9 +1987,11 @@ static int examine(const struct found *f, struct chain *c, int take)
     if (c->marks & (take ? OWNED : SHARED))
         wrong = DOUBLE;
     int loose = !c->last || !IS_EOC(c->end);
-    if (!(d->attr & ATTR_DIR))
-        return wrong | (!d->size || d->size > c->room ? BROKEN :
-                        loose ? LOOSE : 0);
+    if (!(d->attr & ATTR_DIR)) {
+        if (!d->size && find_parent(first, &up, &l) == 0)
+            wrong |= MASKED;
+        return wrong | (d->size > c->room ? BROKEN : loose ? LOOSE : 0);
+    }
     if (take && c->last && !(marks[first] & FOLDER))
         marks[first] |= FOLDER | TODO;
     if (find_parent(first, &up, &l) < 0)
@@ -2051,8 +2054,8 @@ static void tell(const struct found *f, const struct chain *c, int wrong)
     else
         say("%s is damaged%s\n", path_of(f),
             wrong & DOUBLE ? ": a part of it may be from another file" :
-            f->d.size && c->last ? ", and only its beginning is left" :
-                                   ", and nothing of it is left");
+            c->last ? ", and only its beginning is left" :
+                      ", and nothing of it is left");
 }
 
 /* A file or directory may have two names, as a move leaves them that was cut
@@ -2102,14 +2105,12 @@ static int drop_name(const struct found *f)
  * new size it fits to both FATs, if the power fails between them. */
 static int cut(struct found *f, const struct chain *c)
 {
-    if (!f->d.size || f->d.size > c->room) {
-        f->d.size = f->d.size ? c->room : 0;
-        if (!f->d.size)
-            f->d.cluster_lo = 0;
-        if (loc_update(&f->at, &f->d) < 0)
-            return 0;
-    }
-    return !f->d.size || IS_EOC(c->end) || chain_link(c->last, 0) == 0;
+    if (!c->last)
+        f->d.cluster_lo = 0;
+    if (f->d.size > c->room)
+        f->d.size = c->room;
+    return loc_update(&f->at, &f->d) == 0 &&
+           (!c->last || IS_EOC(c->end) || chain_link(c->last, 0) == 0);
 }
 
 /* Give a file clusters of its own, with the same in them. */
@@ -2172,13 +2173,18 @@ static int go_through(enum job what, uint8_t fine)
         } else if (wrong & NONSENSE) {
             continue;
         } else if (what == NAMES) {
-            if (wrong == ASTRAY)
-                done |= set_parent(first, f.dir) == 0;
-            else if (wrong == LOOSE)
+            if (wrong & DAMAGE) {
+                if ((wrong & DOUBLE) && (marks[first] & SHARED) &&
+                    patience-- > 0)
+                    done |= drop_name(&f);
+            } else if (wrong & MASKED) {
+                f.d.attr |= ATTR_DIR;
+                done |= loc_update(&f.at, &f.d) == 0;
+            } else if (wrong & LOOSE) {
                 done |= cut(&f, &c);
-            else if ((wrong & DOUBLE) && (marks[first] & SHARED) &&
-                     patience-- > 0)
-                done |= drop_name(&f);
+            } else {
+                done |= set_parent(first, f.dir) == 0;
+            }
         } else {
             /* A directory can have been removed under its other name. Then it
              * was empty, and its cluster is as it was. */

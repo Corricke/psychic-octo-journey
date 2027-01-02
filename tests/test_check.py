@@ -464,6 +464,22 @@ def test_a_folder_that_has_lost_its_name(image):
         again(v)
 
 
+def test_a_folder_that_says_it_is_a_file(image):
+    """One bit of its entry. But its contents tell what it is, and nothing in it
+    may be taken for lost."""
+    def setup(v):
+        v.mtools("mmd", "::/DOCS", "::/DOCS/SUB")
+        v.put("/DOCS/LETTER", b"text")
+        at = dirent_offset(v, b"DOCS       ")
+        v.poke(at + 11, bytes([read(v, at + 11, 1)[0] & ~0x10]))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == []
+        assert v.cmd("mv docs/sub sub") == ""
+        whole(v)
+        assert v.disk_file("/DOCS/LETTER") == b"text"
+
+
 def test_more_than_a_power_cut_leaves(image):
     """A few chains that nothing leads to are what programs were writing. With
     more, it is the directory that is damaged."""
