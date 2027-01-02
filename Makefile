@@ -318,8 +318,8 @@ run run-web run-vga: disk
 	    echo "With Share open in OctoOS, a browser on this computer finds" \
 	        "its files at http://localhost:$(WEB_PORT)/files/" ; \
 	else \
-	    echo "The port $(WEB_PORT) is in use, so no browser can reach Share" \
-	        "in OctoOS. With another port: make $@ WEB_PORT=9000" ; \
+	    echo "The port $(WEB_PORT) is in use, so no browser can reach" \
+	        "Share in OctoOS. With another port: make $@ WEB_PORT=9000" ; \
 	fi ; \
 	exec $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime \
 	    -cpu qemu32,+rdrand $(STDIO) $(DISPLAY_OPTION) $$nic

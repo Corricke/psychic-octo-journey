@@ -35,6 +35,7 @@ static void hear(const char *name, int what, const char *why)
 {
     static const char *const words[] = {
         [IS_TAKEN] = "is being taken…", [WAS_TAKEN] = "was taken.",
+        [WAS_NOT_TAKEN] = "was taken only in part.",
         [IS_COMING] = "is coming…", [HAS_COME] = "has come.",
         [HAS_NOT_COME] = "hasn't come.",
     };
@@ -79,17 +80,17 @@ static unsigned run(struct window *w)
             begin();
     } else {
         int rc = server_step(0);
-        if (rc < 0) {
+        if (rc) {
+            busy = ticks();
+            forget();           /* it was about what somebody else wanted */
+        }
+        if (rc < 0) {           /* the network has taken our address back */
             server_close();
             state = rc;
             begin();
-        } else {
-            if (rc)
-                busy = ticks();
-            /* More comes at once, mostly: without sleeping it is faster. */
-            next = ticks() - busy < SOON ? 0 : server_is_busy() ? SOON : IDLE;
         }
-        forget();               /* it was about what somebody else wanted */
+        /* More comes at once, mostly: without sleeping it is faster. */
+        next = ticks() - busy < SOON ? 0 : server_is_busy() ? SOON : IDLE;
     }
     if (is_new)
         redraw(w);

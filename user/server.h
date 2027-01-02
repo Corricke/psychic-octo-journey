@@ -19,16 +19,17 @@ struct server_news {
     /* Somebody has got an answer: the first line of what he has asked, without
      * anything that could harm a terminal, and the first line of that. */
     void (*answered)(unsigned ip, const char *asked, const char *status);
-    /* About a file: its name, and a sentence with the reason if it hasn't come,
-     * else null. */
+    /* About a file: its name, and for the two with NOT a sentence with the
+     * reason, else null. */
     void (*file)(const char *name, int what, const char *why);
 };
-enum { IS_TAKEN, WAS_TAKEN, IS_COMING, HAS_COME, HAS_NOT_COME };
+enum { IS_TAKEN, WAS_TAKEN, WAS_NOT_TAKEN, IS_COMING, HAS_COME, HAS_NOT_COME };
 
 /* Begin, for so many visitors at the same time; the others wait for their turn.
  * The network must have an address: see net_ready. 0, or an error of inet.h. */
 int server_open(unsigned port, int visitors, const struct server_news *n);
-/* It uses so many descriptors at most. */
+/* It uses so many descriptors at most, and now and then one more for a
+ * moment. */
 #define SERVER_FILES(visitors) (1 + 2 * (visitors))
 /* Do a little for each visitor who is ready, or wait for one for so many ticks.
  * Returns 1, 0 if nobody was, or an error after which it has to be closed. */

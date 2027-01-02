@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Does OctoOS come up in its container? This isn't one of the tests that
 run.py runs, as it needs Docker: it builds the container, looks at the screen
-as the page would and, if there is a Chrome, at the page itself, takes files out
-of OctoOS and puts some in, shuts down with the mouse, starts it again, and listens to a tone in the same two ways,
-and in the page once more after a restart. It has a disk and a port of its own,
-and leaves yours alone."""
+as the page would and, if there is a Chrome, at the page itself, takes files
+out of OctoOS and puts some in, shuts down with the mouse, starts it again, and
+listens to a tone in the same two ways, and in the page once more after a
+restart. It has a disk and a port of its own, and leaves yours alone."""
 
 import base64
 import http.client

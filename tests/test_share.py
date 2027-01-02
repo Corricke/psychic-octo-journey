@@ -9,8 +9,10 @@ import threading
 from contextlib import contextmanager
 
 from desktop import SMALL, choose, open_menu, place, see, start, type_text
+from netpeer import ACK, SYN, ip
 from octo import VM
 from test_fetch import page, web
+from test_net import machine
 from test_serve import NO_ROOM, downloads, get, has_come, put, rest, sending
 from test_web import comes, visit
 
@@ -44,6 +46,16 @@ def shows(v, *lines):
     v.wait_for(lambda: all(see(v, line, SMALL) for line in lines), 30)
 
 
+@contextmanager
+def taking(v, path):
+    """Somebody who has asked for a file, and takes his time."""
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        s.connect(("127.0.0.1", v.port))
+        s.sendall(f"GET {path} HTTP/1.1\r\n\r\n".encode())
+        yield s
+
+
 def answers(v):
     try:
         return get(v, "/files/")[0] == 200
@@ -72,10 +84,11 @@ def test_while_the_window_is_open(image):
         with sending(v, "/files/b.jpg", len(DATA), DATA[:100_000]):
             shows(v, "“b.jpg” is coming…")
         shows(v, "“b.jpg” hasn't come.", "The connection was broken off.")
-        with socket.socket() as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-            s.connect(("127.0.0.1", v.port))
-            s.sendall(b"GET /files/Downloads/a.jpg HTTP/1.1\r\n\r\n")
+        with taking(v, "/files/Downloads/a.jpg"):
+            shows(v, "“a.jpg” is being taken…")
+        shows(v, "“a.jpg” was taken only in part.",
+              "The connection was broken off.")
+        with taking(v, "/files/Downloads/a.jpg") as s:
             shows(v, "“a.jpg” is being taken…")
             out = b""
             while part := s.recv(65536):
@@ -169,10 +182,7 @@ def test_beside_web(image):
             type_text(v, f"{v.url[7:]}/{c}\n")
         v.wait_for(lambda: len(here) > 2)
         v.settle()
-        with socket.socket() as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-            s.connect(("127.0.0.1", v.port))
-            s.sendall(b"GET /files/big.bin HTTP/1.1\r\n\r\n")
+        with taking(v, "/files/big.bin") as s:
             assert s.recv(10)
             assert get(v, "/files/hello.txt")[2].startswith(b"Hello")
             assert put(v, "/files/a.txt", b"x") == has_come("a.txt")
@@ -206,6 +216,37 @@ def test_before_it_can_begin(image):
         v.cmd("kill " + re.search(r"\[(\d+)\] serve", v.tail())[1])
         shows(v, NOBODY)
         assert answers(v)
+
+
+def test_in_another_network(image):
+    """There the address is its own. If the network takes it back, the window
+    begins again when there is a new one."""
+    def asks_again(f):
+        return p.dhcp_type(f) == 3 and f[26:30] == ip(p.GUEST) and f
+
+    with machine(image, lease=10) as (p, v):
+        start(v)
+        choose(v, "OctoOS", "Share")
+        shows(v, NOBODY)
+        place(v, f"http://{p.GUEST}/files/")
+
+        def ask():
+            t = p.connect(80)
+            t.send(SYN)
+            t.handshake().send(ACK, f"HEAD /files/ HTTP/1.1\r\nHost: {p.GUEST}"
+                               "\r\n\r\n".encode())
+            while not (said := t.expect().data):
+                pass
+            assert said.startswith(b"HTTP/1.1 200 OK"), said
+
+        ask()
+        p.dhcp = False
+        p.send(p.udp(67, 68, p.dhcp_answer(p.wait(asks_again, 40)[42:],
+                                           kind=6)))
+        shows(v, "Waiting for the network…")
+        p.dhcp = True
+        shows(v, NOBODY)
+        ask()
 
 
 def test_in_little_memory(image):

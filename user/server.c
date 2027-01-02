@@ -11,7 +11,8 @@
 #define PATH_LEN   (255 * 3 + 1)        /* 255 characters, as the kernel */
 #define NAME_LEN   241          /* the longest name that the kernel shows */
 #define HEAD_MAX   65536        /* of a request */
-#define ROOM       1024         /* of that, for what is shorter than this */
+#define BEGIN      1024         /* the head of an answer is shorter, */
+#define END        100          /* and so is the end of a page */
 #define AT_ONCE    5            /* entries of a directory in one step */
 #define PAGE       "/bin/server.html"
 
@@ -183,11 +184,12 @@ static void tell(const struct client *c, int what, const char *why)
 static void hang_up(struct client *c)
 {
     static const char broken[] = "The connection was broken off.";
-    if (c->state == TAKING && c->file >= 0) {
+    if (c->file >= 0) {         /* so that isn't over yet */
         discard(c->file);
-        tell(c, HAS_NOT_COME, broken);
-    } else if (c->file >= 0) {
-        close(c->file);
+        if (c->state == TAKING)
+            tell(c, HAS_NOT_COME, broken);
+        else if (!c->is_dir)
+            tell(c, WAS_NOT_TAKEN, broken);
     }
     close(c->fd);
     c->state = FREE;
@@ -218,8 +220,8 @@ static void begin(struct client *c, const char *status, const char *type)
     }
 }
 
-/* How much of his file came together with the request, and hasn't been looked at
- * yet? */
+/* How much of his file came together with the request, and hasn't been looked
+ * at yet? */
 static unsigned came_early(struct client *c)
 {
     unsigned n = c->early_len < c->left ? c->early_len : c->left;
@@ -270,12 +272,12 @@ static void send_file(struct client *c)
 
     if (c->wants != HEAD) {
         c->file = open(c->path, O_RDONLY);
-        if (c->file < 0 || (n = read(c->file, piece + ROOM, 1024)) < 0) {
+        if (c->file < 0 || (n = read(c->file, piece + BEGIN, 1024)) < 0) {
             answer(c, "500 Internal Server Error", "It can't be read.");
             return;
         }
         if (!type)
-            type = is_text(piece + ROOM, n) ? TEXT
+            type = is_text(piece + BEGIN, n) ? TEXT
                                             : "application/octet-stream";
     }
     begin(c, "200 OK", type);
@@ -287,7 +289,7 @@ static void send_file(struct client *c)
     add("\r\nContent-Length: ");
     add_number(c->size);
     add("\r\n\r\n");
-    memmove(piece + used, piece + ROOM, (size_t)n);
+    memmove(piece + used, piece + BEGIN, (size_t)n);
     used += n;
     if (write(c->fd, piece, used) != used || c->wants == HEAD) {
         hang_up(c);
@@ -302,14 +304,15 @@ static void send_piece(struct client *c)
     int n = read(c->file, piece, PIECE);
     if (n > 0 && write(c->fd, piece, n) == n)
         return;
-    if (c->is_dir && n <= 0) {          /* now what is in it */
+    if (n == 0) {
         close(c->file);
         c->file = -1;
-        c->state = LISTING;
-        return;
-    }
-    if (n == 0)
+        if (c->is_dir) {        /* now what is in it */
+            c->state = LISTING;
+            return;
+        }
         tell(c, WAS_TAKEN, 0);
+    }
     hang_up(c);
 }
 
@@ -373,7 +376,7 @@ static void send_rows(struct client *c)
         unsigned pos = c->pos;
         int before = used;
         more = add_row(c);
-        if (used < PIECE - ROOM)
+        if (used < PIECE - END)
             continue;
         used = before;
         if (before) {           /* it comes first next time */
@@ -450,8 +453,8 @@ static void take(struct client *c, const char *data, unsigned n)
         hang_up(c);
 }
 
-/* Try one name after the other for his file, "a.txt", "a 2.txt" and so on, until
- * there is nothing that has it. */
+/* Try one name after the other for his file, "a.txt", "a 2.txt" and so on,
+ * until there is nothing that has it. */
 static void name_it(struct client *c)
 {
     char number[12] = "", *name = c->path + sizeof(SERVER_FOLDER), *end;
@@ -487,15 +490,15 @@ static void name_it(struct client *c)
 /* ---- what he asks for --------------------------------------------------- */
 
 /* The path has been looked for. */
-static void decide(struct client *c, int is_there)
+static void decide(struct client *c, int found)
 {
     if (c->wants == PUT) {
         /* That was the folder. If it can't be made, neither can the file. */
-        if (!is_there)
+        if (!found)
             make_dir(SERVER_FOLDER);
         c->state = NAMING;
         c->found = 0;
-    } else if (!is_there) {
+    } else if (!found) {
         answer(c, "404 Not Found", "There is nothing of that name here.");
     } else if (c->is_dir) {
         send_page(c);

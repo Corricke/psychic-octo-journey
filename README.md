@@ -1070,14 +1070,14 @@ What you should know before you rely on it:
 
 ### Share
 
-With this, files get out of OctoOS and into it while it runs. Open *Share* in the
-menu at the left end, and then the address in its window,
-http://localhost:8080/files/, in a browser on your computer. The page there shows
-what is on the disk. A click on a name shows the file, if the browser can do
-that, and *Save* beside it puts it on your computer. *Put files into OctoOS…* is
-for the other direction, and files can also be dropped anywhere on the page. All
-of them go into the folder `/Downloads`. The window says what was taken or has
-come last.
+With this, files get out of OctoOS and into it while it runs. Open *Share* in
+the menu at the left end, and then the address in its window,
+http://localhost:8080/files/, in a browser on your computer. The page there
+shows what is on the disk. A click on a name shows the file, if the browser can
+do that, and *Save* beside it puts it on your computer. *Put files into OctoOS…*
+is for the other direction, and files can also be dropped anywhere on the page.
+All of them go into the folder `/Downloads`. The window says what was taken or
+has come last.
 
 All that works as long as the window is open, and not before or after. What is
 on its way when you close it has to be sent again.
@@ -1175,8 +1175,8 @@ and then x ends it as well, but that, or closing its window, is like pulling the
 plug: what is saved stays, and what was just being written is lost. The editor,
 `more` and the games need a terminal of at least 80x24 characters.
 
-In the window, each dot of OctoOS is 2x2 of the screen, which the menu *View* can
-change. `GDK_SCALE=1 make run-vga` shows them as they are.
+In the window, each dot of OctoOS is 2x2 of the screen, which the menu *View*
+can change. `GDK_SCALE=1 make run-vga` shows them as they are.
 
 They boot `disk.img`, a copy of `os.img` that keeps the files you save in
 OctoOS. Rebuilding updates only the kernel, what is in `/bin` and this text on
@@ -1316,7 +1316,8 @@ GitHub runs them for every push (`.github/workflows/test.yml`), once with
 QEMU emulating the processor and once with KVM, on a real one, each time in two
 halves side by side (`TEST_PART=1/2 make test`). For a real processor: `make
 test QEMU_ARGS="-accel kvm -cpu host"`. It also starts the
-container, looks at its page in Chrome, takes a file and brings one, and listens:
+container, looks at its page in Chrome, takes a file and brings one, and
+listens:
 `python3 tests/container.py`.
 
 ## User programs
@@ -1400,11 +1401,11 @@ doesn't show how far it is.
 visitor: it can't change any file, but shows all of them to everybody who can
 reach the machine, and takes new ones into `/Downloads`. Ctrl-C stops it, or
 `kill` with its number if it was started with `serve &`. It takes care of five
-visitors at a time, and others wait for their turn. The files can be of any size.
-A visitor has 5 minutes for his, and more for a large one, but who takes or sends
-nothing for 20 seconds has to go if others need the place. A file whose name
-doesn't tell its type, such as `/startup`, is shown as text if it begins like
-one.
+visitors at a time, and others wait for their turn. The files can be of any
+size. A visitor has 5 minutes for his, and more for a large one, but who takes
+or sends nothing for 20 seconds has to go if others need the place. A file whose
+name doesn't tell its type, such as `/startup`, is shown as text if it begins
+like one.
 
 In QEMU, `ping` may only get answers from 10.0.2.2, which is the computer that
 QEMU runs on.
@@ -1453,8 +1454,8 @@ certificates/      whom OctoOS believes when a site says who it is: Mozilla's
                    list as roots.pem, and what makes that from a newer one
 Dockerfile         a container with QEMU and OctoOS in it,
 compose.yaml       and how to run it
-container/         what it does when it starts, and its pages: screen, sound, and
-                   one that waits for the files
+container/         what it does when it starts, and its pages: screen, sound,
+                   and one that waits for the files
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   entry stub: stack, .bss zeroing, call kmain
 kernel/kmain.c     init order and banner
