@@ -792,7 +792,7 @@ def test_what_is_no_file(image):
 def test_a_file_that_cant_be_read(image):
     """It isn't one that is missing: a program that only looks whether it is
     there would write a new one in its place."""
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
     program = re.search(r"```\n(' How often\?\n.*?)```", text, re.S)[1]
 
     def faulty(name83, once):
@@ -1178,7 +1178,7 @@ def test_large_ovals(image):
 
 def test_little_memory(image):
     """A program that doesn't get enough says so, wherever that happens."""
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
     text = re.search(r"```\n(' Guess a number\n.*?)```", text, re.S)[1]
     text = text.replace('INPUT "Your guess? "; g', "g = g + 1: a$ = a$ + "
                         "STRING$(100, STR$(g)): DIM b(g * 10), b$(g)")
@@ -2027,7 +2027,7 @@ HANDLED = [
 
 def test_the_numbers_of_mistakes(image):
     """For each its old number, and the sentence that is shown otherwise, but
-    without advice for programmers. The README has them all."""
+    without advice for programmers. The guide has them all."""
     text = "ON ERROR RESUME NEXT\n" + "".join(
         f"{line}\nPRINT ERR; \" \"; ERROR$\n" for line, _, _ in HANDLED) + \
         "x: DATA x\nnone: PRINT\n"
@@ -2041,7 +2041,7 @@ def test_the_numbers_of_mistakes(image):
         usual = re.findall(r"\{ (\w+), \"(.+)\" \},",
                            (BASIC / "mistakes.c").read_text())
         assert len(usual) > 20
-        table = (ROOT / "README.md").read_text(encoding="utf-8")
+        table = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
         table = table[table.index("| 3 | `RETURN`"):]
         table = table[:table.index("\n\n")]
         numbers = {int(n) for cell in re.findall(r"\| ([\d, ]+) (?=\|)", table)
@@ -2322,8 +2322,8 @@ def test_without_a_floating_point_unit(image):
             "exit code 1\n"
 
 
-def test_the_example_in_the_readme(image):
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+def test_the_example_in_the_guide(image):
+    text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
     program = re.search(r"```\n(' Guess a number\n.*?)```", text, re.S)[1]
     with with_programs(image, [program]) as v:
         v.send("basic 0.bas\r")
@@ -2341,8 +2341,8 @@ def test_the_example_in_the_readme(image):
         v.expect(PROMPT)
 
 
-def test_saving_something_as_in_the_readme(image):
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+def test_saving_something_as_in_the_guide(image):
+    text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
     program = re.search(r"```\n(' How often\?\n.*?)```", text, re.S)[1]
     with with_programs(image, [program]) as v:
         for i in range(1, 4):
@@ -2350,8 +2350,8 @@ def test_saving_something_as_in_the_readme(image):
         assert v.cmd("cat count.txt") == "3\n"
 
 
-def test_handling_mistakes_as_in_the_readme(image):
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+def test_handling_mistakes_as_in_the_guide(image):
+    text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
     show = re.search(r"```\n(' Show a file\n.*?)```", text, re.S)[1]
     save = re.search(r"```\n(ON ERROR RESUME NEXT\n.*?)```", text, re.S)[1]
     programs = [show, "x" * 40000, save,
@@ -2374,9 +2374,9 @@ def test_handling_mistakes_as_in_the_readme(image):
             "\nSorry, no/best.txt couldn't be saved.\n")
 
 
-def test_the_readme_knows_all_words(image):
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
-    text = text[text.index("\n### BASIC"):]
+def test_the_guide_knows_all_words(image):
+    text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+    text = text[text.index("\n## BASIC"):]
     text = text[:text.index("\n## ")]
     source = (BASIC / "words.c").read_text()
     source = source[source.index("words[] = {"):source.index("#define WORDS")]

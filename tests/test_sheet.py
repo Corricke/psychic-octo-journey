@@ -1391,10 +1391,10 @@ def test_numbers_in_tables(image):
 
 
 def test_tables_in_basic(image):
-    """The example of the README: a program writes a table, and another one
+    """The example of the guide: a program writes a table, and another one
     reads what Sheet has made of it."""
-    example = (ROOT / "README.md").read_text().split(
-        "A program in BASIC reads and writes tables")[1].split("```")[1]
+    example = (ROOT / "GUIDE.md").read_text().split(
+        "can write tables for Sheet")[1].split("```")[1]
 
     def setup(v):
         v.put("/write.bas", example.strip().encode() + b"\n")

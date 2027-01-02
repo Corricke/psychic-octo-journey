@@ -23,9 +23,9 @@ def test_files_persist_across_reboot(image):
         assert clean, report
 
 
-def test_the_first_lines_of_the_readme(image):
+def test_the_first_lines_in_the_guide(image):
     """They say what comes out on a new disk."""
-    text = (ROOT / "README.md").read_text()
+    text = (ROOT / "GUIDE.md").read_text()
     text = text[text.index("octo:/> mkdir docs"):text.index("octo:/> sleep")]
     lines = re.findall(r"^octo:/> (.*)\n((?:(?!octo:).*\n)*)", text, re.M)
     assert len(lines) == 6, lines
