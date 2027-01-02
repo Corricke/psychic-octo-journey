@@ -16,8 +16,9 @@ own computer. This is what each version has brought, the newest first.
 - **Web** has a menu *Go* with the pages that you have kept, and a history.
   *Find* looks for a word, in Notes and Sheet as well.
 - **Files** can undo what was last moved, renamed, copied or thrown away. With
-  Ctrl held, dragging makes a copy, and the list can be sorted by date. When
-  something is saved, its folder is chosen from a list.
+  Ctrl held, dragging makes a copy, and the list can be sorted by date. *Find*
+  looks for a word in all that is in a folder. When something is saved, its
+  folder is chosen from a list.
 - **Nothing gets lost**: each start looks for damage on the disk, such as from
   a power cut, and repairs it or says what is broken. Who types `shutdown` with
   unsaved work in a window is told first.

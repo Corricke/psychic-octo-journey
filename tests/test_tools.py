@@ -65,15 +65,18 @@ def test_usage(image):
             assert out.startswith("usage: " + line.split()[0]), (line, out)
             assert out.endswith("exit code 1\n"), (line, out)
             assert "out.txt" not in v.cmd("ls"), line
-        # It says the same as the README.
-        with open(ROOT / "README.md", encoding="utf-8") as f:
-            table = re.findall(r"^\| `(\w+)\.elf` \| `(.+?)`", f.read(), re.M)
-        assert len(table) > 10
-        for name, usage in table:
+        # The guide says the same, in a table or in lines of their own.
+        text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+        text = text[text.index("\n### Programs\n"):text.index("\n### Scripts")]
+        known = set(re.findall(r"`(.+?)`", text) + text.split("\n"))
+        programs = re.search(r"^USER_PROGS := ((?:.*\\\n)*.*)\n",
+                             (ROOT / "Makefile").read_text(), re.M)[1]
+        programs = programs.replace("\\", "").split()
+        assert len(programs) > 10
+        for name in programs:
             if name != "calc":
-                out = v.cmd(name + " -h")
-                assert re.match("usage: " + re.escape(usage) + "(   |\n)",
-                                out), (usage, out)
+                usage = re.match("usage: (.+?)(   .*)?\n", v.cmd(name + " -h"))
+                assert usage and usage[1] in known, (name, usage)
         assert v.cmd("calc -h") == v.cmd("calc help") != ""
         for line in ("wc gone", "head gone", "sort gone", "more gone",
                      "grep x gone"):

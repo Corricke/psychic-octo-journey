@@ -1,5 +1,5 @@
 # "docker compose up", and OctoOS is at http://localhost:8080/.
-# See "In a browser" in README.md.
+# See "In a browser" in GUIDE.md.
 name: octoos
 
 services:
