@@ -72,7 +72,7 @@ partition starting at LBA 2048.
 
 ```
 LBA 0          boot sector + MBR partition table
-LBA 1-256      kernel (flat binary, max 128 KiB)
+LBA 1-320      kernel (flat binary, max 160 KiB)
 LBA 2047       the mark: the boot sector writes itself here at every boot
 LBA 2048-      FAT16 partition (15 MiB) with the filesystem
 ```
@@ -82,9 +82,9 @@ small assembly entry stub that zeroes `.bss`. The kernel runs
 identity-mapped in ring 0; user programs run paged in ring 3.
 
 - **Interrupts**: full IDT, the 8259 PICs remapped to vectors 32–47, CPU
-  exceptions in the kernel panic with a register dump. The PIT runs at
-  100 Hz for timekeeping, and input is fully interrupt-driven — the CPU
-  `hlt`s when idle.
+  exceptions in the kernel panic with a register dump, and Enter starts the
+  computer again. The PIT runs at 100 Hz for timekeeping, and input is fully
+  interrupt-driven — the CPU `hlt`s when idle.
 - **Console**: output is mirrored to VGA text mode (`0xB8000`) and the COM1
   UART at 115200 8N1, and both understand the common ANSI escapes. Text is
   in UTF-8. The screen has the letters of Western Europe, some Greek ones
@@ -139,13 +139,20 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   operations: create/overwrite files, delete, move and mkdir (both FAT
   copies kept in sync). A file can be as large as the disk has room for. New
   contents are written before the old ones are given up, so a save that
-  fails, or is cut off by a power loss, leaves the old file. A file that was
-  being moved or renamed when the power failed may have both its names, and
-  the same `mv` again puts that right, or only its short one. The room of what
-  was being written then belongs to no file. The next start finds it and gives
-  it back, unless a directory can't be read or a file is damaged. Only a file
-  that something was being added to can keep some behind its end, until it is
-  removed or more is added.
+  fails, or is cut off by a power loss, leaves the old file.
+- **Check at the start**: before anything else the kernel looks at all that is
+  on the disk; with thousands of files that takes a tenth of a second. What a
+  power cut has left is put right: a file or folder that was being moved is in
+  one place again and not in the trash, the two FATs are the same, and the room
+  of what was being written is free. (A file that was being renamed may have
+  only its short name, and one that something was being added to can keep some
+  room behind its end.) If something else has damaged the disk, it says what, by
+  name. A damaged first FAT comes back from the second. A file ends where its own
+  good part ends, and two that share a part of the disk get one each, so that
+  they can be copied and deleted without harm to others. What has lost its name
+  is called `Found 1` and so on. But nothing that could be read before is gone
+  or different after that, and if more than eight things are damaged, or
+  something can't be read, all stays as it is.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
   write and read them. Their case is kept but makes no difference, for `Ä`, `Σ`
   or `Ж` as little as for ASCII. (Linux may see two files there. Then each is
@@ -158,7 +165,8 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   850, as mtools does, and `:1f` stands for one that can't be shown.
 - **Clock**: files get the date and time of the mainboard's clock. With
   `make run` that is your local time; a QEMU started by hand needs
-  `-rtc base=localtime` for it.
+  `-rtc base=localtime` for it. As that clock is set anew at each start, what
+  OctoOS keeps is how far it is off: see [Settings](#settings).
 - **Sound**: a program in the foreground, or the desktop, can sound the PC
   speaker, one tone at a time. It falls silent when the program ends.
 - **Memory protection**: paging with the first 256 MiB identity-mapped
@@ -292,14 +300,14 @@ its own.
 | `mem` | print the BIOS E820 memory map |
 | `heap` | kernel heap statistics |
 | `disk` | the disk's model, or its number if the BIOS is used, and its capacity |
-| `date` | date and time, from the mainboard's clock |
+| `date` | date and time |
 | `uptime` | time since boot (PIT ticks) |
 | `peek <hex> [len]` | hex dump of physical memory (the first 256 MiB), at most 4096 bytes |
 | `color <fg> <bg>` | set VGA text color |
 | `keys [layout]` | show or change the keyboard layout: `us`, `us-intl`, `uk`, `de`, `ch`, `fr`, `es`, `it` |
 | `desktop` | windows and a mouse: starts `/bin/desktop.elf` in the background |
 | `reboot` | reset via the 8042 controller |
-| `shutdown` | ACPI-style power off on QEMU/Bochs/VirtualBox |
+| `shutdown` | ACPI-style power off on QEMU/Bochs/VirtualBox. If something in the windows isn't saved, or a program in BASIC runs there, this and `reboot` say so, and have to be typed once more |
 
 ### Scripts
 
@@ -362,7 +370,8 @@ The menu at the left end has the small applications:
   2 + 3 × 4 is 20. The keyboard does it, too. It shows 12 digits, and goes on
   with a few more. *Copy* takes the number, and *Paste* gets one. A comma is
   the point, also in what is pasted.
-- **Clock**: with hands. The time is also at the right end of the menu bar.
+- **Clock**: with hands, and the date, which *Copy* takes as a text. The time
+  is also at the right end of the menu bar. *Settings* can put it right.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
 - **BASIC**, **Notes**, **Paint**, **Terminal** and **Web** have their own
@@ -415,9 +424,9 @@ question, also what is read-only. If the disk is so full that there is no
 room for `/Trash`, you can delete something directly instead. Outside of all
 folders, nothing else can be called "Trash".
 
-If the power fails while something is moved, it may be in both places
-afterwards, but there is only one of it: move it once more. If one of the
-places is the trash, emptying that takes nothing away from the other.
+If the power fails while something is moved, it is in one of the two places
+after the next start. If there was something on the disk then that had to be put
+right, a dialog says what.
 
 What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp`,
 `.html` or `.elf`, and for all others by its first bytes; the icons of unknown
@@ -448,7 +457,7 @@ there, or somewhere else if you type a path such as `/letters/ada.txt`. For a
 new text it is the one whose window is nearest to the front, but never `bin`,
 where the programs are. Closing the window, *Text Screen*, *Restart* and *Shut
 Down* ask what to do with changes, and after *Cancel* all windows are still
-open; `shutdown` in the shell doesn't ask.
+open; `shutdown` in the shell has to be typed once more then.
 
 When saving fails, because the disk is full for example, the old file is still
 there, and the text stays in its window. If the file isn't what it was when it
@@ -896,8 +905,8 @@ games are `snake.elf` and `blocks.elf` in the folder `bin`.) If something else
 is still running, or somebody has begun a line, a dialog says so instead.
 
 *Restart* and *Shut Down* ask first if a program is running here, as they can't
-know what it hasn't saved. But `shutdown` typed here doesn't ask about texts and
-pictures in other windows.
+know what it hasn't saved. And `shutdown` typed here has to be typed once more if
+a text or picture in another window isn't saved.
 
 ### Web
 
@@ -1070,7 +1079,7 @@ What you should know before you rely on it:
 
 ### Settings
 
-*System → Settings* has four things to choose. Each works as soon as you click
+*System → Settings* has five things to choose. Each works as soon as you click
 on it, and is kept for the next start.
 
 - **Background**: what is to be seen behind the windows.
@@ -1082,6 +1091,9 @@ on it, and is kept for the next start.
 - **Start with the windows**: the computer goes straight to the desktop. *Text
   Screen* leads to the text as ever, and so does any key in the second before
   the windows come.
+- **Clock**: the two arrows put the time forward or back by half an hour, for
+  files and programs as well. It is the difference to the computer's clock that
+  is kept, so when summer time begins or ends, that takes two more clicks.
 
 All this is in the text file `/settings`. The first click makes it, and you can
 also write it yourself (Notes would call a new one `settings.txt`):
@@ -1091,15 +1103,17 @@ keyboard de
 sound off
 windows yes
 background 14
+clock +2:00
 ```
 
 The keyboards have the names that `keys` lists. The backgrounds are 0 (white),
 5, 4, 3, 2 (greys, from the lightest to the darkest), 1 (black), 8 (lines), 13
 (bricks), 14 (waves) and 15 (scales); without that line it is 3. The numbers
 between them are patterns that the window leaves out, as they are restless
-behind names and windows. If one of these four words, in small letters, is
-followed by something that makes no sense, that line isn't used, and the text
-screen says so. Lines about anything else are ignored without a word.
+behind names and windows. The clock goes from -23:30 to +23:30, also by single
+minutes. If one of these five words, in small letters, is followed by something
+that makes no sense, that line isn't used, and the text screen says so. Lines
+about anything else are ignored without a word.
 
 The file is read when the computer starts, before `/startup`: if that has a line
 with `keys`, this one counts. The window changes only the lines of what you
@@ -1192,8 +1206,9 @@ browser says about changes: open it again, and all is as it was.
   server on your computer is at 172.17.0.1 with Docker on Linux, if it is
   started like this: `python3 -m http.server --bind 172.17.0.1 8000`. With
   Docker Desktop, your computer is called `host.docker.internal`.
-- The clock shows UTC, unless a file `.env` in this directory says where you
-  are: `TZ=Europe/Berlin`. The line `WEB_PORT=9000` there takes another port.
+- The clock shows UTC at first. *System → Settings* puts it right, or a file
+  `.env` in this directory that says where you are: `TZ=Europe/Berlin`. The line
+  `WEB_PORT=9000` there takes another port.
 - Only this computer can reach the page, as there is no password: whoever sees
   it can use OctoOS, and its network is yours. If it runs on a server, type
   `ssh -L 8080:localhost:8080 server` on your own computer, and the page is at
@@ -1314,6 +1329,13 @@ The desktop is one program, made of all files in `user/desktop/`. An
 application in it is a file there that knows only `desktop.h`, which tells how
 it works, and has a line in the table in `desktop.c`; `clock.c` is a short
 example. The fonts and icons are drawings of `#` and `.` in the source.
+
+From 1.0 on, all 1.x run the programs, in C and in BASIC, that were made for
+1.0, and read its disks, `/settings`, `/startup` and files. So the system calls
+keep their numbers, arguments and structures; what is new gets a new number,
+and a call refuses numbers that it doesn't know. `tests/test_stable.py` holds
+all of them as they are in 1.0. What is inside the desktop can change, and so
+can `user/lib.h`, which is linked into each program.
 
 To add a program, write `user/name.c` and add its name to
 `USER_PROGS` in the Makefile. The build copies them into `/bin` on the
@@ -1446,7 +1468,8 @@ kernel/ata.c       ATA PIO driver (primary master, LBA28 read/write)
 kernel/biosdisk.c  driver for all other disks, through the BIOS
 kernel/bios.c      lends the BIOS timer, interrupts and FPU for a call
 kernel/realmode.asm  to real mode and back
-kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/move/mkdir
+kernel/fat.c       FAT16: subdirectories, cwd, read/write/delete/move/mkdir,
+                   and the check at the start
 kernel/fatname.c   long and short file names, as they are on the disk
 kernel/utf8.c      characters: UTF-8, their case, which can be typed
 kernel/pci.c       finds devices on the PCI bus

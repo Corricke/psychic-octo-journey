@@ -96,6 +96,15 @@ def start(v, command="desktop"):
     v.settle()
 
 
+def start_and_read(v):
+    """The same after a start that has found something on the disk."""
+    v.send("desktop\r")
+    v.expect(PROMPT, 30)
+    v.wait_for(lambda: see(v, "Found on the disk at the start:"), 30)
+    v.press("ret")
+    v.settle()
+
+
 def see(v, text, font=SYSTEM):
     """Is it on the screen, once? Then where."""
     places = font.find(v.picture(), text)
