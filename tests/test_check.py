@@ -346,17 +346,30 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
         link(v, one[1], 0, [0])
         goes_on(v, two[1], old[2:])
 
-    for damage in zeros, nonsense, short, differently, second:
+    def loosely(v):
+        """Or nearly whole. And there is what a power cut has left."""
+        v.put("/ONE", DATA[0])
+        v.put("/TWO", DATA[1][:3000])
+        v.put("/OLD", b"text")
+        one, two, old = [chain(v, p) for p in ("/ONE", "/TWO", "/OLD")]
+        lose(v, 1)
+        v.mtools("mdel", "::/OLD")
+        link(v, one[1], 0, [0])
+        link(v, two[0], old[0], [0])
+
+    for damage in zeros, nonsense, short, differently, loosely, second:
         with VM(image, setup=damage) as v:
-            assert said(v) == ([] if damage == second else [
-                "the disk was damaged, and is right again"]), damage.__name__
+            assert [line for line in said(v) if "KiB" not in line] == (
+                [] if damage == second else
+                ["the disk was damaged, and is right again"]), damage.__name__
             assert v.cmd("cp lorem.txt new.txt").endswith("bytes copied\n")
             whole(v, damage.__name__)
             if damage == short:
                 assert v.disk_file("/LARGE/F69") == b"69"
-            if damage == differently:
+            if damage in (differently, loosely):
                 assert v.disk_file("/ONE") == DATA[0]
-                assert v.disk_file("/TWO") == DATA[1]
+                assert v.disk_file("/TWO") == \
+                    DATA[1][:3000 if damage == loosely else None]
             again(v)
 
 
@@ -398,12 +411,15 @@ def test_damage_in_both_fats(image):
             v.put(name, random_bytes(9000, i))
         one, two, old = [chain(v, p) for p in ("/ONE", "/TWO", "/OLD")]
         v.mtools("mdel", "::/OLD")
-        lose(v, 1)              # else the second one could be right everywhere
+        if what != "with another":
+            lose(v, 1)          # else the second one could be right everywhere
         link(v, one[2], 0, [0])
         if what == "a file":
             link(v, two[2], 0, [1])
         elif what == "a folder":
             link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
+        elif what == "with another":
+            link(v, two[-1], chain(v, "/LARGE/F69")[0], [1])
         elif what == "a name":          # of something that is damaged itself
             v.mtools("mdel", *(f"::/LARGE/F{i}" for i in range(62, 70)))
             v.put("/LARGE/LAST", random_bytes(9000))
@@ -414,7 +430,8 @@ def test_damage_in_both_fats(image):
             goes_on(v, two[1], old[2:])
         shutil.copyfile(v.img, v.dir + "/before")
 
-    for what in "a file", "a folder", "a name", "differently":
+    for what in ("a file", "with another", "a folder", "a name",
+                 "differently"):
         with VM(image, setup=setup) as v:
             assert said(v) == [
                 HOPELESS, "/ONE is damaged, and only its beginning is left",
