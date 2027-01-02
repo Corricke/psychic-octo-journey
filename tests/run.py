@@ -71,7 +71,8 @@ def main():
     if not tests:
         sys.exit(f"no tests match {want!r}")
     tests.sort(key=lambda t: not t[0].startswith(tuple(LONG)))
-    part, parts = map(int, os.environ.get("TEST_PART", "1/1").split("/"))
+    # (Not for the tests that run this file themselves.)
+    part, parts = map(int, os.environ.pop("TEST_PART", "1/1").split("/"))
     assert 1 <= part <= parts
     tests = tests[part - 1::parts]
 
