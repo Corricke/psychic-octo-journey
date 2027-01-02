@@ -105,13 +105,21 @@ function put(files) {
             line.textContent = all ? text : file.name + ": " + text;
         if (file.isDirectory) {
             say("This is a folder. Only files can be put here.");
-        } else if (file.size > 1024 * free) {
-            say("There isn't enough room for it on the disk.");
-        } else {
-            say("on its way…");
-            waiting++;
-            queue = queue.then(() => send(file, say)).then(look_again);
+            continue;
         }
+        say("on its way…");
+        waiting++;
+        queue = queue.then(async () => {
+            /* Somebody may have made room for it meanwhile. */
+            if (file.size > 1024 * free)
+                await look_again();
+            if (file.size > 1024 * free)
+                say("There isn't enough room for it on the disk.");
+            else
+                await send(file, say);
+            if (!--waiting)
+                await look_again();
+        });
     }
 }
 
@@ -133,14 +141,14 @@ const send = (file, say) => new Promise(done => {
 });
 
 async function look_again() {
-    if (--waiting)
-        return;
     const text = await fetch("").then(r => r.text()).catch(() => "");
     const now = new DOMParser().parseFromString(text, "text/html");
     const kb = /show\((\d+)\)/.exec(text);
     if (kb) {
         $("table").replaceWith(now.querySelector("table"));
         show(+kb[1]);
+    } else {
+        free = Infinity;        /* so the next file finds out what is wrong */
     }
 }
 

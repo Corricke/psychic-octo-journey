@@ -10,16 +10,20 @@ body { height: 100%; margin: 0 1em; display: flex; align-items: center;
        justify-content: center; font: 16px sans-serif; text-align: center; }
 p { max-width: 24em; line-height: 1.4; }
 </style>
-<!-- The button Files leads here, and so does nginx as long as Share is closed:
-     see nginx.conf. -->
+<!-- The button Files leads here, and nginx shows this in the place of anything
+     in /files/ as long as OctoOS doesn't answer: see nginx.conf. -->
 <p>Open <b>Share</b> in OctoOS first. It is in the first menu, the one with the
-octopus. Then its files come up here.</p>
+octopus. Then its files come up here. If it is open already, it is busy with
+somebody else for the moment.</p>
 
 <script>
+const here = location.pathname.startsWith("/files/") ? location.pathname
+                                                     : "/files/";
 async function look() {
-    const there = await fetch("/files/").then(r => r.ok, () => false);
-    if (there)
-        location.replace("/files/");
+    const answer = await fetch(here, { method: "HEAD" })
+        .then(r => r.status, () => 502);
+    if (answer < 500)
+        location.replace(here);
     else
         setTimeout(look, 1000);
 }

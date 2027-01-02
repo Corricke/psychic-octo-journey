@@ -304,7 +304,8 @@ def share_in_the_page():
             row.startswith("file"), row.lower())), rows
         assert "folder web" in rows and "file README.md" in rows, rows
         assert len(names) < len(rows) < 2 * len(names), rows
-        chrome.run("put([new File(['hello'], 'Grüße?.txt')])")
+        # Even if there was no room for it when the page looked last.
+        chrome.run("free = 0; put([new File(['hello'], 'Grüße?.txt')])")
         wait_for(it_has_come)
         assert ask("/files/Downloads/Gr%C3%BC%C3%9Fe_.txt") == (200, b"hello")
 
