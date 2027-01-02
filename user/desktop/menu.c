@@ -36,6 +36,7 @@ static const struct item edit_menu[] = {
 };
 static const struct item view_menu[] = {
     { "as Icons", 0, DO_ICONS }, { "as List", 0, DO_LIST },
+    { "by Date", 0, DO_BY_DATE },
 };
 static const struct item system_menu[] = {
     { "Settings…", 0, DO_SETTINGS }, LINE,

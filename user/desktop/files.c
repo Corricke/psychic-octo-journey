@@ -28,8 +28,9 @@ struct item {
     unsigned char selected, before;     /* before: see drag_frame */
 };
 
-/* What is in a folder, in order. */
+/* What is in a folder, in order: see place_in. */
 struct list {
+    int by_date;
     struct item *items;
     char *names;                /* one after another */
     int count, room;            /* and for how many there is memory */
@@ -39,7 +40,7 @@ struct list {
 struct folder {
     char path[PATH_SIZE];
     struct list list;
-    int in_rows;                /* as List */
+    enum { ICONS, LIST, BY_DATE } view;
     int last;                   /* the item that was selected last, or -1 */
     int renaming;               /* the item that has the field, or -1 */
     int is_new;                 /* a folder that gets its first name there */
@@ -62,7 +63,8 @@ static struct folder *folder_of(const struct window *w)
 /* As it was when the windows were read last. */
 static struct machine disk;
 
-static int as_list;             /* the view that was chosen last */
+static int last_view = -1;      /* that was chosen, for new windows; -1 before
+                                 * anybody has looked into the settings */
 
 /* Nothing may be read again now, because somebody uses the lists. */
 static int hands_off;
@@ -86,15 +88,26 @@ static const char *name_in(const struct list *l, int i)
     return l->names + l->items[i].name;
 }
 
+/* In rows, one below the other? */
+static int in_rows(const struct folder *f)
+{
+    return f->view != ICONS;
+}
+
 /* The place of this name in the list, or where it belongs. Folders come
  * first, and small and capital letters only count between names that are the
- * same otherwise. */
-static int place_in(const struct list *l, int is_folder, const char *name)
+ * same otherwise. But by date, all that only counts for what has the same:
+ * the newest comes first. */
+static int place_in(const struct list *l, int is_folder, const char *name,
+                    unsigned when)
 {
     int low = 0, high = l->count;
     while (low < high) {
-        int i = (low + high) / 2;
-        int by = is_folder - l->items[i].is_folder;
+        int i = (low + high) / 2, by = 0;
+        if (l->by_date)
+            by = (l->items[i].when < when) - (l->items[i].when > when);
+        if (!by)
+            by = is_folder - l->items[i].is_folder;
         if (!by)
             by = compare(name_in(l, i), name);
         if (!by)
@@ -109,7 +122,13 @@ static int place_in(const struct list *l, int is_folder, const char *name)
 
 static int find_in(const struct list *l, int is_folder, const char *name)
 {
-    int i = place_in(l, is_folder, name);
+    int i = 0;
+    if (!l->by_date)
+        i = place_in(l, is_folder, name, 0);
+    else                                /* nobody knows its date here */
+        while (i < l->count && (l->items[i].is_folder != is_folder ||
+                                strcmp(name_in(l, i), name) != 0))
+            i++;
     return i < l->count && l->items[i].is_folder == is_folder &&
            strcmp(name_in(l, i), name) == 0 ? i : -1;
 }
@@ -150,7 +169,7 @@ static struct item *add_to(struct list *l, const struct dir_entry *e)
         l->names_room = room;
     }
 
-    int at = place_in(l, e->is_dir, e->name);
+    int at = place_in(l, e->is_dir, e->name, time_of(e));
     struct item *item = &l->items[at];
     memmove(item + 1, item, (size_t)(l->count - at) * sizeof(*item));
     l->count++;
@@ -170,7 +189,7 @@ static struct item *add_to(struct list *l, const struct dir_entry *e)
 static int read_folder(struct folder *f)
 {
     static struct dir_entry e;
-    struct list new = { 0 }, *old = &f->list;
+    struct list new = { .by_date = f->view == BY_DATE }, *old = &f->list;
     unsigned pos = 0;
     int got;
     f->no_room = 0;
@@ -208,6 +227,25 @@ static int read_folder(struct folder *f)
     free_list(old);
     *old = new;
     return 1;
+}
+
+/* In the other order. Returns where the item is then that was at `last`. */
+static int sort(struct list *l, int by_date, int last)
+{
+    int n = l->count;
+    unsigned name = last < 0 ? 0 : l->items[last].name;
+    l->by_date = by_date;
+    for (l->count = 0; l->count < n; l->count++) {
+        struct item item = l->items[l->count];
+        int at = place_in(l, item.is_folder, l->names + item.name, item.when);
+        memmove(l->items + at + 1, l->items + at,
+                (size_t)(l->count - at) * sizeof(item));
+        l->items[at] = item;
+    }
+    for (int i = 0; i < n && last >= 0; i++)
+        if (l->items[i].name == name)
+            return i;
+    return -1;
 }
 
 static int is_open(const char *path)
@@ -256,14 +294,14 @@ static int large_icon_of(struct folder *f, int i)
 static int columns(const struct window *w)
 {
     const struct folder *f = w->data;
-    return f->in_rows ? 1 : limit((w->w - EDGE) / CELL_W, 1, 100);
+    return in_rows(f) ? 1 : limit((w->w - EDGE) / CELL_W, 1, 100);
 }
 
 /* The place that an item has for itself. */
 static struct rect cell(const struct window *w, int i)
 {
     const struct folder *f = w->data;
-    if (f->in_rows)
+    if (in_rows(f))
         return (struct rect){ 0, i * ROW + 2, w->w, ROW };
     return (struct rect){ EDGE + i % columns(w) * CELL_W,
                           TOP + i / columns(w) * CELL_H, CELL_W, CELL_H };
@@ -296,7 +334,7 @@ static void parts(const struct window *w, int i, struct rect *icon,
     const struct folder *f = w->data;
     struct rect r = cell(w, i);
     int width = text_width(SMALL, name_in(&f->list, i)) + 3, end, size;
-    if (f->in_rows) {
+    if (in_rows(f)) {
         list_columns(w, &end, &size);
         *icon = (struct rect){ r.x + 6, r.y, NAME_X - 6, ROW };
         *name = (struct rect){ NAME_X, r.y, limit(width, 0, end - NAME_X),
@@ -320,7 +358,7 @@ static int item_at(const struct window *w, int x, int y, int in_row)
         struct rect icon, name, row = cell(w, i);
         parts(w, i, &icon, &name);
         if (inside(&icon, x, y) || inside(&name, x, y) ||
-            (f->in_rows && (in_row || f->list.items[i].selected) &&
+            (in_rows(f) && (in_row || f->list.items[i].selected) &&
              inside(&row, x, y)))
             return i;
     }
@@ -423,7 +461,7 @@ static void draw(struct window *w)
                        (over.w == w && over.item == i);
         if (!is_seen(r.x, r.y, r.w, r.h))
             continue;
-        if (f->in_rows)
+        if (in_rows(f))
             draw_row_of(w, i, inverted && i != f->renaming);
         else
             draw_icon(large_icon_of(f, i), r.x + (CELL_W - 32) / 2, r.y,
@@ -741,7 +779,7 @@ static int look_on(const char *path, int part)
 static int path_for_copy(char to[PATH_SIZE], const char *folder,
                          const char *path, int is_folder)
 {
-    static char around[PATH_SIZE];
+    char around[PATH_SIZE];
     const char *name = last_name(path);
     folder_around(around, path);
     if (is_folder && is_into_itself(folder, path))
@@ -933,7 +971,7 @@ void undo_files(int redo)
 
 /* ---- opening ------------------------------------------------------------ */
 
-static void open_folder(const char *path, int in_rows)
+static void open_folder(const char *path, int view)
 {
     EACH_WINDOW(w) {
         if (same_path(folder_of(w)->path, path)) {
@@ -946,7 +984,7 @@ static void open_folder(const char *path, int in_rows)
     if (f) {
         memset(f, 0, sizeof(*f));
         snprintf(f->path, sizeof(f->path), "%s", path);
-        f->in_rows = in_rows;
+        f->view = view;
         f->last = f->renaming = -1;
         busy();
         look_at_disk();
@@ -972,9 +1010,17 @@ static void open_folder(const char *path, int in_rows)
     }
 }
 
+/* As somebody wanted it last. */
+static int view_now(void)
+{
+    if (last_view < 0)
+        last_view = kept_view();
+    return last_view;
+}
+
 void open_directory(const char *path)
 {
-    open_folder(path, as_list);
+    open_folder(path, view_now());
 }
 
 /* The program's path as a command. What has a space in it needs quotes, and
@@ -997,7 +1043,7 @@ static void run(const char *path)
  * a whole crowd, for which nobody wants to close the windows again. */
 static void open_selected(struct window *w)
 {
-    int in_rows = folder_of(w)->in_rows, ran = 0;
+    int view = folder_of(w)->view, ran = 0;
     int n = count_selected(folder_of(w));
     struct report r = { 0 };
     if (n > AT_ONCE) {
@@ -1016,7 +1062,7 @@ static void open_selected(struct window *w)
         if (what == PDF_FILE || what == OTHER_FILE)     /* why() not? */
             what = kind_by_look(p + 1);
         if (what == FOLDER)
-            open_folder(p + 1, in_rows);
+            open_folder(p + 1, view);
         else if (what == TEXT_FILE || what == BASIC_FILE)
             open_document(p + 1);
         else if (what == PICTURE_FILE)
@@ -1088,7 +1134,7 @@ static int room_for_field(const struct window *w)
     const struct folder *f = w->data;
     int end, size;
     list_columns(w, &end, &size);
-    return f->in_rows ? end - NAME_X - 4 : FIELD_W;
+    return in_rows(f) ? end - NAME_X - 4 : FIELD_W;
 }
 
 static void place_field(struct window *w)
@@ -1099,9 +1145,9 @@ static void place_field(struct window *w)
     r->w = limit(text_width(SMALL, f->field.text) + 2, 30,
                  room_for_field(w));
     r->h = SMALL_HEIGHT;
-    r->x = f->in_rows ? NAME_X + 1
+    r->x = in_rows(f) ? NAME_X + 1
                       : limit(icon.x + 16 - r->w / 2, 4, w->w - 4 - r->w);
-    r->y = name.y + f->in_rows;
+    r->y = name.y + in_rows(f);
     redraw(w);
 }
 
@@ -1198,7 +1244,7 @@ static int finish_rename(struct window *w, int quiet)
 void new_folder(void)
 {
     static char path[PATH_SIZE];
-    open_folder(directory_in_front(), as_list);
+    open_folder(directory_in_front(), view_now());
     struct window *w = active;
     if (w->kind != &kind)
         return;                 /* there wasn't enough memory */
@@ -1246,7 +1292,7 @@ static void drag_frame(struct window *w, int x, int y, int mods)
             struct item *item = &f->list.items[i];
             struct rect icon, name, row = cell(w, i);
             parts(w, i, &icon, &name);
-            int touched = f->in_rows ? overlap(&row, &r)
+            int touched = in_rows(f) ? overlap(&row, &r)
                                      : overlap(&icon, &r) || overlap(&name, &r);
             if (item->selected != (item->before ^ touched))
                 redraw(w);
@@ -1326,10 +1372,10 @@ static void drag_items(struct window *w, int x, int y)
         for (int i = 0; i < f->list.count && n < 32; i++) {
             struct rect r = cell(w, i);
             if (!f->list.items[i].selected || r.y + r.h <= w->scroll ||
-                r.y >= w->scroll + w->h || (names && f->in_rows))
+                r.y >= w->scroll + w->h || (names && in_rows(f)))
                 continue;
             parts(w, i, &icon, &name);
-            if (f->in_rows)
+            if (in_rows(f))
                 icon.w = name.x + name.w - icon.x;
             start[n++] = names ? name : icon;
         }
@@ -1433,7 +1479,7 @@ static int neighbour(const struct window *w, int key)
     if (i < 0 || !f->list.items[i].selected)
         return 0;
     if (key == KEY_LEFT || key == KEY_RIGHT)
-        return f->in_rows ? i : limit(key == KEY_LEFT ? i - 1 : i + 1, 0,
+        return in_rows(f) ? i : limit(key == KEY_LEFT ? i - 1 : i + 1, 0,
                                       last);
     if (key == KEY_UP)
         return i < across ? i : i - across;
@@ -1555,22 +1601,24 @@ static int can(struct window *w, int command)
     case DO_SELECT_ALL:
         return f->list.count > 0;
     case DO_ICONS:
-        return f->in_rows ? 1 : CHECKED;
     case DO_LIST:
-        return f->in_rows ? CHECKED : 1;
+    case DO_BY_DATE:
+        return command - DO_ICONS == (int)f->view ? CHECKED : 1;
     }
     return 0;
 }
 
-static void change_view(struct window *w, int in_rows)
+static void change_view(struct window *w, int view)
 {
     struct folder *f = w->data;
-    f->in_rows = as_list = in_rows;
+    f->view = last_view = view;
+    f->last = sort(&f->list, view == BY_DATE, f->last);
     set_total(w, height(w));
     scroll_to(w, 0);
     if (f->last >= 0)
         show_item(w, f->last);
     redraw(w);
+    keep_view(view);
 }
 
 static void command(struct window *w, int command)
@@ -1619,7 +1667,8 @@ static void command(struct window *w, int command)
         break;
     case DO_ICONS:
     case DO_LIST:
-        change_view(w, command == DO_LIST);
+    case DO_BY_DATE:
+        change_view(w, command - DO_ICONS);
         break;
     }
 }

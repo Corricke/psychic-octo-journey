@@ -35,7 +35,7 @@ void new_step(void)
  * there, wherever it goes. 0 if it isn't there. */
 static unsigned start_of(const char *path)
 {
-    static struct dir_entry e;  /* the first one is the folder itself */
+    struct dir_entry e;         /* the first one is the folder itself */
     unsigned pos = 0, start;
     forget();
     start = list_dir(path, &pos, &e) == 1 ? e.start : 0;
@@ -107,7 +107,7 @@ int look_at_copies(int made, may_go_on *go_on)
 /* To its other place, where nothing may be. `to` says where it is then. */
 static int move_over(struct deed *d, char to[PATH_SIZE])
 {
-    static char folder[PATH_SIZE], now[PATH_SIZE];
+    char folder[PATH_SIZE], now[PATH_SIZE];
     const char *from = d->path[d->done], *there = d->path[!d->done];
     folder_around(now, from);
     folder_around(folder, *there ? there : TRASH "/");
@@ -126,18 +126,19 @@ static int move_over(struct deed *d, char to[PATH_SIZE])
 int turn_round(struct deed *d)
 {
     static const char gone[] = "It isn't there any more.";
-    static char to[PATH_SIZE];
     const char *from = d->path[d->done];
+    char to[PATH_SIZE];
+    unsigned start = d->start || d->what == MADE ? start_of(from) : 0;
     int ok;
     to[0] = '\0';
     if (d->what == MADE && !d->done) {
         snprintf(to, sizeof(to), "%s", d->path[1]);
         ok = make_folder(to);
         d->start = ok ? start_of(to) : 0;
-    } else if (d->start && start_of(from) != d->start) {
+    } else if (start != d->start) {
         ok = because(gone);
-    } else if (d->what == MADE) {
-        ok = remove_empty(from);
+    } else if (d->what == MADE) {       /* and never a file of that name */
+        ok = start ? remove_empty(from) : because(gone);
     } else if (d->what == COPIED && d->done && d->now != d->mark) {
         ok = because(d->now ? "It has been changed since then." : gone);
     } else {

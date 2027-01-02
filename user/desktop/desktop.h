@@ -208,7 +208,7 @@ enum {
     DO_DUPLICATE, DO_RENAME, DO_TRASH,
     DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
     DO_FIND, DO_FIND_NEXT,
-    DO_ICONS, DO_LIST,
+    DO_ICONS, DO_LIST, DO_BY_DATE,      /* see view in files.c */
     DO_SETTINGS, DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
     DO_NEXT_WINDOW,
     DO_STOP,                    /* if it is possible, the menu has it in the
@@ -467,6 +467,8 @@ void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);
 void open_about(void);
 void open_settings(void);
+int kept_view(void);                    /* of a window for files: the number of */
+void keep_view(int view);               /* its item in the View menu */
 extern int background;                  /* of the ground: one of patterns */
 
 struct application {

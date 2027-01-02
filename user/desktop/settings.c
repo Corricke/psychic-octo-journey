@@ -45,9 +45,24 @@ static int read_file(void)
     return n == 0 && length <= SETTINGS_MAX;
 }
 
+/* A line `view list` is only for the desktop: the kernel leaves that alone. */
+#define SET_VIEW (SETTINGS + 1)
+static const char *const views[] = { "icons", "list", "date" };
+
+/* As settings_line, but it also knows that one. */
+static int next_line(int *pos, char word[SETTING_SIZE])
+{
+    int is_view = length - *pos > 5 && memcmp(text + *pos, "view ", 5) == 0;
+    int which = settings_line(text, length, pos, word);
+    return is_view ? SET_VIEW : which;
+}
+
 /* -1 if the word makes no sense. */
 static int value_of(int which, const char *word)
 {
+    for (int i = 0; i < 3 && which == SET_VIEW; i++)
+        if (strcmp(word, views[i]) == 0)
+            return i;
     if (which != SET_KEYBOARD)
         return setting_value(which, word);
     for (int i = 0; i < LAYOUTS; i++)
@@ -59,12 +74,12 @@ static int value_of(int which, const char *word)
 /* How that is at the next start. The last line about it counts. */
 static int in_file(int which)
 {
-    static const int without[SETTINGS] = { 0, 1, GREY_BACKGROUND, 0 };
+    static const int without[SETTINGS + 2] = { 0, 1, GREY_BACKGROUND, 0 };
     char word[SETTING_SIZE];
     int found = without[which], value;
     if (read_file())
         for (int i = utf8_mark(text, (unsigned)length); i < length; )
-            if (settings_line(text, length, &i, word) == which &&
+            if (next_line(&i, word) == which &&
                 (value = value_of(which, word)) >= 0)
                 found = value;
     forget();
@@ -84,16 +99,18 @@ static int save(int which, int value)
     else
         snprintf(word, sizeof(word), "%s",
                  which == SET_KEYBOARD ? layouts[value].name :
+                 which == SET_VIEW ? views[value] :
                  which == SET_SOUND ? value ? "on" : "off" :
                  value ? "yes" : "no");
-    snprintf(line, sizeof(line), "%s %s\n", setting_names[which], word);
+    snprintf(line, sizeof(line), "%s %s\n",
+             which == SET_VIEW ? "view" : setting_names[which], word);
 
     int size = (int)strlen(line), done = 0;
     int i = utf8_mark(text, (unsigned)length), n = i;
     memcpy(new, text, (size_t)n);
     while (i < length) {
         const char *from = text + i;
-        if (settings_line(text, length, &i, word) != which) {
+        if (next_line(&i, word) != which) {
             memcpy(new + n, from, (size_t)(text + i - from));
             n += text + i - from;
         } else if (!done) {             /* not twice */
@@ -118,6 +135,19 @@ static int save(int which, int value)
         return 0;
     write(fd, new, n);
     return close(fd) == 0;
+}
+
+int kept_view(void)
+{
+    return in_file(SET_VIEW);
+}
+
+/* If that can't be written, it is only forgotten at the next start. */
+void keep_view(int value)
+{
+    if (value != in_file(SET_VIEW))
+        save(SET_VIEW, value);
+    forget();
 }
 
 /* ---- the window --------------------------------------------------------- */
