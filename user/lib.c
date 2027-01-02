@@ -422,12 +422,18 @@ const char *starts(const char *s, const char *with)
     return s;
 }
 
+char *last_name(const char *path)
+{
+    const char *name = path;
+    for (; *path; path++)
+        if (*path == '/')
+            name = path + 1;
+    return (char *)name;
+}
+
 const char *ending_of(const char *path)
 {
-    const char *name = path, *end = path + strlen(path), *dot = end;
-    for (const char *s = path; s < end; s++)
-        if (*s == '/')
-            name = s + 1;
+    const char *name = last_name(path), *end = name + strlen(name), *dot = end;
     for (const char *s = name; s < end; s++)
         if (*s == '.' && s != name)
             dot = s;

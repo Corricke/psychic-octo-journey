@@ -74,6 +74,8 @@ int end_output(int complete);
 int parse_count(const char *word);
 int hex_digit(char c);          /* 0 to 15, or -1 */
 
+/* Where the last name in a path begins. */
+char *last_name(const char *path);
 /* What tells the kind of a file, from the last dot in its name on: ".txt". ""
  * if there is none, as in "Dr. No". */
 const char *ending_of(const char *path);

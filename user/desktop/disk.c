@@ -53,16 +53,6 @@ int same_path(const char *a, const char *b)
     return rest && !*rest;
 }
 
-/* Where the last name in a path begins. */
-static char *last_name(const char *path)
-{
-    const char *name = path;
-    for (; *path; path++)
-        if (*path == '/')
-            name = path + 1;
-    return (char *)name;
-}
-
 const char *name_of(const char *path)
 {
     return path[1] ? last_name(path) : "OctoOS";

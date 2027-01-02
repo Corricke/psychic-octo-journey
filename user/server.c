@@ -47,9 +47,8 @@ static struct client {
     unsigned since;             /* when he came, or had asked */
     unsigned moved;             /* when he last took or sent a piece */
 
-    char line[3 * PATH_LEN + 32];       /* the first line of the request */
-    int len, got_line;
-    char field[80];             /* one of the others, or its beginning */
+    /* His request: the texts are below. */
+    int len, got_line;          /* bytes of its first line, and is it over? */
     int field_len;
     int ends;                   /* newlines in a row */
     unsigned head;              /* all bytes of it */
@@ -59,18 +58,21 @@ static struct client {
     int has_size, waits;        /* is that of his file known, and does he wait
                                  * until somebody wants it? */
     unsigned left;              /* still to come of it */
-    char early[512];            /* what came with the request */
     unsigned early_len;
 
-    char path[PATH_LEN];
-    char name[NAME_LEN];        /* as his file should be called */
     int found;                  /* the part of path that is, or how many names
                                  * have been tried */
     int is_dir;                 /* what the found part leads to, */
     unsigned size;              /* and that of this file, or his */
-    int is_like;                /* this has the name of the next part: */
-    struct dir_entry e;
+    int is_like;                /* `e` has the name of the next part */
     unsigned pos;               /* in the directory */
+
+    char field[80];             /* a line after the first, or its beginning */
+    char line[3 * PATH_LEN + 32];       /* the first one */
+    char early[512];            /* what came with the request */
+    char path[PATH_LEN];
+    char name[NAME_LEN];        /* as his file should be called */
+    struct dir_entry e;
 } *clients;
 static int places;              /* there are so many of them */
 static int listener;
@@ -95,13 +97,12 @@ static void add_number(unsigned n)
     add(uint_text(digits + sizeof(digits), n, 10));
 }
 
-/* Text in a page: < and the like mean something there. */
+/* Text in a page, where these two mean something. */
 static void add_text(const char *s)
 {
     for (; *s; s++) {
         char c[2] = { *s, '\0' };
-        add(*s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;"
-            : *s == '"' ? "&quot;" : c);
+        add(*s == '<' ? "&lt;" : *s == '&' ? "&amp;" : c);
     }
 }
 
@@ -135,17 +136,14 @@ static int same(const char *a, const char *b)
 }
 
 /* What browsers want to know to show a file instead of saving it. 0 if the
- * name doesn't tell. */
+ * name doesn't tell: then it may have text in it. */
 static const char *type_of(const char *path)
 {
     static const char *const types[][2] = {
-        { ".txt", TEXT }, { ".md", TEXT }, { ".c", TEXT }, { ".h", TEXT },
-        { ".bas", TEXT }, { ".csv", TEXT }, { ".sheet", TEXT },
-        { ".html", HTML }, { ".htm", HTML }, { ".pdf", pdf },
-        { ".css", "text/css" }, { ".js", "text/javascript" },
-        { ".png", "image/png" }, { ".jpg", "image/jpeg" },
-        { ".jpeg", "image/jpeg" }, { ".gif", "image/gif" },
-        { ".bmp", "image/bmp" },
+        { ".txt", TEXT }, { ".html", HTML }, { ".htm", HTML }, { ".pdf", pdf },
+        { ".css", "text/css" }, { ".png", "image/png" },
+        { ".jpg", "image/jpeg" }, { ".jpeg", "image/jpeg" },
+        { ".gif", "image/gif" }, { ".bmp", "image/bmp" },
     };
     for (unsigned i = 0; i < sizeof(types) / sizeof(types[0]); i++)
         if (same(ending_of(path), types[i][0]))
@@ -168,19 +166,10 @@ static int is_text(const char *s, int n)
     return 1;
 }
 
-static const char *name_in(const char *path)
-{
-    const char *name = path;
-    for (; *path; path++)
-        if (*path == '/')
-            name = path + 1;
-    return name;
-}
-
 static void tell(const struct client *c, int what, const char *why)
 {
     if (news.file)
-        news.file(name_in(c->path), what, why);
+        news.file(last_name(c->path), what, why);
 }
 
 /* ---- answers ------------------------------------------------------------ */
@@ -349,7 +338,7 @@ static int add_row(struct client *c)
         return 1;
     add("<tr><td><a href=\"/files");
     if (strcmp(e->name, "..") == 0) {
-        char *last = (char *)name_in(c->path) - 1;
+        char *last = last_name(c->path) - 1;
         *last = '\0';
         add_path(c->path);
         *last = '/';
@@ -435,7 +424,7 @@ static void finish(struct client *c)
         return;
     }
     snprintf(text, sizeof(text), "“%s” is in the folder Downloads now.",
-             name_in(c->path));
+             last_name(c->path));
     tell(c, HAS_COME, 0);
     answer(c, "201 Created", text);
 }
@@ -634,7 +623,7 @@ static void begin_work(struct client *c)
         return;
     }
     if (c->wants == PUT) {
-        char *name = (char *)name_in(c->path);
+        char *name = last_name(c->path);
         file_name(name, NAME_LEN);
         memcpy(c->name, name, strlen(name) + 1);
         if (!*name) {
