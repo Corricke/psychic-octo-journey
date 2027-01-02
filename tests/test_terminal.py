@@ -694,7 +694,7 @@ def test_switching_off_with_a_text_that_is_not_saved(image):
             v.cmd(other)
         assert v.cmd("shutdown") == NOT_YET.format("shutdown")
         # It is the same whether the text is new or only changed.
-        bring(v, "• Untitled")
+        bring(v, "• New Note")
         v.press("ctrl-s")
         type_text(v, "letter\n")
         v.settle()
