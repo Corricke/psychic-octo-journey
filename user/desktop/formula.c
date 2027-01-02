@@ -119,11 +119,12 @@ static void write_exact(char to[NUMBER_TEXT], double v, int percent)
     }
 }
 
-/* Is there one of these signs before every three digits, and nowhere else? */
+/* Is there one of these signs before every three digits, and nowhere else?
+ * Nobody writes that with an exponent. */
 static int in_groups(const char *s, const char *end, char sign, int count)
 {
     int size = (int)(end - s), first = size % 4;
-    if (size / 4 != count || !first || *s == '0')
+    if (size / 4 != count || !first || *s == '0' || lower(*end) == 'e')
         return 0;
     for (; first < size; first += 4)
         if (s[first] != sign)
@@ -1098,7 +1099,7 @@ static double compare_values(const struct value *a, const struct value *b)
         return left == NUMBER || right == LOGICAL ? -1 : 1;
     if (left == TEXT)
         return compare(a->kind == EMPTY ? "" : a->text,
-                             b->kind == EMPTY ? "" : b->text);
+                       b->kind == EMPTY ? "" : b->text);
     return plus(a->number, -b->number);
 }
 
@@ -1227,7 +1228,8 @@ int sheet_sum(const struct sheet *s, const struct area *a, struct cell *sum)
 {
     struct bracket b = { .function = SUM };
     int row = a->top, column = a->left, percents = 0;
-    for (const struct cell *c; (c = sheet_next(s, a, &row, &column)); column++) {
+    const struct cell *c;
+    for (; (c = sheet_next(s, a, &row, &column)); column++) {
         int look = c->look & NUMBER_LOOK;
         if (c->shows != NUMBER && c->shows != PERCENT)
             continue;

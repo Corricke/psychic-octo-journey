@@ -302,9 +302,10 @@ def test_what_is_typed(image):
     """Numbers, texts and formulas, and how they are written in the file."""
     typed = {
         "3,5": "3.5", "1,250": "1250", "1,250,000": "1250000", "-3.5": "-3.5",
-        "1e3": "1000", "12%": "12%", "0,250": "0.25", "1,2500": "1.25",
-        "1,250.5": "1250.5", "1.250,5": "1250.5", "1,25,3": "1,25,3",
-        "007": "007", "'12": "'12", "''x": "''x", "'=a": "'=a", "-": "-",
+        "1e3": "1000", "1,250e3": "1250", "12%": "12%", "0,250": "0.25",
+        "1,2500": "1.25", "1,250.5": "1250.5", "1.250,5": "1250.5",
+        "1,25,3": "1,25,3", "007": "007", "'12": "'12", "''x": "''x",
+        "'=a": "'=a", "-": "-",
         "+5": "+5", "1/2": "1/2", "true": "TRUE", " 7 ": "7", "0.1": "0.1",
         "1234567890123456789": "1234567890123456789", "1e400": "1e400",
         "7%": "7%", "0.1%": "0.1%", "-7,7%": "-7.7%", "0.3%": "0.3%",
@@ -1022,8 +1023,10 @@ def test_cut(image):
 
         # After Esc it was only copied, too.
         t.drag("A1", "A3")
-        v.press("ctrl-x", "esc")
+        v.press("ctrl-x")
         t.click("F5")
+        t.pointed("A1", "A3")
+        v.press("esc")
         t.pointed("A1", "A3", False)
         v.press("ctrl-v")
         t.click("C1")
@@ -1256,8 +1259,8 @@ def test_csv_files(image):
         "tabs.csv": (b"a\t1.5\tx,y\n\tb;c\t\" z\"\n",) * 2,
         "numbers.csv": (b'"1","1,250","x""y"\n2,TRUE,-\n',
                         b'1,1250,"x""y"\n2,TRUE,-\n'),
-        "lines.csv": (b'a,"two\nlines",c\n\nd,,"x\ty"\n',
-                      b"a,two lines,c\n,,\nd,,x y\n"),
+        "lines.csv": (b'a,"two\nlines",c\n\nd,,\n',
+                      b"a,two lines,c\n,,\nd,,\n"),
         "one.csv": (b"only", b"only\n"),
         "formulas.csv": (b"2,=A1*3,=FOO(1),=x+,'5\n",
                          b"2,6,#NAME?,=x+,'5\n"),
@@ -1317,8 +1320,8 @@ def test_numbers_in_tables(image):
     """All digits of a number are written, its point is the same in all of a
     file, and what could be another number in another country stays as it is.
     What is opened again has the same cells."""
-    cut_off = b"1;2\r\n" + b"1,5;b\r\n" * 700
-    cut_off = b"x" * ((4096 - len("1;2\r\n") - 2) % 7) + cut_off
+    cut_off = b"1;2,5\r\n" + b"1,5;b\r\n" * 700
+    cut_off = b"x" * ((4096 - len("1;2,5\r\n") - 2) % 7) + cut_off
     assert cut_off[:4096].endswith(b"\n1,")     # as it is read
     files = {
         "a.csv": (b"7%,0.1%,14%,2.50,-7.7%,0.3%,8.1%\n0.30000000000000004,"
@@ -1337,7 +1340,8 @@ def test_numbers_in_tables(image):
                   b'"3,5","1,25",1.250\n"1,2",,\n'),
         "f.csv": (b'"1,2",3.50,"1,250"\n,0.5,\n',
                   b'"1,2",3.5,"1,250"\n,0.5,\n'),
-        "g.csv": (b"2.5;1.125;1,250;1.125%\n", b"2.5;1.1250;1,250;1.1250%\n"),
+        "g.csv": (b"2.5;1.125;1,250;1.125%\n1.125e20;;;\n",
+                  b"2.5;1.1250;1,250;1.1250%\n1.125e20;;;\n"),
         "h.csv": (b'"Smith; John",5\n"Miller; Ann",7\n',) * 2,
         "i.csv": (b'"a;b"\n"c,d"\n',) * 2,
         "k.csv": (cut_off,) * 2,

@@ -128,13 +128,12 @@ static const char *value_of(const struct cell *c, char text[CONTENT_SIZE])
  * more than a thousand later: 1.1250 can't. */
 static void write_point(char *text, int comma, int is_usual)
 {
-    char *point = strchr(text, '.'), *end = text + strlen(text);
+    char *point = strchr(text, '.');
     if (!point)
         return;
-    if (!is_usual && !point_of(text)) {
-        end -= end[-1] == '%';
-        memmove(end + 1, end, strlen(end) + 1);
-        *end = '0';
+    if (!is_usual && !point_of(text)) {         /* three digits follow */
+        memmove(point + 5, point + 4, strlen(point + 4) + 1);
+        point[4] = '0';
     }
     *point = comma ? ',' : '.';
 }
@@ -164,8 +163,8 @@ static void write_table(const struct sheet *s, struct output *o)
 {
     struct area used = sheet_used(s);
     char own[2] = { s->separator, '\0' };
-    /* A semicolon is taken for the separator if there are as many as commas, and
-     * either of them if there is no other. */
+    /* A semicolon is taken for the separator if there are as many as commas,
+     * and either of them if there is no other. */
     const char *signs = s->separator == ',' || used.right == 0 ? ",;" : own;
     int is_usual = s->comma == (s->separator == ';' && used.right > 0);
     put_text(o, s->has_mark ? "\xEF\xBB\xBF" : "");

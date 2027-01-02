@@ -177,8 +177,8 @@ static const char *fitting(const struct cell *c, int room,
     return buffer;
 }
 
-/* A row from this column on, which begins at x, with the grey lines below it
- * and at the right of each cell, as far as `lines`. A text goes on over the next
+/* A row from this column on, which begins at x, with the grey lines below it and
+ * at the right of each cell, as far as `lines`. A text goes on over the next
  * cells if they are empty, so the first one can have come from further left.
  * There are no lines under it: on paper, white wouldn't hide them. */
 static void draw_cells_of(const struct table *t, int row, int y, int column,
