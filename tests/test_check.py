@@ -6,8 +6,8 @@ import re
 import shutil
 import struct
 
-from desktop import place as place_of, see, start
-from octo import FAT_OFFSET, LITTLE, PROMPT, VM
+from desktop import begin, place as place_of, see, start
+from octo import FAT_OFFSET, LITTLE, VM
 from test_settings import text_screen
 from test_storage import (FAULTY, FOUND, LOGGED, clusters, dirent_offset,
                           fail_to_read, layout, lose, random_bytes,
@@ -1236,8 +1236,7 @@ def test_the_desktop_tells_it_once(image):
             link(v, chain(v, name)[2], 0)
 
     with VM(image, setup=setup) as v:
-        v.send("desktop\r")
-        v.expect(PROMPT, 30)
+        begin(v)
         v.wait_for(lambda: see(v, "Found on the disk at the start:"), 30)
         assert place_of(v, "/ONE is damaged, and only its")
         assert see(v, "and more, on the Text Screen")

@@ -101,22 +101,26 @@ def is_grey(picture, x, y, w, h):
                    for j in range(y, y + h) for i in range(x, x + w))
 
 
-def start(v, command="desktop"):
-    """From the shell to the desktop, with the welcome gone again."""
+def begin(v, command="desktop"):
+    """From the shell to the desktop, which rests for the first time. The
+    prompt is there again before the screen has changed."""
     before = v.screen_state()["quiet"]
     v.send(command + "\r")
     v.expect(PROMPT, 30)
-    # When it rests for the first time, the welcome is there, for a second.
-    # Nobody has to see it.
-    v.wait_for(lambda: v.screen_state()["quiet"] > before and
-               not see(v, "Welcome to OctoOS."), 30)
+    v.wait_for(lambda: v.screen_state()["quiet"] > before, 30)
+
+
+def start(v, command="desktop"):
+    """The same, with the welcome gone again."""
+    begin(v, command)
+    # It is there for a second. Nobody has to see it.
+    v.wait_for(lambda: not see(v, "Welcome to OctoOS."), 30)
     v.settle()
 
 
 def start_and_read(v):
     """The same after a start that has found something on the disk."""
-    v.send("desktop\r")
-    v.expect(PROMPT, 30)
+    begin(v)
     v.wait_for(lambda: see(v, "Found on the disk at the start:"), 30)
     v.press("ret")
     v.settle()
