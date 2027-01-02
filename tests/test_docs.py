@@ -316,8 +316,12 @@ def test_the_first_five_minutes(image):
         click(v, "bricks.bas", 2)
         v.press("ctrl-g")
         v.wait_for(lambda: see(v, "Click to throw the ball."))
-        v.click(200, 250)
-        v.wait_for(lambda: not see(v, "Click to throw the ball."))
+
+        def throw():
+            """A click in the first moment isn't one for the ball yet."""
+            v.click(200, 250)
+            return not see(v, "Click to throw the ball.")
+        v.wait_for(throw)
         for name in "bricks", "bricks.bas":
             assert is_front(v, name)
             v.press("ctrl-w")

@@ -23,7 +23,7 @@ own computer. This is what each version has brought, the newest first.
   a power cut, and repairs it or says what is broken. Who types `shutdown` with
   unsaved work in a window is told first.
 - **The clock** can be put right in Settings, and the window Clock shows the
-  date. *Help* in the first menu is a guide to all of this.
+  date. *Help* in the first menu leads to a guide to all of this.
 - **A download** with the finished disk: with QEMU, one command starts it.
   `update.sh` in there brings older disks up to date.
 
