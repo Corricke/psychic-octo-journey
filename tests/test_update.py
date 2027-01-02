@@ -126,6 +126,17 @@ def test_shells_and_odd_names(image):
         assert other.read_bytes() == before != mine.read_bytes()
 
 
+def test_only_the_kernel_is_new(image):
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        with open(p.image, "r+b") as f:
+            f.seek(512)
+            f.write(b"another kernel")
+        assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
+        assert contents(v.img)[512:526] == b"another kernel"
+
+
 def test_names_in_other_letters(image):
     """FAT takes small and large letters for the same, and another computer
     may list the same files in another order."""

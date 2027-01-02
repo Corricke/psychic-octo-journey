@@ -230,7 +230,7 @@ read_all() {
 # Before anything is changed: $1 is the name of a file, if it is one.
 changed=
 change() {
-    changed="$changed $1"
+    changed="$changed${1:+ $1}"
     [ $at = disk ] || return 0
     size=$(wc -c < disk)
     need=$(((2 * size - free) / 1024 + 8000))
@@ -379,7 +379,7 @@ list() {        # all files in beside/all, except for these
 read_all $at || only_kernel
 one=$(list | tr A-Z a-z | sort -u)
 read_all disk || only_kernel
-two=$({ list $(printf ' ! -ipath ./%s' $changed)
+two=$({ list $([ ! "$changed" ] || printf ' ! -ipath ./%s' $changed)
         cd new && cksum $(printf ' ./%s' $changed) 2> /dev/null ; } |
       tr A-Z a-z | sort -u)
 [ "$one" = "$two" ] || only_kernel
