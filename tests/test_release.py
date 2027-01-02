@@ -139,7 +139,8 @@ def test_which_tag_may_be_a_release(image):
         def with_title(new):
             changes.write_text(text.replace(title, new))
 
-        for day in "not released yet", "", "1 January 2027", "2027-02-30":
+        for day in "not released yet", "", "1 January 2027", "2027-02-30", \
+                "20270203", "2027-W05-3", "2027-2-3":
             with_title(f"## {VERSION}, {day}")
             code, said = release(here, "check", tag)
             assert code == 1 and "write the day" in said, (day, said)
@@ -185,6 +186,12 @@ def test_what_github_runs(image):
                 may_write.append(job)
         assert "pull_request_target" not in text
         assert "\npermissions:\n  contents: read\n\n" in text
+    # Nothing but what the tag names at the end.
+    text = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "\nconcurrency:\n  group: release ${{ github.ref }}\n" \
+        "  cancel-in-progress: true\n" in text
+    assert text.index("rev-parse HEAD > build/commit") < \
+        text.index("| cmp - commit\n") < text.index("gh release create")
     job, = may_write
     assert job.startswith("publish:") and "needs: [test, pack]" in job and \
         "checkout" not in job
@@ -213,12 +220,9 @@ def test_the_zip(image):
             z.extractall(out)
         assert rights.pop(f"{name}/update.sh") == 0o755
         assert set(rights.values()) == {0o644}
-        sums = [line.split("  ") for line in
-                (out / "SHA256SUMS").read_text().splitlines()]
-        assert [path for _, path in sums] == \
-            [f"{name}.zip", f"{name}/octoos.img"]
-        for sum, path in sums:
-            assert sha256((out / path).read_bytes()).hexdigest() == sum
+        # All that is in there can be checked right after the download.
+        assert (out / "SHA256SUMS").read_text() == "{}  {}.zip\n".format(
+            sha256((out / f"{name}.zip").read_bytes()).hexdigest(), name)
         there = out / name
         new, mine = there / "octoos.img", there / "my-disk.img"
         assert new.read_bytes() == (ROOT / "os.img").read_bytes()
@@ -226,11 +230,12 @@ def test_the_zip(image):
         text = (there / "START.txt").read_text()
         assert text.startswith(f"OctoOS {VERSION}, ")
         assert "VERSION" not in text and len(text.splitlines()) <= 25
-        lines = re.findall(r"^ *(cp octoos|sh update|qemu-)(.*)$", text, re.M)
+        lines = re.findall(r"^ *(cp |sh update|qemu-)(.*)$", text, re.M)
         copy, start, update = (
             shlex.split((a + b).split("  (")[0], comments=True)
             for a, b in lines)
-        assert copy == ["cp", "octoos.img", "my-disk.img"]
+        # Whoever does that once more by mistake is asked.
+        assert copy == ["cp", "-i", "octoos.img", "my-disk.img"]
         shutil.copy(new, mine)
 
         # As it is there, but with no way to the internet, with the disk of

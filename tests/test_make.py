@@ -103,6 +103,13 @@ def test_a_new_disk(image):
             assert f.read() == g.read()
         assert sorted(os.listdir(p.dir)) == ["Makefile", "disk.img", "os.img",
                                              "update.sh"]
+        # A disk that isn't there at the moment is no reason for a new one.
+        os.unlink(p.dir + "/disk.img")
+        os.symlink("/none/octo.img", p.dir + "/disk.img")
+        ok, said = p.make_disk()
+        assert not ok and "disk.img leads to /none/octo.img, which isn't " \
+            "there.\n" in said, said
+        assert os.readlink(p.dir + "/disk.img") == "/none/octo.img"
 
 
 def test_what_a_disk_of_an_older_version_gets(image):
@@ -117,6 +124,8 @@ def test_what_a_disk_of_an_older_version_gets(image):
         v.mtools("mdel", "::/examples/shopping.bas", "::/web/page.html")
         v.put("/web/start.html", b"mine")
         v.put("/web/guide.html", b'<li><a href="#mine">mine</a>\n')
+        p.was_ours("/README.md", b"OctoOS 0.7\n")
+        v.put("/README.md", b"OctoOS 0.7\n")
         v.put("/bin/roots.pem", b"whom we believed before\n")
         v.mtools("mdel", "::/bin/server.html")
         assert p.make_disk() == (True, "")
@@ -134,6 +143,13 @@ def test_what_a_disk_of_an_older_version_gets(image):
         guide = p.new_file("/web/guide.html")
         assert len(guide) > 1000 and v.disk_file("/web/guide.html") == guide
         assert v.fsck()[0], v.fsck()[1]
+
+        # There was a text before there was the guide. What he has written
+        # there is his own.
+        assert v.disk_file("/README.md") is None
+        v.put("/README.md", b"to do\n")
+        assert p.make_disk() == (True, "")
+        assert v.disk_file("/README.md") == b"to do\n"
 
         # A folder that isn't there at all.
         v.mtools("mdeltree", "::/examples")
