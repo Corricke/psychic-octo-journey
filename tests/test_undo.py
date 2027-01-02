@@ -163,7 +163,8 @@ def test_a_name_that_is_still_typed(image):
         v.settle()
         v.click(440, 320)
         undo(v, "/new")
-        assert "old" not in list_of(v, "/")
+        assert "old" not in list_of(v, "/") and possible(v) == ["Undo", "Redo"]
+        assert list_of(v, "/docs") == {"x.txt"}     # that was before
         check(v)
 
 
