@@ -245,6 +245,7 @@ def test_typing_a_table(image):
         v.press("esc")
         # Nothing is left of what was selected.
         v.press("ctrl-home", "shift-right")
+        t.shows(selected=True, B1="950")
         t.line("Rent")                  # one number is its own sum
         v.press("shift-down", "shift-down")
         t.line("Rent", "Sum 1314.9, average 438.3")
@@ -547,11 +548,15 @@ def test_mouse(image):
         v.press("esc")
         t.name("E2")
 
-        # Held below the window, the mouse brings more rows; and there it is
-        # again after the way back.
+        # Held below the window, the mouse brings more rows, and above it those
+        # before.
         x, y = t.at("B2")
         v.move_to(x, y)
         v.button(1)
+        v.move_to(x, t.y + HEIGHT + 8)
+        v.wait_for(lambda: SMALL.find(v.picture(), "x30"))
+        v.move_to(x, t.y - 20)
+        t.shows(A1="1")
         v.move_to(x, t.y + HEIGHT + 8)
         v.wait_for(lambda: SMALL.find(v.picture(), "x50"))
         v.button(0)
@@ -563,6 +568,14 @@ def test_mouse(image):
         v.press("ctrl-home")
         t.name("A1")
         t.shows(A1="1", C16="x16")
+        # The same at its sides.
+        v.move_to(*t.at("B2"))
+        v.button(1)
+        v.move_to(t.x + WIDTH + 8, y)
+        v.wait_for(lambda: not SMALL.find(v.picture(), "x16"))
+        v.move_to(t.x + 10, y)
+        t.shows(A1="1", C16="x16")
+        v.button(0)
 
 
 def test_scroll_bars(image):
@@ -907,6 +920,35 @@ def test_moving_cells(image):
         t.shows(C1="0", C6="#DIV/0!", F1="0", C9="2")
         assert lines_now(v, t) == check_all
         check(v)
+
+
+def test_how_much_can_be_undone(image):
+    """Always the last step, however large it is, but not any number of such
+    ones."""
+    def setup(v):
+        v.put("/n.csv", "".join(f"{i},{i}\n" for i in range(5, 10000)).encode())
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "n.csv", 2)
+        wide = 8 + 1 + len(SMALL.draw("9999")[0])
+        t = Table(v, "n.csv", {0: wide, 1: wide})
+        for column in "A", "B":
+            v.click(*t.letter(column)[0])
+            v.press("ctrl-d")
+            v.settle()
+        t.click("F1")
+        t.shows(A2="5", A16="5", B2="5", B16="5")
+        for _ in range(3):
+            v.press("ctrl-z")
+        v.settle()
+        t.click("F2")
+        t.shows(A2="5", A16="5", B2="6", B16="20")
+        for _ in range(3):
+            v.press("ctrl-y")
+        v.settle()
+        t.click("F1")
+        t.shows(A2="5", A16="5", B2="5", B16="5")
 
 
 def lines_now(v, t):
