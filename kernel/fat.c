@@ -2340,14 +2340,18 @@ static int clear_up(enum fate fate)
     if (keep && (folders ? folders : n) > 2 * A_FEW)
         return -1;
 
-    for (uint32_t c = 2; c <= fs.max_cluster; c++) {
-        if (!is_lost((uint16_t)c))
+    /* Twice, because what goes in a circle has no beginning. */
+    uint32_t all = fs.max_cluster - 1;
+    for (uint32_t i = 0; i < 2 * all; i++) {
+        uint16_t c = (uint16_t)(2 + i % all);
+        if (!is_lost(c))
             continue;
         if (!keep) {
-            if (fat_set((uint16_t)c, CLUSTER_FREE) < 0)
+            if (fat_set(c, CLUSTER_FREE) < 0)
                 return 0;
-        } else if (folders ? marks[c] & TODO : !(marks[c] & SHARED)) {
-            if (give_name((uint16_t)c, name) < 0)
+        } else if (folders ? marks[c] & TODO
+                           : i >= all || !(marks[c] & SHARED)) {
+            if (give_name(c, name) < 0)
                 return -1;
             if (!first)
                 first = name[6];
@@ -2360,7 +2364,7 @@ static int clear_up(enum fate fate)
     else if (disk_sync() == 0 && fate)
         kprintf("%u KiB of the disk belonged to no file and are free again\n",
                 lost * fs.sectors_per_cluster / 2);
-    return keep && first;
+    return keep;
 }
 
 /* The two FATs aren't the same. After a power cut both are right, but with one

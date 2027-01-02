@@ -404,6 +404,27 @@ def unchanged(v):
         assert f.read() == g.read()
 
 
+def test_what_goes_in_a_circle(image):
+    """It has no beginning that could get a name. But it was somebody's."""
+    def setup(v):
+        for i, name in enumerate(("/ONE", "/OLD")):
+            v.put(name, DATA[i])
+        one, old = chain(v, "/ONE"), chain(v, "/OLD")
+        v.mtools("mdel", "::/OLD")
+        link(v, one[1], 0)
+        link(v, old[0], old[1])
+        link(v, old[1], old[0])
+
+    with VM(image, setup=setup) as v:
+        size = layout(v)[3]
+        assert said(v) == ["/ONE is damaged, and only its beginning is left",
+                           "what has lost its name is called /Found 1 to "
+                           "/Found 2 now"]
+        whole(v)
+        assert v.disk_file("/Found 2") == DATA[1][:2 * size]
+        again(v)
+
+
 def test_a_folder_that_makes_no_sense(image):
     """It is told at each start, by its name, and nothing in it is changed. What
     can't be seen in it any more has another name now: its room isn't given
