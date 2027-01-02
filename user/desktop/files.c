@@ -425,14 +425,15 @@ void draw_date(int x, int y, unsigned when)
 
 int small_icon(int icon)
 {
-    return icon == TEXT_FILE ? SMALL_TEXT_FILE :
-           icon == BASIC_FILE ? SMALL_BASIC_FILE :
-           icon == PICTURE_FILE || icon == WEB_PICTURE ? SMALL_PICTURE_FILE :
-           icon == WEB_FILE ? SMALL_WEB_FILE :
-           icon == PDF_FILE ? SMALL_PDF_FILE :
-           icon == SHEET_FILE ? SMALL_SHEET_FILE :
-           icon == PROGRAM ? SMALL_PROGRAM :
-           icon == OTHER_FILE ? SMALL_OTHER_FILE : SMALL_FOLDER;
+    static const unsigned char small[] = {
+        [FOLDER] = SMALL_FOLDER, [OPEN_FOLDER] = SMALL_FOLDER,
+        [TEXT_FILE] = SMALL_TEXT_FILE, [BASIC_FILE] = SMALL_BASIC_FILE,
+        [PICTURE_FILE] = SMALL_PICTURE_FILE,
+        [WEB_PICTURE] = SMALL_PICTURE_FILE, [WEB_FILE] = SMALL_WEB_FILE,
+        [PDF_FILE] = SMALL_PDF_FILE, [SHEET_FILE] = SMALL_SHEET_FILE,
+        [PROGRAM] = SMALL_PROGRAM, [OTHER_FILE] = SMALL_OTHER_FILE,
+    };
+    return small[icon];
 }
 
 static void draw_row_of(struct window *w, int i, int inverted)

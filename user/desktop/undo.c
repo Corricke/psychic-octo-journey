@@ -97,7 +97,7 @@ int look_at_copies(int made, may_go_on *go_on)
     folder_around(folder, deeds->path[1]);
     while (list_dir(folder, &pos, &e) == 1)
         EACH_DEED(d, 1)
-            if (!d->start && strcmp(last_name(d->path[1]), e.name) == 0)
+            if (!d->start && compare(last_name(d->path[1]), e.name) == 0)
                 d->now = entry_mark(0, "", &e) | 1;
     forget();
     EACH_DEED(d, 1)

@@ -234,6 +234,12 @@ def test_something_has_changed(image):
         click(v, "box")
         again("ctrl-d", "write box/inside three")
         v.wait_for(lambda: "box copy" in list_of(v, "/Trash"))
+        v.cmd("rm 'b copy.txt'")
+        v.wait_for(lambda: not find(v, "b copy.txt"))
+        click(v, "b.txt")
+        again("ctrl-d", "mv 'b copy.txt' 'B Copy.txt'")
+        v.wait_for(lambda: {"b copy.txt", "B Copy.txt"} &
+                   list_of(v, "/Trash"))
 
         # Of several, those that are still there go back.
         v.cmd("write c.txt c")
