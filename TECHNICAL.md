@@ -399,7 +399,7 @@ Makefile           builds the disk images, runs them and the tests
 update.sh          brings an older disk up to date, with nothing but a new one
 versions.md5       what OctoOS has ever brought, for older disks
 examples/          programs in BASIC, a sheet and a picture, for /examples
-web/               pages for Web: its first one, Help, and one about writing
+web/               pages for Web: its start page, Help, and one about writing
                    pages
 guide.awk          makes the page for the guide from GUIDE.md
 certificates/      whom OctoOS believes when a site says who it is: Mozilla's

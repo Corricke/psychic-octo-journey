@@ -80,7 +80,7 @@ Most things can be done with keys, too:
 | Ctrl-F, Ctrl-K | find; find the next place |
 | Ctrl-P | save as PDF |
 | Ctrl-G | run a program, or stop it. In Web it is *Edit*, and for a page in Notes *Show* |
-| Ctrl-E | next window. Again and again, it shows one after the other |
+| Ctrl-E | the next window, and so on, one after the other |
 | Ctrl-D, Ctrl-I, Ctrl-R | for files: duplicate, get info, rename. Sheet has [others](#the-menu-cells) |
 
 The menus show these keys, with `^` for Ctrl. In an open menu, the arrows, Enter
@@ -627,7 +627,7 @@ is kept for the next start.
 
 - **Background**: what is behind the windows.
 - **Keyboard**: the layout. At first it is the American one. AltGr and dead keys
-  work: ´ and then e make é.
+  work: ´ and then e make é, and with the space bar it is ´ itself.
 - **Sound**: without it, no program can be heard. If you never hear one, see
   [Starting OctoOS](#starting-octoos).
 - **Start with the windows**: the computer goes straight to the desktop. Any key
@@ -1059,11 +1059,12 @@ The numbers are those of old BASICs, as far as they had one:
 
 ### Limits of BASIC
 
-A text can have up to 32767 bytes (a letter such as é takes two), and calls of
-`SUB` and `FUNCTION` can go 10000 deep. In a window, a program can use 1 MB: an
-array of 100,000 numbers fits, and a file of about 500 KB. Where a whole number
-is needed, as for an index, it is rounded down. `GET #` and `PUT #`, `PEEK` and
-`POKE`, `DEF FN` and variables such as `n%` are not there.
+A text can have up to 32767 bytes (a letter such as é takes two), a name 40
+letters, and what is typed at an `INPUT` 250. Calls of `SUB` and `FUNCTION` can
+go 10000 deep. In a window, a program can use 1 MB: an array of 100,000 numbers
+fits, and a file of about 500 KB. Where a whole number is needed, as for an
+index, it is rounded down. `GET #` and `PUT #`, `PEEK` and `POKE`, `DEF FN` and
+variables such as `n%` are not there.
 
 ### BASIC at the command line
 
@@ -1445,8 +1446,9 @@ of Web.
 `update.sh` says at the end that your disk has the new OctoOS, and that your
 files are as they were. All of it is done to a copy beside your disk, which
 takes its place then. So whatever happens, a power cut or Ctrl-C, you have
-either your old disk or the finished new one. For a moment this takes about
-twice the size of the disk.
+either your old disk or the finished new one. (After a power cut, there may be a
+folder `my-disk.img.` with six more letters beside it. Delete that.) For a
+moment all this takes about twice the size of the disk.
 
 If something is in the way, `update.sh` says what, and what you can do about it.
 Then your disk is as it was, except in two cases:
