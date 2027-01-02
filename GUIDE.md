@@ -24,7 +24,7 @@ the first menu leads to this text.
 
 ## The first five minutes
 
-![The desktop: a menu bar with an octopus at its left end, windows over a grey ground, the disk at the right and the trash below it](pictures/desktop.png)
+![The desktop of OctoOS: a menu bar with an octopus at its left end, the disk and the trash at the right, and windows with a drawing, a folder and a letter](pictures/desktop.png)
 
 When OctoOS has started, you see the desktop: a bar with menus at the top, the
 disk, called OctoOS, at the right, and the trash below it. On a new disk, a page
@@ -248,7 +248,7 @@ isn't a text.
 
 ## Paint
 
-![Paint, with its tools at the left, the patterns below, and a picture of a harbour](pictures/paint.png)
+![Paint, with its tools at the left, the patterns below, and a part of a picture, 8 times as large](pictures/paint.png)
 
 Paint is for drawing in black and white. Choose it in the first menu for an
 empty picture of 384 x 256 dots, or click twice on a `.bmp` file. Choose a tool
@@ -290,7 +290,7 @@ and `.jpg`: [Web](#web) shows those.
 
 ## Sheet
 
-![Sheet, with the costs of a household for some months and their sums](pictures/sheet.png)
+![Sheet, with what a household gets and spends in each month, and the sums below](pictures/sheet.png)
 
 Sheet is for numbers in cells: the costs of a household, a table of results, a
 list. Choose it in the first menu, and click twice on `budget.sheet` in the
@@ -422,7 +422,7 @@ CLOSE #1
 
 ## Web
 
-![Web, with its buttons and the address at the top, and a page that has a heading, links and a picture](pictures/web.png)
+![Web, with a page about a harbour that has a picture, a table and a link](pictures/web.png)
 
 Web shows simple pages: text with headings, links, pictures, lists, tables and
 small forms. They come from the network or from the disk. It begins with its
@@ -648,7 +648,7 @@ lasts only until OctoOS is switched off.
 
 ## BASIC
 
-![A program in BASIC, and the window in which it runs: a ball hits rows of bricks](pictures/basic.png)
+![A game in BASIC, with a ball, a paddle and rows of bricks, in front of the text of its program](pictures/basic.png)
 
 BASIC is a language for programs of your own, in the style of the 1980s. Old
 listings with line numbers and `GOTO` mostly run, and new ones do without these.

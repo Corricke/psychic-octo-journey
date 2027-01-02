@@ -3,7 +3,7 @@
 OctoOS is a small operating system with windows, menus and icons in black and
 white, in the spirit of the computers of 1984.
 
-![The desktop of OctoOS: a menu bar with an octopus at its left end, and some open windows over a grey ground](pictures/desktop.png)
+![The desktop of OctoOS: a menu bar with an octopus at its left end, the disk and the trash at the right, and windows with a drawing, a folder and a letter](pictures/desktop.png)
 
 It is written from scratch in C and assembly: the kernel, the files, the
 network, the windows, and all that runs in them. It is for 32-bit x86, and needs
@@ -63,12 +63,10 @@ It is built in less than a minute, and then QEMU's window opens.
 - A calculator, a clock, a puzzle and three games.
 - **A command line** with pipes, scripts and a text editor.
 
-<img src="pictures/paint.png" width="49%" alt="Paint, with its tools at the left
-and a picture of a harbour"> <img src="pictures/sheet.png" width="49%"
-alt="Sheet, with the costs of a household for some months and their sums"> <img
-src="pictures/basic.png" width="49%" alt="A game in BASIC, in which a ball hits
-rows of bricks, beside the text of its program"> <img src="pictures/web.png"
-width="49%" alt="Web, with a page that has a heading, links and a picture">
+<img src="pictures/paint.png" width="49%" alt="Paint, with its tools at the left, the patterns below, and a part of a picture, 8 times as large">
+<img src="pictures/sheet.png" width="49%" alt="Sheet, with what a household gets and spends in each month, and the sums below">
+<img src="pictures/basic.png" width="49%" alt="A game in BASIC, with a ball, a paddle and rows of bricks, in front of the text of its program">
+<img src="pictures/web.png" width="49%" alt="Web, with a page about a harbour that has a picture, a table and a link">
 
 [The guide](GUIDE.md) explains all of it, beginning with [the first five
 minutes](GUIDE.md#the-first-five-minutes). It is also in OctoOS: *Help* in the
