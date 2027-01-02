@@ -27,10 +27,10 @@ ENDED = " – ended"
 ENDLESS = "DO\ni = i + 1\nLOOP\n"
 
 
-def is_front(v, name):
+def is_front(v, name, picture=None):
     """Is this the whole title of the active window? Then where. This doesn't
     wait until the desktop rests."""
-    picture, width = v.picture(), len(SYSTEM.draw(name)[0])
+    picture, width = picture or v.picture(), len(SYSTEM.draw(name)[0])
     places = [(x, y) for x, y in SYSTEM.find(picture, name) if y > 20 and
               picture[y + 3][x - 14:x - 8] == "######" and
               picture[y + 3][x + width + 8:x + width + 14] == "######"]
@@ -39,16 +39,20 @@ def is_front(v, name):
 
 def corner(v, *names):
     """Where the inner part of the active window with one of these names
-    begins."""
+    begins. All of it has to be in the same picture."""
     found = []
 
     def look():
-        found[:] = filter(None, (is_front(v, name) for name in names))
-        return found
+        picture = v.picture()
+        for name in names:
+            x, y = is_front(v, name, picture) or (0, 0)
+            box = picture[y + 1].rfind(".#" + "." * 9 + "#.", 0, x)
+            if box >= 0:
+                found[:] = box - 7, y + 14
+                return True
+        return False
     v.wait_for(look, 20)
-    x, y = found[0]
-    box = v.picture()[y + 1].rindex(".#" + "." * 9 + "#.", 0, x) + 1
-    return box - 8, y + 14
+    return tuple(found)
 
 
 class Text:
