@@ -772,6 +772,86 @@ def test_a_folder_that_says_it_is_a_file(image):
         assert v.disk_file("/DOCS/LETTER") == b"text"
 
 
+def test_a_file_that_says_it_is_a_folder(image):
+    """The same bit the other way round. Letters in its text aren't numbers of
+    clusters that other files have."""
+    text = b"Dear Ada, the numbers 20 and 15 of 1984 (and 7) are here. " * 600
+
+    def setup(v):
+        v.put("/LIST.TXT", text)
+        v.poke(dirent_offset(v, b"LIST    TXT") + 11, b"\x30")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == ["/LIST.TXT was damaged, and is right again"]
+        whole(v)
+        assert v.disk_file("/LIST.TXT") == text
+        again(v)
+
+
+def test_a_strange_name_is_no_damage(image):
+    """One wrong bit in a name or in what is said about it, but the rest fits.
+    So it is left alone, and nothing in it gets a second name."""
+    def setup(v):
+        v.mtools("mmd", "::/LETTERS", "::/OTHER")
+        v.put("/LETTERS/ADA", b"Dear Ada")
+        v.put("/OTHER/BEN", b"Dear Ben")
+        v.put("/NOTE", b"text")
+        # Something was being added to it when the power failed.
+        link(v, chain(v, "/NOTE")[0], lose(v, 1))
+        for name, at, value in ((b"LETTERS    ", 11, b"\x50"),
+                                (b"OTHER      ", 2, b"\x08"),
+                                (b"NOTE       ", 11, b"\xa0")):
+            v.poke(dirent_offset(v, name) + at, value)
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == []
+        assert v.cmd("cat letters/ada") == "Dear Ada"
+        assert v.cmd("cat note") == "text"
+        v.poweroff()
+        unchanged(v)
+
+
+def test_a_folder_that_ends_too_early(image):
+    """In both FATs. The rest of it looks like a file that wasn't written to its
+    end, but there are names in it for more."""
+    def setup(v):
+        large_folder(v)
+        v.mtools("mdel", *(f"::/LARGE/F{i}" for i in range(63, 70)))
+        assert len(chain(v, "/LARGE")) == 2
+        link(v, chain(v, "/LARGE")[0], 0xFFFF)
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [NAMED]
+        v.poweroff()
+        rest = {v.disk_file(f"/Found/{i}")[:4] for i in (1, 2)}
+        assert rest == {b"62\0\0", b"F62 "}, rest
+        again(v)
+
+
+def test_what_another_system_did_not_finish(image):
+    """A stick was pulled out while many files were being copied. Nothing with a
+    name is damaged, so that is no reason to worry."""
+    def setup(v):
+        for _ in range(20):
+            lose(v, 3)
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [NAMED]
+        assert v.cmd("ls found") == ".  <DIR>\n..  <DIR>\n" + "".join(
+            f"{i}  6144 bytes\n" for i in range(1, 21))
+        whole(v)
+        again(v)
+        # It can be deleted, and the next one gets another name.
+        assert v.cmd("rm found/20") == ""
+        v.poweroff()
+        for _ in range(5):
+            lose(v, 1)
+        v.start()
+        assert said(v) == [
+            "what has lost its name is in the folder /Found 2 now"]
+
+
 def test_an_empty_file_that_leads_to_an_old_folder(image):
     """That one was removed, so this is still a file. And its number can also be
     far behind the last cluster."""
@@ -871,6 +951,23 @@ def test_too_much_is_damaged(image):
     with VM(image, setup=setup) as v:
         assert said(v) == [HOPELESS, *(f"/F{i}" + BEGINS for i in range(8)),
                            "and 4 more"]
+        v.poweroff()
+        unchanged(v)
+
+
+def test_a_disk_that_can_only_be_read(image):
+    """What is damaged is told all the same."""
+    def setup(v):
+        v.put("/ONE", random_bytes(9000))
+        lose(v, 5)
+        link(v, chain(v, "/ONE")[2], 0)
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    drive = ("-drive if=none,id=d,format=raw,file={},readonly=on "
+             "-device virtio-blk,drive=d,bootindex=1")
+    with VM(image, setup=setup, drive=drive) as v:
+        assert said(v) == ["disk: can't write to it, only read", HOPELESS,
+                           "/ONE" + BEGINS]
         v.poweroff()
         unchanged(v)
 
@@ -976,20 +1073,30 @@ def test_the_disk_refuses_to_write_meanwhile(image):
 
 
 def test_the_desktop_tells_it_once(image):
-    """The text is covered by the windows at once."""
+    """The text is covered by the windows at once. If it is too long for a
+    dialog, that says how much more there is, and where."""
     def setup(v):
-        v.put("/ONE", random_bytes(9000))
-        link(v, chain(v, "/ONE")[2], 0)
+        v.mtools("mmd", "::/Letters")
+        names = ["/ONE"] + [f"/Letters/A letter to somebody far away {i}.txt"
+                            for i in range(6)]
+        for name in names:
+            v.put(name, random_bytes(9000))
+        for name in names:
+            link(v, chain(v, name)[2], 0)
 
     with VM(image, setup=setup) as v:
         v.send("desktop\r")
         v.expect(PROMPT, 30)
         v.wait_for(lambda: see(v, "Found on the disk at the start:"), 30)
         assert place_of(v, "/ONE is damaged, and only its")
+        assert see(v, "and 4 more, on the Text Screen")
         v.press("ret")
         v.settle()
         open_menu(v, "System")
         v.click(*place_of(v, "Text Screen"))
         v.wait_for(v.is_text)
+        rows = "".join(row.ljust(80) for row in v.screen())
+        for i in range(6):
+            assert f"far away {i}.txt is damaged" in rows, v.screen()
         start(v)
         assert not see(v, "Found on the disk at the start:")

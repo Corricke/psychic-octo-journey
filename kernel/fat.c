@@ -2133,9 +2133,12 @@ static const char *path_of_dir(uint16_t dir)
     return dir && dir_up(&dir, &f) == 0 ? path_of(&f) : "/";
 }
 
-/* Look at all that has a name, and mark what it has. With `telling`, they are
- * marked already, and it is said what is damaged. */
-static void look(int telling)
+/* Look at all that has a name, and mark what it has. Of two that share something
+ * only the second is known to do so then. Once more, when all is marked, it is
+ * both, and it can also be said what is damaged. */
+enum job { MARK, AGAIN, TELL };
+
+static void look(enum job what)
 {
     struct walk w;
     struct found f;
@@ -2144,11 +2147,11 @@ static void look(int telling)
     const char *path = 0;
 
     memset(&seen, 0, sizeof(seen));
-    if (!telling)
+    if (what == MARK)
         memset(marks, 0, fs.max_cluster + 1);
     walk_begin(&w, FOLDER, TODO);
     while (walk_next(&w, &f)) {
-        int wrong = examine(&f, &c, !telling);
+        int wrong = examine(&f, &c, what == MARK);
         if (unreadable) {
             path = path_of(&f);
             break;
@@ -2160,7 +2163,7 @@ static void look(int telling)
         /* Of a directory with nonsense in it, only that it has some counts. */
         if (!(wrong & DAMAGE) ||
             ((wrong & NONSENSE) && nonsense == f.dir) ||
-            (telling && is_in_a_file(w.it.cluster, f.d.cluster_lo)))
+            (what != MARK && is_in_a_file(w.it.cluster, f.d.cluster_lo)))
             continue;
         uint32_t place = f.at.lba * ENTRIES_PER_SECTOR + f.at.off / 32;
         if (seen.damaged < 2 * A_FEW)
@@ -2170,7 +2173,7 @@ static void look(int telling)
             seen.there += others.where[i] == place;
         if (wrong & NONSENSE)
             nonsense = f.dir;
-        if (!telling)
+        if (what != TELL)
             continue;
         if (seen.damaged > 2 * A_FEW)
             unsaid++;           /* they all stay as they are */
@@ -2590,10 +2593,12 @@ static int choose_fat(uint16_t *other, uint32_t sectors)
     uint16_t *first = table;
     uint32_t lba = fs.fat_lba + fs.fat_sectors;
     table = other;
-    look(0);
+    look(MARK);
+    look(AGAIN);
     others = seen;
     table = first;
-    look(0);
+    look(MARK);
+    look(AGAIN);
     if (unreadable)
         return -1;
     int perfect = !others.odd && !others.lost;
@@ -2605,10 +2610,10 @@ static int choose_fat(uint16_t *other, uint32_t sectors)
         table = other;
         other = first;
         lba = fs.fat_lba;
-        look(0);
         if (worse)
             say("the disk was damaged, and is right again\n");
     }
+    look(MARK);
     for (uint32_t i = 0; i < sectors; i++)
         if (memcmp(table + i * 256, other + i * 256, SECTOR_SIZE) != 0 &&
             disk_write(lba + i, 1, table + i * 256) < 0)
@@ -2621,7 +2626,7 @@ static int choose_fat(uint16_t *other, uint32_t sectors)
 static void put_all_right(void)
 {
     for (int i = 0; i < 2 * A_FEW && seen.odd && put_right(0); i++)
-        look(0);
+        look(MARK);
 }
 
 static void check(uint16_t *other, uint32_t sectors)
@@ -2638,30 +2643,30 @@ static void check(uint16_t *other, uint32_t sectors)
     } else if (memcmp(table, other, sectors * SECTOR_SIZE) != 0) {
         leave = choose_fat(other, sectors) < 0;
     } else {
-        look(0);
+        look(MARK);
     }
 
     int twice = seen.twice;
     if (writable && !leave && !unreadable)
         put_all_right();
     if (seen.damaged && !unreadable)
-        look(1);
+        look(TELL);
     leave |= unreadable || seen.damaged > 2 * A_FEW;
     int more = seen.damaged;
     if (writable && !leave && seen.lost) {
         /* A power cut doesn't leave names for it, nor several names twice. */
         int keep = find_all_names() || seen.damaged || twice > 1;
         if (keep)
-            look(0);
+            look(MARK);
         leave = unreadable || (more |= clear_up(keep)) < 0;
     }
     if (writable && !leave && more) {
-        look(0);
+        look(MARK);
         if (put_right(NONSENSE | BROKEN | FOREIGN))
-            look(0);
+            look(MARK);
         put_all_right();
         while (put_right(DOUBLE))
-            look(0);
+            look(MARK);
     }
 
     if (leave || unreadable || seen.damaged)

@@ -143,7 +143,8 @@ def test_after_a_panic_enter_starts_again(image):
     """From the keyboard or the serial port, when nothing else works. Another
     key may be one that somebody was just typing."""
     for press, windows in ((lambda v: v.keys("ret"), True),
-                           (lambda v: v.send("\r"), False)):
+                           (lambda v: v.send("\r"), False),
+                           (lambda v: v.send("\n"), False)):
         with VM(image) as v:
             v.args.remove("-no-reboot")
             v.proc.kill()

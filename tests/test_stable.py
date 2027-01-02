@@ -46,6 +46,24 @@ STRUCTS = {
         memory_for_programs 40  disk_changes 44  version 48  all 64""",
     "keyboard_layout": "name 0  country 8  all 48",
 }
+# What they are, if it isn't an int.
+TYPES = {
+    "dir_entry": {"name": "char[256]", "size": "unsigned", "start": "unsigned"},
+    "net_info": {"card": "char[32]", "mac": "unsigned char[6]",
+                 "link": "unsigned char", "up": "unsigned char",
+                 "dns": "unsigned[2]",
+                 **dict.fromkeys(("ip", "mask", "gateway", "lease", "received",
+                                  "sent", "dropped"), "unsigned")},
+    "event": {"when": "unsigned", "key": "char[8]"},
+    "pointer": {"bits": "unsigned short[16]", "mask": "unsigned short[16]"},
+    "console_view": {"cells": "unsigned short[25][80]",
+                     "goes_on": "unsigned char[25]", "running": "char[64]"},
+    "machine": {"version": "char[16]",
+                **dict.fromkeys(("disk_total", "disk_free", "memory_total",
+                                 "memory_free", "memory_for_programs",
+                                 "disk_changes"), "unsigned")},
+    "keyboard_layout": {"name": "char[8]", "country": "char[40]"},
+}
 
 
 def pairs(text):
@@ -78,6 +96,11 @@ def test_the_numbers_keep_their_meaning(image):
         assert all_ == "all"
         assert numbers(headers, layout(struct, " ".join(fields))) == \
             list(want.values()), struct
+        # A text that got shorter would end somewhere else for old programs.
+        same = numbers(headers, [
+            f"__builtin_types_compatible_p(__typeof__(((struct {struct} *)0)"
+            f"->{name}), {TYPES[struct].get(name, 'int')})" for name in fields])
+        assert all(same), (struct, dict(zip(fields, same)))
 
 
 def test_where_a_program_lies(image):

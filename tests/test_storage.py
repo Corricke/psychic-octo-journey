@@ -239,10 +239,19 @@ def test_damaged_files_do_no_harm(image):
         assert "read error" in v.cmd("cat badstart.txt")
         # Of this one there is more to read than there is.
         assert "read error" in v.cmd("cat badsize.txt")
-        assert "error" in v.cmd("cat hello.txt >> badsize.txt")
+        assert "read error" in v.cmd("cat hello.txt >> badsize.txt")
         v.cmd("cat loop.txt", 20)
         assert v.cmd("heap") == before
-    with VM(image, setup=setup) as v:
+
+    def too_many(v):
+        """Then it does so as well, but they can be removed."""
+        setup(v)
+        for i in range(8):
+            v.put(f"/F{i}", b"")
+            v.poke(dirent_offset(v, b"F%d         " % i) + 28, b"\x01")
+
+    with VM(image, setup=too_many) as v:
+        assert b"more\r\n" in v.out        # than it would put right
         before = v.cmd("heap")
         for name in ("badstart.txt", "badsize.txt", "loop.txt"):
             assert v.cmd("rm " + name) == ""

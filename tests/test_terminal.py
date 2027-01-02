@@ -689,6 +689,9 @@ def test_switching_off_with_a_text_that_is_not_saved(image):
         assert v.cmd("reboot") == NOT_YET.format("reboot")
         assert v.cmd("") == ""
         assert v.cmd("date 1 | wc") != "" and v.cmd("nonsense") != ""
+        for other in "write a.txt b", "echo 'no second quote", "cd /":
+            assert v.cmd("shutdown") == NOT_YET.format("shutdown"), other
+            v.cmd(other)
         assert v.cmd("shutdown") == NOT_YET.format("shutdown")
         # It is the same whether the text is new or only changed.
         bring(v, "• Untitled")
