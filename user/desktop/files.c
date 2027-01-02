@@ -386,6 +386,7 @@ static void draw_row_of(struct window *w, int i, int inverted)
            icon == PICTURE_FILE || icon == WEB_PICTURE ? SMALL_PICTURE_FILE :
            icon == WEB_FILE ? SMALL_WEB_FILE :
            icon == PDF_FILE ? SMALL_PDF_FILE :
+           icon == SHEET_FILE ? SMALL_SHEET_FILE :
            icon == PROGRAM ? SMALL_PROGRAM :
            icon == OTHER_FILE ? SMALL_OTHER_FILE : SMALL_FOLDER;
     draw_picture(&art[icon], 8, y + 10 - art[icon].h, 0);
@@ -898,6 +899,8 @@ static void open_selected(struct window *w)
             open_picture(p + 1);
         else if (what == WEB_FILE || what == WEB_PICTURE)
             open_page(p + 1);
+        else if (what == SHEET_FILE)
+            open_sheet(p + 1);
         else if (what != PROGRAM)
             add_to_report(&r, p + 1, 0);
         else if (!ran++)
@@ -937,6 +940,7 @@ static void get_info(struct window *w)
              icon == PICTURE_FILE || icon == WEB_PICTURE ? "picture" :
              icon == WEB_FILE ? "page for Web" :
              icon == PDF_FILE ? "PDF" :
+             icon == SHEET_FILE ? "sheet" :
              icon == PROGRAM ? "program" : "document", size, more,
              *d.day ? d.day : "nobody knows when", d.month, d.year,
              *d.day ? "," : "", d.time,

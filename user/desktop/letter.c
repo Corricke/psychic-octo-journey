@@ -152,9 +152,7 @@ static int entity(const char *s, int n, unsigned *c)
     return *c >= 0x100 || (i < n && s[i] == '=') ? 0 : i;
 }
 
-/* The next letter in the source, or in an attribute. Returns how many bytes it
- * takes. What isn't UTF-8 is taken for windows-1252, which nearly always is
- * what the author had. */
+/* windows-1252 nearly always is what the author had. */
 int next_letter(const char *s, int n, int windows, unsigned *c)
 {
     uint32_t u;
@@ -199,4 +197,37 @@ unsigned plain_letter(unsigned c)
     if (c == 0xFEFF || (c >= 0xFE00 && c < 0xFE10))
         return 0;
     return c;
+}
+
+/* ---- words -------------------------------------------------------------- */
+
+/* The next character as a small letter; 0 at the end. */
+static unsigned next_small(const char **s)
+{
+    uint32_t c = 0;
+    int n = **s ? utf8_get(*s, 4, &c) : 0;
+    if (**s && !n) {            /* not UTF-8: a byte by itself */
+        c = (unsigned char)**s;
+        n = 1;
+    }
+    *s += n;
+    return utf8_small(c);
+}
+
+int compare(const char *a, const char *b)
+{
+    unsigned c, d;
+    do {
+        c = next_small(&a);
+        d = next_small(&b);
+    } while (c == d && c);
+    return (int)c - (int)d;
+}
+
+int begins_with(const char *s, const char *start)
+{
+    while (*start)
+        if (next_small(&s) != next_small(&start))
+            return 0;
+    return 1;
 }

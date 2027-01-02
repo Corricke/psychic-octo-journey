@@ -54,6 +54,8 @@ static struct rect outer(const struct window *w)
     r = (struct rect){ r.x - 1, r.y - above, r.w + 2, r.h + above + 1 };
     if (has(w, SCROLLS))
         r.w += BAR;
+    if (has(w, SIDEWAYS))
+        r.h += BAR;
     return r;
 }
 
@@ -77,21 +79,38 @@ static struct rect size_box(const struct window *w)
                           BAR + 1 };
 }
 
-/* The scroll bar with the lines around it. */
-static struct rect scroll_bar(const struct window *w)
+/* The scroll bar at the right, or the one below, with the lines around it. The
+ * box for the size is at the end of one of them. */
+static struct rect scroll_bar(const struct window *w, int sideways)
 {
-    int h = w->h + 2 - (has(w, RESIZES) ? BAR : 0);
-    return (struct rect){ w->x + w->w, w->y - 1, BAR + 1, h };
+    int h = w->h + 2 - (has(w, RESIZES) && !has(w, SIDEWAYS) ? BAR : 0);
+    return sideways ? (struct rect){ w->x - 1, w->y + w->h, w->w + 2, BAR + 1 }
+                    : (struct rect){ w->x + w->w, w->y - 1, BAR + 1, h };
 }
 
-static struct rect thumb(const struct window *w)
+/* So much of what there is can't be seen: 0 or less if all can. */
+static int hidden_of(const struct window *w, int sideways)
 {
-    struct rect r = scroll_bar(w);
-    int way = r.h - 3 * BAR - 1, hidden = w->total - w->h, y = w->scroll;
-    for (; hidden > 1000000; hidden /= 2)       /* way * y has to fit */
-        y /= 2;
-    y = hidden > 0 ? way * y / hidden : 0;
-    return (struct rect){ r.x, r.y + BAR + y, BAR + 1, BAR + 1 };
+    return sideways ? w->wide - w->w : w->total - w->h;
+}
+
+/* How far the thumb can go. */
+static int way_of(const struct window *w, int sideways)
+{
+    struct rect r = scroll_bar(w, sideways);
+    return max((sideways ? r.w : r.h) - 3 * BAR - 1, 1);
+}
+
+static struct rect thumb(const struct window *w, int sideways)
+{
+    struct rect r = scroll_bar(w, sideways);
+    int way = way_of(w, sideways), hidden = hidden_of(w, sideways);
+    int at = min(sideways ? w->across : w->scroll, hidden); /* see stop */
+    for (; hidden > 1000000; hidden /= 2)       /* way * at has to fit */
+        at /= 2;
+    at = BAR + (hidden > 0 ? way * at / hidden : 0);
+    return (struct rect){ r.x + (sideways ? at : 0), r.y + (sideways ? 0 : at),
+                          BAR + 1, BAR + 1 };
 }
 
 struct window *window_at(int x, int y)
@@ -160,7 +179,8 @@ void redraw_header(struct window *w, const struct rect *r)
 
 void redraw_part(struct window *w, int x, int y, int width, int height)
 {
-    struct rect r = { w->x + x, w->y + y - w->scroll, width, height };
+    struct rect r = { w->x + x - w->across, w->y + y - w->scroll, width,
+                      height };
     struct rect in = inner(w);
     r = common(&r, &in);
     redraw_screen(r.x, r.y, r.w, r.h);
@@ -188,30 +208,49 @@ static void draw_title(const struct window *w, const struct rect *r)
 }
 
 /* For the ends of a scroll bar. */
-void draw_arrow(int x, int y, int down)
+void draw_arrow(int x, int y, int down, int sideways)
 {
-    for (int i = 0; i < 5; i++)
-        fill(x + 8 - i, y + (down ? 10 - i : 6 + i), 2 * i + 1, 1, BLACK);
+    for (int i = 0; i < 5; i++) {
+        int at = down ? 10 - i : 6 + i;
+        if (sideways)
+            fill(x + at, y + 8 - i, 1, 2 * i + 1, BLACK);
+        else
+            fill(x + 8 - i, y + at, 2 * i + 1, 1, BLACK);
+    }
 }
 
-static void draw_scroll_bar(const struct window *w)
+static void draw_scroll_bar(const struct window *w, int sideways)
 {
-    struct rect r = scroll_bar(w);
-    fill(r.x, r.y, r.w, w->h + 2, WHITE);
-    fill(r.x, r.y, 1, w->h + 2, BLACK);
-    if (w != active)
-        return;
+    struct rect r = scroll_bar(w, sideways), t = thumb(w, sideways);
+    /* The box at its other end. */
+    int x = r.x + (sideways ? r.w - BAR - 1 : 0);
+    int y = r.y + (sideways ? 0 : r.h - BAR - 1);
     frame(r.x, r.y, r.w, r.h);
-    frame(r.x, r.y, r.w, BAR + 1);
-    frame(r.x, r.y + r.h - BAR - 1, r.w, BAR + 1);
-    draw_arrow(r.x, r.y, 0);
-    draw_arrow(r.x, r.y + r.h - BAR - 1, 1);
-    if (w->total > w->h) {
-        struct rect t = thumb(w);
-        fill(r.x + 1, r.y + BAR + 1, BAR - 1, r.h - 2 * BAR - 2, LIGHT_GREY);
+    frame(r.x, r.y, BAR + 1, BAR + 1);
+    frame(x, y, BAR + 1, BAR + 1);
+    draw_arrow(r.x, r.y, 0, sideways);
+    draw_arrow(x, y, 1, sideways);
+    if (hidden_of(w, sideways) > 0) {
+        int end = sideways ? 0 : BAR, side = sideways ? BAR : 0;
+        fill(r.x + side + 1, r.y + end + 1, r.w - 2 * side - 2,
+             r.h - 2 * end - 2, LIGHT_GREY);
         fill(t.x, t.y, t.w, t.h, WHITE);
         frame(t.x, t.y, t.w, t.h);
     }
+}
+
+/* Around the part that the window draws. There is nothing in them if it isn't
+ * active. */
+static void draw_scroll_bars(const struct window *w)
+{
+    fill(w->x + w->w, w->y - 1, 1, w->h + 2, BLACK);
+    if (has(w, SIDEWAYS))
+        fill(w->x, w->y + w->h, w->w, 1, BLACK);
+    if (w != active)
+        return;
+    draw_scroll_bar(w, 0);
+    if (has(w, SIDEWAYS))
+        draw_scroll_bar(w, 1);
     if (has(w, RESIZES)) {
         struct rect s = size_box(w);
         for (int i = 3; i < BAR - 2; i += 3)
@@ -235,7 +274,7 @@ static void draw_frame(const struct window *w)
     fill(r.x, r.y, r.w, r.h, WHITE);
     draw_title(w, &r);
     if (has(w, SCROLLS))
-        draw_scroll_bar(w);
+        draw_scroll_bars(w);
     frame(r.x, r.y, r.w, r.h);
 }
 
@@ -267,7 +306,7 @@ static void draw_window(struct window *w, const struct rect *r)
     }
     clip = common(&in, r);
     if (clip.w > 0 && clip.h > 0) {
-        draw_on(w->x, w->y - w->scroll, &clip);
+        draw_on(w->x - w->across, w->y - w->scroll, &clip);
         w->kind->draw(w);
         draw_pressed(w, 0);
     }
@@ -379,7 +418,8 @@ static void place_window(struct window *w, int x, int y)
 static void find_place(struct window *new)
 {
     int w = new->w, most = SCREEN_W - 70 - w;
-    int lowest = SCREEN_H - 8 - new->h - new->kind->header;
+    int lowest = SCREEN_H - 8 - new->h - new->kind->header -
+                 (has(new, SIDEWAYS) ? BAR : 0);
     if (most < 1) {             /* it covers the icons: as little as it can */
         place_window(new, (SCREEN_W - w) / 2,
                      MENU_HEIGHT + TITLE_HEIGHT + 4 + new->kind->header);
@@ -392,7 +432,7 @@ static void find_place(struct window *new)
         /* One as large as that of Paint has no room for such steps. But the
          * upper edge of the first four can be seen, to click there, and no
          * two are at the same place. */
-        if (most < 24 && lowest < 70) {
+        if (most < 32 && lowest < 70) {
             x = 3 + (i + i / 5 + 1) % 5 * 4;
             y = 42 + (i + 1) % 5 * 4;
             near = 0;
@@ -422,7 +462,7 @@ struct window *open_window(const struct window_kind *kind, const char *title,
     memset(new, 0, sizeof(*new));
     new->kind = kind;
     new->data = data;
-    new->w = w;
+    new->w = new->wide = w;
     new->h = new->total = h;
     snprintf(new->title, sizeof(new->title), "%s", title);
     if (kind->flags & GROUND) {
@@ -569,7 +609,7 @@ void set_size(struct window *w, int width, int height)
 {
     int above = MENU_HEIGHT + TITLE_HEIGHT + w->kind->header;
     redraw_all_of(w);
-    w->w = width;
+    w->w = w->wide = width;
     w->h = w->total = height;
     place_window(w, limit(w->x, 1, SCREEN_W - 2 - width),
                  limit(w->y, above, SCREEN_H - 2 - height));
@@ -598,6 +638,28 @@ void set_total(struct window *w, int total)
     scroll_to(w, w->scroll);
 }
 
+void scroll_sideways(struct window *w, int x)
+{
+    int (*stop)(struct window *, int, int) = w->kind->stop;
+    int most = max(w->wide - w->w, 0);
+    x = limit(x, 0, most);
+    if (stop)                           /* at the end, all can be seen */
+        x = stop(w, x, x == most ? 1 : -1);
+    if (x != w->across) {
+        w->across = x;
+        redraw_all_of(w);
+    }
+}
+
+void set_wide(struct window *w, int wide)
+{
+    if (wide != w->wide) {
+        w->wide = wide;
+        redraw_all_of(w);
+    }
+    scroll_sideways(w, w->across);
+}
+
 void scroll_into_view(struct window *w, int y, int height)
 {
     if (y < w->scroll)
@@ -606,37 +668,63 @@ void scroll_into_view(struct window *w, int y, int height)
         scroll_to(w, y + height - w->h);
 }
 
-static void drag_thumb(struct window *w, int y)
+static void drag_thumb(struct window *w, int from, int sideways)
 {
-    int way = max(scroll_bar(w).h - 3 * BAR - 1, 1);
-    int hidden = w->total - w->h, start = w->scroll;
+    int way = way_of(w, sideways), hidden = hidden_of(w, sideways);
+    int start = sideways ? w->across : w->scroll;
     struct event e;
     while (mouse_down) {
         wait_event(&e, FOREVER);
-        int by = mouse_y - y;           /* by * hidden may be too much */
-        scroll_to(w, start + by * (hidden / way) + by * (hidden % way) / way);
+        /* by * hidden may be too much */
+        int by = (sideways ? mouse_x : mouse_y) - from;
+        by = start + by * (hidden / way) + by * (hidden % way) / way;
+        if (sideways)
+            scroll_sideways(w, by);
+        else
+            scroll_to(w, by);
     }
+}
+
+/* One step or a page. Sideways, it is at least to the next place where the
+ * window wants to stop. */
+static void scroll_on(struct window *w, int sideways, int back, int page)
+{
+    int line = w->kind->line, by = !page ? line : sideways ? w->w * 3 / 4
+                                                           : w->h - line;
+    int x = w->across + (back ? -by : by), way = back ? -1 : 1;
+    if (!sideways) {
+        scroll_to(w, w->scroll + (back ? -by : by));
+        return;
+    }
+    if (w->kind->stop) {
+        int next = w->kind->stop(w, w->across + way, way);
+        x = !page ? next : back ? min(x, next) : max(x, next);
+    }
+    scroll_sideways(w, x);
 }
 
 /* An arrow goes on for as long as it is held, and the track until the thumb
  * is there. */
-static void use_scroll_bar(struct window *w, int x, int y)
+static void use_scroll_bar(struct window *w, int x, int y, int sideways)
 {
-    struct rect r = scroll_bar(w), t = thumb(w);
-    int arrow = y < r.y + BAR || y >= r.y + r.h - BAR, up = y < t.y;
-    int by = arrow ? w->kind->line : w->h - w->kind->line;
+    struct rect r = scroll_bar(w, sideways), t = thumb(w, sideways);
+    int from = sideways ? x - r.x : y - r.y, end = sideways ? r.w : r.h;
+    int arrow = from < BAR || from >= end - BAR;
+    int back = sideways ? x < t.x : y < t.y;
     struct event e;
-    if (w->total <= w->h)
+    if (hidden_of(w, sideways) <= 0)
         return;
     if (inside(&t, x, y)) {
-        drag_thumb(w, y);
+        drag_thumb(w, sideways ? x : y, sideways);
         return;
     }
     for (unsigned pause = 30; mouse_down; pause = 5) {
-        t = thumb(w);
+        t = thumb(w, sideways);
+        int before = sideways ? mouse_x < t.x : mouse_y < t.y;
+        int behind = sideways ? mouse_x >= t.x + t.w : mouse_y >= t.y + t.h;
         if (inside(&r, mouse_x, mouse_y) &&
-            (arrow || (up ? mouse_y < t.y : mouse_y >= t.y + t.h)))
-            scroll_to(w, w->scroll + (up ? -by : by));
+            (arrow || (back ? before : behind)))
+            scroll_on(w, sideways, back, !arrow);
         unsigned until = ticks() + pause;
         while (mouse_down && (int)(until - ticks()) > 0)
             wait_event(&e, until - ticks());
@@ -681,7 +769,8 @@ static void resize_window(struct window *w, int x, int y)
         wait_event(&e, FOREVER);
         width = limit(w->w + mouse_x - x, least, SCREEN_W - 2 - BAR);
         height = limit(w->h + mouse_y - y, w->kind->min_h,
-                       SCREEN_H - w->y - 2);
+                       SCREEN_H - w->y - 2 -
+                       (has(w, SIDEWAYS) ? BAR : 0));
         struct rect new = { r.x, r.y, r.w + width - w->w,
                             r.h + height - w->h };
         show_outlines(&new, 1);
@@ -696,13 +785,14 @@ static void resize_window(struct window *w, int x, int y)
         w->kind->resized(w);
     redraw_all_of(w);
     scroll_to(w, w->scroll);
+    scroll_sideways(w, w->across);
 }
 
 /* ---- the mouse ---------------------------------------------------------- */
 
 int mouse_in(const struct window *w, int *x, int *y)
 {
-    *x = mouse_x - w->x;
+    *x = mouse_x - w->x + w->across;
     *y = mouse_y - w->y + w->scroll;
     return mouse_down;
 }
@@ -743,8 +833,9 @@ static int press_until(struct window *w, const struct rect *r, int radius,
     struct event e;
     int on, shown = 0;
     for (;;) {
+        int left = in_header ? w->x : w->x - w->across;
         int top = in_header ? header(w).y : w->y - w->scroll;
-        on = inside(r, mouse_x - w->x, mouse_y - top);
+        on = inside(r, mouse_x - left, mouse_y - top);
         if (on != shown)
             show_pressed(on ? w : 0, r, radius, in_header);
         shown = on;
@@ -822,7 +913,8 @@ static int pointer_here(void)
         return w->kind->pointer_header(w, mouse_x - top.x, mouse_y - top.y);
     if (!w->kind->pointer || !inside(&r, mouse_x, mouse_y))
         return ARROW;
-    return w->kind->pointer(w, mouse_x - w->x, mouse_y - w->y + w->scroll);
+    return w->kind->pointer(w, mouse_x - w->x + w->across,
+                            mouse_y - w->y + w->scroll);
 }
 
 void busy(void)
@@ -844,12 +936,12 @@ static void click(struct window *w, const struct event *e, int clicks)
         if (!has(w, GROUND))
             return;
     }
-    struct rect close = close_box(w), size = size_box(w), bar = scroll_bar(w);
-    struct rect top = header(w);
+    struct rect close = close_box(w), size = size_box(w), top = header(w);
+    struct rect bar = scroll_bar(w, 0), below = scroll_bar(w, 1);
     if (inside(&in, e->x, e->y)) {
         if (w->kind->click)
-            w->kind->click(w, e->x - w->x, e->y - w->y + w->scroll, clicks,
-                           e->mods);
+            w->kind->click(w, e->x - w->x + w->across,
+                           e->y - w->y + w->scroll, clicks, e->mods);
     } else if (has(w, DIALOG)) {
         return;
     } else if (inside(&close, e->x, e->y)) {
@@ -859,7 +951,9 @@ static void click(struct window *w, const struct event *e, int clicks)
     } else if (w->kind->click_header && inside(&top, e->x, e->y)) {
         w->kind->click_header(w, e->x - top.x, e->y - top.y, clicks, e->mods);
     } else if (has(w, SCROLLS) && inside(&bar, e->x, e->y)) {
-        use_scroll_bar(w, e->x, e->y);
+        use_scroll_bar(w, e->x, e->y, 0);
+    } else if (has(w, SIDEWAYS) && inside(&below, e->x, e->y)) {
+        use_scroll_bar(w, e->x, e->y, 1);
     } else if (has(w, RESIZES) && inside(&size, e->x, e->y)) {
         resize_window(w, e->x, e->y);
     }

@@ -24,6 +24,10 @@ double sqrt(double x);
 double floor(double x);
 double ceil(double x);
 double fmod(double x, double y);        /* has the sign of x */
+/* To so many digits after the point, or if it is less than 0 before it. What is
+ * 5 in the next digit is rounded up, also if it is a tiny bit less because a
+ * double can't say it exactly: 2.675 gives 2.68. */
+double round_to(double x, int digits);
 double pow(double x, double y);
 double exp(double x);
 double log(double x);                   /* base e */

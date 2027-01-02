@@ -32,9 +32,9 @@ octo:/> kill 4
 ```
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
-mouse: files with a trash, Notes for writing, Paint for drawing, BASIC for
-programs of one's own, Web for simple pages, the command line in a window, a
-calculator, a clock and a puzzle.
+mouse: files with a trash, Notes for writing, Paint for drawing, Sheet for
+numbers, BASIC for programs of one's own, Web for simple pages, the command line
+in a window, a calculator, a clock and a puzzle.
 
 To try it on Debian or Ubuntu, in this directory:
 
@@ -347,9 +347,10 @@ have one of their own in the place of *View*, such as *Go* in Web.
 
 Clicking on a window brings it to the front. Drag it by its title, and click on
 the box at the left of that to close it. Many windows have a box at the bottom
-right to change their size, and above it a bar that scrolls. In a dialog, Enter
-is the button with the thick ring, and Esc is *Cancel*. Without a mouse, Ctrl
-with an arrow moves the pointer, and Ctrl with the space bar clicks.
+right to change their size, and above it a bar that scrolls; some have another
+one below, for sideways. In a dialog, Enter is the button with the thick ring,
+and Esc is *Cancel*. Without a mouse, Ctrl with an arrow moves the pointer, and
+Ctrl with the space bar clicks.
 
 *Windows* lists all windows in the order in which they were opened, with a tick
 at the active one. Choose one to bring it to the front, also from below others.
@@ -367,8 +368,8 @@ The menu at the left end has the small applications:
 - **Clock**: with hands. The time is also at the right end of the menu bar.
 - **Puzzle**: put the numbers in order with clicks or arrows. All tiles
   between the one that is clicked and the gap move together.
-- **BASIC**, **Notes**, **Paint**, **Terminal** and **Web** have their own
-  sections below.
+- **BASIC**, **Notes**, **Paint**, **Sheet**, **Terminal** and **Web** have
+  their own sections below.
 
 ### Files and the trash
 
@@ -383,7 +384,7 @@ again, the line at its top says so until there is.
 | to | |
 |---|---|
 | select | click; with Shift for one more or one less; drag a frame over the white; *Select All*; or the arrows, or the first letters of a name |
-| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture from Paint (`.bmp`) there, other pictures (`.gif`, `.png`, `.jpg`) and pages (`.html` or `.htm`) in Web. OctoOS can't show other files, not even the PDFs that it makes. Up to 20 at once |
+| open | double click, Enter or *Open*: a folder in a window, a program in the Terminal, a text in Notes, and so a program in BASIC (`.bas`), a picture from Paint (`.bmp`) there, a sheet or a table (`.sheet`, `.csv`) in Sheet, other pictures (`.gif`, `.png`, `.jpg`) and pages (`.html` or `.htm`) in Web. OctoOS can't show other files, not even the PDFs that it makes. Up to 20 at once |
 | run | *Run*, or Ctrl-G: a program in BASIC opens and runs at once. Others run in the Terminal, as with *Open* |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on is inverted |
 | rename | click on the name of what is selected already, or *Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
@@ -422,11 +423,11 @@ afterwards, but there is only one of it: move it once more. If one of the
 places is the trash, emptying that takes nothing away from the other.
 
 What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp`,
-`.html` or `.elf`, and for all others by its first bytes; the icons of unknown
-files above 64 KiB don't tell. While the shell or a program works in a folder,
-that can't be moved. Names have the characters that the shell knows, and Greek
-or Cyrillic ones are shown as boxes, as the fonts of the windows don't have
-them.
+`.sheet`, `.html` or `.elf`, and for all others by its first bytes; the icons
+of unknown files above 64 KiB don't tell. While the shell or a program works in
+a folder, that can't be moved. Names have the characters that the shell knows,
+and Greek or Cyrillic ones are shown as boxes, as the fonts of the windows
+don't have them.
 
 ### Notes
 
@@ -464,12 +465,12 @@ was opened, Notes asks before it writes over it. If it was deleted meanwhile,
 its text counts as not saved, and if it is in the trash, *Save* asks for
 another place.
 
-A text can have up to 1 MB. All texts, pictures and programs that are open, what
-*Undo* needs and the clipboard share less than 4 MB, however much memory the
-computer has. Tabs, line endings, a missing newline at the end and bytes that
-aren't UTF-8 are kept as they are. Characters without a drawing, such as Greek
-letters, are shown as boxes and kept as well. A file with NUL bytes isn't a
-text.
+A text can have up to 1 MB. All texts, pictures, sheets and programs that are
+open, what *Undo* needs and the clipboard share less than 4 MB, however much
+memory the computer has. Tabs, line endings, a missing newline at the end and
+bytes that aren't UTF-8 are kept as they are. Characters without a drawing,
+such as Greek letters, are shown as boxes and kept as well. A file with NUL
+bytes isn't a text.
 
 ### Paint
 
@@ -518,6 +519,135 @@ compressed. If there are colours or greys in it, they become black dots, more of
 them where it is darker. That is a new picture without a name, so the file stays
 as it is. Paint can't change the size of a picture, and other kinds of files,
 such as `.png` and `.jpg`, can't be read; [Web](#web) shows them.
+
+### Sheet
+
+Sheet is for numbers in cells: the costs of a household, a table of results, a
+list. The menu at the left end opens an empty one, and so does *File → New
+Sheet* while one is in front. `/examples/budget.sheet` shows what it can do.
+
+Choose a cell and type. Enter takes what you have typed and goes down, Tab goes
+to the right, and after a row with Tabs, Enter goes to the beginning of the
+next one. With Shift they go the other way. An arrow takes it, too, and goes
+there; Esc leaves what was there before. To change something, click into the
+line above, or twice on the cell, or press Enter on it. Then the arrows move in
+the line.
+
+| typed | |
+|---|---|
+| `12`, `-3.5`, `3,5`, `1e3`, `12%` | a number. A comma is the point, as in the Calculator, but `1,250` and `1,250,000` are more than a thousand |
+| `=B2*C2` | a formula |
+| `'12` | a text, whatever follows the `'` |
+| `Rent`, `007`, `1/2` | all else is a text, also what begins with 0 as a telephone number does |
+
+Drag to select several cells; or use the arrows with Shift, or click with
+Shift. A click on a letter or a number selects a whole column or row, and one
+on the corner, or *Select All*, everything that is used. The line above says
+the sum and the average of what is selected. Backspace or Delete empties it.
+Home and End go to the first and the last cell of the row, and with Ctrl of the
+sheet. There are 256 columns (A to IV) and 9999 rows, as far as the memory
+goes.
+
+#### Formulas
+
+A formula begins with `=` and has numbers, cells (`B2`), ranges (`B2:B9`, only
+for functions), texts in quotes, `+ - * / ^ %`, `&` to join texts, comparisons
+(`=`, `<>`, `<`, `<=`, `>`, `>=`) and brackets. What is calculated first is as
+in other spreadsheets, also where that is odd: `-2^2` is 4, and `2^3^2` is 64.
+While you type one, click on a cell or drag over several to put in its name, or
+go there with the arrows, for a range with Shift. Brackets that are still open
+at the end close themselves.
+
+| | |
+|---|---|
+| `SUM AVERAGE MIN MAX COUNT PRODUCT` | of any cells, ranges and values, such as `SUM(B2:B9,C4)`. In cells, only numbers count |
+| `ROUND(x,2)` `INT` `ABS` `SQRT` `MOD(x,y)` | `INT` rounds down, `MOD` is the remainder |
+| `PI()` `EXP` `LN` `LOG10` `SIN` `COS` `TAN` | angles are in radians |
+| `IF(B2>10,"much","little")` `AND` `OR` `NOT` | with `TRUE` and `FALSE` |
+
+`;` between the values is fine as well, and then a comma in a number is its
+point. An empty cell is 0. When a formula moves, by *Fill*, *Copy* or *Sort*,
+the cells in it move along, but not what has a `$`: `$B$4` stays, and `B$4`
+only moves sideways. When you insert or delete rows and columns, or cut cells
+and paste them elsewhere, formulas follow.
+
+What goes wrong is shown in the cell, and passed on to all that use it:
+`#DIV/0!`, `#VALUE!` (no number), `#REF!` (a cell that is gone), `#NAME?` (from
+a file: nobody knows this name), `#NUM!` (no result, or too large) and `#LOOP!`
+(a cell that needs itself). Choose the cell, and the line above says what it
+is, or where the mistake comes from.
+
+#### The menu Cells
+
+*Insert* and *Delete* take as many rows or columns as are selected. *Fill Down*
+(Ctrl-D) copies the first row of what is selected into the others, *Fill Right*
+(Ctrl-R) the first column; if it is only one, they copy the one before it.
+
+*Sort* orders rows by the column of the current cell: numbers first, then
+texts, empty ones last, and equal ones stay as they were. With one cell
+selected, that is all around it up to an empty row. A heading stays at the top:
+a first row in bold, or one without numbers above numbers; and a last row in
+bold stays at the end. If you select rows in one column, all that is in them
+moves along; in several columns, only what is selected.
+
+*As Typed*, *1234*, *1234.50* and *12%* are how numbers look; the cell keeps
+all digits. Where they look like *12%*, a 5 that you type is 5%. *Bold*
+(Ctrl-B) is for texts, too. A whole column or row has a look also for what is
+typed there later. Drag the line between two letters to change how wide a
+column is, and click on it twice to make it fit. A number that doesn't fit loses
+digits behind the point, and if that isn't enough, the cell is full of `#`.
+
+*Undo* goes back step by step, as far as 256 KB and the memory go. What you
+*Cut* stays where it is, with dashes around it, until you *Paste* it: then it
+moves there, and formulas that use it follow. If you press Esc or change
+anything else before, it is only copied. *Copy* also puts the cells on the
+clipboard as a text with tabs, for Notes, and lines with tabs from Notes or a
+page become cells. *Find* looks at formulas and at what the cells show. A large
+sheet is calculated bit by bit while everything else goes on; until that is
+done, the line above says so.
+
+#### Its files
+
+*Save*, the questions and the dot in the title are the same as in Notes. A name
+without an ending gets `.sheet`. That is a text, which a person or a program
+can write as well: a line with the version, and then one for each column, row
+or cell that isn't empty or as usual. The columns and rows come first, and a
+cell looks like these unless it has words of its own:
+
+```
+OctoOS sheet 1
+A width 120
+B 1234.50
+1 bold
+A1: Rent
+B2: 850
+B3 plain: 12
+B14 1234.50 bold: =SUM(B2:B13)
+```
+
+Before the colon there can be `width` (of a column, in dots), `1234`,
+`1234.50`, `12%`, `bold` and `plain`; behind it is what somebody would type. A
+later OctoOS will read these files, and if it has to write others, the number
+in the first line will be a higher one, which this OctoOS refuses.
+
+Sheet also opens tables from other programs, `.csv`, with commas, semicolons or
+tabs between the cells, in UTF-8 or windows-1252. Where semicolons separate, a
+comma is usually the point. It is the same in all of a file, and what has the
+other one stays a text, such as `24.12` for a day beside `3,50`. *Save* and
+*Save As* write such a table if the name ends with `.csv`, in UTF-8 and with the
+separators and the point that it had: only what the cells show, but with all
+digits. If formulas or looks get lost, or line ends in the middle of a text,
+which are blanks here, it asks first. If a file is too large or has lines that
+make no sense, the rest opens without a name, so that nobody saves it over the
+whole one.
+
+A program in BASIC reads and writes tables with `INPUT #` and `WRITE #`:
+
+```
+OPEN "prices.csv" FOR OUTPUT AS #1
+FOR i = 1 TO 10: WRITE #1, "thing " + STR$(i), i * 1.5: NEXT i
+CLOSE #1
+```
 
 ### BASIC
 
@@ -1458,7 +1588,7 @@ make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
 
 ```
 Makefile           builds the disk image, runs it and the tests
-examples/          programs in BASIC, for the folder /examples
+examples/          programs in BASIC and a sheet, for the folder /examples
 web/               the first page of Web, and one about writing pages
 versions.md5       what these files have been so far, for older disks
 certificates/      whom OctoOS believes when a site says who it is: Mozilla's
@@ -1560,7 +1690,10 @@ user/desktop/      the desktop and its applications:
   files.c          the windows for files; disk.c: copying, moving, deleting
   notes.c          Notes; document.c: a text with its lines and Undo
   paint.c          Paint; canvas.c: a picture with Undo; bmp.c: its files
-  paper.c          what both know about their file: saving, and the questions
+  sheet.c          Sheet; cells.c: the cells with Undo; formula.c: reads
+                   formulas and calculates; table.c: the files
+  paper.c          what all three know about their file: saving, and the
+                   questions
   print.c          Save as PDF, for any window; pdf.c: what is drawn, as a file
   program.c        the window in which a program in BASIC runs
   terminal.c       the text screen in a window

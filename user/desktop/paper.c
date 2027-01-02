@@ -113,9 +113,12 @@ static void set_name(struct paper *p, const char *path)
 }
 
 /* Returns 1 if all of it is safely on the disk. If not, a file that was there
- * is as it was. */
+ * is as it was, and it is -1 if another name is wanted: see paper_kind. */
 static int write_file(struct paper *p, const char *path)
 {
+    int ready = p->kind->prepare ? p->kind->prepare(p->w, path) : 1;
+    if (ready <= 0)
+        return ready;
     busy();
     forget();
     int fd = open(path, O_WRONLY), written = 0;
@@ -217,15 +220,28 @@ void folder_beside(char folder[PATH_SIZE], const char *path)
         folder[1] = '\0';
 }
 
-int paper_save_as(struct paper *p)
+/* This name, but with the ending that is usual for such a file. */
+static void usual_name(const struct paper *p, char name[256],
+                       const char *like)
+{
+    int n = (int)(strlen(like) - strlen(ending_of(like)));
+    snprintf(name, 256, "%s", like);
+    snprintf(name + n, (size_t)(256 - n), "%s", p->ending);
+}
+
+/* With `usual`, its name gets the usual ending, whatever it has now. */
+static int save_as(struct paper *p, int usual)
 {
     char folder[PATH_SIZE], path[PATH_SIZE], name[256], text[700];
     /* A name without an ending gets the one that the file has now, or what
      * something new should have. */
     const char *now = ending_of(p->name);
-    const char *ending = *p->path || *now ? now : p->ending;
+    const char *ending = !usual && (*p->path || *now) ? now : p->ending;
     folder_beside(folder, p->path);
-    snprintf(name, sizeof(name), "%s%s", p->name, *now ? "" : ending);
+    if (usual)
+        usual_name(p, name, p->name);
+    else
+        snprintf(name, sizeof(name), "%s%s", p->name, *now ? "" : ending);
     const char *where = name_of(folder);
     if (*p->path && !has_file(p))
         snprintf(text, sizeof(text), "“%s” is in the trash. Save this %s "
@@ -233,10 +249,21 @@ int paper_save_as(struct paper *p)
     else
         snprintf(text, sizeof(text), "Save this %s in “%s” as:", p->what,
                  where);
-    while (ask_for_path(text, folder, name, ending, 0, path))
-        if (write_file(p, path))
+    while (ask_for_path(text, folder, name, ending, 0, path)) {
+        int done = write_file(p, path);
+        if (done > 0)
             return 1;
+        if (done < 0) {
+            ending = p->ending;
+            usual_name(p, name, name_of(path));
+        }
+    }
     return 0;
+}
+
+int paper_save_as(struct paper *p)
+{
+    return save_as(p, 0);
 }
 
 int paper_save(struct paper *p)
@@ -248,7 +275,8 @@ int paper_save(struct paper *p)
         ask_about("", p->name, " has changed on the disk since you opened "
                   "it. Replace it?", "Cancel|Replace") != 1)
         return 0;
-    return write_file(p, p->path);
+    int done = write_file(p, p->path);
+    return done < 0 ? save_as(p, 1) : done;
 }
 
 int paper_can_save(const struct paper *p)

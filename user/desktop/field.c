@@ -5,10 +5,12 @@
 int caret;
 char *clipboard;
 int clipboard_size;
+unsigned clipboard_number;
 struct bitmap clipped;
 
 static void empty_clipboard(void)
 {
+    clipboard_number++;
     free(clipboard);
     free(clipped.words);
     clipboard = 0;
@@ -86,7 +88,7 @@ void field_draw(const struct window *w, const struct field *f)
     /* Each character has a free dot at the right, where the caret goes. */
     if (from != to)
         fill(x + from - 1, f->r.y, to - from + 1, f->r.h, INVERTED);
-    else if (caret && w == active)
+    else if (w == active ? caret : f->stays)
         fill(x + to - 1, f->r.y, 1, f->r.h, BLACK);
     clip_back(&before);
 }
@@ -146,6 +148,12 @@ static int neighbour(const struct field *f, int at, int step)
         at += step;
     while (at > 0 && at < length && (f->text[at] & 0xC0) == 0x80);
     return at < 0 ? 0 : at > length ? length : at;
+}
+
+void field_put(struct field *f, const char *text)
+{
+    replace(f, text, (int)strlen(text));
+    show_caret(f);
 }
 
 static void paste(struct field *f)

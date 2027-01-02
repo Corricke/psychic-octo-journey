@@ -6,37 +6,6 @@
 
 /* ---- paths -------------------------------------------------------------- */
 
-/* The next character as a small letter; 0 at the end. */
-static unsigned next_small(const char **s)
-{
-    uint32_t c = 0;
-    int n = **s ? utf8_get(*s, 4, &c) : 0;
-    if (**s && !n) {            /* not UTF-8: a byte by itself */
-        c = (unsigned char)**s;
-        n = 1;
-    }
-    *s += n;
-    return utf8_small(c);
-}
-
-int compare(const char *a, const char *b)
-{
-    unsigned c, d;
-    do {
-        c = next_small(&a);
-        d = next_small(&b);
-    } while (c == d && c);
-    return (int)c - (int)d;
-}
-
-int begins_with(const char *name, const char *start)
-{
-    while (*start)
-        if (next_small(&name) != next_small(&start))
-            return 0;
-    return 1;
-}
-
 const char *rest_of_path(const char *path, const char *folder)
 {
     if (!folder[1])
@@ -479,7 +448,7 @@ int measure(const char *folder, struct contents *c, may_go_on *go_on)
 int kind_by_name(const char *name)
 {
     static const char texts[] =
-        " txt md c h asm s py sh cfg conf ini log csv css js json xml ";
+        " txt md c h asm s py sh cfg conf ini log css js json xml ";
     static const char others[] =
         " bin img o a com exe ico zip gz wav mp3 ";
     char word[20];
@@ -501,6 +470,8 @@ int kind_by_name(const char *name)
         return WEB_FILE;
     if (strcmp(word, " pdf ") == 0)
         return PDF_FILE;
+    if (contains(" sheet csv ", word))
+        return SHEET_FILE;
     return contains(texts, word) ? TEXT_FILE
                                  : contains(others, word) ? OTHER_FILE : 0;
 }
@@ -508,8 +479,8 @@ int kind_by_name(const char *name)
 int kind_by_look(const char *path)
 {
     static const char unknown[] =
-        "OctoOS only knows texts, pages, programs, and pictures (.gif, .png, "
-        ".jpg and .bmp).";
+        "OctoOS only knows texts, sheets, pages, programs, and pictures (.gif, "
+        ".png, .jpg and .bmp).";
     static const char for_others[] =
         "OctoOS can make PDF files for other computers, but not show them.";
     char text[512];

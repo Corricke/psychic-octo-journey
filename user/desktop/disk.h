@@ -2,6 +2,7 @@
 #define DESKTOP_DISK_H
 
 #include "../lib.h"
+#include "letter.h"
 
 /*
  * Paths, and the work on the disk for the windows with files. This knows
@@ -14,10 +15,6 @@
 
 /* ---- paths -------------------------------------------------------------- */
 
-/* Less than 0, 0 or more, for sorting. Small and capital letters are the
- * same, as they are for the kernel. */
-int compare(const char *a, const char *b);
-int begins_with(const char *name, const char *start);
 /* If a path leads to this folder or into it: what comes after the folder's
  * own path, "" or "/name". Else null. The case of letters outside ASCII counts
  * here, as Linux may have made two folders that only differ in that. */
@@ -79,11 +76,11 @@ char *read_all(const char *path, int *size);
 
 /* What kind of file it is, by its icon in art.h: TEXT_FILE, BASIC_FILE,
  * PICTURE_FILE (for Paint), WEB_PICTURE (which Paint can't read, but Web
- * shows it), WEB_FILE, PDF_FILE, PROGRAM or OTHER_FILE. By its name, that may
- * be 0: only its contents can tell, but not that it is a WEB_FILE, other than
- * the one with the history of Web. Nobody looks inside if the name says
- * PDF_FILE or OTHER_FILE; -1 if that can't be done. After both, why() tells why
- * the file can't be shown. */
+ * shows it), WEB_FILE, PDF_FILE, SHEET_FILE, PROGRAM or OTHER_FILE. By its
+ * name, that may be 0: only its contents can tell, but not that it is a
+ * WEB_FILE, other than the one with the history of Web, or a SHEET_FILE. Nobody
+ * looks inside if the name says PDF_FILE or OTHER_FILE; -1 if that can't be
+ * done. After both, why() tells why the file can't be shown. */
 int kind_by_name(const char *name);
 int kind_by_look(const char *path);
 

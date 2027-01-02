@@ -166,7 +166,9 @@ def test_types(image):
     types = {
         "notes": ("Grüße\r\n\t€\n".encode(), text),
         "cut.log": (b"x" * 1023 + "ä".encode() * 9, text),       # at 1024
-        "empty.csv": (b"", text),
+        "empty": (b"", text),
+        "prices.csv": (b"a,1\n", "text/csv"),
+        "costs.sheet": (b"OctoOS sheet 1\nA1: 5\n", text),
         "late.dat": (b"x" * 1024 + b"\0", text),        # nobody looks there
         "zero.dat": (b"text\0", other),
         "old.asc": (b"Gr\xfc\xdfe\n", other),           # not in UTF-8

@@ -102,6 +102,7 @@ static const char *type_of(const char *name)
 {
     static const char *const types[][2] = {
         { "txt", TEXT }, { "md", TEXT }, { "c", TEXT }, { "h", TEXT },
+        { "sheet", TEXT }, { "csv", "text/csv" },
         { "html", HTML }, { "htm", HTML },
         { "css", "text/css" }, { "js", "text/javascript" },
         { "png", "image/png" }, { "jpg", "image/jpeg" },
