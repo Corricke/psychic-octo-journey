@@ -174,6 +174,7 @@ def test_types(image):
         "red.asc": (b"\x1b[31mred\n", other),
         "zero.txt": (b"text\0", text),          # that's what it says
         "page.HTM": (b"<p>\n", "text/html; charset=utf-8"),
+        "letter.pdf": (b"%PDF-1.4\n", "application/pdf"),
         "big": (b"y" * 100_000, text),
     }
 
