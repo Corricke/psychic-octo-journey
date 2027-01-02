@@ -576,23 +576,26 @@ is, or where the mistake comes from.
 
 *Sort* orders rows by the column of the current cell: numbers first, then
 texts, empty ones last, and equal ones stay as they were. With one cell
-selected, that is all around it up to an empty row, but a heading stays at the
-top: a first row in bold, or one without numbers above numbers. So does a last
-row in bold. If you select rows in one column, all that is in them moves along;
-in several columns, only what is selected.
+selected, that is all around it up to an empty row. A heading stays at the top:
+a first row in bold, or one without numbers above numbers; and a last row in
+bold stays at the end. If you select rows in one column, all that is in them
+moves along; in several columns, only what is selected.
 
 *As Typed*, *1234*, *1234.50* and *12%* are how numbers look; the cell keeps
-all digits. *Bold* (Ctrl-B) is for texts, too. A whole column or row has a look
-also for what is typed there later. Drag the line between two letters to change
-how wide a column is, and click on it twice to make it fit. A number that
-doesn't fit loses digits behind the point, and if that isn't enough, the cell
-is full of `#`.
+all digits. Where they look like *12%*, a 5 that you type is 5%. *Bold*
+(Ctrl-B) is for texts, too. A whole column or row has a look also for what is
+typed there later. Drag the line between two letters to change how wide a
+column is, and click on it twice to make it fit. A number that doesn't fit loses
+digits behind the point, and if that isn't enough, the cell is full of `#`.
 
-*Undo* goes back step by step, as far as 256 KB and the memory go. *Copy* also
-puts the cells on the clipboard as a text with tabs, for Notes, and lines with
-tabs from Notes or a page become cells. *Find* looks at formulas and at what
-the cells show. A large sheet is calculated bit by bit while everything else
-goes on.
+*Undo* goes back step by step, as far as 256 KB and the memory go. What you
+*Cut* stays where it is, with dashes around it, until you *Paste* it: then it
+moves there, and formulas that use it follow. If you press Esc or change
+anything else before, it is only copied. *Copy* also puts the cells on the
+clipboard as a text with tabs, for Notes, and lines with tabs from Notes or a
+page become cells. *Find* looks at formulas and at what the cells show. A large
+sheet is calculated bit by bit while everything else goes on; until that is
+done, the line above says so.
 
 #### Its files
 
@@ -620,11 +623,14 @@ in the first line will be a higher one, which this OctoOS refuses.
 
 Sheet also opens tables from other programs, `.csv`, with commas, semicolons or
 tabs between the cells, in UTF-8 or windows-1252. Where semicolons separate, a
-comma is the point. *Save* and *Save As* write such a table if the name ends
-with `.csv`, in UTF-8 and with the separators that it had: only what the cells
-show, but with all digits. If formulas or looks get lost, it asks first. If a
-file is too large or has lines that make no sense, the rest opens without a
-name, so that nobody saves it over the whole one.
+comma is usually the point. It is the same in all of a file, and what has the
+other one stays a text, such as `24.12` for a day beside `3,50`. *Save* and
+*Save As* write such a table if the name ends with `.csv`, in UTF-8 and with the
+separators and the point that it had: only what the cells show, but with all
+digits. If formulas or looks get lost, or line ends in the middle of a text,
+which are blanks here, it asks first. If a file is too large or has lines that
+make no sense, the rest opens without a name, so that nobody saves it over the
+whole one.
 
 A program in BASIC reads and writes tables with `INPUT #` and `WRITE #`:
 
