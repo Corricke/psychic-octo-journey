@@ -136,7 +136,8 @@ def test_all_commands_and_programs(image):
     assert len(commands) > 20
     told = re.findall(r"`(.+?)`", chapter("GUIDE.md", "Commands"))
     for name, usage in commands + [("run", "<file> [args]")]:
-        assert f"{name} {usage}".rstrip() in told, name
+        assert f"{name} {usage}".rstrip() in told, \
+            f"GUIDE.md has no row for {name} in its table of commands"
 
     programs = re.search(r"^USER_PROGS := ((?:.*\\\n)*.*)\n", read("Makefile"),
                          re.M)[1].replace("\\", "").split()
@@ -144,7 +145,8 @@ def test_all_commands_and_programs(image):
     told = [words.split()[0] for words in
             re.findall(r"`(.+?)`", chapter("GUIDE.md", "Programs"))]
     for name in programs:
-        assert name in told, name
+        assert name in told, \
+            f"GUIDE.md has no row for {name} in its table of programs"
 
 
 def test_all_keys_of_the_menus(image):
@@ -228,6 +230,11 @@ def test_the_guide_fits_into_web(image):
 
     assert not re.search(r"<\w+[ >/]", re.sub(r"`[^`]+`", "", prose))
     assert not re.search(r"^ +([-*+]|\d+\.) ", prose, re.M)
+    # Marks that only GitHub knows. In OctoOS they would be there as letters.
+    other = re.search(r"^ *([*+>] |\d+\) |[-=]{3,}$|~~~|\[.*\]:)|"
+                      r"(?<!\w)_\w|~~|\*\*\*|!\[.*\]\[",
+                      re.sub(r"`[^`]+`", "code", prose), re.M)
+    assert not other, f"{other[0]!r} isn't known to guide.awk"
     for line in text.split("\n"):
         assert line.startswith("|") or len(line) <= 80 or "](" in line or \
             line.startswith("qemu-system-i386 "), line

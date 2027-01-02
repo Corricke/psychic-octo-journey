@@ -189,7 +189,7 @@ PAGE = """<!DOCTYPE html>
 
 
 def test_the_script_for_the_guide(image):
-    """It does the same with each awk, whatever language somebody speaks."""
+    """It does the same with each awk that is here, in any language."""
     awks = [[name] for name in ("awk", "gawk", "mawk", "original-awk", "bwk")
             if shutil.which(name)]
     if shutil.which("busybox"):
@@ -316,15 +316,18 @@ def dots(png):
 
 
 def test_the_pictures(image):
-    """They are those of today's OctoOS: one of them shows it."""
+    """They are those of today's OctoOS: all but the game, which takes long."""
     ours = list((ROOT / "pictures").iterdir())
     assert sum(path.stat().st_size for path in ours) < 100_000
+    names = "desktop", "paint", "sheet", "web"
     with tempfile.TemporaryDirectory(prefix="octo-") as d:
         subprocess.run([sys.executable, ROOT / "tests/pictures.py",
-                        ROOT / "os.img", d, "sheet"], check=True,
+                        ROOT / "os.img", d, *names], check=True,
                        stdout=subprocess.DEVNULL)
-        assert dots(Path(d, "sheet.png")) == \
-            dots(ROOT / "pictures/sheet.png"), "type 'make pictures'"
+        for name in names:
+            assert dots(Path(d, name + ".png")) == \
+                dots(ROOT / f"pictures/{name}.png"), \
+                f"{name}.png is old: type 'make pictures'"
 
 
 def choose_help(v):
