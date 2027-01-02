@@ -209,6 +209,7 @@ void do_command(int command);
  * The answer is 0 for the first, and so on. The icon is NOTE, CAUTION or
  * STOP. There is room for 13 lines of text; what goes on isn't shown. */
 int ask(int icon, const char *text, const char *buttons);
+int has_room(const char *text);         /* or is it longer? */
 /* The same with a line to type in. answer has size bytes, and its contents
  * are there to begin with. */
 int ask_text(int icon, const char *text, char *answer, int size,

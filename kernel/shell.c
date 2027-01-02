@@ -1523,8 +1523,6 @@ static int job_stopped(int job)
 
 static void run_pipeline(struct pipeline *p)
 {
-    warned = warns;
-    warns = 0;
     for (int i = 0; i < p->count; i++) {
         if (look_up(&p->stage[i]) < 0)
             return;
@@ -1987,6 +1985,8 @@ static void run_line(char *line)
     wrong = interrupted = 0;
     if (!*line || *line == '#')
         return;
+    warned = warns;
+    warns = 0;
     if (strncmp(line, "write ", 6) == 0) {
         cmd_write(split_args(line));
         return;

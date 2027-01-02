@@ -303,10 +303,21 @@ static void welcome(void)
 /* What the start has said about the disk was only to be seen for a moment. */
 static void tell_about_disk(void)
 {
-    char text[2000] = "Found on the disk at the start:\n";
-    int n = (int)strlen(text);
-    if (disk_report(text + n, (int)sizeof(text) - n) > 0)
-        ask(CAUTION, text, "OK");
+    static char text[7000] = "Found on the disk at the start:\n";
+    const int size = (int)sizeof(text) - 50, first = (int)strlen(text);
+    int end = first + disk_report(text + first, size - first);
+    if (end <= first)
+        return;
+    for (int more = 1; !has_room(text); more++) {       /* one line less */
+        int line = end - 1;
+        while (text[line - 1] != '\n')
+            line--;
+        if (line == first)
+            break;
+        end = line;
+        snprintf(text + end, 50, "and %d more, on the Text Screen", more);
+    }
+    ask(CAUTION, text, "OK");
 }
 
 int main(const char *args)

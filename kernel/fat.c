@@ -1866,13 +1866,17 @@ enum {
 #define A_FEW 4
 
 /* What a look at everything has found. */
-static struct {
+struct seen {
+    int good;                   /* how many names have nothing damaged? */
     int damaged, twice;         /* so many are, or share something */
     int odd;                    /* or are only not quite as they should be */
-    uint32_t good;              /* how many are all right? */
-    uint32_t state;             /* a number made from what is wrong with each */
+    int doubt;                  /* is there something in the place of a
+                                 * directory? */
     uint32_t lost;              /* clusters that nothing leads to */
-} seen;
+    uint32_t where[2 * A_FEW];  /* the places of the first damaged ones, */
+    int there;                  /* and how many of `others` are so here, too */
+};
+static struct seen seen, others;        /* the same with the other FAT */
 
 /* What there is to say. The worst comes first, but is only known at the end:
  * there is room for it in front. */
@@ -2042,8 +2046,10 @@ static int examine(const struct found *f, struct chain *c, int taking)
     if (is_dir ? !begins : d->size > c->room) {
         if (taking) {
             take(first, c, 0);
-            if (is_dir && c->last)
+            if (is_dir && c->last) {
                 marks[first] |= DOUBT;
+                seen.doubt = 1;
+            }
         } else {
             *c = follow(first, SURE);
         }
@@ -2145,8 +2151,6 @@ static void look(int telling)
             path = path_of(&f);
             break;
         }
-        seen.state = (seen.state + f.at.lba * 16 + f.at.off / 32) * 31 +
-                     (uint32_t)wrong;
         seen.odd += wrong != 0;
         seen.twice += (wrong & DOUBLE) != 0;
         seen.good += !(wrong & DAMAGE);
@@ -2155,7 +2159,12 @@ static void look(int telling)
             ((wrong & NONSENSE) && nonsense == f.dir) ||
             (telling && is_in_a_file(w.it.cluster, f.d.cluster_lo)))
             continue;
+        uint32_t place = f.at.lba * ENTRIES_PER_SECTOR + f.at.off / 32;
+        if (seen.damaged < 2 * A_FEW)
+            seen.where[seen.damaged] = place;
         seen.damaged++;
+        for (int i = 0; i < 2 * A_FEW; i++)
+            seen.there += others.where[i] == place;
         if (wrong & NONSENSE)
             nonsense = f.dir;
         if (!telling)
@@ -2247,7 +2256,8 @@ static int cut(struct found *f, const struct chain *c, int wrong)
 }
 
 /* Give a file clusters of its own, with the same in them, and give back those
- * that only this one had. */
+ * that only this one had. (But not if a damaged directory may have another name
+ * for them.) */
 static int copy(struct found *f)
 {
     struct fat_reader r = { .first = f->d.cluster_lo };
@@ -2269,8 +2279,8 @@ static int copy(struct found *f)
     f->d.cluster_lo = w.first;
     if (loc_update(&f->at, &f->d) < 0)
         return 0;
-    for (uint16_t at = r.first, next; cluster_ok(at) && !(marks[at] & SHARED);
-         at = next) {
+    for (uint16_t at = r.first, next;
+         !seen.doubt && cluster_ok(at) && !(marks[at] & SHARED); at = next) {
         next = table[at];
         if (fat_set(at, CLUSTER_FREE) < 0)
             break;
@@ -2524,30 +2534,28 @@ static int clear_up(int keep)
 /* The two FATs aren't the same. After a power cut either is as good, but with
  * one that is damaged itself something doesn't fit, or nothing leads to it any
  * more. Make both like the good one, which is in `table` then. -1 on an error,
- * or if nobody knows which that is. */
+ * or if each has something that the other hasn't. */
 static int choose_fat(uint16_t *other, uint32_t sectors)
 {
     uint16_t *first = table;
     uint32_t lba = fs.fat_lba + fs.fat_sectors;
     table = other;
     look(0);
-    uint32_t good = seen.good, state = seen.state;
-    int damaged = seen.damaged, perfect = !seen.odd && !seen.lost;
+    others = seen;
     table = first;
     look(0);
-    int less = seen.damaged || seen.good < good;
     if (unreadable)
         return -1;
-    if ((perfect && (seen.odd || seen.lost)) ||
-        (state != seen.state && !damaged && less && seen.good <= good)) {
+    int worse = seen.there < seen.damaged || seen.good < others.good;
+    if (worse || (!others.odd && !others.lost && (seen.odd || seen.lost))) {
+        if (seen.there < others.damaged || seen.good > others.good)
+            return -1;
         table = other;
         other = first;
         lba = fs.fat_lba;
         look(0);
-        if (less)
+        if (worse)
             say("the disk was damaged, and is right again\n");
-    } else if (state != seen.state && (seen.damaged || seen.good < good)) {
-        return -1;
     }
     for (uint32_t i = 0; i < sectors; i++)
         if (memcmp(table + i * 256, other + i * 256, SECTOR_SIZE) != 0 &&

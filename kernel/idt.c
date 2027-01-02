@@ -134,7 +134,7 @@ static const char *exception_names[32] = {
 static void wait_for_enter(void)
 {
     __asm__ volatile ("cli");
-    for (int key = 0; key != '\r'; ) {
+    for (int key = 0; key != '\r' && key != '\n'; ) {
         if (inb(COM1 + 5) & 0x01)
             key = inb(COM1);
         int status = inb(0x64);
