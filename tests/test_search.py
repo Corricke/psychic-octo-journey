@@ -145,6 +145,8 @@ def test_it_holds_up_nobody(image):
             v.put(f"/a/{name}.txt", big)
         v.put("/b/last.txt", big + "Die ÄPFEL".encode())
         v.put("/b/old.txt", "äpfel".encode("latin1"))
+        # Its first letter is in two pieces.
+        v.put("/b/over.txt", b"z" * 4095 + "äpfel".encode())
 
     with VM(image, args=(*RTC, *LITTLE), setup=setup) as v:
         open_disk(v)
@@ -169,6 +171,7 @@ def test_it_holds_up_nobody(image):
         v.cmd("keys de")
         v.press("ctrl-f", "apostrophe")         # an ä
         type_text(v, "pfel\n")
-        v.wait_for(lambda: see(v, "2 items", SMALL), 60)
-        assert found(v, "last.txt", "old.txt") == ["last.txt", "old.txt"]
+        v.wait_for(lambda: see(v, "3 items", SMALL), 60)
+        assert found(v, "last.txt", "old.txt", "over.txt") == \
+            ["last.txt", "old.txt", "over.txt"]
         check(v)
