@@ -1162,10 +1162,12 @@ WHILE NOT EOF(1): INPUT #1, a$, x: PRINT a$; "="; x: WEND: CLOSE #1
         t.shows(A1="thing 1", B1="1.5", A10="thing 10", B10="15")
         t.click("B2")
         type_text(v, "=b1*10\n")
+        v.press("ctrl-d")               # the same as above, as it is only one
+        t.shows(B2="15", B3="150")
         v.press("ctrl-s")
         answer(v, "As .csv")
         said = v.cmd("basic read.bas").split("\n")
-        assert said[1:3] == ["thing 2=15", "thing 3=4.5"], said
+        assert said[1:3] == ["thing 2=15", "thing 3=150"], said
         check(v)
 
 
