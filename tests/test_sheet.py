@@ -229,6 +229,11 @@ def test_typing_a_table(image):
         t.line("Food and drink")
         # A row with Tab, and after Enter the next one begins below it.
         t.click("D1")
+        type_text(v, "bc")
+        v.press("home", "right")        # now the arrows stay in the line
+        v.press("a")
+        t.line("bac")
+        v.press("esc")
         type_text(v, "x\ty\tz\n")
         t.name("D2")
         v.press("shift-tab")
@@ -295,7 +300,7 @@ def test_what_is_typed(image):
         "1,250.5": "1250.5", "1.250,5": "1250.5", "1,25,3": "1,25,3",
         "007": "007", "'12": "'12", "''x": "''x", "'=a": "'=a", "-": "-",
         "+5": "+5", "1/2": "1/2", "true": "TRUE", " 7 ": "7", "0.1": "0.1",
-        "1234567890123456": "1234567890123456", "1e400": "1e400",
+        "1234567890123456789": "1234567890123456789", "1e400": "1e400",
         "=b1": "=B1", "= 1 + 1": "=1+1", "=1,5*2": "=1.5*2",
         "=round(1,5;0)": "=ROUND(1.5;0)", "=sum(1,5)": "=SUM(1,5)",
         "=$a$1:b2": "=$A$1:B2", "=B9:A3": "=A3:B9", '="a""b"&1': '="a""b"&1',
@@ -687,7 +692,7 @@ def test_looks_and_widths(image):
               b"A4: -0.001\nA5: 123456789\nA6: 1234567.891\nA7: 1e20\n"
               b"A8: 0.000012345\nA9: TRUE\nB1: 12.5%\nB2: =1/3\n"
               b"C1: A long text goes on\nC2: and ends here:\nD2: 1\n"
-              b"A12: 1\n")
+              b"C3: 1234567890123.6\nA12: 1\n")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -758,12 +763,18 @@ def test_looks_and_widths(image):
         v.click(x, y, 2)
         v.move_to(*AWAY)
         t.widths = {2: len(SMALL.draw("A long text goes on")[0]) + 9}
-        t.shows(C1="A long text goes on", C2="and ends here:", D2="1")
+        t.shows(C1="A long text goes on", C2="and ends here:", D2="1",
+                C3="1234567890124")     # all that is before the point
         x, y = t.letter("B")[1]
-        v.drag(x, y, x - 60, y)         # not to nothing
+        v.drag(x + 2, y, x - 60, y)     # from both sides, and not to nothing
         v.move_to(*AWAY)
         t.widths[1] = 16
         t.shows(B1="#", B2="#", C2="and ends here:")
+        # All columns that are selected get the same one.
+        v.drag(*t.letter("E")[0], *t.letter("F")[0])
+        x, y = t.letter("E")[1]
+        v.drag(x, y, x + 9, y)
+        t.widths[4] = t.widths[5] = USUAL + 9
         t.click("E13")
         type_text(v, "last")            # which is saved with all the rest
         v.press("ctrl-s")
@@ -772,8 +783,8 @@ def test_looks_and_widths(image):
         text = v.disk_file("/l.sheet").decode()
         assert text.startswith(
             "OctoOS sheet 1\nA 1234.50\nB width 16\n"
-            f"C width {t.widths[2]}\n11 1234\nA1 1234 bold: 1234.567\n"
-        ), text
+            f"C width {t.widths[2]}\nE width 73\nF width 73\n"
+            "11 1234\nA1 1234 bold: 1234.567\n"), text
         assert "\nA2 plain: 0.125\nB2: " in text and \
             "\nA10: 7\n" in text and "\nE13: last\n" in text, text
 
@@ -1031,6 +1042,13 @@ def test_sorting(image):
         t.click("E6")
         t.shows(A1="1", B1="a", A2="2", B2="B", A3="3", B3="c", A4="2",
                 B4="first", C1="10", C2="20", C3="31", C4="0", E1="1")
+        # A last row in bold is a sum, which stays there.
+        v.click(t.x + 12, t.at("A4")[1])
+        v.press("ctrl-b")
+        t.click("A1")
+        use_cells(v, "Sort Downwards")
+        t.click("E6")
+        t.shows(A1="3", A2="2", A3="1", B3="a")
         check(v)
 
 
@@ -1040,7 +1058,8 @@ def test_csv_files(image):
     """Each with its own separators, and it is written as it was. The new names
     come after all others, so that no icon is somewhere else soon after."""
     german = ("Name;Straße;PLZ;Betrag\r\n"
-              "Müller;\"Am Bach; 3\";01069;1250,5\r\n\"Öz \"\"Ö\"\"\";;10115;-3\r\n").encode("cp1252")
+              "Müller;\"Am Bach; 3\";01069;1250,5\r\n"
+              "\"Öz \"\"Ö\"\"\";;10115;-3\r\n").encode("cp1252")
     files = {
         "german.csv": (german, german.decode("cp1252").encode()),
         "excel.csv": (b"\xef\xbb\xbfa;1,5\r\nb;2,25\r\n",) * 2,
@@ -1315,8 +1334,9 @@ def test_a_sheet_that_takes_long(image):
         v.press("delete")
         v.settle(timeout=60)
         v.press("ctrl-home", *["right"] * 4)
-        type_text(v, "=sum(a1:b9999)\n")
-        shown(str(sum(range(1, 10000)) + 9999 + 76), SMALL)
+        # This takes longer than one look at the keys, and is there then.
+        type_text(v, "=sum(" + ",".join(["a1:b9999"] * 4) + ")\n")
+        shown(str(4 * (sum(range(1, 10000)) + 9999 + 76)), SMALL)
         v.settle()
         check(v)
         assert v.disk_file("/slow.csv") is None
