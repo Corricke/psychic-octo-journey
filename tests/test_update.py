@@ -574,6 +574,19 @@ def test_when_the_computer_is_in_the_way(image):
         Path(v.img).write_bytes(before)
         shutil.rmtree(tools.dir)
 
+        # A file that hasn't got there, although nobody has said so, and that
+        # OctoOS can do without.
+        tools = Tools(v)
+        tools.add("mcopy", 'case "$*" in *new/web/new.html*) exit 0 ;; esac\n'
+                  'exec $real "$@"\n')
+        assert update(p.image, v.img, env=tools.env) == (
+            0, f"There is no room for /web/new.html on {v.img}.\n"
+            f"{v.img} {UPDATED}")
+        assert v.disk_file("/web/new.html") is None
+        assert program(v, "greet") == p.new_file("/bin/greet.elf")
+        Path(v.img).write_bytes(before)
+        shutil.rmtree(tools.dir)
+
         # mcopy has been seen to go round in circles, and only a limit ends it.
         text = (ROOT / "update.sh").read_text()
         assert "\nulimit -t 60 " in text
