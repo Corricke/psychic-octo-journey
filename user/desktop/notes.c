@@ -82,8 +82,10 @@ static void draw_bytes_of(struct document *d, int start, int n, int left,
         x = draw_bytes(d->font, left + x, y, s + i, end - i, BLACK) - left;
         int from = x;
         x = doc_advance(d, x, '\t');
-        /* Who copies the text from the paper gets spaces. */
-        for (; on_paper && end < n && from + blank <= x; from += blank)
+        /* Who copies the text from the paper gets spaces: at least one, also if
+         * there is less room than that. */
+        int spaces = on_paper && end < n ? max((x - from) / blank, 1) : 0;
+        for (; spaces > 0; spaces--, from += blank)
             draw_text(d->font, left + from, y, " ", BLACK);
     }
 }
