@@ -16,19 +16,13 @@
 #define PAUSE    (5 * SECOND)   /* before it tries again */
 
 static int is_open;
-static int state;               /* 0 if it goes, or why not yet, */
+static int state;               /* 0 if it goes, or why not, */
 static unsigned since;          /* and when that began */
+static int has_cable;
 static char address[48];
 static char last[300];          /* what has happened, in one line, */
 static const char *reason;      /* and why, or null */
 static int is_new;              /* the window doesn't show it yet */
-
-static void say(const char *what, const char *why)
-{
-    snprintf(last, sizeof(last), "%s", what);
-    reason = why;
-    is_new = 1;
-}
 
 static void hear(const char *name, int what, const char *why)
 {
@@ -46,33 +40,23 @@ static void hear(const char *name, int what, const char *why)
 static void begin(void)
 {
     static const struct server_news news = { .file = hear };
-    static char why[100];
     int before = state;
     if (state != NET_NOT_YET)
         since = ticks();
     state = net_ready(since);
+    if (!state && !server_address(address, 80))
+        state = NET_NO_ROUTE;
     if (!state)
         state = server_open(80, VISITORS, &news);
-    if (state == before)
-        return;
-    if (!state) {
-        server_address(address, 80);
-        say("Nobody has taken or put anything yet.", 0);
-    } else if (state == NET_NOT_YET) {
-        say("Waiting for the network…", 0);
-    } else if (state == NET_PORT_USED) {
-        say("", "This can't begin yet: “serve” in the Terminal does it "
-            "already.");
-    } else {
-        snprintf(why, sizeof(why), "This can't begin yet: %s.",
-                 net_error(state));
-        say("", why);
-    }
+    forget();                   /* this window says it in its own words */
+    if (state != before)
+        is_new = 1;
 }
 
 static unsigned run(struct window *w)
 {
     static unsigned busy;       /* when there was something to do last */
+    struct net_info info;
     if (state) {
         if (state == NET_NOT_YET || ticks() - since >= PAUSE)
             begin();
@@ -88,8 +72,10 @@ static unsigned run(struct window *w)
             begin();
         }
     }
-    if (is_new)
+    net_info(&info);
+    if (is_new || has_cable != info.link)
         redraw(w);
+    has_cable = info.link;
     is_new = 0;
     /* More comes at once, mostly: that is faster without sleeping. */
     return !state && ticks() - busy < 2 ? 0 : LATER;
@@ -97,19 +83,41 @@ static unsigned run(struct window *w)
 
 static void draw(struct window *w)
 {
-    int width = w->w - 2 * MARGIN;
-    draw_paragraph(SMALL, MARGIN, 9, width, "To take files from this disk, or "
-                   "to put new ones into its folder Downloads, open this "
-                   "address in a browser on your computer:", 0);
-    if (!state)
-        draw_text_in(SYSTEM, MARGIN, 47, width, address, BLACK, CENTER);
-    draw_text(SMALL, MARGIN, 68, "It works as long as this window is open.",
-              BLACK);
+    int width = w->w - 2 * MARGIN, y = 9;
+    int why = state || has_cable ? state : NET_NO_CABLE;
+    const char *what = "To take files from this disk, or to put new ones into "
+        "its folder Downloads, open this address in a browser on your "
+        "computer:";
+    const char *below = "It works as long as this window is open.";
+    char text[120];
+
+    if (why == NET_NOT_YET) {
+        what = "Waiting for the network…";
+    } else if (why == NET_PORT_USED) {
+        what = "The command “serve” in the Terminal does this already, for a "
+            "browser on your computer at this address:";
+        below = "When that ends, this window takes over.";
+    } else if (why == NET_NO_ROUTE) {
+        what = "Share can't work: another program on your computer had its "
+            "port when OctoOS was started.";
+    } else if (why) {
+        snprintf(text, sizeof(text), "Share can't work: %s.", net_error(why));
+        what = text;
+    }
+    if (why && why != NET_PORT_USED) {
+        y = (w->h - draw_paragraph(SMALL, MARGIN, 0, width, what, 1)) / 2;
+        draw_paragraph(SMALL, MARGIN, y, width, what, 0);
+        return;
+    }
+    y += draw_paragraph(SMALL, MARGIN, y, width, what, 0) + 5;
+    draw_text_in(SYSTEM, MARGIN, y, width, address, BLACK, CENTER);
+    draw_text(SMALL, MARGIN, y + 21, below, BLACK);
+    if (why)
+        return;
     fill(MARGIN, LINE, width, 1, GREY);
     draw_text_in(SMALL, MARGIN, LINE + 9, width, last, BLACK, LEFT);
     if (reason)
-        draw_paragraph(SMALL, MARGIN, LINE + (*last ? 20 : 9), width, reason,
-                       0);
+        draw_paragraph(SMALL, MARGIN, LINE + 20, width, reason, 0);
 }
 
 static void stop(struct window *w)
@@ -129,6 +137,9 @@ void open_share(void)
     if (raise_window(&kind) ||
         !open_window(&kind, "Share", WIDTH, HEIGHT, 0))
         return;
+    snprintf(last, sizeof(last), "Nobody has taken or put anything yet.");
+    reason = 0;
+    has_cable = 1;
     is_open = 1;
     state = 1;                  /* it hasn't tried */
     begin();

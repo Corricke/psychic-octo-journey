@@ -24,7 +24,7 @@ enum { IS_TAKEN, WAS_TAKEN, WAS_NOT_TAKEN, IS_COMING, HAS_COME, HAS_NOT_COME };
 
 /* Begin, for so many visitors at the same time; the others wait for their turn.
  * The network must have an address: see net_ready. 0, or an error of inet.h. */
-int server_open(unsigned port, int visitors, const struct server_news *n);
+int server_open(int port, int visitors, const struct server_news *n);
 /* It uses so many descriptors at most, and now and then one more for a
  * moment. */
 #define SERVER_FILES(visitors) (1 + 2 * (visitors))
@@ -35,7 +35,8 @@ int server_step(unsigned ticks);
 void server_close(void);
 
 /* The address for a browser. QEMU gives us 10.0.2.15, where nobody else gets,
- * and "make run" and the container have another way for that one. */
-void server_address(char text[48], unsigned port);
+ * and "make run" and the container have another way for that one. 0 if they
+ * haven't got it this time, and nobody gets here at all. */
+int server_address(char text[48], int port);
 
 #endif

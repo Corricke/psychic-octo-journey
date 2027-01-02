@@ -6,6 +6,8 @@ import random
 import re
 import socket
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 from desktop import SMALL, choose, open_menu, place, see, start, type_text
@@ -69,8 +71,10 @@ def test_while_the_window_is_open(image):
         v.cmd("net", 30)                # or nobody even says no
         assert not answers(v)
         share(v)
-        assert answers(v)
-        shows(v, NOBODY)                # he has only looked
+        assert answers(v)               # he has only looked
+        assert get(v, "/files/hello.txt", "GET", None,
+                   {"Sec-Fetch-Site": "cross-site"})[0] == 403
+        shows(v, NOBODY)
         assert get(v, "/files/hello.txt")[2].startswith(b"Hello")
         shows(v, "“hello.txt” was taken.")
         assert put(v, "/files/a.jpg", DATA) == has_come("a.jpg")
@@ -128,22 +132,22 @@ def test_somebody_types_meanwhile(image):
             assert put(v, f"/files/{moved[1]}.bin", DATA[:200_000])[0] == 201
             moved[1] += 1
 
-    with windows(image, setup=lambda v: v.put("/big.bin", DATA)) as v:
+    with windows(image, setup=lambda v: v.put("/big.bin", DATA)) as v, \
+            ThreadPoolExecutor(2) as pool:
         share(v)
         choose(v, "OctoOS", "Notes")
         place(v, "Untitled")
-        others = [threading.Thread(target=f) for f in (take, bring)]
-        for t in others:
-            t.start()
+        others = [pool.submit(f) for f in (take, bring)]
         try:
             for i in range(8):
-                v.wait_for(lambda: moved[0] * 4 > i and moved[1] > i, 60)
+                v.wait_for(lambda: moved[0] * 4 > i and moved[1] > i or
+                           any(f.done() for f in others), 60)
                 type_text(v, f"line {i} is here\n")
                 v.wait_for(lambda: see(v, f"line {i} is here", SMALL))
         finally:
             over.set()
-            for t in others:
-                t.join(60)
+        for f in others:
+            f.result(60)
         v.poweroff()
         there = downloads(v)
         assert there.pop("/") is None and len(there) == moved[1] >= 8
@@ -155,31 +159,33 @@ def test_it_leaves_the_desktop_alone(image):
     """While nobody can go on, the desktop sleeps until the next key, and not
     until a visitor does something."""
     def rests():
-        """At how many of the next 300 ticks does it?"""
+        """Does it at a third of the next 300 ticks or more? Some megabytes
+        fit on the way to the visitor, so it has something to do at first."""
         before = v.screen_state()["quiet"]
         v.cmd("sleep 3", 60)
-        return v.screen_state()["quiet"] - before
+        return v.screen_state()["quiet"] - before > 100
 
     with windows(image, setup=lambda v: v.put("/big.bin", DATA)) as v:
         share(v)
-        assert rests() > 100
+        v.wait_for(rests, 60)
         with taking(v, "/files/big.bin") as s:
             assert s.recv(10)
             with sending(v, "/files/a.bin", len(DATA), DATA[:1000]):
                 shows(v, "“a.bin” is coming…")
-                assert rests() > 100
+                v.wait_for(rests, 60)
 
 
-def test_beside_web(image):
-    """A program can have 16 files and connections. Web has as many as it gets,
-    but two visitors of Share have a place nevertheless."""
+@contextmanager
+def web_hangs(image):
+    """Web can open pages here that begin, and don't end as long as their first
+    letter is in v.hang."""
     def never(handler):
-        """It begins, and then there is no more."""
-        handler.wfile.write(page(b"", "Content-Length: 99", length=False))
-        here.append(handler.path)
-        enough.wait(60)
+        handler.wfile.write(page(b"", "Content-Length: 99999", length=False))
+        v.here.append(handler.path)
+        while handler.path[1] in v.hang:
+            handler.wfile.write(b" ")           # or Web gives up
+            time.sleep(0.5)
 
-    here, enough = [], threading.Event()
     pictures = "".join(f'<img src="/{i}.gif" width=9 height=9>'
                        for i in range(9))
     pages = {"/": page(f"<title>Front</title>{pictures}".encode(),
@@ -188,42 +194,87 @@ def test_beside_web(image):
              **{f"/{c}": never for c in "abcdefghi"}}
     with web(image, pages, nic=NIC,
              setup=lambda v: v.put("/big.bin", DATA)) as v:
-        find_port(v)
-        start(v)
+        v.here, v.hang = [], set("012345678abcdefghi")
+        try:
+            find_port(v)
+            start(v)
+            yield v
+        finally:
+            v.hang.clear()
+
+
+def open_all(v, names):
+    for name in names:
+        v.press("ctrl-n")
+        comes(v, "Start")
+        v.press("tab")
+        type_text(v, f"{v.url[7:]}/{name}\n")
+
+
+def two_visitors(v):
+    with taking(v, "/files/big.bin") as s:
+        assert s.recv(10)
+        assert get(v, "/files/hello.txt")[2].startswith(b"Hello")
+        assert put(v, "/files/a.txt", b"x") == has_come("a.txt")
+
+
+def test_beside_web(image):
+    """A program can have 16 files and connections. Web has as many as it gets,
+    but two visitors of Share have a place nevertheless."""
+    with web_hangs(image) as v:
         share(v)
         choose(v, "OctoOS", "Web")
         comes(v, "Start")
         visit(v, v.url[7:] + "/", "Front")
-        for c in "abcdefghi":
-            v.press("ctrl-n")
-            comes(v, "Start")
-            v.press("tab")
-            type_text(v, f"{v.url[7:]}/{c}\n")
-        v.wait_for(lambda: len(here) > 2)
+        open_all(v, "abcdefghi")
+        v.wait_for(lambda: len(v.here) > 2)
         v.settle()
-        with taking(v, "/files/big.bin") as s:
-            assert s.recv(10)
-            assert get(v, "/files/hello.txt")[2].startswith(b"Hello")
-            assert put(v, "/files/a.txt", b"x") == has_come("a.txt")
-        enough.set()
+        two_visitors(v)
+
+
+def test_web_was_there_first(image):
+    """Then it can have so much that not all of this is left. Nobody is let in
+    before it is, as there would be errors instead of files."""
+    with web_hangs(image) as v:
+        choose(v, "OctoOS", "Web")
+        comes(v, "Start")
+        open_all(v, "abcdefgh")
+        v.wait_for(lambda: len(v.here) == 8, 30)
+        choose(v, "OctoOS", "Share")
+        shows(v, "Share can't work: out of memory, or too")
+        assert not answers(v)
+        v.hang.remove("a")
+        shows(v, NOBODY)
+        two_visitors(v)
 
 
 def test_before_it_can_begin(image):
-    """The window says what is missing, and begins by itself when it can."""
+    """The window says what is missing, and nothing that isn't true then. It
+    begins by itself when it can."""
+    def says(*lines):
+        shows(v, *lines)
+        place(v, "Share")
+        assert not see(v, ADDRESS)
+        assert not see(v, "It works as long as this window is open.", SMALL)
+
     with VM(image, args=["-nic", "none"]) as v:
         start(v)
         choose(v, "OctoOS", "Share")
-        shows(v, "knows.")
-        place(v, "Share")
-        assert not see(v, ADDRESS)
+        says("Share can't work: there is no network card that", "OctoOS knows.")
     with windows(image) as v:
-        card = re.search(r"(\S+): index=0,type=nic",
-                         v.monitor("info network"))[1]
-        v.monitor(f"set_link {card} off")
+        cable = "set_link " + re.search(r"(\S+): index=0,type=nic",
+                                        v.monitor("info network"))[1]
+        v.monitor(cable + " off")
         choose(v, "OctoOS", "Share")
-        shows(v, "This can't begin yet: the network cable is not")
-        v.monitor(f"set_link {card} on")
+        says("Share can't work: the network cable is not connected.")
+        v.monitor(cable + " on")
         shows(v, NOBODY)
+        assert answers(v)
+        v.monitor(cable + " off")
+        says("Share can't work: the network cable is not connected.")
+        v.monitor(cable + " on")
+        shows(v, NOBODY)
+        place(v, ADDRESS)
         assert answers(v)
         v.press("ctrl-w")
         v.settle()
@@ -231,10 +282,29 @@ def test_before_it_can_begin(image):
         v.send("serve &\r")
         v.expect("now, until", 30)
         choose(v, "OctoOS", "Share")
-        shows(v, "This can't begin yet: “serve” in the Terminal")
+        shows(v, "The command “serve” in the Terminal does this",
+              "When that ends, this window takes over.")
+        place(v, ADDRESS)
+        assert not see(v, NOBODY, SMALL)
         v.cmd("kill " + re.search(r"\[(\d+)\] serve", v.tail())[1])
         shows(v, NOBODY)
         assert answers(v)
+
+
+def test_by_which_port_others_get_there(image):
+    """make and the container write it down when they start."""
+    with windows(image) as v:
+        for port in "9000", "80":
+            v.cmd("write /bin/web-port " + port)
+            choose(v, "OctoOS", "Share")
+            shows(v, NOBODY)
+            place(v, f"http://localhost:{port}/files/")
+            v.press("ctrl-w")
+        v.cmd("write /bin/web-port none")
+        choose(v, "OctoOS", "Share")
+        shows(v, "Share can't work: another program on your computer",
+              "had its port when OctoOS was started.")
+        assert not answers(v)
 
 
 def test_in_another_network(image):

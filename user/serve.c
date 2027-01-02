@@ -17,16 +17,12 @@ int main(const char *args)
 {
     static const struct server_news news = { .answered = answered };
     char word[ARGS_MAX], address[48];
-    unsigned port = 80;
+    int port = 80;
 
     args = next_word(args, word, sizeof(word));
-    if (args && *word) {
-        port = 0;
-        for (const char *s = word; *s; s++)
-            port = *s >= '0' && *s <= '9' && port < 65536
-                ? port * 10 + (unsigned)(*s - '0') : 65536;
-    }
-    if (!args || *args || !port || port > 65535) {
+    if (args && *word)
+        port = parse_count(word);
+    if (!args || *args || port < 1 || port > 65535) {
         fdprintf(2, "usage: serve [port]   (normally 80)\n");
         return 1;
     }

@@ -304,23 +304,30 @@ NIC := -nic user,hostfwd=tcp:127.0.0.1:$(WEB_PORT)-:80
 
 DISPLAY_OPTION := -display none
 run-vga: DISPLAY_OPTION :=
+SHARE := Type 'serve'
+run-vga: SHARE := Open Share
 # Each dot is 2 x 2 in a window of GTK, or that would be as small as a stamp.
 run-vga: export GDK_SCALE ?= 2
 
 # QEMU doesn't start if another program has the port: then OctoOS has to do
-# without it. FAT has local time, and so do the files that mcopy puts on the
+# without it. What it says itself about the way to its files it has from
+# /bin/web-port. FAT has local time, and so do the files that mcopy puts on the
 # disk. rdrand: with it, the random numbers of this computer reach OctoOS.
 # (Older versions had run-web for what `run` does now.)
 run run-web run-vga: disk
 	@if echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
 	        $(NIC) > /dev/null 2>&1 ; then \
-	    nic="$(NIC)" ; \
-	    echo "With Share open in OctoOS, a browser on this computer finds" \
-	        "its files at http://localhost:$(WEB_PORT)/files/" ; \
+	    nic="$(NIC)" ; port=$(WEB_PORT) ; \
+	    echo "$(SHARE) in OctoOS, and a browser on this computer finds its" \
+	        "files at http://localhost:$(WEB_PORT)/files/" ; \
 	else \
-	    echo "The port $(WEB_PORT) is in use, so no browser can reach" \
-	        "Share in OctoOS. With another port: make $@ WEB_PORT=9000" ; \
+	    port=none ; \
+	    echo "The port $(WEB_PORT) can't be used, so no browser gets at the" \
+	        "files of OctoOS. With another port: make $@" \
+	        "WEB_PORT=$(if $(filter 9000,$(WEB_PORT)),9001,9000)" ; \
 	fi ; \
+	echo $$port | MTOOLS_SKIP_CHECK=1 \
+	    mcopy -D o -i disk.img@@1M - ::bin/web-port 2> /dev/null ; \
 	exec $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime \
 	    -cpu qemu32,+rdrand $(STDIO) $(DISPLAY_OPTION) $$nic
 

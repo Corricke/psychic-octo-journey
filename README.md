@@ -1095,9 +1095,10 @@ on its way when you close it has to be sent again.
   have it, only programs on your computer can get there. In any other network
   the window shows the address that OctoOS has in it, and everybody there can
   read all files while the window is open.
-- Pages on the web can't read your files through your browser or send any: for
-  that, OctoOS only answers to the name `localhost` and to numbers, and scripts
-  in a page from its disk don't run when you look at it there.
+- Pages on the web can't read your files through your browser, send any, or find
+  out which ones there are. For that, OctoOS only answers to the name
+  `localhost` and to numbers, a link on another site can only lead to the first
+  page, and scripts in a page from the disk don't run when you look at it there.
 
 Other programs on your computer can do the same, such as `curl`:
 
@@ -1193,9 +1194,10 @@ The network works without any setup: QEMU gives OctoOS an address, which
 takes a second at the first use, and passes its connections on. The other way
 round, only programs on this computer can reach OctoOS, through the port 8080,
 and only while the window [Share](#share) is open there or `serve` runs. If
-another program has that port, OctoOS starts without it, and a line says so:
-`make run-vga WEB_PORT=9000` takes another one. That is the one for the browser
-then, although Share always says 8080.
+another program has that port, such as a second OctoOS, this one starts without
+it, and a line says so: `make run-vga WEB_PORT=9000` takes another one. Share
+knows which one it is from the file `/bin/web-port`, which is written at each
+start.
 
 Share is the way to exchange files with OctoOS. Without it, there are two more:
 
@@ -1238,7 +1240,7 @@ browser says about changes: open it again, and all is as it was.
   Docker Desktop, your computer is called `host.docker.internal`.
 - The clock shows UTC, unless a file `.env` in this directory says where you
   are: `TZ=Europe/Berlin`. The line `WEB_PORT=9000` there takes another port,
-  also for the files, although Share always says 8080.
+  also for the files.
 - Only this computer can reach the page, as there is no password: whoever sees
   it can use OctoOS, and its network is yours. If it runs on a server, type
   `ssh -L 8080:localhost:8080 server` on your own computer, and the page is at

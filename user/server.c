@@ -879,9 +879,24 @@ int server_step(unsigned wait)
     return done;
 }
 
-int server_open(unsigned port, int visitors, const struct server_news *n)
+/* Could the program open so many more files? Web can have most of them. */
+static int can_open(int n)
 {
-    listener = net_listen(port);
+    int fds[16], i = 0;
+    while (i < n && (fds[i] = open(PAGE, O_TRY)) >= 0)
+        i++;
+    int can = i == n || fds[i] == E_MISSING;    /* then nobody knows */
+    while (i > 0)
+        close(fds[--i]);
+    return can;
+}
+
+int server_open(int port, int visitors, const struct server_news *n)
+{
+    /* Or visitors would get an error instead of their files. */
+    if (!can_open(SERVER_FILES(visitors) + 1))
+        return NET_NO_ROOM;
+    listener = net_listen((unsigned)port);
     if (listener < 0)
         return listener;
     size_t size = (size_t)visitors * sizeof(*clients);
@@ -910,16 +925,34 @@ void server_close(void)
     places = 0;
 }
 
-void server_address(char text[48], unsigned port)
+/* The port of the computer around QEMU that leads to our port 80. "make run" and
+ * the container write it down each time they start; else it's the usual one. */
+static int port_outside(void)
+{
+    char text[8] = "", *end;
+    int fd = open("/bin/web-port", O_TRY);
+    if (fd < 0)
+        return 8080;
+    read(fd, text, sizeof(text) - 1);
+    close(fd);
+    if ((end = strchr(text, '\n')))
+        *end = '\0';
+    return parse_count(text);
+}
+
+int server_address(char text[48], int port)
 {
     struct net_info info;
     char ip[16], number[12] = "";
+    int outside = 1;
     net_info(&info);
-    if (info.ip == 0x0A00020F && port == 80) {
-        snprintf(text, 48, "http://localhost:8080/files/");
-        return;
+    if (info.ip == 0x0A00020F && port == 80 &&
+        (outside = port_outside()) > 0) {
+        snprintf(text, 48, "http://localhost:%d/files/", outside);
+        return 1;
     }
     if (port != 80)
-        snprintf(number, sizeof(number), ":%u", port);
+        snprintf(number, sizeof(number), ":%d", port);
     snprintf(text, 48, "http://%s%s/files/", net_text(info.ip, ip), number);
+    return outside > 0;
 }

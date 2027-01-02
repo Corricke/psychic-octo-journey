@@ -650,6 +650,10 @@ def test_a_slow_disk(image):
         assert get(v, "/hello.txt")[0] == 200   # who comes after him
         return s
 
+    def reads():
+        return int(re.search(r"stick.* rd_operations=(\d+)",
+                             v.monitor("info blockstats"))[1])
+
     def setup(v):
         out = v.dir + "/Downloads"
         os.mkdir(out)
@@ -665,8 +669,9 @@ def test_a_slow_disk(image):
         with sending(v, "/new.txt", 2, b"a") as first, \
                 ask("/hello.txt") as quick, ask("/hello.txt") as slow:
             v.monitor("block_set_io_throttle stick 0 0 0 8 0 0")
+            before = reads()
             first.sendall(b"b")
-            time.sleep(0.5)             # so that it's reading that
+            v.wait_for(lambda: reads() > before)        # it has begun
             quick.sendall(b"\r\n")
             assert rest(first) == has_come("new.txt")
             assert quick.recv(12) == b"HTTP/1.1 200"
@@ -901,22 +906,26 @@ def test_make_run(image):
             v.port = s.getsockname()[1]
             with Made(folder, "run-vga", v.port) as made:
                 said = made.read_to(b"octo:/> ")
-                assert b"The port %d is in use" % v.port in said and \
-                    b"make run-vga WEB_PORT=9000" in said, said
+                assert b"The port %d can't be used" % v.port in said and \
+                    b"make run-vga WEB_PORT=9000\n" in said, said
                 assert b"http" not in said
-                made.type(b"shutdown\r")
+                made.type(b"serve\r")
+                made.read_to(b"the files are at http://10.0.2.15/files/ now")
+                made.type(b"\x03shutdown\r")
                 made.p.wait(30)
                 call = made.called()[-1]
                 assert call.startswith("scale 2 ") and \
                     "-display none" not in call and "-nic" not in call, call
 
-        address = b"at http://localhost:%d/files/\n" % v.port
+        address = b"its files at http://localhost:%d/files/\n" % v.port
         with Made(folder, "run", v.port) as made:
-            assert address in made.read_to(b"octo:/> ")
+            assert b"Type 'serve' in OctoOS, and a browser on this computer " \
+                b"finds " + address in made.read_to(b"octo:/> ")
             assert "-display none" in made.called()[-1]
             made.type(b"date\rserve\r")
             clock = re.search(rb"\n(\d+-\d+-\d+ \d+:\d+:\d+)",
-                              made.read_to(b"the files are at http://"))[1]
+                              made.read_to(b"the files are at http://localhost"
+                                           b":%d/files/ now" % v.port))[1]
             clock = datetime.strptime(clock.decode() + " +0900",
                                       "%Y-%m-%d %H:%M:%S %z")
             assert abs(clock - datetime.now(timezone.utc)) < \
@@ -925,10 +934,17 @@ def test_make_run(image):
             made.type(b"\x03shutdown\r")
             made.p.wait(30)
 
-        # The name that it had in older versions. Somebody has a screen with
-        # fine dots, and knows what he wants.
-        with Made(folder, "run-web", v.port, GDK_SCALE="1") as made:
-            assert address in made.read_to(b"octo:/> ")
+        # Somebody has a screen with fine dots, and knows what he wants.
+        with Made(folder, "run-vga", v.port, GDK_SCALE="1") as made:
+            assert b"Open Share in OctoOS, and a browser on this computer " \
+                b"finds " + address in made.read_to(b"octo:/> ")
             made.type(b"shutdown\r")
             made.p.wait(30)
             assert made.called()[-1].startswith("scale 1 ")
+
+        # The name that it had in older versions, and no port at all.
+        with Made(folder, "run-web", "9000x") as made:
+            said = made.read_to(b"octo:/> ")
+            assert b"The port 9000x can't be used" in said, said
+            made.type(b"shutdown\r")
+            made.p.wait(30)

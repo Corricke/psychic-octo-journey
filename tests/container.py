@@ -264,7 +264,7 @@ def ask(path, data=None, site=HERE):
 def share():
     """The files of OctoOS, which can't be had before its window is open."""
     def address():
-        return SYSTEM.find(s.picture(), "http://localhost:8080/files/")
+        return SYSTEM.find(s.picture(), f"http://localhost:{PORT}/files/")
 
     status, text = ask("/files/")
     assert status in (502, 504) and b"Open <b>Share</b> in" in text, text
