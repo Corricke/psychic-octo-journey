@@ -593,6 +593,7 @@ def test_scroll_bars(image):
                            "A3: This text is longer than all others here, and "
                            "goes on over the next columns, up to this one\n"
                            ).encode())
+        v.put("/end.sheet", b"OctoOS sheet 1\nIU width 50\nIV1: 5\n")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -675,6 +676,13 @@ def test_scroll_bars(image):
         numbers = [row[:t.x + SIDE - 1].ljust(512, ".") for row in
                    v.picture()]
         assert SMALL.find(numbers, "12") and not SMALL.find(numbers, "13")
+        v.press("ctrl-w")
+        v.settle()
+        # At the very end, all of the last column can be seen.
+        click_icon(v, "end.sheet", 2)
+        v.press("ctrl-end")
+        t = Table(v, "end.sheet", {254: 50}, first="IQ1")
+        t.name("IV1")
 
 
 # ---- looks and widths -------------------------------------------------------
@@ -989,7 +997,8 @@ def test_sorting(image):
         v.put("/league.csv", LEAGUE.encode())
         v.put("/t.sheet", b"OctoOS sheet 1\n6 bold\nA1: 3\nB1: c\nC1: =A1*10\n"
               b"A2: 1\nB2: a\nC2: =A2*10\nA3: 2\nB3: B\nC3: =A3*10+A$1\n"
-              b"A4: 2\nB4: first\nC4: 0\nA6: 8\nE1: 1\n")
+              b"A4: 2\nB4: first\nC4: 0\nA6: 8\nA8: 9\nA9: 8\n"
+              b"E1: 1\n")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -1042,6 +1051,11 @@ def test_sorting(image):
         t.click("E6")
         t.shows(A1="1", B1="a", A2="2", B2="B", A3="3", B3="c", A4="2",
                 B4="first", C1="10", C2="20", C3="31", C4="0", E1="1")
+        # What is above the empty rows isn't touched, either.
+        t.click("A9")
+        use_cells(v, "Sort Upwards")
+        t.click("E6")
+        t.shows(A3="3", A4="2", A8="8", A9="9")
         # A last row in bold is a sum, which stays there.
         v.click(t.x + 12, t.at("A4")[1])
         v.press("ctrl-b")
@@ -1188,6 +1202,12 @@ def test_files_from_elsewhere(image):
             v.press(*keys)
             if name != "deep.csv":
                 t.line(last)
+            if name == "long.csv":      # nothing falls out at its end
+                use_cells(v, "Insert Rows")
+                says(v, "There is no room for more")
+                v.press("shift-up", "ctrl-c", "down", "ctrl-v")
+                says(v, "There is no room for this here.")
+                t.line(last)
             v.press("ctrl-w")
             v.settle()
             assert not see(v, "Untitled")
@@ -1328,8 +1348,15 @@ def test_a_sheet_that_takes_long(image):
         v.press("esc")
         shown("Save this sheet in")
         v.press("esc")
-        # Without the formulas it is ready at once.
         v.wait_for(lambda: not see(v, "Cancel"))
+        # Nobody can sort by numbers that aren't there yet.
+        v.click(middle(v, "Cells")[0], 4)
+        shown("Sort Downwards")
+        v.click(*middle(v, "Sort Downwards"))
+        shown("Calculating")
+        v.press("esc")
+        v.wait_for(lambda: not see(v, "Calculating"))
+        # Without the formulas it is ready at once.
         v.click(*middle(v, "C", SMALL))
         v.press("delete")
         v.settle(timeout=60)
