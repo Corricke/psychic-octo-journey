@@ -23,7 +23,8 @@ def rows(v, *names, title="Windows"):
     # One of the first two rows isn't chosen: it is white above its name.
     right = next((picture[y].index("#", left + 1) for y in (20, 20 + ROW)
                   if picture[y][left + 1] == "."), left + 1)
-    foot = picture[20 + ROW * len(names)][left:right]
+    # Further to the right there can be the pointer.
+    foot = picture[20 + ROW * len(names)][left:min(right, left + 100)]
 
     def is_there(i, name):
         inside = [row[left + 1:right] for row in
