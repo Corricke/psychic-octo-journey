@@ -88,7 +88,7 @@ void field_draw(const struct window *w, const struct field *f)
     /* Each character has a free dot at the right, where the caret goes. */
     if (from != to)
         fill(x + from - 1, f->r.y, to - from + 1, f->r.h, INVERTED);
-    else if (caret && w == active)
+    else if (w == active ? caret : f->stays)
         fill(x + to - 1, f->r.y, 1, f->r.h, BLACK);
     clip_back(&before);
 }

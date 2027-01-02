@@ -410,7 +410,8 @@ static void forget_cut(void)
 static const char *const reasons[] = {
     "This divides by 0.", "This needs a number.",
     "A cell that this needs is gone.", "This has a name that nobody knows.",
-    "This has no result.", "Here a cell needs itself."
+    "This has no result.", "Here a cell needs itself.",
+    "There isn't enough memory for this text."
 };
 
 /* What the line says at its right end about what is selected. */
@@ -424,7 +425,9 @@ static void look_at_selected(struct window *w)
     int row = a.top, column = a.left, count = 0;
     memcpy(old, t->says, sizeof(old));
     *t->says = '\0';
-    if (c && c->shows == MISTAKE && is_one(&a)) {
+    if (!sheet_is_right(t->cells)) {    /* what the cells show is from before */
+        snprintf(t->says, sizeof(t->says), "Calculating");
+    } else if (c && c->shows == MISTAKE && is_one(&a)) {
         int blamed = c->number != LOOP &&
                      formula_blames(t->cells, c, &row, &column);
         cell_name(name, row, column);
@@ -633,13 +636,18 @@ static int take(struct window *w)
         field_put(f, "");
         show_cell(w, t->row, t->column);
         keep_in_sight = (struct rect){ w->x, w->y - HEADER, w->w, HEADER };
+        f->stays = 1;
         ask(CAUTION, wrong.text, "OK");
-        keep_in_sight.h = 0;
+        f->stays = keep_in_sight.h = 0;
         caret_now();
         redraw_typed(w);
         return 0;
     }
     c.look = (unsigned char)sheet_look(t->cells, t->row, t->column);
+    if (done && c.kind == NUMBER && (c.look & NUMBER_LOOK) == PERCENTS) {
+        c.kind = c.shows = PERCENT;     /* 5 is 5% there, and not 500% */
+        c.number /= 100;
+    }
     if (!done || !sheet_put(t->cells, t->row, t->column, &c)) {
         no_memory_for_this();
         return 0;
@@ -654,11 +662,15 @@ static int take(struct window *w)
 static int wants_name(const struct table *t)
 {
     const struct field *f = &t->field;
-    int at = f->to;
+    int at = f->to, in_text = 0;
     if (!t->doing || *f->text != '=' || f->from != f->to)
         return 0;
     if (has_name(t))
         return 1;
+    for (int i = 0; i < at; i++)
+        in_text ^= f->text[i] == '"';
+    if (in_text)
+        return 0;
     while (at > 0 && f->text[at - 1] == ' ')
         at--;
     return at > 0 && strchr("=(+-*/^&<>;,:", f->text[at - 1]) != 0;
@@ -988,7 +1000,8 @@ static void key(struct window *w, int key, const struct event *e)
 /* ---- the menu ----------------------------------------------------------- */
 
 enum { INSERT_ROWS, INSERT_COLUMNS, DELETE_ROWS, DELETE_COLUMNS, FILL_DOWN = 5,
-       FILL_RIGHT, SORT_UP = 8, SORT_DOWN, LOOKS = 11, BOLD_LETTERS = 15 };
+       FILL_RIGHT, SORT_UP = 8, SORT_DOWN, FIRST_LOOK = 11,
+       BOLD_LETTERS = 15 };
 static const struct own_item items[] = {
     { "Insert Rows", 0 }, { "Insert Columns", 0 }, { "Delete Rows", 0 },
     { "Delete Columns", 0 }, { 0, 0 },
@@ -1006,22 +1019,23 @@ static int menu(struct window *w, int row, struct own_item *item)
     return ITEMS;
 }
 
-/* Is a letter in this row bold, or is there a number, or anything? */
-enum { ANYTHING = 1, A_NUMBER = 2, IN_BOLD = 4 };
-static int what_is_in(const struct table *t, int row)
+/* Is a letter in this row of an area bold, or is there a number, or anything?
+ * There are rows above and below it, but none above the first one. */
+enum { ANYTHING = 1, A_NUMBER = 2, A_BOLD_ONE = 4 };
+static int what_is_in(const struct table *t, struct area a, int row)
 {
-    struct area a = { row, 0, row, COLUMNS - 1 };
     const struct cell *c;
-    int column = 0, found = 0;
-    for (; (c = sheet_next(t->cells, &a, &row, &column)); column++)
+    int column = a.left, found = 0;
+    a.top = a.bottom = row;
+    for (; row >= 0 && (c = sheet_next(t->cells, &a, &row, &column)); column++)
         if (c->shows != EMPTY)
-            found |= ANYTHING | (c->shows == NUMBER ? A_NUMBER : 0) |
-                     (is_bold(c) ? IN_BOLD : 0);
+            found |= ANYTHING | (is_bold(c) ? A_BOLD_ONE : 0) |
+                     (c->shows == NUMBER || c->shows == PERCENT ? A_NUMBER : 0);
     return found;
 }
 
 /*
- * With only one cell selected, that is all around it up to an empty row, and a
+ * With only one cell selected, that is all around it up to an empty row. A
  * heading stays where it is: a first row that is bold, or has no numbers, when
  * the next one is different. So does a last one that is bold. As long as it is
  * only one column, its rows are sorted with all that is in them: nobody wants
@@ -1029,28 +1043,29 @@ static int what_is_in(const struct table *t, int row)
  */
 static struct area what_to_sort(const struct table *t)
 {
-    struct area a = selected(t), used = sheet_used(t->cells);
-    int all = WHOLE_COLUMNS(&a);
-    a.bottom = min(a.bottom, used.bottom);
-    if (is_one(&a)) {
-        while (a.top > 0 && what_is_in(t, a.top - 1))
-            a.top--;
-        while (a.bottom < used.bottom && what_is_in(t, a.bottom + 1))
-            a.bottom++;
-        all = 1;
-    }
-    if (all && a.top < a.bottom) {
-        int first = what_is_in(t, a.top), next = what_is_in(t, a.top + 1);
-        if ((first & ~next & IN_BOLD) ||
-            (first == ANYTHING && next & A_NUMBER))
-            a.top++;
-        if (what_is_in(t, a.bottom) & ~what_is_in(t, a.bottom - 1) & IN_BOLD)
-            a.bottom--;
-    }
+    struct area a = selected(t);
+    int only_one = is_one(&a);
     if (a.left == a.right) {
         a.left = 0;
         a.right = COLUMNS - 1;
     }
+    a.bottom = min(a.bottom, sheet_used(t->cells).bottom);
+    if (only_one && !what_is_in(t, a, a.bottom))
+        a.bottom--;                     /* it belongs to what is above it */
+    while (only_one && what_is_in(t, a, a.top - 1))
+        a.top--;
+    while (only_one && what_is_in(t, a, a.bottom + 1))
+        a.bottom++;
+    if (a.top < a.bottom && !what_is_in(t, a, a.top - 1)) {
+        int first = what_is_in(t, a, a.top), next = what_is_in(t, a, a.top + 1);
+        if ((first & ~next & A_BOLD_ONE) ||
+            (first == ANYTHING && next & A_NUMBER))
+            a.top++;
+    }
+    if (a.top < a.bottom && !what_is_in(t, a, a.bottom + 1) &&
+        what_is_in(t, a, a.bottom) & ~what_is_in(t, a, a.bottom - 1) &
+        A_BOLD_ONE)
+        a.bottom--;
     return a;
 }
 
@@ -1100,7 +1115,7 @@ static void use_menu(struct window *w, int row)
         changed(w, sheet_set_look(s, &a, IS_BOLD, ~look & IS_BOLD));
         break;
     default:
-        changed(w, sheet_set_look(s, &a, NUMBER_LOOK, row - LOOKS));
+        changed(w, sheet_set_look(s, &a, NUMBER_LOOK, row - FIRST_LOOK));
     }
 }
 
@@ -1117,7 +1132,7 @@ static int can_use(const struct table *t, int row)
     case FILL_RIGHT:        return a.right > 0;
     case BOLD_LETTERS:      return look & IS_BOLD ? CHECKED : 1;
     }
-    return row >= LOOKS && row - LOOKS == (look & NUMBER_LOOK) ? CHECKED : 1;
+    return row - FIRST_LOOK == (look & NUMBER_LOOK) ? CHECKED : 1;
 }
 
 /* ---- cut, copy and paste ------------------------------------------------ */

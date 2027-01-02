@@ -51,7 +51,7 @@ static const struct {
 
 /* By enum mistake. */
 static const char *const mistakes[] = {
-    "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#LOOP!"
+    "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#LOOP!", "#NUM!"
 };
 static const char *const truths[] = { "FALSE", "TRUE" };
 
@@ -614,7 +614,7 @@ static int read_sign(struct reading *r, int *ready)
         }
     }
     return token ? add_token(r, token, "", 0) :
-           problem(r, s, "Something is missing here, such as + or *.");
+           problem(r, s, "Something such as + is missing here.");
 }
 
 /* A sheet with formulas needs this to calculate. */
@@ -1471,7 +1471,7 @@ static void store(struct sheet *s, struct cell *c, struct value *v)
         if (c->shows == TEXT && strcmp(cell_string(c), v->text) == 0)
             return;
         text = sheet_text(s, v->text);
-        set_mistake(v, NO_RESULT);      /* if there is no memory for it */
+        set_mistake(v, NO_ROOM);        /* if there is no memory for it */
     }
     s->news |= text || c->shows != v->kind || c->number != v->number;
     lose_text(s, f);

@@ -302,12 +302,14 @@ struct field {
     int size;                   /* at most, with the NUL */
     int from, to;               /* what is selected; the caret is at to */
     int hidden;                 /* so many dots are out at the left */
+    int stays;                  /* the caret, while a dialog is in front */
 };
 
 /* All of its text is selected. */
 void field_init(struct field *f, int font, const struct rect *r,
                 const char *text, int size);
-/* Without a frame, and with its caret only in the active window. */
+/* Without a frame, and with its caret only in the active window, unless it
+ * stays. */
 void field_draw(const struct window *w, const struct field *f);
 void field_click(struct window *w, struct field *f, int x, int clicks,
                  int mods);

@@ -25,7 +25,10 @@ enum kind {
     NUMBER, PERCENT,            /* typed as 12%, and shown so */
     LOGICAL, TEXT, MISTAKE, FORMULA
 };
-enum mistake { DIVIDED_BY_0, WRONG_KIND, GONE, NO_NAME, NO_RESULT, LOOP };
+enum mistake {
+    DIVIDED_BY_0, WRONG_KIND, GONE, NO_NAME, NO_RESULT, LOOP,
+    NO_ROOM                     /* no memory for the text that it gives */
+};
 
 /* How numbers look, and whether all is bold. */
 enum { AS_TYPED, WHOLE, CENTS, PERCENTS, NUMBER_LOOK = 3, IS_BOLD = 4 };
