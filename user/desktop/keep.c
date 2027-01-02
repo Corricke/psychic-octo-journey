@@ -8,36 +8,50 @@
  * lines as they are written here, to put them into a newer start page. The menu
  * Go has all links in that list, whoever has written them. */
 
-#define KEPT   "kept"
-#define MARK   "id=\"" KEPT "\""
+#define MARK   "id=\"kept\""
 #define FOLDER "/web"
 
 /* ---- the list in the page ----------------------------------------------- */
+
+/* If a comment begins there, its end, and else the same place. */
+static int past_comment(const char *s, int i)
+{
+    if (!starts(s + i, "<!--"))
+        return i;
+    for (i += 2; s[i] && !starts(s + i, "-->"); i++)
+        ;
+    return i;
+}
 
 /* Where `text`, which has no capital letters, is in s, from `from` on. -1 if it
  * isn't there. */
 static int find(const char *s, int from, const char *text)
 {
-    for (; s[from]; from++)
+    for (; s[from = past_comment(s, from)]; from++)
         if (starts(s + from, text))
             return from;
     return -1;
 }
 
-/* The place of its end tag, when `from` is in the list that is marked. There
- * can be other lists in it. -1 if it has none. */
-static int end_of_list(const char *s, int from)
+/* Where the list that is marked begins, and the place of its end tag. There can
+ * be other lists in it. -1 if there is none, or if it has no end. */
+static int find_list(const char *s, int *end)
 {
-    int end = -1;
-    for (int depth = 1; s[from] && depth; from++) {
-        if (starts(s + from, "</ul>")) {
-            end = from;
+    int mark = find(s, 0, MARK), depth = 1;
+    *end = -1;
+    if (mark < 0)
+        return -1;
+    for (int i = mark; depth && s[i = past_comment(s, i)]; i++) {
+        if (starts(s + i, "</ul>")) {
+            *end = i;
             depth--;
-        } else if (starts(s + from, "<ul")) {
+        } else if (starts(s + i, "<ul")) {
             depth++;
         }
     }
-    return end;
+    while (mark > 0 && s[mark] != '<')
+        mark--;
+    return *end < 0 ? -1 : mark;
 }
 
 /* What is behind the quote at the end of an address there, if it is this one.
@@ -70,9 +84,8 @@ static int is_kept(const char *s, const char *address)
 static int line_for(const char *s, const char *address, int *end)
 {
     static const char begins[] = "\n<li><a href=\"", ends[] = "</a>";
-    int mark = find(s, 0, MARK), list = mark < 0 ? -1 : end_of_list(s, mark);
-    for (int i = mark; list >= 0 && (i = find(s, i, begins)) >= 0 && i < list;
-         i++) {
+    int list, i = find_list(s, &list);
+    for (; i >= 0 && (i = find(s, i, begins)) >= 0 && i < list; i++) {
         const char *at = behind(s + i + sizeof(begins) - 1, address);
         if (!at || *at != '>')
             continue;
@@ -168,8 +181,7 @@ void keep_page(const char *title, const char *address)
             take_off(address);
         return;
     }
-    int mark = find(page, 0, MARK);
-    int at = mark < 0 ? -1 : end_of_list(page, mark), is_new = at < 0;
+    int at, is_new = find_list(page, &at) < 0;
     if (is_new)
         at = find(page, 0, "</body>");
     if (at < 0)
@@ -273,27 +285,30 @@ static int add_link(const struct page *p, int link, int from, int to,
     return 1;
 }
 
-/* What is a link, and what it says, html.c knows. 0 if there isn't enough
- * memory for all of them. */
-static int read_links(const char *page)
+/* What is a link, and what it says, html.c knows. It only gets the list, and
+ * the tag that says where addresses begin. The whole page is freed before that,
+ * as it can be long. 0 if there isn't enough memory for all of them. */
+static int read_links(char *page)
 {
-    int mark = find(page, 0, MARK), last = -1, link, from, to, ok;
-    int list = mark < 0 ? -1 : end_of_list(page, mark);
-    kept.size = kept.count = 0;
-    if (list < 0)
-        return 1;
+    int list, start = find_list(page, &list), last = -1, link, from, to = 0;
     struct page *p = html_new(SOURCE_HTML);
-    char *room = malloc(2 * LINK_SIZE), *own = room + LINK_SIZE;
-    if (p && room) {
-        html_add(p, page, list);
+    char *room = malloc(2 * LINK_SIZE);         /* for two addresses */
+    int ok = p && room, tag = find(page, 0, "<base");
+    if (ok && start >= 0) {
+        if (tag >= 0 && tag < start)
+            html_add(p, page + tag, length_until(page + tag, ">") + 1);
+        html_add(p, page + start, list - start);
+    }
+    free(page);
+    if (ok) {
         html_end(p, 0);
         while (html_work(p) == HTML_WORKS && !html_height(p))
             ;
+        ok = html_height(p) > 0;        /* all of it has been read */
     }
-    ok = p && room && html_height(p) > 0;       /* all of it has been read */
-    to = ok ? max(html_name(p, KEPT), 0) : 0;
     const char *base = ok && *html_base(p) &&
-                       join_address(own, START, html_base(p)) ? own : START;
+                       join_address(room + LINK_SIZE, START, html_base(p))
+                       ? room + LINK_SIZE : START;
     while (ok && (link = html_next_link(p, &from, &to)) >= 0) {
         if (link != last)               /* the rest of the last one */
             ok = add_link(p, link, from, to, base, room);
@@ -320,9 +335,8 @@ void look_at_kept(void)
         return;
     int size;
     char *page = now.size ? read_all(START, &size) : 0;
-    kept.count = 0;
+    kept.size = kept.count = 0;
     known = page ? read_links(page) : !now.size;
     was = now;
-    free(page);
     forget();
 }
