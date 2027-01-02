@@ -6,6 +6,7 @@ import struct
 import termios
 import time
 
+from desktop import start
 from octo import PROMPT, VM
 from test_edit import QUIT, Editor
 from test_games import RED, Game
@@ -141,18 +142,22 @@ def test_the_kernel_can_always_say_why_it_stops(image):
 def test_after_a_panic_enter_starts_again(image):
     """From the keyboard or the serial port, when nothing else works. Another
     key may be one that somebody was just typing."""
-    for press in (lambda v: v.keys("ret"), lambda v: v.send("\r")):
+    for press, windows in ((lambda v: v.keys("ret"), True),
+                           (lambda v: v.send("\r"), False)):
         with VM(image) as v:
             v.args.remove("-no-reboot")
             v.proc.kill()
             v.proc.wait()
             v.start()
             v.cmd("write kept.txt text")
+            if windows:                     # and a mouse, which is on then
+                start(v)
             v.monitor("nmi")
             v.expect("This is a mistake in OctoOS, not yours. What was saved "
                      "is on the disk.\r\nPress Enter to start again.\r\n")
             v.keys("a", "spc", "up")
-            v.monitor("mouse_move 5 5")
+            for _ in range(3):              # 28 is also the number of Enter
+                v.monitor("mouse_move 28 -28")
             v.send("text")
             # A start would clear the screen first.
             v.run_for(1)

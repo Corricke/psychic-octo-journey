@@ -711,9 +711,22 @@ def test_switching_off_with_a_text_that_is_not_saved(image):
         type_text(v, "more")
         v.press("ctrl-s")
         type_text(v, "more\n")
+        choose(v, "OctoOS", "Notes")
+        v.press("x", "backspace")       # nobody would miss this one
         v.settle()
         v.poweroff()
         assert v.disk_file("/more.txt") == b"more"
+
+        # And if there are no windows any more, all in them is lost already.
+        v.start()
+        start(v)
+        choose(v, "OctoOS", "Notes")
+        v.press("x")
+        v.settle()
+        pid = re.search(r"(\d+) .*desktop", v.cmd("ps"))[1]
+        v.cmd("kill " + pid)
+        v.wait_for(v.is_text)
+        v.poweroff()
 
 
 def test_restarting_while_a_program_runs(image):

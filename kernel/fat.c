@@ -2415,7 +2415,7 @@ static void check(uint16_t *other, uint32_t sectors)
     int patience = 2 * A_FEW, more = 1;
     while (!leave && more && patience-- > 0) {
         more = damaged > A_FEW ? -1 : clear_up(fate);
-        leave = more < 0 || unreadable;
+        leave = more < 0;
         /* When all has a name, the rest is only what copy leaves. */
         fate = more ? KEEP : GIVE_BACK;
         if (!leave && !more && damaged)

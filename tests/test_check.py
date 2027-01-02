@@ -411,6 +411,26 @@ def test_a_folder_that_makes_no_sense(image):
             assert said(v) == [HOPELESS, "the folder /DOCS/SUB is damaged"]
 
 
+def test_a_folder_that_became_a_copy(image):
+    """A sector was written to the wrong place. So all that is in the trash has
+    two names, but those in the copy don't count."""
+    def setup(v):
+        v.mtools("mmd", "::/Trash", "::/Trash/SUB")
+        v.put("/Trash/LETTER", b"text")
+        v.put("/Trash/SUB/NOTE", b"note")
+        trash, sub = (cluster_at(v, chain(v, path)[0])
+                      for path in ("/Trash", "/Trash/SUB"))
+        v.poke(sub, read(v, trash, 512))
+
+    with VM(image, setup=setup) as v:
+        for i in range(2):
+            assert said(v)[:2] == [HOPELESS, "the folder /Trash/SUB is damaged"]
+            assert v.cmd("cat trash/letter") == "text"
+            v.poweroff()
+            assert v.disk_file("/Found 1")[:4] == b"note"
+            v.start()
+
+
 def test_a_folder_without_a_cluster(image):
     """Cluster 0 stands for the root. But it is not in there, and nothing leads
     to the root that way."""
