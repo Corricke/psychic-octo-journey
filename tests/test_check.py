@@ -169,16 +169,21 @@ def test_a_name_that_leads_to_another_file(image):
 
 def test_a_folder_that_was_removed_under_its_other_name(image):
     """By OctoOS 0.9, after a move that was cut short. It was empty, and its
-    cluster must not go to somebody else while this name leads there."""
+    cluster must not go to somebody else while this name leads there. Nor does
+    its ".." lead to the right place."""
     def setup(v):
         v.mtools("mmd", "::/GONE")
-        link(v, chain(v, "/GONE")[0], 0)
+        gone, = chain(v, "/GONE")
+        link(v, gone, 0)
+        v.poke(cluster_at(v, gone) + 32 + 26, b"\x50")
 
     with VM(image, setup=setup) as v:
         assert said(v) == ["the folder /GONE is damaged"]
         assert v.cmd("cp lorem.txt gone/lorem.txt").endswith("bytes copied\n")
         whole(v)
         assert v.disk_file("/GONE/LOREM.TXT").count(b"\n") == 700
+        gone, = chain(v, "/GONE")
+        assert read(v, cluster_at(v, gone) + 32 + 26, 2) == b"\0\0"
         again(v)
 
 
@@ -253,6 +258,25 @@ def free_clusters(v):
     _, _, data, size = layout(v)
     return [c for c, to in enumerate(clusters(v))
             if to == 0 and data + (c - 1) * size <= 30720 * 512]
+
+
+def test_two_that_are_too_short_and_share_their_end(image):
+    """Nobody knows whose that was. Only one of them can have it."""
+    def setup(v):
+        for i, name in enumerate(("/ONE", "/TWO")):
+            v.put(name, DATA[i])
+            v.poke(dirent_offset(v, name[1:].encode().ljust(11)) + 28,
+                   struct.pack("<I", 40_000))
+        link(v, chain(v, "/ONE")[1], chain(v, "/TWO")[2])
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == ["/ONE" + BEGINS, "/TWO" + BEGINS, NAMED]
+        whole(v)
+        size = layout(v)[3]
+        assert v.disk_file("/ONE")[:3 * size] == \
+            DATA[0][:2 * size] + DATA[1][2 * size:3 * size]
+        assert v.disk_file("/TWO") == DATA[1][:2 * size]
+        again(v)
 
 
 def test_no_room_to_put_it_right(image):
@@ -930,20 +954,30 @@ def test_what_another_system_did_not_finish(image):
 def test_an_empty_file_that_leads_to_an_old_folder(image):
     """That one was removed, so this is still a file. And its number can also be
     far behind the last cluster, or that of a part of another file."""
+    was = []
+
     def setup(v):
-        v.mtools("mmd", "::/OLD")
-        old, = chain(v, "/OLD")
-        v.mtools("mrd", "::/OLD")
         for name in "EMPTY", "NOTHING", "INSIDE":
             v.put("/" + name, b"")
         v.put("/LETTER", DATA[0])
+        v.mtools("mmd", "::/OLD")
+        old, = chain(v, "/OLD")
+        was.append(old)
+        v.mtools("mrd", "::/OLD")
         for name, c in ((b"EMPTY      ", old), (b"NOTHING    ", 0xFFEF),
                         (b"INSIDE     ", chain(v, "/LETTER")[1])):
             v.poke(entry_at(v, "/", name) + 26, struct.pack("<H", c))
+        # What makes no sense at all doesn't get one either.
+        for c in old, chain(v, "/LETTER")[1]:
+            v.put("/LAST", b"")
+            v.poke(dirent_offset(v, b"LAST       "), struct.pack(
+                "<11sB14sHI", b"\x01\x02 nonsense", 0, bytes(14), c, 999))
 
     with VM(image, setup=setup) as v:
-        assert said(v) == []
-        assert "EMPTY  0 bytes\n" in v.cmd("ls")
+        assert said(v) == ["the folder / is damaged"]
+        assert v.cmd("ls").endswith("\nEMPTY  0 bytes\nNOTHING  0 bytes\n"
+                                    "INSIDE  0 bytes\nLETTER  7000 bytes\n")
+        assert clusters(v)[was[0]] == 0
         assert v.cmd("rm inside") == ""
         whole(v)
         assert v.disk_file("/LETTER") == DATA[0]

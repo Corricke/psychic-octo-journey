@@ -2065,12 +2065,18 @@ static int examine(const struct found *f, struct chain *c, int taking)
         return is_strange(d) ? NONSENSE : BROKEN;
     }
 
-    if (!is_dir && !begins && !d->size) {       /* it needs none of these */
-        if (taking)
+    /* If it needs none of these, or has a strange name and doesn't fit that
+     * well, this counts less than what others have. */
+    if (!is_dir && (!d->size || (is_strange(d) &&
+                                 (c->room - d->size >= cluster_bytes() ||
+                                  c->end == CLUSTER_FREE)))) {
+        if (taking) {
             take(first, c, 0);
-        else
-            *c = follow(first, SURE);
-        return taking || !IS_EOC(c->end) ? LOOSE : 0;
+            return LOOSE;       /* it can turn out to be NONSENSE */
+        }
+        *c = follow(first, SURE);
+        return d->size && (d->size > c->room || c->end == CLUSTER_FREE)
+            ? NONSENSE : IS_EOC(c->end) ? 0 : LOOSE;
     }
 
     if (c->marks & (taking ? SURE : SHARED))
@@ -2692,7 +2698,7 @@ static void check(uint16_t *other, uint32_t sectors)
     int twice = seen.twice;
     if (writable && !leave && !unreadable)
         put_all_right();
-    if (seen.damaged && !unreadable)
+    if (seen.odd && !unreadable)
         look(TELL);
     leave |= unreadable || seen.damaged > 2 * A_FEW;
     /* A power cut doesn't leave names for what is lost, nor several names
