@@ -309,11 +309,11 @@ def test_only_the_beginning_is_left(image):
         again(v)
 
 
-def large_folder(v):
+def large_folder(v, path="/LARGE"):
     """It needs more than one cluster."""
-    v.mtools("mmd", "::/LARGE")
+    v.mtools("mmd", "::" + path)
     for i in range(70):
-        v.put(f"/LARGE/F{i}", b"%d" % i)
+        v.put(f"{path}/F{i}", b"%d" % i)
 
 
 def test_the_second_fat_counts_if_the_first_is_damaged(image):
@@ -329,6 +329,7 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
     def short(v):
         """A folder that ends too early looks as if all was well with it."""
         large_folder(v)
+        large_folder(v, "/WHOLE")
         link(v, chain(v, "/LARGE")[0], 0xFFFF, [0])
 
     def second(v):
