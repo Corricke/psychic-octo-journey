@@ -114,19 +114,43 @@ static void write_lines(const struct sheet *s, struct output *o)
 
 /* What a cell shows, with all digits that matter: what was calculated has 15 of
  * them. */
-static void write_value(const struct sheet *s, struct output *o,
-                        const struct cell *c)
+static const char *value_of(const struct cell *c, char text[CONTENT_SIZE])
 {
     struct cell value = *c;
     value.look = AS_TYPED;
-    const char *text = cell_shown(&value, o->text, 15);
-    int n = (int)strlen(text);
-    if (c->kind == NUMBER || c->kind == PERCENT)
-        cell_content(c, o->text);
-    for (char *p = o->text; *p && c->shows <= PERCENT && s->comma; p++)
-        *p = *p == '.' ? ',' : *p;
-    if (!strchr(text, '"') && !strchr(text, s->separator) &&
-        *text != ' ' && (n == 0 || text[n - 1] != ' ')) {
+    if (c->kind != NUMBER && c->kind != PERCENT)
+        return cell_shown(&value, text, 15);
+    cell_content(c, text);
+    return text;
+}
+
+/* With another point. If that isn't the usual one, 1.125 could be taken for
+ * more than a thousand later: 1.1250 can't. */
+static void write_point(char *text, int comma, int is_usual)
+{
+    char *point = strchr(text, '.'), *end = text + strlen(text);
+    if (!point)
+        return;
+    if (!is_usual && !point_of(text)) {
+        end -= end[-1] == '%';
+        memmove(end + 1, end, strlen(end) + 1);
+        *end = '0';
+    }
+    *point = comma ? ',' : '.';
+}
+
+/* A cell of a table. What has one of these signs in it stands in quotes. */
+static void write_value(const struct sheet *s, struct output *o,
+                        const struct cell *c, const char *signs, int is_usual)
+{
+    const char *text = value_of(c, o->text);
+    if (c->shows == NUMBER || c->shows == PERCENT)
+        write_point(o->text, s->comma, is_usual);
+    int n = (int)strlen(text), in_quotes = *text == ' ' ||
+                                           (n && text[n - 1] == ' ');
+    for (const char *p = text; *p; p++)
+        in_quotes |= *p == '"' || strchr(signs, *p);
+    if (!in_quotes) {
         put(o, text, n);
         return;
     }
@@ -139,6 +163,11 @@ static void write_value(const struct sheet *s, struct output *o,
 static void write_table(const struct sheet *s, struct output *o)
 {
     struct area used = sheet_used(s);
+    char own[2] = { s->separator, '\0' };
+    /* A semicolon is taken for the separator if there are as many as commas, and
+     * either of them if there is no other. */
+    const char *signs = s->separator == ',' || used.right == 0 ? ",;" : own;
+    int is_usual = s->comma == (s->separator == ';' && used.right > 0);
     put_text(o, s->has_mark ? "\xEF\xBB\xBF" : "");
     for (int row = 0; row <= used.bottom; row++) {
         for (int i = 0; i <= used.right; i++) {
@@ -146,7 +175,7 @@ static void write_table(const struct sheet *s, struct output *o)
             if (i)
                 put(o, &s->separator, 1);
             if (c)
-                write_value(s, o, c);
+                write_value(s, o, c, signs, is_usual);
         }
         put_text(o, s->is_dos ? "\r\n" : "\n");
     }
@@ -223,14 +252,34 @@ char *sheet_as_text(const struct sheet *s, const struct area *a, int *n)
 /* ---- reading ------------------------------------------------------------ */
 
 struct input {
+    const char *path;           /* of a file, or null: it is in memory */
     int fd;                     /* or -1: what is there is all */
     const char *at, *end;
     int failed, has_nul;
+    int loses;                  /* a line end in quotes, which is a blank
+                                 * here, and so is a tab */
     int most, cut;              /* bytes of text, and something had more */
-    int has_quotes, separator, from;
+    int has_quotes, separator;
+    int is_odd;                 /* not all numbers have the usual point */
     char bytes[PIECE];
     char text[CONTENT_SIZE];
 };
+
+static void end_reading(struct input *in)
+{
+    if (in->fd >= 0)
+        close(in->fd);
+    in->fd = -1;
+}
+
+/* Begin a file, or begin it again. */
+static void begin_reading(struct input *in)
+{
+    end_reading(in);
+    in->fd = open(in->path, O_RDONLY);
+    in->failed |= in->fd < 0;
+    in->at = in->end = in->bytes;
+}
 
 /* The next byte stays there. -1 at the end. */
 static int look(struct input *in)
@@ -241,7 +290,7 @@ static int look(struct input *in)
         in->at = in->bytes;
         in->end = in->at + max(n, 0);
         if (n <= 0)
-            in->fd = -1;
+            end_reading(in);
     }
     return in->at < in->end ? (unsigned char)*in->at : -1;
 }
@@ -260,7 +309,10 @@ static int next(struct input *in)
             in->at++;
         return '\n';
     }
-    return c < ' ' && c != '\n' && c != in->separator ? ' ' : c;
+    if (c >= ' ' || c == '\n' || c == in->separator)
+        return c;
+    in->loses = 1;
+    return ' ';
 }
 
 static int add(struct input *in, int n, int c)
@@ -311,6 +363,7 @@ static int read_field(struct input *in)
                     break;
                 in->at++;
             }
+            in->loses |= c < ' ';
             n = add(in, n, c < ' ' ? ' ' : c);
         }
     }
@@ -324,6 +377,72 @@ static int read_field(struct input *in)
     in->text[n] = '\0';
     make_utf8(in);
     return c;
+}
+
+/* What separates the cells is in every line of the first piece, or else in most
+ * of them. Its last line can be cut off: that only counts if it is the only
+ * one. */
+static void find_separator(struct sheet *s, struct input *in)
+{
+    static const char signs[] = "\t;,";
+    int lines[3] = { 0 }, here[3] = { 0 }, in_quotes = 0, ends = 0, best = 2;
+    look(in);
+    const char *mark = in->at, *from = in->at;
+    in->at += utf8_mark(mark, (unsigned)(in->end - mark));
+    s->has_mark = in->at > mark;
+    for (const char *p = from = in->at; p < in->end; p++) {
+        in_quotes ^= *p == '"';
+        for (int i = 0; i < 3 && !in_quotes; i++)
+            here[i] |= *p == signs[i];
+        if ((*p != '\n' && *p != '\r') || in_quotes)
+            continue;
+        s->is_dos |= *p == '\n' && p > from && p[-1] == '\r';
+        ends++;
+        for (int i = 0; i < 3; i++) {
+            lines[i] += here[i];
+            here[i] = 0;
+        }
+    }
+    for (int i = 2; i >= 0; i--) {
+        lines[i] += ends ? 0 : here[i];
+        if (lines[i] > 0 && lines[i] >= lines[best])
+            best = i;
+    }
+    s->separator = signs[best];
+    in->separator = s->separator;
+    in->most = TYPED_SIZE;
+    in->has_quotes = 1;
+}
+
+/*
+ * The point is a comma in all numbers, or in none: this goes through them once
+ * before. Where semicolons separate, it usually is one, and a single 3,50 is
+ * enough to be sure: then 24.12 is a day. Elsewhere it is what most of them
+ * have.
+ */
+static void find_point(struct sheet *s, struct input *in)
+{
+    int points = 0, commas = 0, rows = 0, end, usual = in->separator == ';';
+    do {
+        end = read_field(in);
+        char point = point_of(in->text);
+        points += point == '.';
+        commas += point == ',';
+        rows += end == '\n';
+    } while (end >= 0 && rows < ROWS);
+    s->comma = commas ? usual || commas >= points : usual && !points;
+    in->is_odd = (commas && points) || s->comma != usual;
+}
+
+/* What has the wrong point is a text, and stays what it is. Where nothing is
+ * odd, 1.250 is more than a thousand if 3,50 is right, and 1,250 if 3.50 is;
+ * but else nobody can tell. */
+static enum reading_from from_table(const struct input *in, int comma)
+{
+    const char *s = in->text;
+    return in->is_odd && *s != '=' && strchr(s, comma ? '.' : ',') &&
+           !strchr(s, comma ? ',' : '.') ? IN_WORDS :
+           comma ? IN_COMMA_TABLE : IN_TABLE;
 }
 
 /* The lines of a table. *size is how large it is. */
@@ -342,11 +461,8 @@ static enum loaded read_table(struct sheet *s, struct input *in,
         if (column == COLUMNS) {
             result = TOO_LARGE;
         } else {
-            if (!cell_read(s, &c, in->text, in->from, 0))
+            if (!cell_read(s, &c, in->text, from_table(in, s->comma), 0))
                 return TOO_LARGE;
-            if (c.kind == NUMBER && strchr(in->text, '.') &&
-                !strchr(in->text, ','))
-                s->comma = 0;
             if (c.kind != EMPTY && !sheet_add(s, row, column, &c))
                 return TOO_LARGE;
             size->right = max(size->right, column++);
@@ -358,41 +474,6 @@ static enum loaded read_table(struct sheet *s, struct input *in,
         }
     } while (end >= 0);
     return result;
-}
-
-/* What separates the cells is in every line, or else in most of them. And a
- * comma is the point where semicolons do that. */
-static void find_separator(struct sheet *s, struct input *in)
-{
-    static const char signs[] = "\t;,";
-    int lines[3] = { 0 }, here[3] = { 0 }, in_quotes = 0, best = 2;
-    look(in);
-    const char *mark = in->at, *from = in->at;
-    in->at += utf8_mark(mark, (unsigned)(in->end - mark));
-    s->has_mark = in->at > mark;
-    for (const char *p = from = in->at; p < in->end; p++) {
-        in_quotes ^= *p == '"';
-        for (int i = 0; i < 3 && !in_quotes; i++)
-            here[i] |= *p == signs[i];
-        if ((*p != '\n' && *p != '\r') || in_quotes)
-            continue;
-        s->is_dos |= *p == '\n' && p > from && p[-1] == '\r';
-        for (int i = 0; i < 3; i++) {
-            lines[i] += here[i];
-            here[i] = 0;
-        }
-    }
-    for (int i = 2; i >= 0; i--) {
-        lines[i] += here[i];
-        if (lines[i] > 0 && lines[i] >= lines[best])
-            best = i;
-    }
-    s->separator = signs[best];
-    s->comma = signs[best] == ';';
-    in->separator = s->separator;
-    in->most = TYPED_SIZE;
-    in->has_quotes = 1;
-    in->from = s->comma ? IN_COMMA_TABLE : IN_TABLE;
 }
 
 /* A line of a .sheet. 0 if there isn't enough memory, or -1 if it makes no
@@ -463,7 +544,7 @@ static enum loaded read_lines(struct sheet *s, struct input *in)
     return result;
 }
 
-enum loaded sheet_load(struct sheet *s, int fd, int is_csv)
+enum loaded sheet_load(struct sheet *s, const char *path, int is_csv)
 {
     struct input *in = malloc(sizeof(*in));
     struct area size = { 0, 0, -1, -1 };
@@ -472,13 +553,20 @@ enum loaded sheet_load(struct sheet *s, int fd, int is_csv)
     enum loaded result = NO_MEMORY;
     if (in && spare) {
         memset(in, 0, sizeof(*in));
-        in->fd = fd;
+        in->path = path;
+        in->fd = -1;
+        begin_reading(in);
         if (is_csv) {
             find_separator(s, in);
+            find_point(s, in);
+            begin_reading(in);
+            find_separator(s, in);
             result = read_table(s, in, &size);
+            s->loses = in->loses;
         } else {
             result = read_lines(s, in);
         }
+        end_reading(in);
         if (in->failed)
             result = FAILED;
         else if (in->has_nul)
@@ -504,7 +592,8 @@ struct sheet *sheet_from_text(const char *text, int n, struct area *a)
         in->end = text + n;
         in->separator = '\t';
         in->most = TYPED_SIZE;
-        in->from = IN_TABLE;
+        find_point(s, in);
+        in->at = text;
         result = read_table(s, in, a);
         if (result != LOADED) {
             sheet_free(s);

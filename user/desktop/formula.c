@@ -112,11 +112,11 @@ static void write_exact(char to[NUMBER_TEXT], double v, int percent)
 {
     for (int digits = 15; digits <= 17; digits++) {
         write_number(to, percent ? v * 100 : v, digits);
-        if (strtod(to, 0) / (percent ? 100 : 1) == v)
+        /* This has to be a double, too: the CPU calculates with more. */
+        double again = strtod(to, 0) / (percent ? 100 : 1);
+        if (again == v)
             break;
     }
-    if (percent)
-        memcpy(to + strlen(to), "%", 2);
 }
 
 /* Is there one of these signs before every three digits, and nowhere else? */
@@ -131,14 +131,14 @@ static int in_groups(const char *s, const char *end, char sign, int count)
     return 1;
 }
 
-/* Digits up to `end`, perhaps with an exponent. A comma is the point, but
- * 1,250 is more than a thousand, unless only_point is set, and where there are
- * commas and points, the last one is it. 0 if this isn't a number. */
-static int read_digits(const char *s, const char *end, int only_point,
-                       double *v)
+/* Digits up to `end`, perhaps with an exponent. The point can be given: '.' or
+ * ','. If it is 0, a comma is one as well, but 1,250 is more than a thousand,
+ * and where there are commas and points, the last one is it. 0 if this isn't a
+ * number. */
+static int read_digits(const char *s, const char *end, char point, double *v)
 {
     char clean[64], between = 0;
-    int n = 0, points = 0, commas = 0;
+    int n = 0, points = 0, others = 0;
     const char *e = s, *last = s;
     if (end - s >= (int)sizeof(clean))
         return 0;
@@ -148,20 +148,20 @@ static int read_digits(const char *s, const char *end, int only_point,
         else if (!is_digit(*e))
             return 0;
         points += *e == '.';
-        commas += *e == ',';
+        others += *e == ',';
     }
-    if (points && commas) {
-        int point = *last == '.';
-        between = point ? ',' : '.';
-        if ((point ? points : commas) > 1 ||
-            !in_groups(s, last, between, point ? commas : points))
-            return 0;
-    } else if (commas && (commas > 1 || !only_point) &&
-               in_groups(s, e, ',', commas)) {
-        between = ',';
-    } else if (points + commas > 1) {
+    if (!point)
+        point = points ? *last : others && !in_groups(s, e, ',', others) ? ','
+                                                                         : '.';
+    if (point == ',') {
+        int commas = others;
+        others = points;
+        points = commas;
+    }
+    between = point == '.' ? ',' : '.';
+    if (points > 1 || (others && !in_groups(s, points ? last : e, between,
+                                            others)))
         return 0;
-    }
     for (; s < end; s++)
         if (*s != between)
             clean[n++] = *s == ',' ? '.' : *s;
@@ -183,7 +183,7 @@ static int is_code(const char *s, const char *end)
 
 /* What a text means, if it isn't a formula: EMPTY, NUMBER, PERCENT, LOGICAL or
  * TEXT. */
-static enum kind kind_of(const char *s, int only_point, double *v)
+static enum kind kind_of(const char *s, char point, double *v)
 {
     char text[64], *from = text, *end;
     int n = (int)strlen(s), percent = 0;
@@ -209,12 +209,21 @@ static enum kind kind_of(const char *s, int only_point, double *v)
         for (end--; end > from && end[-1] == ' '; end--)
             ;
     }
-    if (is_code(from, end) || !read_digits(from, end, only_point, v) ||
+    if (is_code(from, end) || !read_digits(from, end, point, v) ||
         isinf(*v))
         return TEXT;
     *v = percent ? *v / 100 : *v;
     *v = from > text && *v != 0 ? -*v : *v;
     return percent ? PERCENT : NUMBER;
+}
+
+char point_of(const char *s)
+{
+    double v;
+    if (!strchr(s, '.') && !strchr(s, ','))
+        return 0;
+    enum kind kind = kind_of(s, '.', &v);
+    return kind == kind_of(s, ',', &v) ? 0 : kind == TEXT ? ',' : '.';
 }
 
 /* ---- places ------------------------------------------------------------- */
@@ -852,16 +861,16 @@ static int put_text(struct sheet *s, struct cell *c, const char *text)
 int cell_read(struct sheet *s, struct cell *c, const char *text,
               enum reading_from from, struct problem *wrong)
 {
-    int is_table = from == IN_TABLE || from == IN_COMMA_TABLE;
     *c = (struct cell){ .kind = EMPTY, .shows = EMPTY };
-    if (*text == '\'' && !is_table)
+    if (*text == '\'' && from <= IN_SHEET)
         return put_text(s, c, text + 1);
     if (*text == '=') {
         int done = read_formula(s, c, text, from == TYPED, wrong);
         return done < 0 && from != TYPED ? put_text(s, c, text) : done;
     }
-    enum kind kind = kind_of(text, from == IN_COMMA_TABLE, &c->number);
-    if (kind == TEXT)
+    enum kind kind = kind_of(text, from == IN_COMMA_TABLE ? ',' :
+                             from == IN_TABLE ? '.' : 0, &c->number);
+    if (kind == TEXT || from == IN_WORDS)
         return put_text(s, c, text);
     c->kind = c->shows = (unsigned char)kind;
     return 1;
@@ -875,6 +884,10 @@ void cell_content(const struct cell *c, char to[CONTENT_SIZE])
     case NUMBER:
     case PERCENT:
         write_exact(to, c->number, c->kind == PERCENT);
+        if (is_code(to + (*to == '-'), to + strlen(to)))
+            memcpy(to + strlen(to), ".0", 3);   /* or it would be a text */
+        if (c->kind == PERCENT)
+            memcpy(to + strlen(to), "%", 2);
         break;
     case LOGICAL:
         snprintf(to, CONTENT_SIZE, "%s", truths[c->number != 0]);

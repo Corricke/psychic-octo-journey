@@ -84,8 +84,9 @@ struct sheet {
     int news;                   /* something shows another result than before:
                                  * who draws it sets this back to 0 */
 
-    /* As a .csv file has it. */
+    /* As a .csv file has it; comma: that is the point. */
     char separator, is_dos, has_mark, comma;
+    char loses;                 /* line ends and tabs in its texts */
 };
 
 struct sheet *sheet_new(void);  /* null if there isn't enough memory */
@@ -182,11 +183,15 @@ struct problem {
 
 /* What a text means as the contents of a cell. Returns 1, 0 if there isn't
  * enough memory, or -1 and what is wrong: only for what is TYPED. From
- * elsewhere, what can't be a formula is a text. In the last one, a comma is
- * always the point. The look isn't set. */
-enum reading_from { TYPED, IN_SHEET, IN_TABLE, IN_COMMA_TABLE };
+ * elsewhere, what can't be a formula is a text. In a table, the point is always
+ * a point, or always a comma; the last one has no numbers. The look isn't
+ * set. */
+enum reading_from { TYPED, IN_SHEET, IN_TABLE, IN_COMMA_TABLE, IN_WORDS };
 int cell_read(struct sheet *s, struct cell *c, const char *text,
               enum reading_from from, struct problem *wrong);
+/* Which of them is it, if this is a number? '.' or ',', or 0 if nobody can
+ * tell: 1,250 can be either. */
+char point_of(const char *text);
 /* The same back again: what the line above shows. */
 void cell_content(const struct cell *c, char to[CONTENT_SIZE]);
 /* The text that it shows, or "" if it shows something else. */
@@ -236,7 +241,7 @@ enum loaded {
                                  * end, or in lines that can't be understood */
     NO_MEMORY, NO_SHEET, TOO_NEW, FAILED
 };
-enum loaded sheet_load(struct sheet *s, int fd, int is_csv);
+enum loaded sheet_load(struct sheet *s, const char *path, int is_csv);
 /* 1 if that has worked. */
 int sheet_write(const struct sheet *s, int fd, int is_csv);
 /* Would a .csv lose something? */

@@ -1240,9 +1240,13 @@ static int prepare(struct window *w, const char *path)
         return 1;
     if (!t->cells->separator)
         t->cells->separator = ',';
-    if (sheet_is_more(t->cells) && !t->knows) {
-        snprintf(text, sizeof(text), "“%s” would lose its formulas and looks: "
-                 "a .csv only has what the cells show.", name_of(path));
+    int more = sheet_is_more(t->cells), loses = t->cells->loses;
+    if ((more || loses) && !t->knows) {
+        snprintf(text, sizeof(text), "“%s” would lose %s%s%s: a .csv only has "
+                 "what the cells show.", name_of(path),
+                 more ? "its formulas and looks" : "",
+                 more && loses ? ", and " : "",
+                 loses ? "the line ends and tabs in its texts" : "");
         int answer = ask(CAUTION, text, "As .sheet|As .csv|Cancel");
         if (answer != 1)
             return answer ? 0 : -1;
@@ -1486,11 +1490,8 @@ static void open_table(const char *path)
     if (*path) {
         busy();
         forget();
-        int fd = open(path, O_RDONLY);
         t->is_csv = compare(ending_of(path), csv) == 0;
-        loaded = fd < 0 ? FAILED : sheet_load(t->cells, fd, t->is_csv);
-        if (fd >= 0)
-            close(fd);
+        loaded = sheet_load(t->cells, path, t->is_csv);
     }
     /* A table has no widths: all of it should be seen. */
     for (int i = sheet_used(t->cells).right; i >= 0 && t->is_csv; i--)
