@@ -540,6 +540,34 @@ def test_no_copies_in_the_trash(image):
         assert files(v) == v.before
 
 
+def test_the_key_is_seen_at_once(image):
+    """Where the copy would go is lit as soon as the key is down, also while
+    the mouse rests, and not any longer."""
+    def setup(v):
+        no_examples(v)
+        v.put("/a.txt", b"a")
+
+    def is_lit():
+        return bool(SMALL.find(inverted(v.picture()), "items"))
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        there = list_of(v, "/")
+        v.move_to(*on_icon(v, "a.txt"))
+        v.button(1)
+        v.move_to(300, 190)
+        v.settle()
+        for key in "alt", "ctrl":
+            assert not is_lit()
+            v.key(key, 1)
+            v.wait_for(is_lit)
+            v.key(key, 0)
+            v.wait_for(lambda: not is_lit())
+        v.button(0)
+        v.settle()
+        assert list_of(v, "/") == there
+
+
 def test_dragging_with_the_keyboard(image):
     """Ctrl is a part of the button then, so it isn't a copy. With Alt it is
     one."""
