@@ -754,27 +754,26 @@ static int copy_item(const char *path, const char *to, const struct item *item)
     return ok;
 }
 
-/* Instead of what was selected. */
-static void select_these(struct window *w, const struct list *these)
+/* What the last step has put into this folder is selected in its window, if
+ * there is one. */
+static void show_deeds(const char *folder, int is_done)
 {
-    struct folder *f = w->data;
-    select_all(w, 0);
-    for (int i = f->list.count - 1; i >= 0; i--) {
-        struct item *item = &f->list.items[i];
-        if (find_in(these, item->is_folder, name_in(&f->list, i)) >= 0) {
-            item->selected = 1;
-            f->last = i;
-            show_item(w, i);
+    EACH_WINDOW(w) {
+        struct folder *f = w->data;
+        if (!same_path(f->path, folder))
+            continue;
+        select_all(w, 0);
+        EACH_DEED(d, is_done) {
+            int i = find_in(&f->list, d->start != 0,
+                            last_name(d->path[is_done]));
+            if (i >= 0)
+                f->list.items[i].selected = 1;
+        }
+        if (count_selected(f)) {
+            f->last = first_selected(f);
+            show_item(w, f->last);
         }
     }
-}
-
-/* The same in the window of this folder, if it has one. */
-static void show_these(const char *folder, const struct list *these)
-{
-    EACH_WINDOW(w)
-        if (same_path(folder_of(w)->path, folder))
-            select_these(w, these);
 }
 
 /* The copies are there already, so this can't be stopped. */
@@ -804,9 +803,7 @@ static int path_for_copy(char to[PATH_SIZE], const char *folder,
 static void copy_to(const char *folder, struct window *w)
 {
     static char path[PATH_SIZE], to[PATH_SIZE];
-    static struct dir_entry copy;
     struct folder *f = w->data;
-    struct list copies = { 0 };
     struct report r = { 0 };
     struct contents c;
     const struct item *item = f->list.items;
@@ -855,12 +852,8 @@ static void copy_to(const char *folder, struct window *w)
         ok = fits && path_for_copy(to, folder, path, item[i].is_folder);
         if (ok)
             ok = copy_item(path, to, &item[i]);
-        if (ok > 0) {
-            snprintf(copy.name, sizeof(copy.name), "%s", name_of(to));
-            copy.is_dir = item[i].is_folder;
-            add_to(&copies, &copy);
-            add_deed(COPIED, path, to, copy.is_dir);
-        }
+        if (ok > 0)
+            add_deed(COPIED, path, to, item[i].is_folder);
         if (ok >= 0)
             add_to_report(&r, path, ok);
     }
@@ -869,8 +862,7 @@ static void copy_to(const char *folder, struct window *w)
     end_work();
     update();
     if (r.done)
-        show_these(folder, &copies);
-    free_list(&copies);
+        show_deeds(folder, 1);
     show_report(&r, "copied");
 }
 
@@ -1244,8 +1236,6 @@ int can_undo_files(int redo)
 void undo_files(int redo)
 {
     static char from[PATH_SIZE], folder[PATH_SIZE];
-    static struct dir_entry e;
-    struct list turned = { 0 };
     struct report r = { 0 };
     const char *name = 0, *how = "moved";
     int trash = 0;
@@ -1291,17 +1281,11 @@ void undo_files(int redo)
             moved(from, to);
         else if (*from)
             path_changed(from, 0);
-        if (*to) {
-            snprintf(e.name, sizeof(e.name), "%s", name_of(to));
-            e.is_dir = d->start != 0;
-            add_to(&turned, &e);
-        }
     }
     end_work();
     update();
     if (r.done)
-        show_these(folder, &turned);
-    free_list(&turned);
+        show_deeds(folder, !done);
     show_report(&r, how);
 }
 
