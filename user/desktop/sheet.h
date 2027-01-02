@@ -115,7 +115,7 @@ struct area sheet_used(const struct sheet *s);
  * enough memory: then nothing has changed.
  */
 int sheet_put(struct sheet *s, int row, int column, struct cell *new);
-int sheet_clear(struct sheet *s, const struct area *a);
+int sheet_clear(struct sheet *s, const struct area *a, int looks);  /* too */
 /* Only the bits of mask get another value. */
 int sheet_set_look(struct sheet *s, const struct area *a, int mask, int look);
 #define WIDTH_LEAST 16          /* dots, with the line at its right */
@@ -232,8 +232,9 @@ void formula_lose(struct sheet *s, struct formula *f);
 int formula_blames(const struct sheet *s, const struct cell *c, int *row,
                    int *column);
 
-/* Of the numbers that an area shows. */
-double sheet_sum(const struct sheet *s, const struct area *a, int *count);
+/* Of the numbers that an area shows. It is a PERCENT if all of them look so.
+ * Returns how many they are. */
+int sheet_sum(const struct sheet *s, const struct area *a, struct cell *sum);
 
 /* Everything has to be calculated again. */
 void sheet_restart(struct sheet *s);

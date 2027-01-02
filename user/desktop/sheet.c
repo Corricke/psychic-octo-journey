@@ -40,7 +40,7 @@ struct table {
     int name_from, name_to;     /* the same if there is none */
     struct area meant;          /* from where to where: top can be below
                                  * bottom */
-    int knows;                  /* that a .csv has no formulas */
+    int knows;                  /* what a .csv would lose */
     char says[80];              /* at the right end of the line */
     char plain_name[256];       /* without an ending, for paper */
     char text[CONTENT_SIZE];    /* the contents of some cell, for a moment */
@@ -299,12 +299,13 @@ static void draw(struct window *w)
         fill(all.x, all.y, all.w, all.h, INVERTED);
         fill(current.x, current.y, current.w, current.h, INVERTED);
     }
+    if (is_cut(t)) {
+        r = place_of(t, &copied.cut);
+        draw_dashes(&r);
+    }
     if (has_name(t)) {
         struct area there = meant(t);
         r = place_of(t, &there);
-        draw_dashes(&r);
-    } else if (is_cut(t)) {
-        r = place_of(t, &copied.cut);
         draw_dashes(&r);
     }
     if (t->doing)
@@ -412,9 +413,9 @@ static void look_at_selected(struct window *w)
     struct table *t = table_of(w);
     struct area a = selected(t);
     const struct cell *c = sheet_cell(t->cells, t->row, t->column);
-    struct cell sum = { .shows = NUMBER }, average = sum;
+    struct cell sum;
     char old[sizeof(t->says)], name[8], first[DOUBLE_TEXT], second[DOUBLE_TEXT];
-    int row = a.top, column = a.left, count = 0;
+    int row = a.top, column = a.left, count;
     memcpy(old, t->says, sizeof(old));
     *t->says = '\0';
     if (!sheet_is_right(t->cells)) {    /* what the cells show is from before */
@@ -426,13 +427,12 @@ static void look_at_selected(struct window *w)
         snprintf(t->says, sizeof(t->says), blamed ? "There is a mistake in %s."
                                                   : "%s",
                  blamed ? name : reasons[(int)c->number]);
-    } else if (!is_one(&a)) {
-        sum.number = sheet_sum(t->cells, &a, &count);
-        average.number = sum.number / count;
-        if (count > 1)
-            snprintf(t->says, sizeof(t->says), "Sum %s, average %s",
-                     cell_shown(&sum, first, MOST_DIGITS),
-                     cell_shown(&average, second, 8));
+    } else if (!is_one(&a) && (count = sheet_sum(t->cells, &a, &sum)) > 1) {
+        struct cell average = sum;
+        average.number /= count;
+        snprintf(t->says, sizeof(t->says), "Sum %s, average %s",
+                 cell_shown(&sum, first, MOST_DIGITS),
+                 cell_shown(&average, second, 8));
     }
     if (strcmp(old, t->says) != 0)
         redraw_line(w);
@@ -982,7 +982,7 @@ static void key(struct window *w, int key, const struct event *e)
         }
     } else if (key == '\b' || key == KEY_DELETE) {
         struct area a = selected(t);
-        changed(w, sheet_clear(t->cells, &a));
+        changed(w, sheet_clear(t->cells, &a, 0));
     } else if (key >= ' ' && key < KEY_UP) {
         start_typing(w, TYPING, e->key);
         paper_title(&t->paper);
@@ -1196,8 +1196,9 @@ static void paste(struct window *w)
         int leaves = from && from != t->cells && is_cut(table_of(cut_window));
         if (changed(w, sheet_paste(t->cells, c, &to))) {
             select(w, to.top, to.left, to.bottom, to.right);
+            show_selected(w, to.top, to.left);
             if (leaves)
-                changed(cut_window, sheet_clear(from, &c->cut));
+                changed(cut_window, sheet_clear(from, &c->cut, 1));
         }
     }
     if (text.cells)

@@ -1223,15 +1223,20 @@ static void gather(struct bracket *b, double x)
     }
 }
 
-double sheet_sum(const struct sheet *s, const struct area *a, int *count)
+int sheet_sum(const struct sheet *s, const struct area *a, struct cell *sum)
 {
     struct bracket b = { .function = SUM };
-    int row = a->top, column = a->left;
-    for (const struct cell *c; (c = sheet_next(s, a, &row, &column)); column++)
-        if (c->shows == NUMBER || c->shows == PERCENT)
-            gather(&b, c->number);
-    *count = b.count;
-    return without_rest((double)b.sum, b.all);
+    int row = a->top, column = a->left, percents = 0;
+    for (const struct cell *c; (c = sheet_next(s, a, &row, &column)); column++) {
+        int look = c->look & NUMBER_LOOK;
+        if (c->shows != NUMBER && c->shows != PERCENT)
+            continue;
+        gather(&b, c->number);
+        percents += look ? look == PERCENTS : c->shows == PERCENT;
+    }
+    *sum = (struct cell){ .number = without_rest((double)b.sum, b.all),
+                          .shows = percents == b.count ? PERCENT : NUMBER };
+    return b.count;
 }
 
 static void note_mistake(struct bracket *b, double which)

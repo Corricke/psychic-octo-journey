@@ -699,21 +699,26 @@ int sheet_put(struct sheet *s, int row, int column, struct cell *new)
     return finish(s, set(s, row, column, new));
 }
 
-static int clear(struct sheet *s, const struct area *a)
+/* With `looks`, nothing is left of the cells. */
+static int clear(struct sheet *s, const struct area *a, int looks)
 {
     int row = a->top, column = a->left;
     const struct cell *c;
     for (; (c = sheet_next(s, a, &row, &column)); column++) {
         struct cell new = empty(c->look);
-        if (c->kind != EMPTY && !set(s, row, column, &new))
+        if (looks)
+            new.kind = NOTHING;
+        else if (c->kind == EMPTY)
+            continue;
+        if (!set(s, row, column, &new))
             return 0;
     }
     return 1;
 }
 
-int sheet_clear(struct sheet *s, const struct area *a)
+int sheet_clear(struct sheet *s, const struct area *a, int looks)
 {
-    return begin(s) && finish(s, clear(s, a));
+    return begin(s) && finish(s, clear(s, a, looks));
 }
 
 /* Only some bits of a cell's look change. */
@@ -965,23 +970,13 @@ static struct area lines(int in_rows, int at, int n)
                    : (struct area){ 0, at, ROWS - 1, at + n - 1 };
 }
 
-static int take_out(struct sheet *s, const struct area *a)
-{
-    int row = a->top, column = a->left, ok = 1;
-    for (; ok && sheet_next(s, a, &row, &column); column++) {
-        struct cell none = { .kind = NOTHING };
-        ok = set(s, row, column, &none);
-    }
-    return ok;
-}
-
 /* Rows come and go with all that is in them. From columns that are pushed out
  * at the end, or go, it is taken before. */
 static int insert_or_delete(struct sheet *s, int in_rows, int at, int n)
 {
     struct area a = lines(in_rows, at, max(n, -n));
     struct area out = n > 0 ? lines(in_rows, COLUMNS - n, n) : a;
-    return begin(s) && finish(s, (in_rows || take_out(s, &out)) &&
+    return begin(s) && finish(s, (in_rows || clear(s, &out, 1)) &&
                               move_lines(s, in_rows, at, n) &&
                               (n < 0 || look_between(s, in_rows, at, n)));
 }
@@ -1049,7 +1044,7 @@ int sheet_paste(struct sheet *s, const struct copied *c, const struct area *to)
     how.rows = to->top - c->from.top;
     how.columns = to->left - c->from.left;
     if (moves)
-        ok = clear(s, &c->cut) && follow(s, &how);
+        ok = clear(s, &c->cut, 1) && follow(s, &how);
     for (int row = to->top; ok && row <= to->bottom; row++) {
         for (int i = to->left; ok && i <= to->right; i++) {
             int up = (row - to->top) % height, left = (i - to->left) % width;
