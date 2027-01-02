@@ -539,21 +539,22 @@ def test_without_a_mouse(image):
         v.settle()
         look_the_same(v.picture(), drawing((263, 187)))
         v.keys("ctrl-spc")
-        v.expect("down 263 187 b1 m0\r\nup 263 187 b0 m2\r\n")
+        # Ctrl is a part of that button, so it isn't said.
+        v.expect("down 263 187 b1 m0\r\nup 263 187 b0 m0\r\n")
         v.press("a")                    # so that Ctrl is up again, too
         # Held, moved and let go.
         v.key("ctrl", 1)
         v.key("spc", 1)
         v.expect("down 263 187 b1 m0\r\n")
         v.key("up", 1)
-        v.expect("move 263 179 b1 m2\r\n")
+        v.expect("move 263 179 b1 m0\r\n")
         for want in 167, 151:           # it gets faster
             v.key("up", 1)
-            v.expect(f"move 263 {want} b1 m2\r\n")
+            v.expect(f"move 263 {want} b1 m0\r\n")
         v.key("up", 0)
         v.key("up", 1)
         v.key("up", 0)
-        v.expect("move 263 143 b1 m2\r\n")
+        v.expect("move 263 143 b1 m0\r\n")
         v.key("ctrl", 0)
         v.key("spc", 0)
         v.expect("up 263 143 b0 m0\r\n")

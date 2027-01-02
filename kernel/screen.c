@@ -49,6 +49,7 @@ static uint32_t asked;          /* when it was there last */
 
 static void event(struct event *e, int type, const char *key)
 {
+    static int by_keys;         /* the button */
     memset(e, 0, sizeof(*e));
     e->type = type;
     e->x = screen_state.x;
@@ -59,8 +60,11 @@ static void event(struct event *e, int type, const char *key)
      * character like any other. */
     if ((uint8_t)*key >= ' ')
         e->mods &= MOD_SHIFT;
-    /* With the space bar, Ctrl is only a part of the button. */
-    if (type == EV_DOWN && held[MOUSE_KEYS])
+    /* With the space bar, Ctrl is only a part of the button, until that has
+     * been let go. */
+    if (type == EV_DOWN)
+        by_keys = held[MOUSE_KEYS];
+    if (type != EV_KEY && by_keys)
         e->mods &= ~MOD_CTRL;
     e->when = timer_ticks();
     memcpy(e->key, key, strlen(key));

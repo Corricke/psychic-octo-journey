@@ -46,7 +46,8 @@ int is_for_trash(const char *path);
 
 /* A sentence. It stays until something else fails. */
 const char *why(void);
-int no_memory(void);            /* that is why; always 0 */
+int because(const char *sentence);      /* that is why; always 0 */
+int no_memory(void);
 /* What the kernel has said since the last time, in the words of the desktop
  * and without the paths. "" if that is nothing. */
 const char *kernel_says(void);
@@ -62,6 +63,10 @@ int folder_exists(const char *path);
  * outside ASCII is small instead of capital there, or the other way round,
  * that is found as well: see its name. */
 int look_up(const char *path, struct dir_entry *e);
+/* A number made of all that is known about it, and of this name and the number
+ * before. */
+unsigned entry_mark(unsigned mark, const char *name,
+                    const struct dir_entry *e);
 /* Nobody has written to this file between the two looks at it. */
 int is_unchanged(const struct dir_entry *a, const struct dir_entry *b);
 /* All that is in a file, with a NUL behind it, to be freed later. Null if it
@@ -99,18 +104,23 @@ static inline int part_of(unsigned size)
 struct contents {
     unsigned count, bytes;      /* of all files together */
     int parts;                  /* to copy them */
+    unsigned mark;              /* another one after any change in there */
 };
 int measure(const char *folder, struct contents *c, may_go_on *go_on);
 
 /* ---- changing something ------------------------------------------------- */
 
 int make_folder(const char *path);
+/* A folder, and only if nothing is in it. */
+int remove_empty(const char *folder);
 /* Another name in the same folder. -1 if that can't be done, whatever the
  * name is. */
 int give_name(const char *path, const char *new_path);
+/* Would this folder be put into itself, or into one that is in it? */
+int is_into_itself(const char *folder, const char *path);
 /* Move something into a folder. In the trash it gets another name if there
  * is one like it, anywhere else that is an error. `to` says where it is
- * now. */
+ * now. 2 if its name can't be shown, and it has another short one now. */
 int move_into(const char *folder, const char *path, int is_folder,
               char to[PATH_SIZE]);
 /* A file of so many bytes, to a place where there is nothing. All of it, or

@@ -169,6 +169,9 @@ struct window *window_at(int x, int y); /* a place on the screen */
  * scroll_into_view. */
 int mouse_held(struct window *w, int *x, int *y);
 
+/* Whether Shift, Ctrl or Alt were held with that: MOD_SHIFT and so on. */
+extern int mouse_mods;
+
 /* The same without waiting: where is it now, and is the button down? */
 int mouse_in(const struct window *w, int *x, int *y);
 
@@ -391,6 +394,10 @@ void new_folder(void) PERHAPS;
 /* Ask first. The directory needn't exist. */
 #define TRASH "/Trash"
 void empty_trash(void) PERHAPS;
+/* Take back what was done with files last, in whatever window, or do that
+ * again. */
+int can_undo_files(int redo) PERHAPS;
+void undo_files(int redo) PERHAPS;
 
 /* Notes: a window for a new text, or for a new program in BASIC. */
 void open_notes(void);

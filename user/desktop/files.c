@@ -1,8 +1,9 @@
 #include "desktop.h"
 #include "disk.h"
+#include "undo.h"
 
 /* The windows for files: one for each folder. disk.c does the work on the
- * disk. */
+ * disk, and undo.c knows how to take the last of it back. */
 
 #define WIDTH   344             /* of a new window */
 #define HEIGHT  188
@@ -41,6 +42,7 @@ struct folder {
     int in_rows;                /* as List */
     int last;                   /* the item that was selected last, or -1 */
     int renaming;               /* the item that has the field, or -1 */
+    int is_new;                 /* a folder that gets its first name there */
     struct field field;
     int tried;                  /* its new name wasn't possible */
     unsigned rename_at;         /* if nothing else happens until then; or 0 */
@@ -620,23 +622,23 @@ static int is_sure(const char *path)
 }
 
 /* The trash needs a little room on the disk, and to make some may be just
- * what the user wants. */
+ * what the user wants. But Undo (all is null) never deletes anything. */
 static int trash_is_there(const char *all, int n)
 {
     char text[400], what[NAME_SIZE + 10];
     if (folder_exists(TRASH) == 1 || make_folder(TRASH))
         return 1;
     look_at_disk();
-    if (n == 1)
-        snprintf(what, sizeof(what), "“%s”", name_of(all + 1));
-    else
-        snprintf(what, sizeof(what), "these %d items", n);
-    if (disk.disk_free) {
+    if (!all || disk.disk_free) {
         snprintf(text, sizeof(text), "There is no trash, and none can be "
                  "made.\n%s", why());
         ask(STOP, text, "OK");
         return 0;
     }
+    if (n == 1)
+        snprintf(what, sizeof(what), "“%s”", name_of(all + 1));
+    else
+        snprintf(what, sizeof(what), "these %d items", n);
     snprintf(text, sizeof(text), "The disk is full, so there is no room for a "
              "trash. Delete %s for good instead?", what);
     if (ask(CAUTION, text, "Cancel|Delete") == 1) {
@@ -646,6 +648,8 @@ static int trash_is_there(const char *all, int n)
             if (delete_all(p + 1, *p == FOLDER, &r, work_goes_on) < 0)
                 break;
         end_work();
+        if (r.done)
+            forget_deeds();     /* what came before isn't the last any more */
         update();
         show_report(&r, "deleted");
     }
@@ -667,12 +671,17 @@ static void move_to(const char *folder, struct window *w)
     if (go) {
         begin_work(trash ? FULL_BIN : FOLDER,
                    saying("Moving", n, name_of(all + 1)), n);
+        new_step();
         EACH_PATH(p, all) {
             if (!work_goes_on(p + 1, 1))
                 break;
             int ok = move_into(folder, p + 1, *p == FOLDER, to);
-            if (ok)
+            if (ok) {
+                struct deed *d = add_deed(MOVED, p + 1, to, *p == FOLDER);
+                if (d)
+                    d->is_short = ok == 2;
                 moved(p + 1, to);
+            }
             add_to_report(&r, p + 1, ok);
         }
         end_work();
@@ -712,7 +721,39 @@ static void select_these(struct window *w, const struct list *these)
     }
 }
 
-static void duplicate(struct window *w)
+/* The same in the window of this folder, if it has one. */
+static void show_these(const char *folder, const struct list *these)
+{
+    EACH_WINDOW(w)
+        if (same_path(folder_of(w)->path, folder))
+            select_these(w, these);
+}
+
+/* The copies are there already, so this can't be stopped. */
+static int look_on(const char *path, int part)
+{
+    (void)part;
+    work_goes_on(path, 0);
+    return 1;
+}
+
+/* A path for the copy: with its own name, unless that is taken there. */
+static int path_for_copy(char to[PATH_SIZE], const char *folder,
+                         const char *path, int is_folder)
+{
+    static char around[PATH_SIZE];
+    const char *name = last_name(path);
+    folder_around(around, path);
+    if (is_folder && is_into_itself(folder, path))
+        return 0;
+    return (!same_path(folder, around) &&
+            new_path(to, folder, name, "", is_folder) &&
+            strcmp(last_name(to), name) == 0 && !is_for_trash(to)) ||
+           new_path(to, folder, name, " copy", is_folder);
+}
+
+/* A copy of all that is selected, into a folder, which can be its own. */
+static void copy_to(const char *folder, struct window *w)
 {
     static char path[PATH_SIZE], to[PATH_SIZE];
     static struct dir_entry copy;
@@ -750,6 +791,7 @@ static void duplicate(struct window *w)
     const char *text = saying("Copying", n, name);
     if (ok > 0)
         work_begins(icon, text, parts);
+    new_step();
     for (int i = first; i < f->list.count && ok >= 0; i++) {
         if (!item[i].selected)
             continue;
@@ -762,22 +804,24 @@ static void duplicate(struct window *w)
             if (!work_goes_on(path, 0))
                 break;
         }
-        ok = fits &&
-             new_path(to, f->path, name, " copy", item[i].is_folder);
+        ok = fits && path_for_copy(to, folder, path, item[i].is_folder);
         if (ok)
             ok = copy_item(path, to, &item[i]);
         if (ok > 0) {
             snprintf(copy.name, sizeof(copy.name), "%s", name_of(to));
             copy.is_dir = item[i].is_folder;
             add_to(&copies, &copy);
+            add_deed(COPIED, "", to, copy.is_dir);
         }
         if (ok >= 0)
             add_to_report(&r, path, ok);
     }
+    if (r.done)
+        look_at_copies(1, look_on);
     end_work();
     update();
     if (r.done)
-        select_these(w, &copies);
+        show_these(folder, &copies);
     free_list(&copies);
     show_report(&r, "copied");
 }
@@ -801,10 +845,90 @@ void empty_trash(void)
     if (n) {
         work_begins(FULL_BIN, "Emptying the trash", n * ONE);
         delete_inside(TRASH, &r, work_goes_on);
+        forget_trash();
     }
     end_work();
     update();
     show_report(&r, "deleted");
+}
+
+/* ---- undo --------------------------------------------------------------- */
+
+static int count_deeds(int done)
+{
+    int n = 0;
+    EACH_DEED(d, done)
+        n++;
+    return n;
+}
+
+int can_undo_files(int redo)
+{
+    return redo ? count_deeds(0) > 0 : deeds != 0;
+}
+
+/* What couldn't be turned round stays as it is, and the same can be tried once
+ * more. Only when all is taken back, Undo does it again. */
+void undo_files(int redo)
+{
+    static char from[PATH_SIZE], folder[PATH_SIZE];
+    static struct dir_entry e;
+    struct list turned = { 0 };
+    struct report r = { 0 };
+    int done = !redo && count_deeds(1) > 0, n = count_deeds(done), trash = 0;
+    const char *name = 0, *how = "moved";
+    EACH_DEED(d, done) {
+        const char *now = d->path[done], *there = d->path[!done];
+        if (!is_sure(now))
+            return;
+        if (name)
+            continue;
+        /* All of them go from one folder to another one. */
+        name = name_of(d->what == MADE ? d->path[1] : now);
+        folder_around(folder, *there || d->what == MADE ? there : TRASH "/");
+        folder_around(from, now);
+        trash = same_path(folder, TRASH);
+        if (d->what == MADE)
+            how = done ? "removed" : "made";
+        else if (d->what == MOVED && same_path(folder, from))
+            how = "renamed";
+        else if (trash)
+            how = "moved to the trash";
+        else if (d->what == COPIED || done)
+            how = "put back";
+    }
+    if (!name || (trash && !trash_is_there(0, n)))
+        return;
+    int icon = trash ? FULL_BIN : FOLDER;
+    begin_work(icon, saying("Looking into", n, name), 0);
+    int go = !done || look_at_copies(0, work_goes_on);
+    if (go)
+        work_begins(icon, saying("Moving", n, name), n);
+    EACH_DEED(d, done) {
+        snprintf(from, sizeof(from), "%s", d->path[done]);
+        if (!go || !work_goes_on(from, 1))
+            break;
+        int ok = turn_round(d);
+        add_to_report(&r, *from ? from : d->path[1], ok);
+        if (!ok)
+            continue;
+        const char *to = d->path[!done];
+        if (*from && *to)
+            moved(from, to);
+        else if (*from)
+            path_changed(from, 0);
+        if (*to) {
+            snprintf(e.name, sizeof(e.name), "%s", name_of(to));
+            e.is_dir = d->start != 0;
+            add_to(&turned, &e);
+        }
+    }
+    end_work();
+    update();
+    if (r.done)
+        show_these(folder, &turned);
+    free_list(&turned);
+    show_report(&r, how);
 }
 
 /* ---- opening ------------------------------------------------------------ */
@@ -918,7 +1042,7 @@ static void get_info(struct window *w)
     const struct item *item = &f->list.items[i];
     const char *name = name_in(&f->list, i);
     int icon = icon_of(w->data, i);
-    struct contents c = { 0, item->size, 0 };
+    struct contents c = { .bytes = item->size };
     struct date d;
     char size[24], more[40];
     if (item->is_folder && join(path, f->path, name)) {
@@ -989,6 +1113,7 @@ static void start_rename(struct window *w, int i)
     select_only(w, i);
     show_item(w, i);
     f->renaming = i;
+    f->is_new = 0;
     f->rename_at = 0;
     f->tried = 0;
     field_init(&f->field, SMALL, &r, name, NAME_SIZE);
@@ -1032,6 +1157,9 @@ static int use_new_name(struct window *w, int quiet)
         given = give_name(path, to);
         if (given > 0) {
             int is_folder = f->list.items[f->renaming].is_folder;
+            new_step();
+            add_deed(f->is_new ? MADE : MOVED, f->is_new ? "" : path, to,
+                     is_folder);
             moved(path, to);
             stop_rename(w);
             update();
@@ -1085,10 +1213,14 @@ void new_folder(void)
         ask(CAUTION, text, "OK");
         return;
     }
+    new_step();
+    add_deed(MADE, "", path, 1);
     update();
     int i = find_in(&f->list, 1, name_of(path));
-    if (i >= 0)
+    if (i >= 0) {
         start_rename(w, i);
+        f->is_new = 1;
+    }
 }
 
 /* ---- dragging ----------------------------------------------------------- */
@@ -1134,6 +1266,13 @@ static void drag_frame(struct window *w, int x, int y, int mods)
     show_outlines(0, 0);
 }
 
+/* With Ctrl or Alt, what is dragged stays, and a copy goes there. But nobody
+ * needs a copy in the trash. */
+static int is_copied(const char *target)
+{
+    return mouse_mods & (MOD_CTRL | MOD_ALT) && compare(target, TRASH) != 0;
+}
+
 /*
  * Where would things from this window go if they were let go there? Null
  * for nowhere, also if they are there already. The disk's icon, the bin's or
@@ -1158,7 +1297,7 @@ static const char *find_target(const struct window *from, int x, int y)
         if (item >= 0)
             found = join(path, f->path, name_in(&f->list, item)) ? path : 0;
     }
-    if (found && same_path(found, source->path))
+    if (found && same_path(found, source->path) && !is_copied(found))
         found = 0;
     if (!found || w->kind != &kind)
         w = 0;
@@ -1213,7 +1352,9 @@ static void drag_items(struct window *w, int x, int y)
     over.from = over.w = 0;
     EACH_WINDOW(other)
         redraw(other);
-    if (target)
+    if (target && is_copied(target))
+        copy_to(target, w);
+    else if (target)
         move_to(target, w);
 }
 
@@ -1398,6 +1539,9 @@ static int can(struct window *w, int command)
     if (f->renaming >= 0 && field_can(&f->field, command))
         return 1;
     switch (command) {
+    case DO_UNDO:
+    case DO_REDO:
+        return can_undo_files(command == DO_REDO);
     case DO_OPEN:
     case DO_DUPLICATE:
         return n > 0;
@@ -1454,8 +1598,12 @@ static void command(struct window *w, int command)
     case DO_RUN:
         run_selected(w);
         break;
+    case DO_UNDO:
+    case DO_REDO:
+        undo_files(command == DO_REDO);
+        break;
     case DO_DUPLICATE:
-        duplicate(w);
+        copy_to(f->path, w);
         break;
     case DO_GET_INFO:
         get_info(w);
