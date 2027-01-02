@@ -10,7 +10,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from octo import FAT_OFFSET, QEMU, ROOT, VM
+from octo import FAT_OFFSET, QEMU, ROOT, UTF8, VM, utf8
 from test_make import Project, program
 
 UPDATED = "has the new OctoOS now, and your files are as they were.\n"
@@ -250,6 +250,34 @@ def test_a_larger_disk(image):
         assert update(image, v.img)[0] == 0
         v.start()
         assert v.cmd('cat "My Letters/a [1].txt"') == "Dear A.\n"
+
+
+def test_how_to_make_a_larger_disk(image):
+    """What TECHNICAL.md says for that, on a disk with somebody's files."""
+    text = (ROOT / "TECHNICAL.md").read_text()
+    lines = text.split("\n## A larger disk\n")[1].split("```")[1]
+    assert lines.startswith("sh\n")
+    with VM(image) as v:
+        v.cmd("mkdir 'My Letters'")
+        v.cmd(utf8("write 'My Letters/Grüße an Ada.txt' Dear A."))
+        v.cmd("write .hidden x")
+        v.poweroff()
+        old = contents(v.img)
+        os.link(v.img, v.dir + "/my-disk.img")
+        subprocess.run(["sh", "-ec", lines[3:]], cwd=v.dir, check=True,
+                       env=UTF8, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+        assert contents(v.img) == old and not os.path.exists(v.dir + "/t")
+        everything = v.mtools("mdir", "-/", "-b", "::")
+        os.rename(v.dir + "/large.img", v.img)
+        assert len(contents(v.img)) == 64 << 20 and v.fsck()[0], v.fsck()[1]
+        assert sorted(v.mtools("mdir", "-/", "-b", "::").split()) == \
+            sorted(everything.split())
+        assert update(image, v.img) == \
+            (0, f"{v.img} has this OctoOS already.\n")
+        v.start()
+        assert v.cmd(utf8("cat 'My Letters/Grüße an Ada.txt'")) == "Dear A.\n"
+        assert "(64 MiB)" in v.cmd("disk")
 
 
 def test_it_is_never_half_done(image):

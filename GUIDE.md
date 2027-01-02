@@ -42,8 +42,8 @@ end of its title.
    onto the trash and let go. Then press Ctrl-Z, and it is back in its place.
 5. **Play.** Double-click on the folder `examples`, and in there on
    `bricks.bas`. That is a game, and what you see is its text. Press Ctrl-G to
-   run it. The mouse moves the paddle, and a click throws the ball. Ctrl-W
-   closes its window.
+   run it. The mouse moves the paddle, and a click throws the ball. Close its
+   window when you have had enough.
 6. **Draw.** In the same folder, double-click on `harbour.bmp`, and draw
    something into the picture.
 7. **Switch off.** Choose *Shut Down* in the menu *System*. If something isn't
@@ -83,18 +83,19 @@ Most things can be done with keys, too:
 | Ctrl-E | next window. Again and again, it shows one after the other |
 | Ctrl-D, Ctrl-I, Ctrl-R | for files: duplicate, get info, rename. Sheet has [others](#the-menu-cells) |
 
-The menus show these keys. In an open menu, the arrows, Enter and Esc work as
-well. Only the [Terminal](#the-terminal) is different: all keys go to the program
-in there.
+The menus show these keys, with `^` for Ctrl. In an open menu, the arrows, Enter
+and Esc work as well. Two things are different: in the [Terminal](#the-terminal),
+all keys go to the program in there, and when OctoOS runs [in your
+browser](#in-a-browser), Ctrl-N and Ctrl-W are for that, so take the menu.
 
 **Without a mouse**, Ctrl with an arrow moves the pointer, faster if you hold it
 and dot by dot if you hold Shift, too. Ctrl with the space bar is the button.
 
-*System → Text Screen* leads from the windows to the [command
+*System → Text Screen* closes the windows and leads to the [command
 line](#the-command-line) on the whole screen, and `desktop` leads back.
 *Restart* and *Shut Down* are in the same menu. If the windows don't react to
-anything for more than 5 seconds, `Ctrl-\` ends them, and you are at the command
-line.
+anything for more than 5 seconds, `Ctrl-\` ends them, with all that isn't saved,
+and you are at the command line.
 
 OctoOS has the letters of Western Europe and many signs. Others, such as Greek
 or Japanese ones, are shown as small boxes, and stay as they are in your files.
@@ -105,6 +106,10 @@ A double click on the disk shows what is on it, and one on a folder what is in
 there. Each folder has a window of its own. The line at the top says how many
 things are in it, and how much of the disk is used and free. What changes in the
 folder is seen at once, also when a program or the command line has done it.
+
+On a new disk, `examples` has programs, a sheet and a picture to play with, and
+`web` the pages that come with OctoOS, such as this guide. In `bin` are its
+programs: leave that as it is.
 
 *View* shows a folder as icons, as a list with sizes and dates, or as such a
 list *by Date*, with the newest at the top. Otherwise folders come first. Each
@@ -119,7 +124,7 @@ The disk and the trash look as you have chosen last, also after the next start.
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on turns black |
 | copy | drag it with Ctrl or Alt held when you let go (without a mouse, only Alt). Or *File → Duplicate*, for the same folder. Nothing is copied into the trash |
 | rename | click on the name of what is selected already, or *File → Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
-| throw away | drag it onto the trash, or the Delete key |
+| throw away | drag it onto the trash, or the Delete key (on a Mac, fn and delete) |
 | take it back | *Edit → Undo* or Ctrl-Z |
 | find | *Edit → Find* or Ctrl-F |
 | make a folder | *File → New Folder*. It goes into the window in front, or on the disk |
@@ -166,25 +171,27 @@ The end of a name tells what a file is.
 OctoOS can't show anything else, not even the PDF files that it makes itself:
 those are for other computers.
 
-A name can have up to 255 letters. It can't contain any of `" * / : < > ? \ |`,
-and can't end with a dot or a space. Small and capital letters are the same.
-Names with letters that can't be typed in OctoOS, which another computer may
-have put on the disk, are shown in a short form, such as `LONGNA~1.TXT`.
+A name can have up to 240 letters, fewer if some have accents. It can't contain
+any of `" * / : < > ? \ |`, and can't end with a dot or a space. Small and
+capital letters are the same. If another computer has put a longer name on the
+disk, or one with letters that can't be typed in OctoOS, it is shown in a short
+form, such as `LONGNA~1.TXT`.
 
 ### What can't get lost
 
 - Moving never replaces anything. If there is something of that name already, it
   stays, and a dialog says so.
-- What can't be copied completely isn't copied at all.
+- What can't be copied completely isn't copied at all. Only if the power fails
+  while a folder is copied, a part of the copy may be there, and nothing tells
+  you: delete it, and copy once more.
 - When something is saved over an older file, that one is given up only when the
   new one is complete. So if the disk is full or the power fails, the old one is
   still there.
 - Before you move or rename `bin`, where OctoOS looks for its programs, it asks.
 - Each time OctoOS starts, it looks at the whole disk. What a power cut has left
-  half done is put right: a file that was being moved is in one of the two
-  places then. If anything was damaged, the first thing that you see is a dialog
-  that says what, by name. What has lost its name is in the folder `Found` then,
-  under a number.
+  half moved is in one of the two places then. If anything was damaged, a dialog
+  says first of all what, by name. What has lost its name is in the folder
+  `Found` then, under a number.
 
 Work that takes longer than a second shows how far it is, and *Stop* or Esc ends
 it. What has been done by then stays done, except for a file or a folder that is
@@ -215,20 +222,23 @@ past a *Save*.
 
 *Save* asks for a name if there is none yet, and *Save As* always does. A new
 window is called "New Note" until then, the next one "New Note 2". A name
-without an ending gets `.txt`.
+without an ending gets `.txt`. If it should have none, rename the file
+afterwards.
 
 The question also shows the folder in which the file goes. Click on that, or
 press the arrow down, and a list has the disk, the folders around this one and
-in it, and those with an open window. You can type a path as well, such as
-`/letters/ada.txt`. OctoOS begins with the folder whose window is nearest to the
-front.
+in it, and those with an open window. OctoOS begins with the folder whose window
+is nearest to the front. You can type a path as well, such as
+`/letters/ada.txt`, if there is a folder `letters`: [make
+one](#files-and-the-trash) first, with *New Folder* in the window of the disk.
 
 Closing the window, *Text Screen*, *Restart* and *Shut Down* ask what to do with
 changes. After *Cancel*, all windows are still open. `shutdown` at the command
 line has to be typed once more then.
 
-If a file can't be saved, the text stays in its window. If somebody else has
-changed the file since you opened it, Notes asks before it replaces that.
+If a file can't be saved, the text stays in its window. If a program or the
+command line has changed the file since you opened it, Notes asks before it
+replaces that.
 
 All of this is the same in Paint, Sheet and BASIC, except for the ending.
 
@@ -305,7 +315,7 @@ line above, double-click on the cell, or press Enter on it.
 
 | Typed | |
 |---|---|
-| `12`, `-3.5`, `3,5`, `1e3`, `12%` | a number. A comma is the point, but `1,250` and `1,250,000` are more than a thousand |
+| `12`, `-3.5`, `3,5`, `1e3`, `12%` | a number. `3,5` is 3.5, but `1,250` is 1250, and `1,250,000` a million and more |
 | `=B2*C2` | a formula |
 | `'12` | a text, whatever follows the `'` |
 | `Rent`, `007`, `1/2` | all else is a text, also what begins with 0 as a telephone number does |
@@ -339,8 +349,8 @@ themselves.
 | `SIN`, `COS`, `TAN` | angles are in radians |
 | `IF(B2>10,"much","little")` | one or the other, and with `AND`, `OR` and `NOT` for more than one condition. `TRUE` and `FALSE` are values, too |
 
-`;` between the values is fine as well, and then a comma in a number is its
-point. An empty cell is 0, and texts in a range don't count.
+`;` between the values is fine as well, and then `3,5` is 3.5 there, too. An
+empty cell is 0, and texts in a range don't count.
 
 When a formula is filled, copied or sorted to another place, the cells in it
 move along, but not what has a `$`: `$B$4` stays, and `B$4` only moves sideways.
@@ -348,9 +358,9 @@ When you insert or delete rows and columns, or cut cells and paste them
 elsewhere, formulas follow.
 
 What goes wrong is shown in the cell, and in all cells that use it: `#DIV/0!`,
-`#VALUE!` (no number), `#REF!` (a cell that is gone), `#NAME?` (nobody knows
-this name), `#NUM!` (no result) and `#LOOP!` (a cell that needs itself). Click
-on the cell, and the line above says it in words.
+`#VALUE!` (no number), `#REF!` (a cell that is gone), `#NUM!` (no result),
+`#LOOP!` (a cell that needs itself) and `#NAME?` (from a file: nobody knows this
+name). Click on the cell, and the line above says it in words.
 
 ### The menu Cells
 
@@ -538,7 +548,7 @@ compressed, although OctoOS says that it can't read that. Then a page says so.
 
 **Calculator** is like one on a desk: every key works at once, so 2 + 3 × 4 is
 20. You can use the keyboard as well. *Copy* takes the number, and *Paste* gets
-one. A comma is the point.
+one. The comma key types the decimal point, too.
 
 **Clock** has hands, and shows the date. *Copy* takes the date as a text, for a
 letter. The time is also at the right end of the menu bar. If it is wrong, see
@@ -557,8 +567,9 @@ With Share, files get out of OctoOS and into it while it runs.
 1. Choose *Share* in the first menu. A small window opens.
 2. Open the address in that window in the browser on your computer. Usually it
    is http://localhost:8080/files/.
-3. The page there shows what is on the disk. *Save* beside a name gets that file
-   onto your computer, and a click on the name shows it.
+3. The page there shows what is on the disk, except for `bin` and the trash.
+   *Save* beside a name gets that file onto your computer, and a click on the
+   name shows it.
 4. To bring files into OctoOS, choose *Put files into OctoOS*, or drop them
    anywhere on the page. They go into the folder `Downloads`.
 
@@ -617,11 +628,14 @@ is kept for the next start.
 - **Background**: what is behind the windows.
 - **Keyboard**: the layout. At first it is the American one. AltGr and dead keys
   work: ´ and then e make é.
-- **Sound**: without it, no program can be heard.
+- **Sound**: without it, no program can be heard. If you never hear one, see
+  [Starting OctoOS](#starting-octoos).
 - **Start with the windows**: the computer goes straight to the desktop. Any key
   in the second before the windows come keeps the text screen.
-- **Clock**: the two arrows put the time forward or back by half an hour. OctoOS
-  doesn't know when summer time begins or ends: that takes two clicks then.
+- **Clock**: the two arrows put the time forward or back by half an hour. Mostly
+  you don't need them: at each start, OctoOS gets the time of your computer,
+  summer time included. Only [in a browser](#in-a-browser) it is UTC, until you
+  say where you are.
 
 All this is in a text file on the disk, `settings`, which you can also write
 yourself:
@@ -642,10 +656,10 @@ the clock of the computer is off, from -23:30 to +23:30. `view` is how new
 windows for files look: `icons`, `list` or `date`. That is the last choice in
 their menu *View*.
 
-The file is read when OctoOS starts. A line that makes no sense isn't used, and
-the text screen says so, except for `view`. If the file can't be written,
-because the disk is full for example, a dialog says so, and what you choose
-lasts only until OctoOS is switched off.
+The file is read when OctoOS starts. A line that makes no sense isn't used. The
+text screen says so, unless its first word is wrong or `view`. If the file can't
+be written, because the disk is full for example, a dialog says so, and what you
+choose lasts only until OctoOS is switched off.
 
 ## BASIC
 
@@ -680,9 +694,9 @@ and draws. This is how it works:
   is 1, then it is 2, and so on.
 - `i`, `x`, `y` and `r` are *variables*: names for numbers. `x = 5` lets `x` be
   5 from then on, until it gets another value.
-- `RND(384)` is a number from 1 to 384 that nobody knows before. The picture is
-  384 dots wide and 256 high, and `x` and `y` count them from its upper left
-  corner, to the right and down.
+- `RND(384)` is a random number from 1 to 384. The picture is 384 dots wide and
+  256 high, and `x` and `y` count them from its upper left corner, to the right
+  and down.
 - `FILLCIRCLE x, y, r` draws a filled circle around that dot, `r` dots to each
   side, and `CIRCLE` only its edge. `COLOR` says how: 1 is black, and the
   numbers up to 15 are patterns. `PAUSE` waits for so many seconds.
@@ -825,8 +839,12 @@ From the strongest to the weakest, the signs are `^`, the sign `-`, `*` and `/`,
 `FALSE`, that is 0, then `NOT`, `AND`, `OR` and `XOR`: `a > 1 AND a < 5`.
 
 `+` also joins texts, but not a text and a number: that needs `STR$`, as in
-`"Points: " + STR$(points)`. Behind `IF` and the like, everything but 0 is true:
-`IF MOUSEB THEN` asks for the button, and not `IF MOUSEB = TRUE`, as that is 1.
+`"Points: " + STR$(points)`.
+
+Behind `IF` and the like, everything but 0 is true: `IF MOUSEB THEN` asks
+whether the button is down, and `IF MOUSEB = 0 THEN` whether it is up. `NOT`,
+`AND`, `OR` and `XOR` are for comparisons, as in `IF NOT a = 1 THEN`. With other
+numbers they work on the bits: `6 AND 3` is 2, and `NOT 1` is -2, which is true.
 
 | Numbers | |
 |---|---|
@@ -893,7 +911,8 @@ LOOP
 ```
 
 If the wall shouldn't be seen through the man, draw his shape, all in black, as
-another picture, and show that one first, after `COLOR 0`.
+another picture. Show that one first, after `COLOR 0`, and then the man after
+`COLOR 1`.
 
 ### Saving something
 
@@ -1103,7 +1122,7 @@ as `docs/mine.elf`.
 | `run <file> [args]` | run a program even if a command has the same name |
 | `do <file>` | run a [script](#scripts) |
 | `ps` | list what is running |
-| `kill <pid>` | stop a program; `ps` shows its number |
+| `kill <pid>` | stop a program; `ps` shows its number. What it hasn't saved is lost, and for `desktop` that is all that isn't saved in the windows |
 | `fg [pid]` | bring a program from the background to the front, where it gets what you type |
 | `keys [layout]` | show or change the keyboard, until OctoOS is switched off: `keys de`. [Settings](#settings) keeps it |
 | `date`, `uptime` | date and time; time since the start |
@@ -1112,7 +1131,7 @@ as `docs/mine.elf`.
 | `color <fg> <bg>` | the colours of the text, from 0 to 15 |
 | `history` | the last lines that were typed |
 | `desktop` | start the windows, or go back to them |
-| `shutdown`, `reboot` | switch off; start again. If something in the windows isn't saved, they say so, and have to be typed once more |
+| `shutdown`, `reboot` | switch off; start again. If something in the windows isn't saved, or a program runs there, they say so, and have to be typed once more |
 | `about` | about OctoOS |
 | `disk`, `mem`, `heap` | the disk and the memory of the computer, for the curious |
 | `peek <hex> [len]` | what is in the memory at an address |
@@ -1158,7 +1177,7 @@ A name with a wrong option, such as `sort -h`, shows how it is used.
 | `a >> file` | the same, at the end of the file |
 | `"my file"`, `'a \| b'` | quotes keep spaces and signs as they are |
 | `a &` | run a program in the background |
-| `# text` | a comment |
+| `# text` | a comment, if the line begins with it |
 
 A file gets what is written to it when the command ends. If the command failed
 before it had written anything, or couldn't read all of its input, the file
@@ -1256,7 +1275,7 @@ one.
 
 If there is a file `/startup`, it runs each time OctoOS starts, before the
 windows. It says so, and waits for a second: any key then skips it, and the
-windows as well.
+windows as well. `edit /startup` writes it. (Notes would call it `startup.txt`.)
 
 ## Starting OctoOS
 
@@ -1275,10 +1294,11 @@ qemu-system-i386 -drive format=raw,file=my-disk.img -rtc base=localtime -cpu qem
 ```
 
 The first line makes a disk of your own, which keeps all that you save: it is
-for the first time only. From then on, the second one starts OctoOS. It is the
-same on Linux, a Mac and Windows, where the first is
-`copy octoos.img my-disk.img`.
+for the first time only. From then on, the second one starts OctoOS, in a small
+window: QEMU's menu *View* makes it larger.
 
+- On Windows, the first line is `copy octoos.img my-disk.img`, and the folder of
+  QEMU, such as `C:\Program Files\qemu`, has to be in the Path.
 - `-rtc base=localtime` gives OctoOS the time of your computer. Without it, the
   clock shows UTC.
 - `-cpu qemu32,+rdrand` lets the random numbers of your computer reach OctoOS,
@@ -1288,13 +1308,16 @@ same on Linux, a Mac and Windows, where the first is
   program has the port 8080: write another number there, such as 8090, and go to
   http://localhost:8090/files/ then. (Share itself goes on saying 8080, unless
   you type `write /bin/web-port 8090` at the command line.)
+- There is no sound in this way. To hear something, add
+  `-audiodev pa,id=a -machine pcspk-audiodev=a`. On some Linux systems it is
+  `pipewire` or `alsa` in the place of `pa`, on a Mac `coreaudio`, and on
+  Windows `dsound`.
 - On some systems the program is called `qemu-system-x86_64`. That works as
   well.
-- QEMU's menu *View* makes the window larger.
 
 ### In a browser
 
-This needs only [Docker](https://docs.docker.com/get-docker/):
+This needs [Docker](https://docs.docker.com/get-docker/) and git:
 
 ```sh
 git clone https://github.com/Corricke/psychic-octo-journey
@@ -1310,17 +1333,18 @@ the terminal, or `docker compose stop`, is like pulling the plug: what isn't
 saved is lost. Closing the page stops nothing: open it again, and all is as it
 was.
 
-- Some keys belong to the browser, such as Ctrl-W and Ctrl-N, but the menus have
-  all that these do. With *Full screen* below the picture, Chrome and Edge leave
-  them to OctoOS, and Esc has to be held down to get out again.
+- Some keys belong to the browser, such as Ctrl-W, which closes the page. The
+  menus have all that these do. With *Full screen* below the picture, Chrome and
+  Edge leave them to OctoOS, and Esc has to be held down to get out again.
 - Browsers keep the sound silent until you have clicked there or typed
   something.
 - The button *Files* below the picture leads to the page of [Share](#share),
   once that window is open in OctoOS. Text can't be copied between OctoOS and
   your computer in any other way.
-- The clock shows UTC at first. [Settings](#settings) puts it right, or a file
-  `.env` beside `compose.yaml` that says where you are: `TZ=Europe/Berlin`. The
-  line `WEB_PORT=9000` there takes another port than 8080.
+- The clock shows UTC, unless a file `.env` beside `compose.yaml` says where you
+  are: `TZ=Europe/Berlin`. [Settings](#settings) can put it right as well, but
+  knows nothing of summer time. The line `WEB_PORT=9000` in that file takes
+  another port than 8080.
 - 10.0.2.2 is the container here, and not your computer. A server on your
   computer is at 172.17.0.1 with Docker on Linux, if it is started with that
   address: `python3 -m http.server --bind 172.17.0.1 8000`. With Docker Desktop,
@@ -1334,7 +1358,7 @@ was.
 On Debian or Ubuntu:
 
 ```sh
-sudo apt install gcc make nasm dosfstools mtools qemu-system-x86
+sudo apt install git gcc make nasm dosfstools mtools qemu-system-x86
 git clone https://github.com/Corricke/psychic-octo-journey
 cd psychic-octo-journey
 make run-vga
@@ -1342,8 +1366,10 @@ make run-vga
 
 `make run-vga` builds OctoOS and opens QEMU's window. The terminal shows the
 command line meanwhile, and you can type there as well. `make run` is the same
-without a window: then there is only the command line. How all this is made is
-in [TECHNICAL.md](TECHNICAL.md).
+without a window: then there is only the command line. (If that is the first
+start of a new disk, nobody sees the page that opens by itself then: it is
+*Help* in the first menu.) How all this is made is in
+[TECHNICAL.md](TECHNICAL.md).
 
 - To end it, use *Shut Down* or `shutdown`. Closing the window, or Ctrl-] and
   then x in the terminal, is like pulling the plug.
@@ -1352,8 +1378,8 @@ in [TECHNICAL.md](TECHNICAL.md).
 - In the window, each dot of OctoOS is 2 x 2 dots of the screen.
   `GDK_SCALE=1 make run-vga` makes it half as large.
 - The editor, `more` and the games need a terminal of at least 80 x 24 letters.
-- For sound, QEMU has to be told where to play it, with `pa`, `pipewire`, `alsa`
-  or whatever `qemu-system-i386 -audiodev help` lists:
+- For sound, QEMU has to be told where to play it. What is right in the place of
+  `pa` is [above](#with-the-finished-disk):
 
 ```sh
 make run-vga QEMU="qemu-system-i386 -audiodev pa,id=a -machine pcspk-audiodev=a"
@@ -1369,13 +1395,24 @@ All that you save is in one file on your computer, the disk of OctoOS:
 | Docker | the volume `octoos_disk` |
 | `make` | `disk.img` beside the source |
 
+There is room for about 14 MB of your files. How to make [a larger
+disk](TECHNICAL.md#a-larger-disk) is in TECHNICAL.md.
+
 A copy of that file, made while OctoOS is switched off, is a backup of
-everything. With Docker, the first of these lines makes one, and the second puts
-it back (on Windows, type them in WSL or `cmd`, and not in PowerShell):
+everything. With Docker, this line makes one (on Windows, type it in WSL or
+`cmd`, and not in PowerShell):
 
 ```sh
-docker compose run --rm -T octoos cat disk.img > backup.img
-docker compose run --rm -T octoos sh -c "cat > disk.img" < backup.img
+docker compose run --rm -T octoos cat disk.img > backup-1.img
+```
+
+Look whether it has 16 MB: if something went wrong, it is empty. Give each
+backup a name of its own, as this line replaces what has that name already. The
+next line puts a backup back, in the place of all that is on the disk. OctoOS
+has to be switched off for that, too:
+
+```sh
+docker compose run --rm -T octoos sh -c "cat > disk.img" < backup-1.img
 ```
 
 For a fresh start, delete the disk, or with Docker type
@@ -1389,10 +1426,10 @@ the disk, and `mcopy -i my-disk.img@@1M ::a.txt .` gets one from there.
 
 Your files stay when OctoOS gets newer. Shut it down first.
 
-- **With the finished disk**: unpack the new zip, and in its folder type
-  `sh update.sh octoos.img ../octoos-1.0/my-disk.img`. The first name is the new
-  OctoOS, the second your disk. This needs Linux, a Mac, or WSL on Windows, and
-  the programs QEMU and `mtools` (`sudo apt install mtools`, or
+- **With the finished disk**: unpack the new zip, put your `my-disk.img` into
+  its folder, and type there `sh update.sh octoos.img my-disk.img`. From then
+  on, start OctoOS there. This needs Linux, a Mac, or WSL on Windows, and the
+  programs QEMU and `mtools` (`sudo apt install mtools`, or
   `brew install mtools`).
 - **With Docker**: `git pull`, and then `docker compose up --build`.
 - **From the source**: `git pull`, and then `make run-vga` as ever.
@@ -1400,32 +1437,29 @@ Your files stay when OctoOS gets newer. Shut it down first.
 In all three cases the same happens to your disk. New are the system itself and
 the programs in `/bin`, so don't keep programs of your own there under the same
 names. In `/examples` and `/web` you get what is missing, and the newest version
-of everything that you haven't changed. All else stays, also your settings and
-the links on the start page of Web.
+of everything that you haven't changed. The guide is always the newest, so write
+your remarks elsewhere. What no longer belongs to OctoOS goes, unless you have
+changed it. All else stays, also your settings and the links on the start page
+of Web.
 
 `update.sh` says at the end that your disk has the new OctoOS, and that your
 files are as they were. All of it is done to a copy beside your disk, which
 takes its place then. So whatever happens, a power cut or Ctrl-C, you have
-either your old disk or the finished new one.
+either your old disk or the finished new one. For a moment this takes about
+twice the size of the disk.
 
-What it may say:
+If something is in the way, `update.sh` says what, and what you can do about it.
+Then your disk is as it was, except in two cases:
 
-- "… is in use": nothing has been done. Shut that OctoOS down first. "… has been
-  started meanwhile" means that somebody was faster: do it again.
-- "… is a folder, but OctoOS needs a file of that name": nothing has been done.
-  Start yours, give the folder another name, shut it down, and do it again.
-- "… has 12 KB too little room": nothing has been done. Start yours, delete
-  something, empty the trash, shut it down, and do it again.
-- "There is no room for …": the new OctoOS is there, only that example isn't. It
-  comes the next time, if there is room.
-- "… is damaged": start it once. OctoOS looks at the disk then, repairs what it
-  can, and says what it can't. Shut it down and do this again. If it says the
-  same once more, get your files out with [Share](#share), and begin with a new
-  disk.
-- "There isn't enough room on this computer": nothing has been done. It takes
-  about twice the size of the disk for a moment.
-- "… has been started already": the two names are the wrong way round, or you
-  have started `octoos.img` itself. Unpack the zip again.
+- "There is no room for …": the new OctoOS is there, only that example or page
+  isn't. It comes the next time, if there is room.
+- "… is damaged": only the kernel is new. Start it once: OctoOS looks at the
+  disk then, repairs what it can, and says what it can't. Shut it down and do
+  this again. If it says the same once more, get your files out with
+  [Share](#share), and begin with a new disk.
+
+"… has been started already" means that the two names are the wrong way round,
+or that you have started `octoos.img` itself: then unpack the zip again.
 
 ## What OctoOS doesn't protect you from
 
@@ -1440,13 +1474,17 @@ that has to stay a secret, or that you have nowhere else.
   open. And what goes over `http` can be read by everybody on the way.
 - **The list of those who vouch for sites** is as old as your OctoOS, and it
   isn't checked whether somebody has taken a certificate back.
+- **The network of OctoOS is that of your computer.** Programs in OctoOS and
+  pages in Web can send requests to your computer (10.0.2.2) and to others near
+  it, even to what only answers your own computer.
 - **Share and `serve` show all files** on the disk to everybody who can reach
-  them. In the three ways of starting above, that is only your own computer. In
-  any other network, it is everybody there. Pages on the web can't get at your
-  files through your browser.
+  them, those in the trash, too, and take in new ones. In the three ways of
+  starting above, that is only your own computer. In any other network, it is
+  everybody there. Pages on the web can't get at your files through your
+  browser.
 - **The page of the container** has no password either. Whoever sees it can use
-  OctoOS, and its network is yours. So it only answers your own computer: leave
-  that as it is.
+  OctoOS and its network. So it only answers your own computer: leave that as it
+  is.
 - **The history of Web** is a plain text, `/web/history`, which Share shows as
   well.
 - **Your files are in one file** on your computer. Make a copy of it [now and

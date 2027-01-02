@@ -25,7 +25,8 @@ issues](https://github.com/Corricke/psychic-octo-journey/issues). For changes,
 - The words on the screen are plain and short. They say what is, and what one
   can do about it.
 - What somebody who uses OctoOS has to know goes into [GUIDE.md](GUIDE.md), and
-  what is new, in one line, into [CHANGELOG.md](CHANGELOG.md).
+  what is new, in one line, into [CHANGELOG.md](CHANGELOG.md). The guide is a
+  page in OctoOS, too, so it only has the marks that `guide.awk` knows.
 - If you change a file in `examples/` or `web/`, add its checksum to
   `versions.md5`, so that older disks get it: a test shows the line. If the
   desktop looks different, `make pictures` takes the pictures in the texts anew.

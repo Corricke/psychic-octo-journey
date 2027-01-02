@@ -10,6 +10,7 @@ change in [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Writing programs](#writing-programs)
 - [What stays as it is](#what-stays-as-it-is)
 - [Older disks](#older-disks)
+- [A larger disk](#a-larger-disk)
 - [Making a release](#making-a-release)
 - [Other computers than QEMU](#other-computers-than-qemu)
 - [The files of the source](#the-files-of-the-source)
@@ -242,9 +243,10 @@ stay in memory, up to 1 MB for all windows, for the way back.
 A program is a static ELF file linked at `0x40000000` (`user/user.ld`). It
 begins in `user/crt0.c`, which passes the rest of the command line to
 `main(const char *args)`, and talks to the kernel only through `int 0x80`. To
-add one, write `user/name.c` and add its name to `USER_PROGS` in the Makefile,
-and the build puts it into `/bin`. This is `user/hello.c`, which is only on the
-disk for the tests:
+add one, write `user/name.c`, add its name to `USER_PROGS` in the Makefile, and
+the build puts it into `/bin`. It needs a row in the guide's table of
+[programs](GUIDE.md#programs), too: a test looks for that. This is
+`user/hello.c`, which is only on the disk for the tests:
 
 ```c
 #include "syscall.h"
@@ -335,23 +337,29 @@ disk is there, it is as we brought it. Whoever changes a file in `examples/` or
 OctoOS, its lines stay there, and that is what deletes it from older disks. The
 guide isn't in that list: like the programs, it is always the newest.
 
-A larger disk, of 64 MB for example, which `update.sh` then keeps up to date:
+## A larger disk
+
+On Linux, this makes `large.img`, a disk of 64 MB, with all that is on
+`my-disk.img`. Shut OctoOS down first.
 
 ```sh
-cp os.img disk.img && truncate -s 64M disk.img
-printf '\0\370\1\0' | dd of=disk.img bs=1 seek=458 conv=notrunc
-mkdir t && mcopy -s -i os.img@@1M '::*' t/
-mkfs.fat -F 16 -n OCTOOS --offset 2048 disk.img
-mcopy -s -i disk.img@@1M t/* :: && rm -r t
+cp my-disk.img large.img && truncate -s 64M large.img
+printf '\0\370\1\0' | dd of=large.img bs=1 seek=458 conv=notrunc
+mkfs.fat -F 16 -n OCTOOS --offset 2048 large.img
+mkdir t && mcopy -s -m -i my-disk.img@@1M '::*' t/
+find t -mindepth 1 -maxdepth 1 -exec mcopy -s -m -i large.img@@1M {} :: \;
+rm -r t
 ```
 
-The second line writes the size of the partition, 129024 sectors.
+The second line writes the size of the partition, 129024 sectors. `my-disk.img`
+stays as it is: keep it until you have started OctoOS from `large.img` and seen
+that all is there. `update.sh` keeps such a disk up to date as well.
 
 ## Making a release
 
-1. `VERSION` in `kernel/machine.h` is the number. Only `README.md` and
-   `GUIDE.md` repeat it, for the name of the download, and a test says so if
-   they have another one.
+1. `VERSION` in `kernel/machine.h` is the number. `README.md` and `GUIDE.md`
+   repeat it in the name of the download, and a test says so if they have
+   another one. Here, 1.0 is an example.
 2. `CHANGELOG.md` has a section for it. Its title says "not released yet" until
    the day of the release: then write the day there, as in `## 1.0, 2027-01-31`.
 3. `python3 release/release.py check v1.0` says whether something is missing.

@@ -19,11 +19,13 @@ own computer. This is what each version has brought, the newest first.
   Ctrl held, dragging makes a copy, and the list can be sorted by date. *Find*
   looks for a word in all that is in a folder. When something is saved, its
   folder is chosen from a list.
-- **Nothing gets lost**: each start looks for damage on the disk, such as from
-  a power cut, and repairs it or says what is broken. Who types `shutdown` with
-  unsaved work in a window is told first.
+- **Your files are looked after**: each start looks for damage on the disk, such
+  as from a power cut, and repairs it or says what is broken. Who types
+  `shutdown` with unsaved work in a window is told first.
 - **The clock** can be put right in Settings, and the window Clock shows the
-  date. *Help* in the first menu leads to a guide to all of this.
+  date.
+- **Help** in the first menu leads to a guide to all of this. At the command
+  line, `help ls` explains one command, and `grep` looks through folders.
 - **A download** with the finished disk: with QEMU, one command starts it.
   `update.sh` in there brings older disks up to date.
 

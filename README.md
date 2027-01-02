@@ -27,10 +27,11 @@ qemu-system-i386 -drive format=raw,file=my-disk.img -rtc base=localtime -cpu qem
 ```
 
 The first line makes a disk of your own, and is for the first time only. From
-then on, the second one starts OctoOS, in a window. It is the same on Linux, a
-Mac and Windows, where the first is `copy octoos.img my-disk.img`.
+then on, the second one starts OctoOS, in a small window: QEMU's menu *View*
+makes it larger. On Windows, the first line is `copy octoos.img my-disk.img`,
+and the folder of QEMU, such as `C:\Program Files\qemu`, has to be in the Path.
 
-**In your browser**, with [Docker](https://docs.docker.com/get-docker/):
+**In your browser**, with [Docker](https://docs.docker.com/get-docker/) and git:
 
 ```sh
 git clone https://github.com/Corricke/psychic-octo-journey
@@ -44,7 +45,7 @@ http://localhost:8080/", open that address.
 **From the source**, on Debian or Ubuntu:
 
 ```sh
-sudo apt install gcc make nasm dosfstools mtools qemu-system-x86
+sudo apt install git gcc make nasm dosfstools mtools qemu-system-x86
 git clone https://github.com/Corricke/psychic-octo-journey
 cd psychic-octo-journey
 make run-vga
@@ -58,16 +59,18 @@ It is built in less than a minute, and then QEMU's window opens.
 - **Notes** for writing, and **Paint** for drawing.
 - **Sheet**: a spreadsheet, which also opens and saves `.csv`.
 - **BASIC**: programs of your own, with pictures, sound and the mouse.
-- **Web**: simple pages, from the network and your own. It has no scripts.
+- **Web**: simple pages, from the network and your own.
 - **Share**: files from your computer into OctoOS, and out of it.
 - **Save as PDF**, for notes, pictures, sheets and pages.
 - A calculator, a clock, a puzzle and three games.
 - **A command line** with pipes, scripts and a text editor.
 
+<p>
 <img src="pictures/paint.png" width="49%" alt="Paint, with its tools at the left, the patterns below, and a part of a picture, 8 times as large">
 <img src="pictures/sheet.png" width="49%" alt="Sheet, with what a household gets and spends in each month, and the sums below">
 <img src="pictures/basic.png" width="49%" alt="A game in BASIC, with a ball, a paddle and rows of bricks, in front of the text of its program">
 <img src="pictures/web.png" width="49%" alt="Web, with a page about a harbour that has a picture, a table and a link">
+</p>
 
 [The guide](GUIDE.md) explains all of it, beginning with [the first five
 minutes](GUIDE.md#the-first-five-minutes). It is also in OctoOS: *Help* in the
