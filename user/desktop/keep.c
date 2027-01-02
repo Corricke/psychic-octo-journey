@@ -16,7 +16,7 @@
 /* If a comment begins there, its end, and else the same place. */
 static int past_comment(const char *s, int i)
 {
-    if (!starts(s + i, "<!--"))
+    if (s[i] != '<' || !starts(s + i, "<!--"))  /* quick for all others */
         return i;
     for (i += 2; s[i] && !starts(s + i, "-->"); i++)
         ;
