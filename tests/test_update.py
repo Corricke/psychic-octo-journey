@@ -91,6 +91,7 @@ def test_shells_and_odd_names(image):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(b"not of this disk")
         env = {"CDPATH": f".:{p.dir}/others"}
+        Path(p.dir, "qemu").symlink_to(shutil.which(QEMU))
         names = ["a disk, mine.img", "-a@@b.img", "$(x) 'y' \"z\" \\n*.img"]
         shells = [s for s in ("sh", "dash", "bash") if shutil.which(s)]
         for name, shell in zip(names, shells * 3):
@@ -101,7 +102,8 @@ def test_shells_and_odd_names(image):
             disk.chmod(0o666)
             (there / "link").symlink_to(name)
             # Seen from there, as somebody types it.
-            code, said = update("../os.img", "link", shell, env, cwd=there)
+            code, said = update("../os.img", "link", shell,
+                                {**env, "QEMU": "../qemu"}, cwd=there)
             assert (code, said) == (0, "link " + UPDATED), said
             assert sorted(os.listdir(there)) == sorted([name, "link"])
             assert (there / "link").is_symlink()
@@ -540,7 +542,7 @@ def test_when_the_computer_is_in_the_way(image):
                  "is damaged"),
                 ("mv", "*) exit 1 ;;", 2, "stays as it is"),
                 ("mktemp", "*) exit 1 ;;", 2, "stays as it is"),
-                ("qemu", "*) [ -e disk ] && [ ! -e beside/copy ] || {\n"
+                ("qemu", f"*) [ ! -e '{v.img}'.*/copy ] || {{\n"
                  "echo 'Failed to get \"write\" lock'; exit 1; } ;;", 1,
                  "is in use: shut down that OctoOS first."),
                 ("qemu", "*) echo 'no such option'; exit 1 ;;", 1,
@@ -556,9 +558,9 @@ def test_when_the_computer_is_in_the_way(image):
         # have shut it down again. What he has saved there stays.
         tools = Tools(v)
         env = {**tools.env, "QEMU": "qemu"}
-        tools.add("sync", "touch here\n")
-        tools.add("qemu", '[ ! -e here ] || { echo "no \\" lock"; exit 1; }\n'
-                  'exec $real "$@"\n')
+        tools.add("sync", f"touch '{tools.dir}/started'\n")
+        tools.add("qemu", f"[ ! -e '{tools.dir}/started' ] || {{\n"
+                  "echo 'no \" lock'; exit 1; }\nexec $real \"$@\"\n")
         stays(1, "is in use", env=env)
         tools.add("sync", f"""
             echo saved | mcopy -i "{v.img}@@{FAT_OFFSET}" - ::saved.txt

@@ -52,6 +52,7 @@ command -v mcopy > /dev/null || fail "mcopy is missing here: install mtools."
 done
 command -v ${QEMU%% *} > /dev/null ||
     fail "QEMU is missing here. It tells whether $name is in use."
+here=$PWD
 
 case $1 in
 /*) new=$1 ;;
@@ -117,8 +118,8 @@ number() {      # the bytes of the disk $1 at $2, $3 of them, the lowest first
     set -- $(od -An -tu1 -j $2 -N $3 $1)
     echo $(($1 + 256 * (${2:-0} + 256 * (${3:-0} + 256 * ${4:-0}))))
 }
-# (No command here has two $(...), and no $((...)) has one: Ctrl-C while the
-# first of two runs doesn't end bash, and others end without tidying up.)
+# (No command here has two $(...): bash goes on if Ctrl-C comes while the first
+# one runs. And no $((...)) has one: others end then, but don't tidy up.)
 
 start=$((2048 * 512))           # of the filesystem
 
@@ -139,11 +140,13 @@ mark=$(sectors disk 2047 1 | cksum)
 # and what it saves would be lost. QEMU doesn't start (and with -S it doesn't
 # run anything) if another QEMU has the disk. If something else is wrong with
 # it, that says nothing about the disk, so better leave that alone too. On a
-# Mac, QEMU takes a disk that is in use, but there is an lsof.
+# Mac, QEMU takes a disk that is in use, but there is an lsof. (What is in $QEMU
+# may only be true in the folder where this has been started.)
 is_free() {
     in_use=
-    said=$(echo quit | $QEMU -S -display none -serial none -monitor stdio \
-               -drive format=raw,file=disk 2>&1) || case $said in
+    said=$(cd "$here" && echo quit |
+           $QEMU -S -display none -serial none -monitor stdio \
+               -drive format=raw,file="$tmp/disk" 2>&1) || case $said in
     *'" lock'*) in_use=yes ;;
     *) fail "$said" ;;
     esac

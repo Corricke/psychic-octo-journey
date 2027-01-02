@@ -1,25 +1,25 @@
 OctoOS VERSION, a small operating system with windows in black and white
 
 It needs QEMU, from https://www.qemu.org/download/. (On Windows, add its folder
-to the Path, such as C:\Program Files\qemu.) In a terminal, in this folder, make
-a disk of your own first, and keep octoos.img as it is:
-    cp octoos.img my-disk.img        (on Windows: copy octoos.img my-disk.img)
-This starts OctoOS, on Linux, a Mac and Windows:
+to the Path, such as C:\Program Files\qemu.) Open a terminal in this folder. The
+first time, and only then, make a disk of your own, which keeps all you save:
+    cp -i octoos.img my-disk.img     (on Windows: copy octoos.img my-disk.img)
+From then on, this starts OctoOS, on Linux, a Mac and Windows:
 
 qemu-system-i386 -drive format=raw,file=my-disk.img -rtc base=localtime -cpu qemu32,+rdrand -nic user,hostfwd=tcp:127.0.0.1:8080-:80
 
-What you save stays on my-disk.img. QEMU's menu View makes the window larger.
-To switch off, choose Shut Down in the menu System.
+QEMU's menu View makes the window larger. To switch off, choose Shut Down in the
+menu System.
 
 Files out and in: open Share in the menu with the octopus, and then go to
-http://localhost:8080/files/ in the browser of your computer.
+http://localhost:8080/files/ in the browser of your computer. (If QEMU doesn't
+start and says that it could not "set up host forwarding rule", another program
+has the port 8080: write 8090 in both places.)
 
-A newer OctoOS: shut yours down, put my-disk.img into the folder of the new one,
-and bring it up to date there. Your files stay. (On Linux, a Mac or WSL, and it
-needs mtools, too.)
+A newer OctoOS keeps your files: shut yours down, put my-disk.img into the
+folder of the new one, and do this there (on Linux, a Mac or WSL, with mtools):
     sh update.sh octoos.img my-disk.img
 
 More: https://github.com/Corricke/psychic-octo-journey
-OctoOS is under the MIT licence, see LICENSE. The list of certificates on the
-disk (/bin/roots.pem) is Mozilla's, under the Mozilla Public License 2.0: see
-MPL-2.0.txt.
+OctoOS is under the MIT licence (LICENSE), and Mozilla's list of certificates on
+its disk (/bin/roots.pem) under the Mozilla Public License 2.0 (MPL-2.0.txt).

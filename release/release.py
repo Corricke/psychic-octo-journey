@@ -39,9 +39,11 @@ def check(tag):
     if tag != "v" + version():
         sys.exit(f"The tag is {tag!r}, but kernel/machine.h says {version()}.")
     day, text = section()
-    try:
-        date.fromisoformat(day)
+    try:        # (pack and the Makefile only know this way to write it.)
+        fine = date.fromisoformat(day).isoformat() == day
     except ValueError:
+        fine = False
+    if not fine:
         sys.exit(f"CHANGELOG.md says {day!r} for {version()}: write the day "
                  "of the release there, such as 2027-01-31.")
     if not text.strip():
@@ -68,10 +70,8 @@ def pack(to):
             info.external_attr = (0o755 if inside == "update.sh" else 0o644) \
                 << 16
             zip.writestr(info, data, zipfile.ZIP_DEFLATED, 9)
-    (to / "SHA256SUMS").write_text("".join(
-        f"{sha256(data).hexdigest()}  {path}\n" for path, data in (
-            (f"{name}.zip", (to / f"{name}.zip").read_bytes()),
-            (f"{name}/octoos.img", (ROOT / "os.img").read_bytes()))))
+    sum = sha256((to / f"{name}.zip").read_bytes()).hexdigest()
+    (to / "SHA256SUMS").write_text(f"{sum}  {name}.zip\n")
 
 
 if __name__ == "__main__":

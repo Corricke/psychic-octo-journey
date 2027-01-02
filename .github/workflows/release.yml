@@ -8,6 +8,12 @@ on:
   push:
     tags: ["v*"]
 
+# Whoever finds a mistake deletes the tag and pushes it again, perhaps while the
+# tests still run for the old one.
+concurrency:
+  group: release ${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -49,6 +55,7 @@ jobs:
           make -j4 os.img
           make release
           python3 release/release.py notes > build/notes.md
+          git rev-parse HEAD > build/commit
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -56,6 +63,7 @@ jobs:
             build/octoos-*.zip
             build/SHA256SUMS
             build/notes.md
+            build/commit
           if-no-files-found: error
 
   # Only this job may write, and it runs nothing of the repository. It begins
@@ -77,6 +85,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum --check --ignore-missing SHA256SUMS
+          sha256sum --check SHA256SUMS
+          # Is the tag still where it was?
+          gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha | cmp - commit
           gh release create "$TAG" --verify-tag --title "OctoOS ${TAG#v}" \
             --notes-file notes.md octoos-*.zip SHA256SUMS
