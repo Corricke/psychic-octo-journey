@@ -1058,6 +1058,35 @@ def test_csv_files(image):
             "E1": "''5"}
 
 
+def test_tables_in_basic(image):
+    """The example of the README: a program writes a table, and another one
+    reads what Sheet has made of it."""
+    example = (ROOT / "README.md").read_text().split(
+        "A program in BASIC reads and writes tables")[1].split("```")[1]
+
+    def setup(v):
+        v.put("/write.bas", example.strip().encode() + b"\n")
+        v.put("/read.bas", b"""OPEN "prices.csv" FOR INPUT AS #1
+WHILE NOT EOF(1): INPUT #1, a$, x: PRINT a$; "="; x: WEND: CLOSE #1
+""")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        assert v.cmd("basic write.bas") == ""
+        open_disk(v)
+        click_icon(v, "prices.csv", 2)
+        t = Table(v, "prices.csv", {0: 8 + 1 + len(
+            SMALL.draw("thing 10")[0]), 1: 8 + 1 + len(
+                SMALL.draw("13.5")[0])})
+        t.shows(A1="thing 1", B1="1.5", A10="thing 10", B10="15")
+        t.click("B2")
+        type_text(v, "=b1*10\n")
+        v.press("ctrl-s")
+        answer(v, "As .csv")
+        said = v.cmd("basic read.bas").split("\n")
+        assert said[1:3] == ["thing 2=15", "thing 3=4.5"], said
+        check(v)
+
+
 def test_files_from_elsewhere(image):
     """What can't be a sheet, or not all of one: the file stays as it is."""
     files = {

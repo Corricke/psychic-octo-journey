@@ -542,12 +542,12 @@ goes.
 #### Formulas
 
 A formula begins with `=` and has numbers, cells (`B2`), ranges (`B2:B9`, only
-for functions), texts in quotes, `+ - * / ^ %`, `&` to join texts, `= <> < <= >
->=` and brackets. What is calculated first is as in other spreadsheets, also
-where that is odd: `-2^2` is 4, and `2^3^2` is 64. While you type one, click on
-a cell or drag over several to put in its name, or go there with the arrows,
-for a range with Shift. Brackets that are still open at the end close
-themselves.
+for functions), texts in quotes, `+ - * / ^ %`, `&` to join texts, comparisons
+(`=`, `<>`, `<`, `<=`, `>`, `>=`) and brackets. What is calculated first is as
+in other spreadsheets, also where that is odd: `-2^2` is 4, and `2^3^2` is 64.
+While you type one, click on a cell or drag over several to put in its name, or
+go there with the arrows, for a range with Shift. Brackets that are still open
+at the end close themselves.
 
 | | |
 |---|---|

@@ -49,7 +49,6 @@ static const struct {
 };
 
 /* By enum mistake. */
-/* By enum mistake. */
 static const char *const mistakes[] = {
     "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#LOOP!"
 };
