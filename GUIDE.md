@@ -84,9 +84,9 @@ Most things can be done with keys, too:
 | Ctrl-D, Ctrl-I, Ctrl-R | for files: duplicate, get info, rename. Sheet has [others](#the-menu-cells) |
 
 The menus show these keys, with `^` for Ctrl. In an open menu, the arrows, Enter
-and Esc work as well. Two things are different: in the [Terminal](#the-terminal),
-all keys go to the program in there, and when OctoOS runs [in your
-browser](#in-a-browser), Ctrl-N and Ctrl-W are for that, so take the menu.
+and Esc work as well. In the [Terminal](#the-terminal), all keys go to the
+program in there. And if you see OctoOS [in your browser](#in-a-browser), Ctrl-N
+and Ctrl-W belong to that: use the menus instead.
 
 **Without a mouse**, Ctrl with an arrow moves the pointer, faster if you hold it
 and dot by dot if you hold Shift, too. Ctrl with the space bar is the button.
@@ -189,8 +189,8 @@ form, such as `LONGNA~1.TXT`.
   still there.
 - Before you move or rename `bin`, where OctoOS looks for its programs, it asks.
 - Each time OctoOS starts, it looks at the whole disk. What a power cut has left
-  half moved is in one of the two places then. If anything was damaged, a dialog
-  says first of all what, by name. What has lost its name is in the folder
+  half moved is in one of the two places then. If anything was damaged, you are
+  told first of all what, by name. What has lost its name is in the folder
   `Found` then, under a number.
 
 Work that takes longer than a second shows how far it is, and *Stop* or Esc ends
