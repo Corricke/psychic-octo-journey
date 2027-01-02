@@ -29,7 +29,7 @@ enum {
     EV_UP,
     EV_MOVE,                    /* only the newest one is kept. The right
                                  * button is this as well, and so are Shift,
-                                 * Ctrl and Alt while the left one is down */
+                                 * Ctrl and Alt while a button is down */
     EV_CONSOLE,                 /* the text console has changed since the
                                  * last console_look */
 };
