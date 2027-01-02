@@ -1446,9 +1446,10 @@ of Web.
 `update.sh` says at the end that your disk has the new OctoOS, and that your
 files are as they were. All of it is done to a copy beside your disk, which
 takes its place then. So whatever happens, a power cut or Ctrl-C, you have
-either your old disk or the finished new one. (After a power cut, there may be a
-folder `my-disk.img.` with six more letters beside it. Delete that.) For a
-moment all this takes about twice the size of the disk.
+either your old disk or the finished new one. For a moment this takes about
+twice the size of the disk. (If your computer itself goes off in that moment, a
+folder with a name such as `my-disk.img.x7Qb2K` is left beside the disk. You can
+delete that folder.)
 
 If something is in the way, `update.sh` says what, and what you can do about it.
 Then your disk is as it was, except in two cases:
