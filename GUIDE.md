@@ -106,8 +106,8 @@ folder is seen at once, also when a program or the command line has done it.
 
 *View* shows a folder as icons, as a list with sizes and dates, or as such a
 list *by Date*, with the newest at the top. Otherwise folders come first. Each
-window keeps what it has. New windows get the last choice, also after the next
-start.
+window keeps what it has, and a folder that is opened from it looks the same.
+The disk and the trash look as you have chosen last, also after the next start.
 
 | To | |
 |---|---|
@@ -115,7 +115,7 @@ start.
 | open | double click, Enter or *File → Open*. Up to 20 at once |
 | run | *File → Run* or Ctrl-G, for a program in BASIC. *Open* shows its text |
 | move | drag it onto a folder, a window, the disk or the trash. What it would fall on turns black |
-| copy | drag it with Ctrl or Alt held when you let go (without a mouse, only Alt). Or *File → Duplicate*, for the same folder |
+| copy | drag it with Ctrl or Alt held when you let go (without a mouse, only Alt). Or *File → Duplicate*, for the same folder. Nothing is copied into the trash |
 | rename | click on the name of what is selected already, or *File → Rename*. Enter or a click elsewhere takes the new name, Esc leaves the old one |
 | throw away | drag it onto the trash, or the Delete key |
 | take it back | *Edit → Undo* or Ctrl-Z |
@@ -139,7 +139,9 @@ is.
 in its name or its text: in this folder and in all folders in there, but not in
 the trash. You can go on working while it searches. A double click opens what
 was found, and then Ctrl-K goes to the place in the text. The list doesn't
-follow later changes: what has been moved since then can't be opened from it.
+follow later changes, and what has been moved since then can't be opened from
+it. Ctrl-K in the window of the folder looks for the same word again, and makes
+a new list.
 
 **The trash** is a folder like others: open it to get something out again.
 *System → Empty Trash* deletes all that is in there for good, after a question.
@@ -640,9 +642,9 @@ windows for files look: `icons`, `list` or `date`. That is the last choice in
 their menu *View*.
 
 The file is read when OctoOS starts. A line that makes no sense isn't used, and
-the text screen says so. If the file can't be written, because the disk is full
-for example, a dialog says so, and what you choose lasts only until OctoOS is
-switched off.
+the text screen says so, except for `view`. If the file can't be written,
+because the disk is full for example, a dialog says so, and what you choose
+lasts only until OctoOS is switched off.
 
 ## BASIC
 
@@ -1113,8 +1115,9 @@ as `docs/mine.elf`.
 | `disk`, `mem`, `heap` | the disk and the memory of the computer, for the curious |
 | `peek <hex> [len]` | what is in the memory at an address |
 
-The name of a text isn't a command, but it leads to one: `letter.txt` says that
-`more "letter.txt"` shows it.
+The name of a text isn't a command, but it leads to one: `letter.txt` says how
+to read it, with `more "letter.txt"`, and how to run it if it is a script, with
+`do "letter.txt"`.
 
 ### Programs
 

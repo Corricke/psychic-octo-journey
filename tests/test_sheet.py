@@ -1084,6 +1084,7 @@ def test_cut(image):
         v.press("ctrl-v")
         t.click("F12")
         t.shows(F5="word", C1="10", C2="60")
+        assert "isn't saved" in v.cmd("shutdown")       # this sheet
         check(v)
 
 
