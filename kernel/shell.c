@@ -1446,8 +1446,8 @@ static int spawn(const struct stage *s, struct file *in, struct file *to,
         uint32_t n = 0, most = size < 512 ? size : 512;
         while (n < most && ((char *)image)[n])
             n++;
-        kprintf(n < most ? "%s is not a program\n" : "%s is not a program: "
-                "more \"%s\" shows it, do \"%s\" runs it\n",
+        kprintf(n < most ? "%s is not a program\n" : "%s is not a program. "
+                "To read it: more \"%s\"\nTo run it as a script: do \"%s\"\n",
                 s->path, s->path, s->path);
         kfree(image);
         return -1;

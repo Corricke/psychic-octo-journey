@@ -83,8 +83,8 @@ def test_words_that_are_no_commands(image):
         for name in "letter.txt", "./letter.txt", "'two words.txt'", "empty":
             said = v.cmd(name)
             path = name.strip("'")
-            assert said.startswith(f"{path} is not a program: "), said
-            way, = re.findall(': (more ".*?") shows it', said)
+            assert said.startswith(f"{path} is not a program. "), said
+            way, = re.findall('To read it: (more ".*")\n', said)
             assert "print me" in v.cmd(way) or "Dear Ada" in v.cmd(way) or \
                 path == "empty"
         # Anything else isn't for reading.
