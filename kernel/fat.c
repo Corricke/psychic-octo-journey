@@ -1990,10 +1990,10 @@ static int walk_next(struct walk *w, struct found *f)
                 f->at.lba != cluster_lba(w->dir))       /* they come first */
                 return 1;
         }
-        uint32_t n = 1;
-        for (; n < fs.max_cluster && !(marks[w->dir] & w->todo); n++)
+        for (uint32_t n = 0; n < fs.max_cluster &&
+                             !(marks[w->dir] & w->todo); n++)
             w->dir = w->dir < fs.max_cluster ? w->dir + 1 : 2;
-        if (unreadable || n == fs.max_cluster) {
+        if (unreadable || !(marks[w->dir] & w->todo)) {
             w->it = (struct dir_iter){ .sector = fs.root_sectors };
             return 0;
         }

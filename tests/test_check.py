@@ -627,6 +627,32 @@ def test_a_folder_that_makes_no_sense(image):
                 or damage == text
 
 
+def test_a_folder_at_the_end_of_the_disk(image):
+    """In the very last cluster, and there is no other one. What is in there has
+    a name all the same, and also if the folder is damaged."""
+    def setup(v):
+        v.mtools("mdeltree", "::/bin", "::/examples", "::/web", "::/test")
+        v.mtools("mmd", "::/DOCS")
+        v.put("/DOCS/LETTER", b"text")
+        old, = chain(v, "/DOCS")
+        last = free_clusters(v)[-1]
+        first = read(v, cluster_at(v, old), 2048)
+        itself = b"\2\0" if damaged else struct.pack("<H", last)
+        v.poke(cluster_at(v, last), first[:26] + itself + first[28:])
+        link(v, last, 0xFFFF)
+        link(v, old, 0)
+        v.poke(dirent_offset(v, b"DOCS       ") + 26, struct.pack("<H", last))
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    for damaged in False, True:
+        with VM(image, setup=setup) as v:
+            assert said(v) == (
+                [HOPELESS, "the folder /DOCS is damaged"] if damaged else [])
+            assert v.cmd("cat docs/letter") == "text"
+            v.poweroff()
+            unchanged(v)
+
+
 def test_a_folder_that_goes_on_in_a_file(image):
     """What is in the file can look like an entry of something damaged, or of
     something that is in another place as well, or of that file itself. But it
