@@ -230,12 +230,27 @@ static int add_text(const char *s)
     return 1;
 }
 
+/* For the menu. A title says at its beginning what it is about, so if it is too
+ * wide, its end goes. */
+static void shorten(char *name)
+{
+    static const char more[] = "…";
+    int n = (int)strlen(name), dots = text_width(SYSTEM, more);
+    if (text_width(SYSTEM, name) <= MENU_ITEM)
+        return;
+    while ((name[n] & 0xC0) == 0x80 ||
+           bytes_width(SYSTEM, name, n) + dots > MENU_ITEM)
+        n--;
+    n -= name[n - 1] == ' ';
+    memcpy(name + n, more, sizeof(more));
+}
+
 /* This link has its words between two places, and leads from `base` to
  * somewhere. */
 static int add_link(const struct page *p, int link, int from, int to,
                     const char *base, char address[LINK_SIZE])
 {
-    char name[120];
+    char name[124];
     const char *leads = html_link(p, link);
     int n = html_copy(p, from, to, 0), at = kept.size;
     char *all = malloc((size_t)n + 1);
@@ -245,10 +260,11 @@ static int add_link(const struct page *p, int link, int from, int to,
     all[n] = '\0';
     for (char *s = all; *s; s++)        /* it can go over several lines */
         *s = *s == '\n' || *s == '\t' ? ' ' : *s;
-    snprintf(name, sizeof(name), "%s", trim(all));
+    snprintf(name, sizeof(name) - 4, "%s", trim(all));  /* and room for … */
     free(all);
     if (!*name || kept.count == LINKS_MOST)
         return 1;
+    shorten(name);
     /* If it is nothing for Web, whoever chooses it gets to hear that. */
     if (!add_text(name) ||
         !add_text(join_address(address, base, leads) ? address : leads))

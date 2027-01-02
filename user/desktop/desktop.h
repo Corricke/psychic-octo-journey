@@ -40,7 +40,9 @@ struct window {
 };
 
 /* An item of a window's own menu. The key is for Ctrl, or 0. Without a name it
- * is a line between two groups. */
+ * is a line between two groups. A name that is wider than MENU_ITEM loses its
+ * middle, as those of windows do. */
+#define MENU_ITEM 200           /* dots */
 struct own_item {
     const char *name;
     char key;

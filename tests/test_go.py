@@ -51,8 +51,10 @@ lines</a><!-- <a href="c.html">Gone</a> -->
 <li>More: <ul><li><a href=/web/c.html>Deeper</a></ul>
 <li><a href="/web/d.html"><img src=d.gif alt="A picture"></a>
 <li><a href=e.html></a><a href="mailto:ada@b.test">Ada</a>
+<li><a href=d.html>This is a name that is too long for a menu: its end goes</a>
 </UL><p><a href="/web/a.html">Behind it</a>"""
-    names = "Ants & bees", "Two lines", "Deeper", "A picture", "Ada"
+    names = ("Ants & bees", "Two lines", "Deeper", "A picture", "Ada",
+             "This is a name that is too lon…")
     there = {name + ".html": f"<title>Page {name}</title>{name}"
              for name in "abcd"}
     with VM(image, args=OFFLINE,

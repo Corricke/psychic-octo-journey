@@ -6,7 +6,6 @@
 #define ROW       16
 #define MARGIN    16            /* at the left of a menu's rows, for a tick */
 #define MOST_ROWS 19            /* so many fit on the screen; see `top` */
-#define LONGEST   200           /* dots of a window's name; see draw_text_in */
 
 struct item {
     const char *name;           /* null for a line between two groups; see
@@ -198,7 +197,7 @@ static struct rect box(const struct menu *m)
             keys = 32;
         /* A window has no key, so its name may have that room as well. */
         if (item.command >= DO_OWN && !key_for(&item))
-            w = min(w, LONGEST) - keys;
+            w = min(w, MENU_ITEM) - keys;
         width = max(width, w);
     }
     return (struct rect){ m->x, MENU_HEIGHT - 1, MARGIN + width + keys + 12,
