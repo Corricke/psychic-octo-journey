@@ -235,6 +235,10 @@ disk: os.img
 	@if [ -e disk.img ]; then \
 	    QEMU="$(QEMU)" ./update.sh os.img disk.img > /dev/null || \
 	        [ $$? = 2 ] ; \
+	elif [ -h disk.img ]; then \
+	    echo "disk.img leads to $$(readlink disk.img), which isn't there." \
+	        >&2 ; \
+	    exit 1 ; \
 	else \
 	    cp os.img disk.img.tmp && mv disk.img.tmp disk.img ; \
 	fi

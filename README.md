@@ -20,14 +20,15 @@ octo:/> ls | wc
 6 lines, 14 words, 93 bytes
 octo:/> ls > files.txt
 octo:/> sleep 60 &
-[4] sleep
+[5] sleep
 octo:/> ps
 pid  state    name
 1    ready    shell *
-4    blocked  sleep
-free frames: 16375 (65500 KiB)
-octo:/> kill 4
-[4] sleep killed
+2    blocked  desktop
+5    blocked  sleep
+free frames: 16205 (64820 KiB)
+octo:/> kill 5
+[5] sleep killed
 ```
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a
