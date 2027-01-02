@@ -13,7 +13,7 @@
 #define LINE     88             /* between what it is, and what happens */
 #define VISITORS 2              /* so that Web can go on beside it */
 #define IDLE     5              /* ticks that nobody notices */
-#define SOON     1
+#define SOON     2
 #define PAUSE    (5 * SECOND)   /* before it tries again */
 
 static int is_open;
@@ -72,6 +72,7 @@ static void begin(void)
 
 static unsigned run(struct window *w)
 {
+    static unsigned busy;       /* when somebody has got something last */
     unsigned next = IDLE;
     if (state) {
         if (state == NET_NOT_YET || ticks() - since >= PAUSE)
@@ -83,7 +84,10 @@ static unsigned run(struct window *w)
             state = rc;
             begin();
         } else {
-            next = rc ? 0 : server_is_busy() ? SOON : IDLE;
+            if (rc)
+                busy = ticks();
+            /* More comes at once, mostly: without sleeping it is faster. */
+            next = ticks() - busy < SOON ? 0 : server_is_busy() ? SOON : IDLE;
         }
         forget();               /* it was about what somebody else wanted */
     }

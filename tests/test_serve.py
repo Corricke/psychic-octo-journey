@@ -1,6 +1,7 @@
 """serve, asked by programs on this computer through a port that QEMU
 forwards. The guest can't reach anything else."""
 
+import html
 import http.client
 import random
 import os
@@ -17,9 +18,11 @@ from urllib.parse import quote
 
 from netpeer import ACK, FIN, RST, SYN, Peer
 from octo import QEMU, QEMU_ARGS, VM, PROMPT
+from test_files import files
 from test_make import Project
 from test_names import patch_name
 from test_net import HOG_ROOM, TAKE_ALL, echo_reply, files_for_hog
+from test_storage import fill, free_bytes
 from test_usb import XHCI, uptime
 
 BIG = random.Random(8).randbytes(1 << 20)
@@ -45,6 +48,57 @@ def get(v, path, method="GET", body=None):
     c.request(method, path, body)
     r = c.getresponse()
     return r.status, dict(r.getheaders()), r.read()
+
+
+def put(v, path, data, **head):
+    """Send a file there. What has become of it?"""
+    c = http.client.HTTPConnection("127.0.0.1", v.port, timeout=60)
+    c.request("PUT", path, data, head)
+    r = c.getresponse()
+    return r.status, r.read().decode()
+
+
+def has_come(name):
+    return 201, f"“{name}” is in the folder Downloads now.\n"
+
+
+NO_ROOM = 507, "There isn't enough room for it on the disk.\n"
+
+
+@contextmanager
+def sending(v, path, size, data=b""):
+    """Somebody who sends a file, and has sent only this of it. Ends with him
+    gone, if he hasn't sent the rest before."""
+    with socket.create_connection(("127.0.0.1", v.port), 60) as s:
+        s.sendall(f"PUT {path} HTTP/1.1\r\nHost: localhost\r\n"
+                  f"Content-Length: {size}\r\nExpect: 100-continue\r\n\r\n"
+                  .encode())
+        if data is not None:
+            assert s.recv(100) == b"HTTP/1.1 100 Continue\r\n\r\n"
+            s.sendall(data)
+        yield s
+
+
+def rest(s, data=b""):
+    """He sends this as well, and gets an answer: a number and the text."""
+    s.sendall(data)
+    r = http.client.HTTPResponse(s)
+    r.begin()
+    return r.status, r.read().decode()
+
+
+def stop(v):
+    """Out of serve, and off."""
+    v.send("\x03")
+    v.expect(PROMPT)
+    v.poweroff()
+    assert v.fsck()[0], v.fsck()[1]
+
+
+def downloads(v):
+    return {path.removeprefix("/Downloads"): data
+            for path, data in files(v, "/Downloads").items()
+            if path != "/"}
 
 
 def raw(v, data, timeout=30):
@@ -267,6 +321,248 @@ def test_strange_requests(image):
         assert "usage" in v.cmd("serve 80 81")
         v.poweroff()
         assert v.fsck()[0]
+
+
+def test_new_files(image):
+    """All go into one folder, whatever the address says, and none takes the
+    place of another one."""
+    long = "ä" * 300
+
+    def setup(v):
+        v.mtools("mmd", "::Downloads", "::Downloads/folder.d")
+        v.put("/Downloads/a long name.txt", b"first")   # also ALONGN~1.TXT
+        v.put("/settings", b"sound on\n")
+
+    with server(image, setup) as v:
+        there = {"/": None, "/folder.d/": None, "/a long name.txt": b"first"}
+        for path, name in (
+                ("/files/a.txt", "a.txt"), ("/files/a.txt", "a 2.txt"),
+                ("/A.TXT", "A 3.TXT"), ("/files/a%202.txt", "a 2 2.txt"),
+                ("/files/", None), ("/files", None), ("/files/..", None),
+                ("/files/%00", None), ("/files/%20.%20.", None),
+                ("/files/bin/serve.elf", "serve.elf"),
+                ("/startup", "startup"), ("/settings", "settings"),
+                ("/files/examples/life.bas", "life.bas"),
+                ("/files/a%20LONG%20name.txt", "a LONG name 2.txt"),
+                ("/files/ALONGN~1.TXT", "ALONGN~1 2.TXT"),
+                ("/files/folder.d", "folder 2.d"),
+                ("/files/Gr%C3%B6%C3%9Fe%20100%25%20%231.txt",
+                 "Größe 100% #1.txt"),
+                ("/files/GR%C3%96%C3%9FE%20100%25%20%231.txt",
+                 "GRÖßE 100% #1 2.txt"),
+                ("/files/a%3Fb%2A%22%3C%3E%7C%5C%09.txt", "a_b_______.txt"),
+                ("/files/..%2Fup.txt", "up.txt"), ("/files/end.", "end"),
+                ("/files/.hidden", ".hidden"),
+                ("/files/%E5%86%99%E7%9C%9F.jpg", "__.jpg"),
+                ("/files/e%CC%81%FF.txt", "e_.txt"),    # an accent of its own
+                (f"/files/{quote(long)}.txt", "ä" * 118 + ".txt"),
+                (f"/files/{quote(long)}.txt", "ä" * 117 + " 2.txt")):
+            data = (path.encode() * 9999)[:len(there) % 3 * 9999 + 1]
+            got = put(v, path, data)
+            if name:
+                assert got == has_come(name), (path, got)
+                there["/" + name] = data
+            else:
+                assert got[0] == 400, (path, got)
+        assert put(v, "/files/nothing.txt", b"") == has_come("nothing.txt")
+        there["/nothing.txt"] = b""
+        v.expect("10.0.2.2  PUT /files/nothing.txt HTTP/1.1  201 Created")
+        assert get(v, "/files/Downloads/a%202.txt")[2] == there["/a 2.txt"]
+        assert v.disk_file("/settings") == b"sound on\n"
+
+        # Without its size, curl sends one in pieces that nobody here knows.
+        assert raw(v, b"PUT /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+                   b"1\r\nx\r\n0\r\n\r\n").startswith(b"HTTP/1.1 411 ")
+        stop(v)
+        assert downloads(v) == there
+        assert v.disk_file("/startup") is None
+        assert len(v.disk_file("/examples/life.bas")) > 1000
+
+
+def test_where_new_files_go_when_there_is_something_else(image):
+    """A file of that name is somebody's own."""
+    with server(image, lambda v: v.put("/Downloads", b"my list")) as v:
+        assert put(v, "/a.txt", b"x") == \
+            (500, "It can't be saved in the folder Downloads.\n")
+        stop(v)
+        assert v.disk_file("/Downloads") == b"my list"
+
+
+def test_half_a_file(image):
+    """It never is on the disk, whoever ends it."""
+    half = BIG[:300_000]
+    with server(image) as v:
+        assert put(v, "/a.txt", b"all") == has_come("a.txt")
+        before = get(v, "/")[2]                         # with the free room
+        for _ in range(2):
+            with sending(v, "/a.bin", len(BIG), half):
+                pass
+        v.wait_for(lambda: get(v, "/")[2] == before)
+
+        # Two at once for the same name, and a third one from the shell.
+        with sending(v, "/b.bin", len(BIG), half) as first, \
+                sending(v, "/b.bin", len(half), half[:-1]) as second:
+            assert rest(second, half[-1:]) == has_come("b 2.bin")
+            assert rest(first, BIG[len(half):]) == has_come("b.bin")
+        v.send("\x03")
+        v.expect(PROMPT)
+        v.mark = len(v.out)
+        v.send("serve &\r")
+        v.expect("now, until", 30)
+        with sending(v, "/c.bin", len(half), half[:-1]) as s:
+            v.cmd("write /Downloads/c.bin mine")
+            assert rest(s, half[-1:]) == \
+                (409, "There is something of that name already.\n")
+        with sending(v, "/d.bin", len(BIG), half):
+            v.cmd("kill 2")
+            v.poweroff()
+        assert downloads(v) == {"/": None, "/a.txt": b"all", "/b.bin": BIG,
+                                "/b 2.bin": half, "/c.bin": b"mine\n"}
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_no_room_for_a_new_file(image):
+    """He hears about it before he sends it, if he asks first as curl does, or
+    at least after it, as browsers don't look for an answer before."""
+    data = BIG[:700_000]
+    with server(image, lambda v: fill(v, 1_200_000)) as v:
+        with sending(v, "/a.bin", 1_300_000, None) as s:
+            assert rest(s) == NO_ROOM
+        assert put(v, "/a.bin", bytes(5_000_000)) == NO_ROOM
+        for size in "4294967396", "1" * 30:             # 2^32 + 100
+            with socket.create_connection(("127.0.0.1", v.port), 30) as s:
+                assert rest(s, b"PUT /a.bin HTTP/1.1\r\nContent-Length: "
+                            + size.encode() + b"\r\n\r\n" + bytes(100)
+                            ) == NO_ROOM, size
+
+        # What others are still sending needs room as well.
+        with sending(v, "/a.bin", len(data), data[:1000]) as s:
+            assert put(v, "/b.bin", data) == NO_ROOM
+            assert put(v, "/c.bin", data[:1000]) == has_come("c.bin")
+            assert rest(s, data[1000:]) == has_come("a.bin")
+        v.send("\x03")
+        v.expect(PROMPT)
+        v.cmd("rm /Downloads/a.bin")
+
+        # Somebody else takes it while the file comes.
+        v.mark = len(v.out)
+        v.send("serve &\r")
+        v.expect("now, until", 30)
+        with sending(v, "/d.bin", len(data), data[:1000]) as s:
+            v.cmd("cp /README.md /1")
+            for i in range(6):
+                v.cmd(f"cp /README.md /{i}")
+            assert rest(s, data[1000:]) == NO_ROOM
+        assert put(v, "/e.bin", b"small") == has_come("e.bin")
+        v.poweroff()
+        assert downloads(v) == {"/": None, "/c.bin": data[:1000],
+                                "/e.bin": b"small"}
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_by_which_name_it_is_reached(image):
+    """Anybody can have a name of his own lead to this computer, and then his
+    pages could read what is here."""
+    with server(image) as v:
+        def asks(*hosts):
+            status = [int(raw(v, f"{what} /files/hello.txt HTTP/1.1\r\n"
+                              "Content-Length: 1\r\n".encode()
+                              + b"".join(b"Host: " + h + b"\r\n"
+                                         for h in hosts) + b"\r\nx")[9:12])
+                      for what in ("GET", "PUT")]
+            assert status in ([200, 201], [403, 403]), (hosts, status)
+            return status[0] == 200
+
+        for host in (b"localhost", b"localhost:8080", b"LocalHost:1",
+                     b"127.0.0.1", b"127.0.0.1:8080", b"10.0.2.15",
+                     b"[::1]:8080"):
+            assert asks(host), host
+        assert asks()                   # no browser does that
+        for host in (b"evil.example", b"evil.example:8080", b"", b"localhos",
+                     b"localhost.evil.example", b"localhost.evil.example:80",
+                     b"127.0.0.1.evil.example", b"127.0.0.1x", b"127.0.0",
+                     b"127.0.0.1.2", b"evil.example:127.0.0.1",
+                     b"localhost" * 20):
+            assert not asks(host), host
+        assert not asks(b"localhost", b"evil.example")
+        assert not asks(b"evil.example", b"localhost")
+        stop(v)
+        assert len(downloads(v)) == 1 + 8
+
+
+def test_what_browsers_may_do_with_it(image):
+    """A page from the disk can't run anything that reads the others, and the
+    page of another site can't show or ask for what is here."""
+    def setup(v):
+        v.put("/page.html", b"<script>alert(1)</script>")
+        v.put("/paper.pdf", b"%PDF-1.4\n")
+        v.put("/a.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+
+    with server(image, setup) as v:
+        for path in ("/files/", "/files/page.html", "/files/paper.pdf",
+                     "/files/a.svg", "/hello.txt", "/missing"):
+            head = get(v, path)[1]
+            assert head["X-Content-Type-Options"] == "nosniff"
+            assert head["X-Frame-Options"] == "SAMEORIGIN"
+            assert head["Cross-Origin-Resource-Policy"] == "same-origin"
+            assert not any("access-control" in name.lower() for name in head)
+            rules = head.get("Content-Security-Policy", "").split()
+            if path in ("/files/", "/files/paper.pdf", "/missing"):
+                assert not rules, path
+            else:
+                assert rules[0] == "sandbox" and "allow-scripts" not in rules
+        # Browsers show it by themselves, but not all do so in a sandbox.
+        assert get(v, "/files/paper.pdf")[1]["Content-Type"] == \
+            "application/pdf"
+        # Before they send a file for another site, they ask with this.
+        assert get(v, "/files/a.txt", "OPTIONS")[0] == 405
+
+
+def test_the_page_of_a_large_folder(image):
+    """It comes in many pieces, with each name once, and ends with the KB that
+    are free."""
+    names = [f"{'&<long>' * (i % 30)} {i}.txt".strip() for i in range(700)]
+
+    def setup(v):
+        out = v.dir + "/files"
+        os.mkdir(out)
+        for name in names:
+            open(f"{out}/{name}".replace("<", "(").replace(">", ")"), "w") \
+                .close()
+        v.mtools("mcopy", "-s", out, "::/")
+        v.mtools("mmd", "::Trash", "::files/Trash", "::files/bin")
+
+    with server(image, setup) as v:
+        text = get(v, "/files/files/")[2].decode()
+        rows = re.findall('<tr><td><a href="([^"]*)">([^<]*)</a>(.*)', text)
+        assert rows[0] == ("/files/", "..", "")
+        assert sorted(rows[1:]) == sorted([
+            ("/files/files/Trash/", "Trash/", ""),
+            ("/files/files/bin/", "bin/", "")] + [
+                (f"/files/files/{quote(name)}", html.escape(name), "<td>0")
+                for name in (n.replace("<", "(").replace(">", ")")
+                             for n in names)])
+        end = r"<script>show\((\d+)\)</script>\n</table>\n$"
+        assert re.search(end, text)
+        # As windows show it, the disk has no /bin and no trash.
+        top = [name for _, name in re.findall(
+            '<tr><td><a href="(/[^"]*)">([^<]*)</a>',
+            get(v, "/files/")[2].decode())]
+        assert "files/" in top and "hello.txt" in top
+        assert not {"bin/", "Trash/"} & set(top), top
+        assert get(v, "/files/bin/")[0] == 200
+        v.send("\x03")
+        v.expect(PROMPT)
+        # What the page looks like is a file, too. Without it, there are still
+        # the rows.
+        v.cmd("rm /bin/server.html")
+        v.mark = len(v.out)
+        v.send("serve\r")
+        v.expect("now, until", 30)
+        text = get(v, "/files/")[2].decode()
+        assert text.startswith("<tr><td><a href="), text
+        stop(v)
+        assert int(re.search(end, text)[1]) == free_bytes(v) // 1024
 
 
 def test_slow_readers(image):

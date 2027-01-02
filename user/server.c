@@ -57,7 +57,7 @@ static struct client {
                                  * until somebody wants it? */
     unsigned left;              /* still to come of it */
     char early[512];            /* what came with the request */
-    int early_len;
+    unsigned early_len;
 
     char path[PATH_LEN];
     char name[NAME_LEN];        /* as his file should be called */
@@ -218,6 +218,15 @@ static void begin(struct client *c, const char *status, const char *type)
     }
 }
 
+/* How much of his file came together with the request, and hasn't been looked at
+ * yet? */
+static unsigned came_early(struct client *c)
+{
+    unsigned n = c->early_len < c->left ? c->early_len : c->left;
+    c->early_len = 0;
+    return n;
+}
+
 static const char not_allowed[] = "405 Method Not Allowed";
 
 /* All of a short answer: what has become of it, for people. */
@@ -239,6 +248,7 @@ static void answer(struct client *c, const char *status, const char *text)
         c->file = -1;
     }
     c->state = TAKING;
+    c->left -= came_early(c);
     if (!c->left)
         hang_up(c);
 }
@@ -427,12 +437,12 @@ static void finish(struct client *c)
 }
 
 /* The next bytes that he has sent. */
-static void take(struct client *c, const char *data, int n)
+static void take(struct client *c, const char *data, unsigned n)
 {
-    if ((unsigned)n > c->left)
-        n = (int)c->left;
-    c->left -= (unsigned)n;
-    if (c->file >= 0 && write(c->file, data, n) != n)
+    if (n > c->left)
+        n = c->left;
+    c->left -= n;
+    if (c->file >= 0 && write(c->file, data, (int)n) != (int)n)
         refuse(c, "507 Insufficient Storage", full);
     else if (!c->left && c->file >= 0)
         finish(c);
@@ -471,7 +481,7 @@ static void name_it(struct client *c)
     tell(c, IS_COMING, 0);
     c->state = TAKING;
     c->size = c->left;
-    take(c, c->early, c->early_len);
+    take(c, c->early, came_early(c));
 }
 
 /* ---- what he asks for --------------------------------------------------- */
@@ -690,8 +700,8 @@ static void listen_to(struct client *c)
                 look_at_field(c);
             c->got_line = 1;
             if (++c->ends == 2) {
-                c->early_len = n - i - 1;
-                memcpy(c->early, piece + i + 1, (size_t)c->early_len);
+                c->early_len = (unsigned)(n - i - 1);
+                memcpy(c->early, piece + i + 1, c->early_len);
                 begin_work(c);
                 return;
             }
@@ -757,7 +767,7 @@ static void go_on(struct client *c)
         if (n <= 0)
             hang_up(c);
         else
-            take(c, piece, n);
+            take(c, piece, (unsigned)n);
     }
 }
 

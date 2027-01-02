@@ -1,0 +1,216 @@
+"""Share, a window of the desktop: as long as it is open, programs on this
+computer get at the files. What goes over the wire, test_serve.py knows."""
+
+import http.client
+import random
+import re
+import socket
+import threading
+from contextlib import contextmanager
+
+from desktop import SMALL, choose, open_menu, place, see, start, type_text
+from octo import VM
+from test_fetch import page, web
+from test_serve import NO_ROOM, downloads, get, has_come, put, rest, sending
+from test_web import comes, visit
+
+ADDRESS = "http://localhost:8080/files/"
+NIC = "user,hostfwd=tcp:127.0.0.1:0-:80"
+NOBODY = "Nobody has taken or put anything yet."
+DATA = random.Random(11).randbytes(3_000_000)
+
+
+def find_port(v):
+    v.port = int(re.findall(r"HOST_FORWARD\] +\d+ +127\.0\.0\.1 +(\d+)",
+                            v.monitor("info usernet"))[0])
+
+
+@contextmanager
+def windows(image, args=(), **options):
+    with VM(image, args=["-nic", NIC + ",restrict=on", *args],
+            **options) as v:
+        find_port(v)
+        start(v)
+        yield v
+
+
+def share(v):
+    choose(v, "OctoOS", "Share")
+    shows(v, NOBODY)
+    place(v, ADDRESS)
+
+
+def shows(v, *lines):
+    v.wait_for(lambda: all(see(v, line, SMALL) for line in lines), 30)
+
+
+def answers(v):
+    try:
+        return get(v, "/files/")[0] == 200
+    except (http.client.RemoteDisconnected, ConnectionResetError):
+        return False
+
+
+def test_while_the_window_is_open(image):
+    """And not before or after that."""
+    with windows(image) as v:
+        v.cmd("net", 30)                # or nobody even says no
+        assert not answers(v)
+        share(v)
+        assert answers(v)
+        shows(v, NOBODY)                # he has only looked
+        assert get(v, "/files/hello.txt")[2].startswith(b"Hello")
+        shows(v, "“hello.txt” was taken.")
+        assert put(v, "/files/a.jpg", DATA) == has_come("a.jpg")
+        shows(v, "“a.jpg” has come.")
+        assert put(v, "/files/a.jpg", DATA) == has_come("a 2.jpg")
+        shows(v, "“a 2.jpg” has come.")
+        with sending(v, "/files/film.avi", 90_000_000, None) as s:
+            assert rest(s) == NO_ROOM
+        shows(v, "“film.avi” hasn't come.", NO_ROOM[1].strip())
+
+        with sending(v, "/files/b.jpg", len(DATA), DATA[:100_000]):
+            shows(v, "“b.jpg” is coming…")
+        shows(v, "“b.jpg” hasn't come.", "The connection was broken off.")
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            s.connect(("127.0.0.1", v.port))
+            s.sendall(b"GET /files/Downloads/a.jpg HTTP/1.1\r\n\r\n")
+            shows(v, "“a.jpg” is being taken…")
+            out = b""
+            while part := s.recv(65536):
+                out += part
+            assert out.endswith(DATA)
+        shows(v, "“a.jpg” was taken.")
+
+        # Nothing of a file is left if the window is closed meanwhile.
+        with sending(v, "/files/b.jpg", len(DATA), DATA[:100_000]):
+            shows(v, "“b.jpg” is coming…")
+            v.press("ctrl-w")
+            v.wait_for(lambda: not see(v, ADDRESS))
+            assert not answers(v)
+        share(v)
+        assert answers(v)
+        with sending(v, "/files/c.jpg", len(DATA), DATA[:100_000]):
+            shows(v, "“c.jpg” is coming…")
+            open_menu(v, "System")
+            v.click(*place(v, "Shut Down"))
+            v.proc.wait(30)
+        assert downloads(v) == {"/": None, "/a.jpg": DATA, "/a 2.jpg": DATA}
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_somebody_types_meanwhile(image):
+    """Files go out and in all the time, and the desktop has no time to wait
+    for that."""
+    over, moved = threading.Event(), [0, 0]
+
+    def take():
+        while not over.is_set():
+            assert get(v, "/files/big.bin")[2] == DATA
+            moved[0] += 1
+
+    def bring():
+        while not over.is_set() and moved[1] < 40:
+            assert put(v, f"/files/{moved[1]}.bin", DATA[:200_000])[0] == 201
+            moved[1] += 1
+
+    with windows(image, setup=lambda v: v.put("/big.bin", DATA)) as v:
+        share(v)
+        choose(v, "OctoOS", "Notes")
+        place(v, "Untitled")
+        others = [threading.Thread(target=f) for f in (take, bring)]
+        for t in others:
+            t.start()
+        try:
+            for i in range(8):
+                v.wait_for(lambda: moved[0] * 4 > i and moved[1] > i, 60)
+                type_text(v, f"line {i} is here\n")
+                v.wait_for(lambda: see(v, f"line {i} is here", SMALL))
+        finally:
+            over.set()
+            for t in others:
+                t.join(60)
+        v.poweroff()
+        there = downloads(v)
+        assert there.pop("/") is None and len(there) == moved[1] >= 8
+        assert all(data == DATA[:200_000] for data in there.values())
+        assert v.fsck()[0], v.fsck()[1]
+
+
+def test_beside_web(image):
+    """A program can have 16 files and connections. Web has as many as it gets,
+    but two visitors of Share have a place nevertheless."""
+    def never(handler):
+        """It begins, and then there is no more."""
+        handler.wfile.write(page(b"", "Content-Length: 99", length=False))
+        here.append(handler.path)
+        enough.wait(60)
+
+    here, enough = [], threading.Event()
+    pictures = "".join(f'<img src="/{i}.gif" width=9 height=9>'
+                       for i in range(9))
+    pages = {"/": page(f"<title>Front</title>{pictures}".encode(),
+                       "Content-Type: text/html"),
+             **{f"/{i}.gif": never for i in range(9)},
+             **{f"/{c}": never for c in "abcdefghi"}}
+    with web(image, pages, nic=NIC,
+             setup=lambda v: v.put("/big.bin", DATA)) as v:
+        find_port(v)
+        start(v)
+        share(v)
+        choose(v, "OctoOS", "Web")
+        comes(v, "Start")
+        visit(v, v.url[7:] + "/", "Front")
+        for c in "abcdefghi":
+            v.press("ctrl-n")
+            comes(v, "Start")
+            v.press("tab")
+            type_text(v, f"{v.url[7:]}/{c}\n")
+        v.wait_for(lambda: len(here) > 2)
+        v.settle()
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            s.connect(("127.0.0.1", v.port))
+            s.sendall(b"GET /files/big.bin HTTP/1.1\r\n\r\n")
+            assert s.recv(10)
+            assert get(v, "/files/hello.txt")[2].startswith(b"Hello")
+            assert put(v, "/files/a.txt", b"x") == has_come("a.txt")
+        enough.set()
+
+
+def test_before_it_can_begin(image):
+    """The window says what is missing, and begins by itself when it can."""
+    with VM(image, args=["-nic", "none"]) as v:
+        start(v)
+        choose(v, "OctoOS", "Share")
+        shows(v, "knows.")
+        place(v, "Share")
+        assert not see(v, ADDRESS)
+    with windows(image) as v:
+        card = re.search(r"(\S+): index=0,type=nic",
+                         v.monitor("info network"))[1]
+        v.monitor(f"set_link {card} off")
+        choose(v, "OctoOS", "Share")
+        shows(v, "This can't begin yet: the network cable is not")
+        v.monitor(f"set_link {card} on")
+        shows(v, NOBODY)
+        assert answers(v)
+        v.press("ctrl-w")
+        v.settle()
+        v.mark = len(v.out)
+        v.send("serve &\r")
+        v.expect("now, until", 30)
+        choose(v, "OctoOS", "Share")
+        shows(v, "This can't begin yet: “serve” in the Terminal")
+        v.cmd("kill " + re.search(r"\[(\d+)\] serve", v.tail())[1])
+        shows(v, NOBODY)
+        assert answers(v)
+
+
+def test_in_little_memory(image):
+    with windows(image, ["-m", "4M"]) as v:
+        share(v)
+        assert put(v, "/files/a.bin", DATA) == has_come("a.bin")
+        assert get(v, "/files/Downloads/a.bin")[2] == DATA
+        shows(v, "“a.bin” was taken.")
