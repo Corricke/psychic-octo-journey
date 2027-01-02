@@ -31,9 +31,9 @@ extern struct deed *deeds;
 
 /* Another step begins. But if nothing comes of it, the last one stays. */
 void new_step(void);
-/* It is at `to` now. `from` is where it was, or what it was copied from, or what
- * a new folder was called first. Returns null if there isn't enough memory for
- * all of this step. Then none of it is known: nothing is ever taken back by
+/* It is at `to` now. `from` is where it was, or what it was copied from, or
+ * what a new folder was called first. Returns null if there isn't enough memory
+ * for all of this step. Then none of it is known: nothing is ever taken back by
  * halves without a word. */
 struct deed *add_deed(int what, const char *from, const char *to,
                       int is_folder);

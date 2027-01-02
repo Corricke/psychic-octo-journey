@@ -475,8 +475,8 @@ void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);
 void open_about(void);
 void open_settings(void);
-int kept_view(void);                    /* of a window for files: the number of */
-void keep_view(int view);               /* its item in the View menu */
+int kept_view(void);                    /* how windows for files look: the */
+void keep_view(int view);               /* number of the item in View */
 extern int background;                  /* of the ground: one of patterns */
 
 struct application {
