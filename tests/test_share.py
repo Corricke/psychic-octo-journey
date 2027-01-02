@@ -21,7 +21,10 @@ from test_web import comes, visit
 ADDRESS = "http://localhost:8080/files/"
 NIC = "user,hostfwd=tcp:127.0.0.1:0-:80"
 NOBODY = "Nobody has taken or put anything yet."
-DATA = random.Random(11).randbytes(3_000_000)
+DATA = random.Random(11).randbytes(1_500_000)
+# More than there is room for on the way to somebody who doesn't take it: that
+# can be 4 MB.
+BIG = DATA * 4
 
 
 def find_port(v):
@@ -67,7 +70,7 @@ def answers(v):
 
 def test_while_the_window_is_open(image):
     """And not before or after that."""
-    with windows(image) as v:
+    with windows(image, setup=lambda v: v.put("/big.bin", BIG)) as v:
         v.cmd("net", 30)                # or nobody even says no
         assert not answers(v)
         share(v)
@@ -88,12 +91,11 @@ def test_while_the_window_is_open(image):
         with sending(v, "/files/b.jpg", len(DATA), DATA[:100_000]):
             shows(v, "“b.jpg” is coming…")
         shows(v, "“b.jpg” hasn't come.", "The connection was broken off.")
-        with taking(v, "/files/Downloads/a.jpg"):
-            shows(v, "“a.jpg” is being taken…")
-        shows(v, "“a.jpg” was taken only in part.",
+        with taking(v, "/files/big.bin"):
+            shows(v, "“big.bin” is being taken…")
+        shows(v, "“big.bin” was taken only in part.",
               "The connection was broken off.")
         with taking(v, "/files/Downloads/a.jpg") as s:
-            shows(v, "“a.jpg” is being taken…")
             out = b""
             while part := s.recv(65536):
                 out += part
@@ -140,7 +142,7 @@ def test_somebody_types_meanwhile(image):
         others = [pool.submit(f) for f in (take, bring)]
         try:
             for i in range(8):
-                v.wait_for(lambda: moved[0] * 4 > i and moved[1] > i or
+                v.wait_for(lambda: moved[0] * 2 > i and moved[1] > i or
                            any(f.done() for f in others), 60)
                 type_text(v, f"line {i} is here\n")
                 v.wait_for(lambda: see(v, f"line {i} is here", SMALL))
@@ -165,7 +167,7 @@ def test_it_leaves_the_desktop_alone(image):
         v.cmd("sleep 3", 60)
         return v.screen_state()["quiet"] - before > 100
 
-    with windows(image, setup=lambda v: v.put("/big.bin", DATA)) as v:
+    with windows(image, setup=lambda v: v.put("/big.bin", BIG)) as v:
         share(v)
         v.wait_for(rests, 60)
         with taking(v, "/files/big.bin") as s:
@@ -193,7 +195,7 @@ def web_hangs(image):
              **{f"/{i}.gif": never for i in range(9)},
              **{f"/{c}": never for c in "abcdefghi"}}
     with web(image, pages, nic=NIC,
-             setup=lambda v: v.put("/big.bin", DATA)) as v:
+             setup=lambda v: v.put("/big.bin", BIG)) as v:
         v.here, v.hang = [], set("012345678abcdefghi")
         try:
             find_port(v)
@@ -228,7 +230,7 @@ def test_beside_web(image):
         visit(v, v.url[7:] + "/", "Front")
         open_all(v, "abcdefghi")
         v.wait_for(lambda: len(v.here) > 2)
-        v.settle()
+        v.settle(100)                   # so it has all that it gets
         two_visitors(v)
 
 
@@ -341,6 +343,6 @@ def test_in_another_network(image):
 def test_in_little_memory(image):
     with windows(image, ["-m", "4M"]) as v:
         share(v)
-        assert put(v, "/files/a.bin", DATA) == has_come("a.bin")
-        assert get(v, "/files/Downloads/a.bin")[2] == DATA
+        assert put(v, "/files/a.bin", BIG) == has_come("a.bin")
+        assert get(v, "/files/Downloads/a.bin")[2] == BIG
         shows(v, "“a.bin” was taken.")
