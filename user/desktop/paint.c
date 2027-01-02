@@ -1084,12 +1084,13 @@ static int load(struct bitmap *b, const char *path, unsigned size, int *exact)
 /* A window for a file, or for a new picture if path is empty. */
 static void open_window_for(const char *path)
 {
+    static const char fresh[] = "New Picture";
     struct paint *p = malloc(sizeof(*p));
     struct bitmap b = { 0, 0, 0 };
     int ready = p != 0, exact = 1;
     if (p) {
         memset(p, 0, sizeof(*p));
-        paper_init(&p->paper, &paper_kind, path);
+        paper_init(&p->paper, &paper_kind, path, fresh);
         p->tool = PENCIL;
         p->pattern = 1;
     }
@@ -1102,7 +1103,7 @@ static void open_window_for(const char *path)
         }
         /* What had colours is something new: saving mustn't lose them. */
         if (!exact)
-            paper_init(&p->paper, &paper_kind, "");
+            paper_init(&p->paper, &paper_kind, "", fresh);
     } else if (ready) {
         new_bitmap(&b, VIEW_W, VIEW_H);
     }
@@ -1119,7 +1120,7 @@ static void open_window_for(const char *path)
         free(p);
         return;
     }
-    w->new_item = "New Picture";
+    w->new_item = fresh;
     paper_opened(&p->paper, w);
 }
 

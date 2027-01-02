@@ -153,7 +153,7 @@ class Table:
         return (x + w // 2, self.y - 8), (x + w - 1, self.y - 8)
 
 
-def new_sheet(v, title="Untitled"):
+def new_sheet(v, title="New Sheet"):
     choose(v, "OctoOS", "Sheet")
     return Table(v, title)
 
@@ -180,19 +180,19 @@ def test_typing_a_table(image):
         start(v)
         t = new_sheet(v)
         t.name("A1")
-        assert not see(v, "• Untitled")
+        assert not see(v, "• New Sheet")
         v.press("x")
         v.settle()
-        assert see(v, "• Untitled")     # it would be lost
+        assert see(v, "• New Sheet")     # it would be lost
         v.press("esc")
         v.settle()
-        assert not see(v, "• Untitled")
+        assert not see(v, "• New Sheet")
         type_text(v, "Rent\nFood\n")
         t.name("A3")
         type_text(v, "Pow")
         t.line("Pow")                   # the same in both places
         t.shows(A1="Rent", A2="Food", A3="Pow")
-        assert see(v, "• Untitled")
+        assert see(v, "• New Sheet")
         type_text(v, "er")
         v.press("right")                # takes it, and goes there
         t.name("B3")
@@ -1456,7 +1456,7 @@ def test_files_from_elsewhere(image):
             click_icon(v, name, 2)
             says(v, f"“{name}” {why}")
             # It has no name, so that nobody saves it over the whole one.
-            t = Table(v, "Untitled")
+            t = Table(v, "New Sheet")
             v.press(*keys)
             if name != "deep.csv":
                 t.line(last)
@@ -1468,7 +1468,7 @@ def test_files_from_elsewhere(image):
                 t.line(last)
             v.press("ctrl-w")
             v.settle()
-            assert not see(v, "Untitled")
+            assert not see(v, "New Sheet")
         check(v)
         for name, data in files.items():
             assert v.disk_file("/tables/" + name) == data
@@ -1553,7 +1553,7 @@ def test_finding_and_closing(image):
         type_text(v, "1\n")
         v.press("up", "delete", "ctrl-w")
         v.settle()
-        assert not see(v, "Untitled") and not see(v, "Cancel")
+        assert not see(v, "New Sheet") and not see(v, "Cancel")
         check(v)
         assert b"\nC2: =2*3\n" in v.disk_file("/f.sheet")
 
@@ -1645,7 +1645,7 @@ def test_little_memory(image):
             click_icon(v, "many.csv", 2)
             v.settle(timeout=60)
             says(v, "“many.csv” is too large")
-            t = Table(v, "Untitled")
+            t = Table(v, "New Sheet")
             v.press("ctrl-end")
             v.settle()
             assert SMALL.find(v.picture(), "4.5")
@@ -1656,12 +1656,12 @@ def test_little_memory(image):
             v.press("ctrl-home")
             type_text(v, "x\n")
             v.press("down", "ctrl-z")
-            t = Table(v, "Untitled", {0: 30})
+            t = Table(v, "New Sheet", {0: 30})
             t.click("A1")
             t.line("1")
             v.press("ctrl-w")
             v.settle()
-            assert not see(v, "Untitled")
+            assert not see(v, "New Sheet")
         click_icon(v, "some.csv", 2)
         v.press("ctrl-a", "ctrl-c")
         v.settle()

@@ -2134,7 +2134,7 @@ static void save_as(struct window *w)
     path[0] = '\0';
     if (address[0] == '/' && !is_history(address))      /* it is no page */
         path_of(path, address);
-    paper_init(&p, &kind, path);
+    paper_init(&p, &kind, path, "");
     p.w = w;
     if (web->source == SOURCE_PICTURE)
         p.what = "picture";

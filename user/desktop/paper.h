@@ -39,9 +39,10 @@ struct paper_kind {
     void (*renamed)(struct window *w);          /* may be missing */
 };
 
-/* With a file, or as something new if path is empty. */
+/* With a file, or as something new if path is empty: then this is its name, and
+ * from the second one on there is a number behind it. */
 void paper_init(struct paper *p, const struct paper_kind *kind,
-                const char *path);
+                const char *path, const char *fresh);
 /* It has its window. From now on the paper has to know about the file. */
 void paper_opened(struct paper *p, struct window *w);
 /* If this file has a window already, that comes to the front: 1. But if

@@ -310,7 +310,7 @@ static struct paper *find(const struct paper_kind *kind, const char *name,
 }
 
 void paper_init(struct paper *p, const struct paper_kind *kind,
-                const char *path)
+                const char *path, const char *fresh)
 {
     memset(p, 0, sizeof(*p));
     p->kind = kind;
@@ -318,9 +318,9 @@ void paper_init(struct paper *p, const struct paper_kind *kind,
     p->ending = kind->ending;
     snprintf(p->path, sizeof(p->path), "%s", path);
     snprintf(p->name, sizeof(p->name), "%s",
-             *path ? name_of(path) : "Untitled");
+             *path ? name_of(path) : fresh);
     for (int i = 2; !*path && find(kind, p->name, 0); i++)
-        snprintf(p->name, sizeof(p->name), "Untitled %d", i);
+        snprintf(p->name, sizeof(p->name), "%s %d", fresh, i);
     if (*path)
         look_up(path, &p->entry);
 }

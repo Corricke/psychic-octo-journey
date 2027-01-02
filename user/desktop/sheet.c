@@ -1531,7 +1531,7 @@ static void open_table(const char *path)
     for (int i = sheet_used(t->cells).right; i >= 0 && t->is_csv; i--)
         t->cells->widths[i] = (unsigned short)min(fitting_width(t, i), 200);
     int is_part = loaded == TOO_LARGE || loaded == NONSENSE;
-    paper_init(&t->paper, &paper_kind, is_part ? "" : path);
+    paper_init(&t->paper, &paper_kind, is_part ? "" : path, "New Sheet");
     if (loaded == LOADED || is_part)
         w = open_window(&kind, t->paper.name, WIDTH, HEIGHT, t);
     if (w) {

@@ -1077,7 +1077,7 @@ void new_folder(void)
     struct folder *f = w->data;
     if (f->renaming >= 0 && !finish_rename(w, 0))
         return;
-    if (!new_path(path, f->path, "untitled folder", "", 1) ||
+    if (!new_path(path, f->path, "New Folder", "", 1) ||
         !make_folder(path)) {
         char text[200];
         snprintf(text, sizeof(text), "There can't be a new folder here.\n%s",

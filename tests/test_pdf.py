@@ -180,7 +180,7 @@ def test_a_program(image):
             "/p.bas", ("\n".join(rows) + "\n\tEND").encode())) as v:
         open_disk(v)
         choose(v, "OctoOS", "BASIC")
-        Note(v, "Untitled")
+        Note(v, "New Program")
         v.press("ctrl-p")               # there is nothing to be saved
         assert not says(v, "Cancel")
         v.press("ctrl-w")
@@ -212,7 +212,7 @@ def test_sheets(image):
             setup=lambda v: v.put("/wide.sheet", wide.encode())) as v:
         open_disk(v)
         choose(v, "OctoOS", "Sheet")
-        Table(v, "Untitled")
+        Table(v, "New Sheet")
         v.press("ctrl-p")               # there is nothing to be saved
         assert not says(v, "Cancel")
         v.press("ctrl-w")
@@ -644,7 +644,7 @@ def test_no_memory_for_it(image):
         type_text(v, "a\n")
         v.settle()
         pdf = Pdf(v.disk_file("/a.pdf"))
-        # It has no name yet, and "Untitled" would be none.
+        # It has no name yet, and "New Note" would be none.
         assert not pdf.draw(0)[0].black and pdf.title == "a"
         check(v)
 

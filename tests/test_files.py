@@ -552,9 +552,9 @@ def test_renaming(image):
             v.press("ctrl-n", *name, "ret")
         v.press("ctrl-n")
         v.settle()
-        assert SMALL.find(inverted(v.picture()), "untitled folder")
+        assert SMALL.find(inverted(v.picture()), "New Folder")
         v.press("ret", "ctrl-n", "esc")
-        assert selected(v, "untitled folder 2") == ["untitled folder 2"]
+        assert selected(v, "New Folder 2") == ["New Folder 2"]
 
         # If no name would do, the old one stays at once. Closing the window
         # doesn't wait for a better one either.
@@ -576,8 +576,8 @@ def test_renaming(image):
         assert there["/text.txt"] == b"text"
         assert there["/dot/b.txt"] == b"other"
         assert there["/ space.txt"] == b"space"
-        assert {"/one/", "/two/", "/untitled folder/",
-                "/untitled folder 2/"} <= set(there)
+        assert {"/one/", "/two/", "/New Folder/",
+                "/New Folder 2/"} <= set(there)
 
 
 # ---- moving, copying and deleting -------------------------------------------
@@ -984,13 +984,13 @@ def test_no_memory_to_look_again(image):
         click(v, "many", 2)
         v.press("ctrl-n")
         assert shows(v, sentence, SMALL) and not see(v, "350 items", SMALL)
-        assert "untitled folder" in list_of(v, "many")
+        assert "New Folder" in list_of(v, "many")
         for _ in range(8):
             v.click(300, 335)           # a picture that is behind it
             v.press("ctrl-w")
         v.wait_for(lambda: see(v, "351 items", SMALL), 30)
         assert not see(v, sentence, SMALL)
-        assert find(v, "untitled folder")
+        assert find(v, "New Folder")
 
 
 # ---- work that takes long ---------------------------------------------------
