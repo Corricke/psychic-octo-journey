@@ -1076,11 +1076,11 @@ to somebody. [Running](#running) tells how to get it there; OctoOS itself can't
 show it. It asks for a name as *Save As* does, but that only makes the PDF: what
 is in the window counts as saved or not as before.
 
-On paper all looks as it does on the screen, with the same letters, as it came
-from the first printers for computers with windows: 72 dots in an inch. But the
-letters are sharp at any size, and they are a text: somebody can look for a word
-in it or copy it, also what is only a box here. The pages fit on A4 and on US
-Letter, and if there are several, they have numbers.
+On paper it looks as it does on the screen, with the same letters and 72 dots in
+an inch, as from the first printers for such windows. But the letters are sharp
+at any size, and they are a text: one can look for a word in it or copy it, also
+what is only a box here. The pages fit on A4 and on US Letter, and if there are
+several, they have numbers.
 
 | | |
 |---|---|
@@ -1089,9 +1089,9 @@ Letter, and if there are several, they have numbers.
 | a picture | is in the middle, and smaller if it doesn't fit |
 | a page from Web | has the same lines as in its window, and is up to a quarter larger. All of it is there, with what you have typed: pictures that you haven't scrolled to are loaded first. No page ends within a line, or within a picture that fits on one. Links to the network can be clicked there |
 
-What takes long shows how far it is, and *Stop* ends it. Then nothing is left of
-the file, nor if the disk is full, and one that had its name before is as it
-was.
+What takes long shows how far it is, and *Stop* ends it. If it is stopped, or the
+disk is full, no half of a file stays, and one that had that name before is as
+it was.
 
 ### Settings
 

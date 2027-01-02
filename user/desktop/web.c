@@ -1412,17 +1412,19 @@ static void hold_page(struct window *w, int on)
     web->wait = web->whole = on;
     if (on && web->typing >= 0 && has_field(web))
         html_type(web->page, web->typing, web->field.text);
+    if (!on && web->next.address)       /* this is more important again */
+        images_pause(&web->images, 0);
 }
 
 /* All lines and all pictures have to be there first. */
 static int page_waits(struct window *w)
 {
     struct web *web = w->data;
-    int more = go_on(w) != FOREVER;
-    if (!web->page)
+    unsigned lines = go_on(w);
+    /* There is no page any more if it hasn't even memory for its lines. */
+    if (!web->page || (bring_pictures(w) == FOREVER && lines == FOREVER))
         return 0;
-    more |= bring_pictures(w) != FOREVER || html_is_changed(web->page);
-    return more ? 1 + images_missing(&web->images) : 0;
+    return 1 + images_missing(&web->images);
 }
 
 static int print(struct window *w, struct printing *p)

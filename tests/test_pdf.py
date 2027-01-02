@@ -188,17 +188,17 @@ def test_a_program(image):
 # ---- pictures ---------------------------------------------------------------
 
 def test_pictures(image):
-    """Dots without any order, lines and areas, as large as the paper and
-    larger: each dot has to be there."""
+    """Dots without any order, lines and areas, in a picture that fits on the
+    paper and a larger one: each dot has to be there."""
     random.seed(3)
     noise = {(x, y) for x in range(300) for y in range(200)
              if random.random() < x / 300}
-    lines_ = {(x, y) for x in range(701) for y in range(900)
-              if y % 50 == 0 or x % 70 == 0 or x == 700 or 100 < y < 140}
+    lines_ = {(x, y) for x in range(401) for y in range(900)
+              if y % 50 == 0 or x % 70 == 0 or x == 400 or 100 < y < 140}
 
     def setup(v):
         for name, w, h, dots in (("a.bmp", 300, 200, noise),
-                                 ("b.bmp", 701, 900, lines_)):
+                                 ("b.bmp", 401, 900, lines_)):
             v.put("/" + name, make_bmp(
                 w, h, 1, lambda x, y, dots=dots: (x, y) in dots,
                 (0xFFFFFF, 0)))
@@ -223,11 +223,14 @@ def test_pictures(image):
         paint.draw((1, 1), (3, 3))
         pdf = save(v, "picture", "b.pdf")
         area, _ = pdf.draw(0)
-        assert area.black >= lines_ and \
-            0 < len(area.black - lines_) < 400
+        left = (W - 401) // 2
+        want = {(x + left, y) for x, y in lines_}
+        assert area.black >= want and 0 < len(area.black - want) < 400
+        # It is as high as the paper, and in the middle.
         x, y, scale, high = area.at
-        assert high == 900 and abs(scale - W / 701) < 1e-5
-        assert abs(x - 57) < 1e-2 and abs(y + 900 * scale - 744) < 1e-2
+        assert high == 900 and abs(scale - H / 900) < 1e-5
+        assert abs(x + W * scale / 2 - 57 - W / 2) < 1e-2
+        assert abs(y - 64) < 1e-2
         assert len(pdf.data) < 40000
         assert place(v, "• b.bmp")
 
@@ -274,6 +277,9 @@ def test_a_page(image):
         screen = {(i, j - 6) for i in range(406) for j in range(HEIGHT)
                   if picture[Y + j][left + i] == "#"}
         assert area.black == screen and len(screen) > 2000
+        # The arrow of the grey list is four small pictures, and not a crowd of
+        # single dots.
+        assert pdf.data.count(b"/IM true") == 4
 
         text = area.text()
         assert text[0] == "Two boats"
@@ -327,7 +333,8 @@ def test_the_pages_of_a_page(image):
         "<p><img src=small.bmp><p>Between.<p><img src=tall.bmp><p>The end."
     with VM(image, args=OFFLINE, setup=pages({
             "long.html": source, "small.bmp": small[1],
-            "tall.bmp": tall[1]})) as v:
+            "tall.bmp": tall[1], "dot.bmp": drawing(1, 1, 3)[1],
+            "none.html": "<title>None</title><img src=dot.bmp>"})) as v:
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/long.html")
@@ -355,11 +362,10 @@ def test_the_pages_of_a_page(image):
         assert len(others) == 2
         part = high - 4
         for i, area in enumerate(others):
-            want = {(x + 10, y + 2 - i * part) for x, y in tall[0]}
-            rest = 1000 - i * part + 2
-            assert {(x, y) for x, y in area.black if 2 <= y < min(
-                rest, high - 2)} == {(x, y) for x, y in want
-                                     if 2 <= y < high - 2}
+            rows = range(i * part, min(i * part + part, 1000))
+            assert {(x, y) for x, y in area.black if y - 2 in
+                    range(len(rows))} == \
+                {(x + 10, y - rows[0] + 2) for x, y in tall[0] if y in rows}
         assert others[1].text() == ["The end."]
 
         # A narrow window: its lines are in the middle, a quarter larger.
@@ -368,6 +374,12 @@ def test_the_pages_of_a_page(image):
         area, _ = pdf.draw(0)
         assert abs(area.at[2] - 1.25) < 1e-5 and area.at[3] == H * 4 // 5
         assert min(x for x, _, _, _ in area.letters) == (384 - 250) // 2 + 10
+
+        # A picture that isn't shown, as it only makes some room, and nothing
+        # else: that is an empty page, and not a file without any.
+        go(v, "/web/none.html")
+        pdf = save(v, "page", "None.pdf", folder="web", typed="/none.pdf")
+        assert len(pdf.pages) == 1 and not pdf.draw(0)[0].black
 
 
 def test_pictures_come_first(image):
@@ -427,6 +439,7 @@ def test_the_name(image):
     def setup(v):
         v.put("/a.txt", b"first")
         v.put("/a.pdf", b"old")
+        v.put("/scan", b"%PDF-1.7\n\x01")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -461,11 +474,13 @@ def test_the_name(image):
 
         # OctoOS knows what it is, and that it can't show it.
         v.press("ctrl-w")
-        v.settle()
-        click_icon(v, "a.pdf")
-        v.press("ctrl-i")
-        assert says(v, "Kind: PDF")
-        v.press("esc", "ctrl-o")
+        for name in "scan", "a.pdf":
+            v.settle()
+            click_icon(v, name)
+            v.press("ctrl-i")
+            assert says(v, "Kind: PDF")
+            v.press("esc")
+        v.press("ctrl-o")
         assert says(v, "“a.pdf” can't be shown.")
         assert says(v, "OctoOS can make PDF files for other")
         v.press("ret")
