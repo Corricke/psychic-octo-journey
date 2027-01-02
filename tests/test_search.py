@@ -162,6 +162,7 @@ def test_it_holds_up_nobody(image):
         # Most of these have a file open when they are closed. There is room
         # for 16, and for hardly any in the memory.
         v.press(*["ctrl-w", "ctrl-k"] * 30, "ctrl-w")
+        v.settle(timeout=60)            # all of these wait for their turn
         slow(v, 60)
         v.press("ctrl-k")
         v.wait_for(lambda: see(v, "Looking in OctoOS", SMALL))
