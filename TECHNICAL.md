@@ -319,11 +319,14 @@ and uses mtools, QEMU and what every Linux and Mac has.
 - Whoever changes it: never two `$(...)` in one command. If Ctrl-C comes while
   the first one runs, bash doesn't end, but goes on as if the command had
   failed.
-- If nothing is new, the disk isn't even opened for writing.
+- If nothing is new, nothing is written to the disk.
 - It ends with 0 if the disk is up to date, 1 if it can't be looked after now
   (in use, not a disk of OctoOS, wrong names), and 2 if it isn't up to date but
   can be started. `make run` and the container go on after 2, so that somebody
   whose disk is full can get at his files and delete some.
+- If `disk.img` is a link to a place that isn't there at the moment, such as a
+  drive that isn't plugged in, `make` says so and stops, and doesn't put a new
+  disk there.
 
 `versions.md5`, which is `/bin/versions.md5` on the disk, has the checksums of
 all that OctoOS has ever brought and somebody may have changed: if a file on the
@@ -360,9 +363,10 @@ The second line writes the size of the partition, 129024 sectors.
 tests and packs the zip. Only when all of that has worked, the last job makes
 the release, with the zip, `SHA256SUMS` and that section as its text. It is the
 only job that may write, and it runs nothing from the repository. If something
-fails there is no release: delete the tag (`git push origin :v1.0`), repair it,
-and tag again. That also works while the first run still goes on: the second one
-ends it, and what gets released is always what the tag names at that moment.
+fails there is no release: delete the tag
+(`git tag -d v1.0 && git push origin :v1.0`), repair it, and tag again. That
+also works while the first run still goes on: the second one ends it, and what
+gets released is always what the tag names at that moment.
 
 ## Other computers than QEMU
 
