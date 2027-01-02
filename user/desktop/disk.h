@@ -71,8 +71,8 @@ int folder_exists(const char *path);
 int look_up(const char *path, struct dir_entry *e);
 /* Nobody has written to this file between the two looks at it. */
 int is_unchanged(const struct dir_entry *a, const struct dir_entry *b);
-/* All that is in a file, with a NUL behind it, for free. Or null: it can't be
- * read. */
+/* All that is in a file, with a NUL behind it, to be freed later. Null if it
+ * can't be read: then why() says why. */
 char *read_all(const char *path, int *size);
 
 #define HISTORY "/web/history"

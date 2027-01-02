@@ -1024,12 +1024,8 @@ int html_find(const struct page *p, const char *word, int *from, int *to)
         const unsigned char *s = contents_at(p, at);
         int place = at;
         uint32_t c = *s;
-        if (c >= 0x80) {
-            at += utf8_get((const char *)s, 4, &c);
-            found = find_letter(&f, c, place);
-            continue;
-        }
-        at += c < ' ' ? 1 + code_length[c] : 1;
+        at += c >= 0x80 ? utf8_get((const char *)s, 4, &c)
+                        : c < ' ' ? 1 + code_length[c] : 1;
         if (c == C_OBJECT)
             found = find_in_object(p, &p->objects[number(s + 1)], &f, place);
         else if (c >= ' ')
