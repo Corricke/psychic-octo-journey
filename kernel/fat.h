@@ -31,8 +31,8 @@ struct fat_entry {              /* also in user/syscall.h: struct dir_entry */
     uint32_t size;
     struct datetime modified;   /* as on the disk, so maybe nonsense */
     uint32_t start;             /* the cluster where its contents begin: what
-                                 * has two names after a move that was cut
-                                 * short has it twice. 0 if it is empty */
+                                 * has two names after a move that an error has
+                                 * cut short has it twice. 0 if it is empty */
 };
 
 /* Get the next entry of a directory ("" is the cwd). *pos says where to
