@@ -74,12 +74,12 @@ done
 # file take the place of another in one step. All else is in the usual place.
 tmp=$(mktemp -d) ||
     stay "There is no place for temporary files, so $name stays as it is."
-dir=$tmp
-trap 'trap "" HUP INT TERM; rm -rf "$tmp" "$dir"' EXIT
+dir=
+trap 'trap "" HUP INT TERM; rm -rf "$tmp" ${dir:+"$dir"}' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-beside=$(mktemp -d "$disk.XXXXXX") && dir=$beside ||
+dir=$(mktemp -d "$disk.XXXXXX") ||
     stay "Nothing can be written beside $name, so it stays as it is."
 
 # In here "image" is the new OctoOS and "disk" the disk: mtools and QEMU can't
