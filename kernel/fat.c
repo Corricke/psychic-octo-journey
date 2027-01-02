@@ -2035,6 +2035,8 @@ static int is_in_a_file(uint16_t here, uint16_t first)
 static int is_same_there(const struct dirent *d)
 {
     uint16_t at = d->cluster_lo;
+    if (!cluster_ok(at))
+        return 1;               /* it is empty */
     for (uint32_t n = cluster_bytes(); n < d->size; n += cluster_bytes()) {
         if (second[at] != table[at])
             return 0;
@@ -2198,7 +2200,7 @@ static int go_through(enum job what, uint8_t fine)
             path = path_of(&f);
             break;
         }
-        if (what == LOOK && !(wrong & DAMAGE))
+        if (what == LOOK && c.last && !(wrong & DAMAGE))
             marks[first] |= fine;
         if (what == LOOK && !(wrong & NONSENSE) && here != w.dir)
             marks[here] |= fine;
@@ -2257,20 +2259,22 @@ static int is_lost(uint16_t c)
 }
 
 /* If entries behind the end of a directory lead to what is lost, a part of it
- * was overwritten with zeros. With "deleted" in their place it goes on. But
- * nonsense there is nothing that was a directory. */
+ * was overwritten with zeros. With "deleted" in their place it goes on. But not
+ * with nonsense, and not if something there has another name now. */
 static int join(uint16_t dir)
 {
     struct dir_iter it;
     struct dirent d;
     struct loc l;
-    int lost = 0, done = 0;
+    int lost = 0, done = 0, end = 0;
     dir_begin(&it, dir);
-    it.entry = dir ? 2 : 0;             /* not the dots */
     while (dir_next(&it, &d, &l) > 0) {
-        if (!d.name[0] || d.name[0] == DELETED || (d.attr & ATTR_VOLUME))
+        end |= !d.name[0];
+        if (!end || !d.name[0] || d.name[0] == DELETED ||
+            (d.attr & ATTR_VOLUME))
             continue;
-        if (is_nonsense(&d) || is_in_a_file(it.cluster, 0))
+        if (is_nonsense(&d) || is_in_a_file(it.cluster, 0) ||
+            (cluster_ok(d.cluster_lo) && (marks[d.cluster_lo] & OWNED)))
             return 0;
         lost |= is_lost(d.cluster_lo);
     }

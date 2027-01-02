@@ -413,6 +413,28 @@ def unchanged(v):
         assert f.read() == g.read()
 
 
+def test_names_behind_the_end_that_have_others(image):
+    """A part of a folder is full of zeros. But the start that gave names to
+    what is behind them was cut short, and the next one goes on with that."""
+    def setup(v):
+        v.mtools("mmd", "::/DOCS", "::/FIRST")
+        for i in range(20):
+            v.put(f"/DOCS/F{i}", b"%d" % i if i >= 14 else b"")
+        v.mtools("mmd", "::/DOCS/SUB")
+        v.poke(entry_at(v, "/", b"FIRST      ") + 26, struct.pack(
+            "<H", chain(v, "/DOCS/SUB")[0]))
+        v.poke(cluster_at(v, chain(v, "/DOCS")[0]) + 64, bytes(512 - 64))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [
+            "what has lost its name is called /Found 1 to /Found 7 now"]
+        assert v.cmd("ls docs") == ".  <DIR>\n..  <DIR>\n"
+        assert v.cmd("ls first") == ".  <DIR>\n..  <DIR>\n"
+        v.poweroff()
+        assert v.disk_file("/Found 7")[:2] == b"19"
+        again(v)
+
+
 def test_what_goes_in_a_circle(image):
     """It has no beginning that could get a name. But it was somebody's."""
     def setup(v):
@@ -673,13 +695,16 @@ def test_a_folder_that_says_it_is_a_file(image):
 
 
 def test_an_empty_file_that_leads_to_an_old_folder(image):
-    """That one was removed, so this is still a file."""
+    """That one was removed, so this is still a file. And its number can also be
+    far behind the last cluster."""
     def setup(v):
         v.mtools("mmd", "::/OLD")
         old, = chain(v, "/OLD")
         v.mtools("mrd", "::/OLD")
         v.put("/EMPTY", b"")
-        v.poke(entry_at(v, "/", b"EMPTY      ") + 26, struct.pack("<H", old))
+        v.put("/NOTHING", b"")
+        for name, c in (b"EMPTY      ", old), (b"NOTHING    ", 0xFFEF):
+            v.poke(entry_at(v, "/", name) + 26, struct.pack("<H", c))
 
     with VM(image, setup=setup) as v:
         assert said(v) == []
