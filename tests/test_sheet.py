@@ -115,6 +115,12 @@ class Table:
                 reads(picture, x + w - wide - 3, y, wide + 3, h, says, SMALL)
         self.v.wait_for(right)
 
+    def caret(self):
+        """How many dots from the left end of the line it is."""
+        rows = self.v.picture()[self.y - HEADER + 3:self.y - HEADER + 19]
+        return next(i for i in range(WIDTH) if
+                    all(row[self.x + 45 + i] == "#" for row in rows))
+
     def name(self, name):
         """The current cell: its name, and the frame around it."""
         def right():
@@ -301,6 +307,11 @@ def test_what_is_typed(image):
         "007": "007", "'12": "'12", "''x": "''x", "'=a": "'=a", "-": "-",
         "+5": "+5", "1/2": "1/2", "true": "TRUE", " 7 ": "7", "0.1": "0.1",
         "1234567890123456789": "1234567890123456789", "1e400": "1e400",
+        "7%": "7%", "0.1%": "0.1%", "-7,7%": "-7.7%", "0.3%": "0.3%",
+        "0.30000000000000004": "0.30000000000000004",
+        "1.2345678901234567e-7": "1.2345678901234566e-7",
+        # so that it is a number again, and not one of an account
+        "1,234,567,890,123,456": "1234567890123456.0",
         "=b1": "=B1", "= 1 + 1": "=1+1", "=1,5*2": "=1.5*2",
         "=round(1,5;0)": "=ROUND(1.5;0)", "=sum(1,5)": "=SUM(1,5)",
         "=$a$1:b2": "=$A$1:B2", "=B9:A3": "=A3:B9", '="a""b"&1': '="a""b"&1',
@@ -315,16 +326,17 @@ def test_what_is_typed(image):
         save_as(v, "typed")
         check(v)
         found = lines(v.disk_file("/typed.sheet"))
-        assert found == {f"A{i + 1}": want
-                         for i, want in enumerate(typed.values())}
+    wrong = {text: found.get(f"A{i + 1}") for i, (text, want) in
+             enumerate(typed.items()) if found.get(f"A{i + 1}") != want}
+    assert not wrong and len(found) == len(typed), wrong
 
 
 def test_what_is_wrong(image):
     """A formula with a mistake isn't taken. A dialog says what it is, and the
-    caret is there."""
+    caret shows where, also while the dialog is there."""
     wrong = {
         "=2+": (3, "Something is missing here."),
-        "=2 3": (3, "is missing here, such"),
+        "=2 3": (3, "Something such as + is missing"),
         "=sm(1)": (1, "There is no function sm."),
         "=ab*2": (1, "“ab” means nothing here."),
         "=(1))": (4, "There is no ( for this."),
@@ -344,7 +356,8 @@ def test_what_is_wrong(image):
         for text, (at, why) in wrong.items():
             type_text(v, text + "\n")
             says(v, why, key=None)
-            v.press("ret", "z")         # the caret is there
+            assert t.caret() == len(SMALL.draw(text[:at])[0]), (text, t.caret())
+            v.press("ret", "z")
             t.line(text[:at] + "z" + text[at:])
             v.press("esc")
             t.name("A1")
@@ -543,6 +556,12 @@ def test_mouse(image):
         t.name("F4")
         column = sum(i * i % 101 for i in range(1, 61))
         t.shows(E2=str(18 + column))
+        # Nor in the middle of a text.
+        type_text(v, '="b(')
+        t.click("E3")
+        says(v, "This text has no")
+        t.line('="b(')
+        v.press("esc")
         t.click("E2", 2)
         t.line("=B3*2+SUM(B1:B9999)")
         type_text(v, "+")
@@ -740,6 +759,14 @@ def test_looks_and_widths(image):
         use_cells(v, "12%")
         t.shows(A2="13%")
         t.shows(selected=True, A3="250%")
+        t.line("12.5%", "Sum 2.625, average 1.3125")
+        t.click("A3")
+        type_text(v, "36\n")            # so many percent, as it looks
+        v.press("up")
+        t.line("36%")
+        t.shows(A3="36%")
+        v.press("ctrl-z")
+        t.drag("A2", "A3")
         use_cells(v, "As Typed")
         t.shows(A2="0.125")
         # Bold, and with the same again not.
@@ -763,9 +790,8 @@ def test_looks_and_widths(image):
         t.shows(A5="123456789.00", B1="12.5%")
         v.press("ctrl-z")
         t.widths = {}
-        t.shows(selected=True, A5="#" * 9)
-        t.click("E1")
         t.shows(A5="#" * 9, B1="12.5%")
+        t.name("A1")                    # still
         x, y = t.letter("C")[1]
         v.click(x, y, 2)
         v.move_to(*AWAY)
@@ -913,11 +939,11 @@ def test_moving_cells(image):
         t.drag("B1", "B2")
         v.press("ctrl-x")
         t.click("A12")
-        t.shows(B1="", B2="", C1="0", B6="5")
+        t.shows(B1="1", B2="10", C1="2", B6="16")
         t.click("B12")
         v.press("ctrl-v")
         t.click("A12")
-        t.shows(B12="1", B13="10", C1="2", B6="5")
+        t.shows(B1="", B2="", B12="1", B13="10", C1="2", B6="5")
         content(C1="=B12*2", C6="=B6/$B$12")
         # Once more it is only a copy: nobody follows.
         t.click("D12")
@@ -945,6 +971,93 @@ def test_moving_cells(image):
         t.click("F1")
         t.shows(C1="0", C6="#DIV/0!", F1="0", C9="2")
         assert lines_now(v, t) == check_all
+        check(v)
+
+
+def test_cut(image):
+    """What is cut stays there until it is pasted, with dashes around it. If
+    anything else changes before, it was only copied."""
+    def setup(v):
+        v.put("/c.sheet", b"OctoOS sheet 1\nA1: 10\nC1: =A1\nE1: =SUM(A1:A3)\n"
+              b"A2: 20\nC2: =SUM(A1:A9999)\nE2: =SUM(A2:A5000)\nA3: 30\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "c.sheet", 2)
+        t = Table(v, "c.sheet")
+        t.drag("A1", "A3")
+        v.press("ctrl-x")
+        t.click("B1")
+        t.pointed("A1", "A3")
+        t.shows(A1="10", A3="30", C1="10", C2="60")
+        assert not see(v, "• c.sheet")          # nothing has changed yet
+        use_cells(v, "Insert Rows")
+        t.click("F5")
+        picture = v.picture()                   # there are no dashes now
+        x, y, _, _ = t.cell("A2")
+        assert all("##" not in row[x + 30:x + 60] for row in
+                   picture[y - 1:y + 1])
+        v.press("ctrl-v")
+        t.click("F12")
+        t.shows(A2="10", A4="30", C2="10", C3="60", E2="60", F5="10", F7="30")
+        v.press("ctrl-z", "ctrl-z")
+        t.name("B1")                            # where it was done
+
+        # To a wrong place, back, and to the right one.
+        t.drag("A1", "A3")
+        v.press("ctrl-x")
+        t.click("F5")
+        v.press("ctrl-v")
+        t.click("F12")
+        t.shows(A1="", F5="10", F7="30", C1="10", C2="0", E1="60")
+        v.press("ctrl-z")
+        t.name("F5")
+        t.click("F12")
+        t.shows(A1="10", F5="", C1="10", C2="60", E1="60")
+        t.click("B4")
+        v.press("ctrl-v")
+        t.click("C1")
+        t.line("=B4")
+        t.shows(A1="", B4="10", B6="30", E1="60")
+        v.press("ctrl-z")
+
+        # After Esc it was only copied, too.
+        t.drag("A1", "A3")
+        v.press("ctrl-x", "esc")
+        t.click("F5")
+        v.press("ctrl-v")
+        t.click("C1")
+        t.line("=A1")
+        t.shows(A1="10", F5="10", F7="30")
+        v.press("ctrl-z")
+
+        # All that uses a whole column follows it.
+        v.click(*t.letter("A")[0])
+        v.press("ctrl-x")
+        v.click(*t.letter("D")[0])
+        v.press("ctrl-v")
+        t.click("C2")
+        t.line("=SUM(D1:D9999)")
+        t.click("E2")
+        t.line("=SUM(D2:D5000)")
+        t.shows(A1="", D1="10", C1="10", C2="60", E1="60", E2="50")
+
+        # In another window it goes there, and leaves this one.
+        t.drag("C1", "C2")
+        v.press("ctrl-x")
+        other = new_sheet(v)
+        other.click("B2")
+        v.press("ctrl-v")
+        other.click("B3")
+        other.line("=SUM(C1:C9999)")    # as if it was copied
+        other.shows(B2="0", B3="0")
+        v.press("ctrl-w")
+        answer(v, "Don't Save")
+        t.click("F12")
+        t.shows(C1="", C2="", D1="10", E1="60")
+        v.press("ctrl-z")
+        t.click("F12")
+        t.shows(C1="10", C2="60")
         check(v)
 
 
@@ -1002,6 +1115,9 @@ def test_sorting(image):
     """A table with a heading, a total below it, and only a part of it."""
     def setup(v):
         v.put("/league.csv", LEAGUE.encode())
+        v.put("/r.sheet", b"OctoOS sheet 1\nA1: Bank\nB1: Rate\nA2: Axis\n"
+              b"B2: 3%\nA3: Zeta\nB3: 1%\nA4: Beta\nB4: 2%\nA5 bold: Mean\n"
+              b"B5 12%: =AVERAGE(B2:B4)\nA8: z\nA9: a\n")
         v.put("/t.sheet", b"OctoOS sheet 1\n6 bold\nA1: 3\nB1: c\nC1: =A1*10\n"
               b"A2: 1\nB2: a\nC2: =A2*10\nA3: 2\nB3: B\nC3: =A3*10+A$1\n"
               b"A4: 2\nB4: first\nC4: 0\nA6: 8\nA8: 9\nA9: 8\n"
@@ -1070,6 +1186,32 @@ def test_sorting(image):
         use_cells(v, "Sort Downwards")
         t.click("E6")
         t.shows(A1="3", A2="2", A3="1", B3="a")
+        v.press("ctrl-s", "ctrl-w")
+        v.settle()
+
+        # The wrong direction, back, and the other one: always by this column.
+        click_icon(v, "r.sheet", 2)
+        t = Table(v, "r.sheet")
+        t.click("B3")
+        use_cells(v, "Sort Upwards")
+        t.shows(A1="Bank", A2="Zeta", A3="Beta", A4="Axis", B5="2%")
+        v.press("ctrl-z")
+        t.name("B3")
+        t.shows(A1="Bank", A2="Axis", A3="Zeta", A4="Beta", B5="2%")
+        use_cells(v, "Sort Downwards")
+        t.shows(A1="Bank", A2="Axis", A3="Beta", A4="Zeta", B5="2%")
+        # The heading stays there if it is selected with the rest, too.
+        t.drag("A5", "A1")
+        use_cells(v, "Sort Upwards")
+        t.click("E6")
+        t.shows(A1="Bank", A2="Axis", A3="Beta", A4="Zeta", B5="2%")
+        t.drag("B1", "A5")
+        use_cells(v, "Sort Downwards")
+        t.click("A6")                   # the empty row below belongs to it
+        t.shows(A1="Bank", A2="Axis", A3="Beta", A4="Zeta", B5="2%")
+        use_cells(v, "Sort Downwards")
+        t.shows(A1="Bank", A2="Zeta", A3="Beta", A4="Axis", B5="2%",
+                B2="1%", A8="z", A9="a")
         check(v)
 
 
@@ -1087,8 +1229,8 @@ def test_csv_files(image):
         "tabs.csv": (b"a\t1.5\tx,y\n\tb;c\t\" z\"\n",) * 2,
         "numbers.csv": (b'"1","1,250","x""y"\n2,TRUE,-\n',
                         b'1,1250,"x""y"\n2,TRUE,-\n'),
-        "lines.csv": (b'a,"two\nlines",c\n\nd,,\n',
-                      b"a,two lines,c\n,,\nd,,\n"),
+        "lines.csv": (b'a,"two\nlines",c\n\nd,,"x\ty"\n',
+                      b"a,two lines,c\n,,\nd,,x y\n"),
         "one.csv": (b"only", b"only\n"),
         "formulas.csv": (b"2,=A1*3,=FOO(1),=x+,'5\n",
                          b"2,6,#NAME?,=x+,'5\n"),
@@ -1125,6 +1267,10 @@ def test_csv_files(image):
                 Table(v, "lost.sheet")
                 save_as(v, "z-" + name)
                 answer(v, "As .csv")
+            elif name == "lines.csv":
+                save_as(v, "z-" + name)
+                says(v, "“z-lines.csv” would lose the line ends", key=None)
+                answer(v, "As .csv")
             else:
                 save_as(v, "z-" + name)
             Table(v, "z-" + name)
@@ -1138,6 +1284,70 @@ def test_csv_files(image):
         assert lines(v.disk_file("/tables/lost.sheet")) == {
             "A1": "2", "B1": "=A1*3", "C1": "=FOO(1)", "D1": "'=x+",
             "E1": "''5"}
+
+
+def test_numbers_in_tables(image):
+    """All digits of a number are written, its point is the same in all of a
+    file, and what could be another number in another country stays as it is.
+    What is opened again has the same cells."""
+    cut_off = b"1;2\r\n" + b"1,5;b\r\n" * 700
+    cut_off = b"x" * ((4096 - len("1;2\r\n") - 2) % 7) + cut_off
+    assert cut_off[:4096].endswith(b"\n1,")     # as it is read
+    files = {
+        "a.csv": (b"7%,0.1%,14%,2.50,-7.7%,0.3%,8.1%\n0.30000000000000004,"
+                  b"1.5e-07,1234567890123456.5,1234567890123456,,,\n",
+                  b"7%,0.1%,14%,2.5,-7.7%,0.3%,8.1%\n0.30000000000000004,"
+                  b"1.5e-7,1234567890123456.5,1234567890123456,,,\n"),
+        "b.csv": ("Äpfel;24.12;3,50\r\nWein;1.10;1.250,00\r\n"
+                  "Büro;2.5;1.250\r\n".encode("cp1252"),
+                  "Äpfel;24.12;3,5\r\nWein;1.10;1250\r\n"
+                  "Büro;2.5;1.250\r\n".encode()),
+        "c.csv": (b"1.250;0,125\n-1.250.000;1,125\n",
+                  b"1250;0,125\n-1250000;1,125\n"),
+        "d.csv": (b"3,50\t1,250\t1.250\n", b"3,5\t1,25\t1.250\n"),
+        "e.csv": (b'"3,50","1,250",1.250\n"1,2",,\n',
+                  b'"3,5","1,25",1.250\n"1,2",,\n'),
+        "f.csv": (b'"1,2",3.50,"1,250"\n,0.5,\n',
+                  b'"1,2",3.5,"1,250"\n,0.5,\n'),
+        "g.csv": (b"2.5;1.125;1,250\n", b"2.5;1.1250;1,250\n"),
+        "h.csv": (b'"Smith; John",5\n"Miller; Ann",7\n',) * 2,
+        "i.csv": (b'"a;b"\n"c,d"\n',) * 2,
+        "k.csv": (cut_off,) * 2,
+    }
+
+    def setup(v):
+        v.mtools("mmd", "::/tables")
+        for name, (data, _) in files.items():
+            v.put("/tables/" + name, data)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "tables", 2)
+        for name in files:
+            click_icon(v, name, 2)
+            Table(v, name)
+            save_as(v, name)
+            answer(v, "Replace")
+            v.press("ctrl-w")
+            v.settle()
+        # What has been typed, and is opened again.
+        t = new_sheet(v)
+        type_text(v, "1,234,567,890,123,456\n7%\na;b\n=a1+0\n")
+        save_as(v, "new.csv")
+        answer(v, "As .csv")
+        v.press("ctrl-w")
+        v.wait_for(lambda: SMALL.find(v.picture(), "new.csv"))
+        click_icon(v, "new.csv", 2)
+        t = Table(v, "new.csv")
+        t.line("1234567890123456.0")
+        for text in "7%", "a;b", "1.23456789012346e15":
+            v.press("down")
+            t.line(text)
+        check(v)
+        for name, (_, want) in files.items():
+            assert v.disk_file("/tables/" + name) == want, name
+        assert v.disk_file("/tables/new.csv") == \
+            b'1234567890123456.0\n7%\n"a;b"\n1.23456789012346e15\n'
 
 
 def test_tables_in_basic(image):
@@ -1340,10 +1550,11 @@ def test_a_sheet_that_takes_long(image):
         shown("77", SMALL)
         shown("• slow.sheet")
         # Another window goes on as well.
+        shown("Calculating", SMALL)     # what the cells show is older
         v.click(*OCTOPUS)
         shown("Calculator")
         v.press("esc", "ctrl-s")
-        v.wait_for(lambda: not see(v, "• slow.sheet"))
+        v.wait_for(lambda: not see(v, "• slow.sheet"), 30)
         v.click(middle(v, "File")[0], 4)
         shown("Save As…")
         v.click(*middle(v, "Save As…"))
@@ -1366,7 +1577,8 @@ def test_a_sheet_that_takes_long(image):
         v.press("esc")
         v.wait_for(lambda: not see(v, "Calculating"))
         # Without the formulas it is ready at once.
-        v.click(*middle(v, "C", SMALL))
+        x, y = middle(v, "D", SMALL)
+        v.click(x - USUAL, y)
         v.press("delete")
         v.settle(timeout=60)
         v.press("ctrl-home", *["right"] * 4)
