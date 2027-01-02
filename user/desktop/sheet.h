@@ -197,8 +197,6 @@ const char *cell_string(const struct cell *c);
  * needs some room only for numbers. */
 #define MOST_DIGITS 12
 const char *cell_shown(const struct cell *c, char to[DOUBLE_TEXT], int digits);
-/* All digits that make a difference. */
-void write_digits(char to[NUMBER_TEXT], double v);
 
 /* "B4" */
 void cell_name(char to[8], int row, int column);

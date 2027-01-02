@@ -55,6 +55,15 @@ static const char *const mistakes[] = {
 };
 static const char *const truths[] = { "FALSE", "TRUE" };
 
+static const char signs[][3] = {
+    [T_MINUS_SIGN] = "-", [T_PLUS_SIGN] = "+", [T_PERCENT] = "%",
+    [T_OPEN] = "(", [T_CLOSE] = ")", [T_COMMA] = ",", [T_SEMICOLON] = ";",
+    [T_EQUAL] = "=", [T_UNEQUAL] = "<>", [T_BELOW] = "<",
+    [T_NOT_ABOVE] = "<=", [T_ABOVE] = ">", [T_NOT_BELOW] = ">=",
+    [T_JOIN] = "&", [T_PLUS] = "+", [T_MINUS] = "-", [T_TIMES] = "*",
+    [T_DIVIDE] = "/", [T_POWER] = "^",
+};
+
 struct formula {
     struct cell *up;            /* this one waits for it */
     unsigned round;             /* when it was begun: see sheet_calculate */
@@ -108,11 +117,6 @@ static void write_exact(char to[NUMBER_TEXT], double v, int percent)
     }
     if (percent)
         memcpy(to + strlen(to), "%", 2);
-}
-
-void write_digits(char to[NUMBER_TEXT], double v)
-{
-    write_exact(to, v, 0);
 }
 
 /* Is there one of these signs before every three digits, and nowhere else? */
@@ -181,38 +185,35 @@ static int is_code(const char *s, const char *end)
  * TEXT. */
 static enum kind kind_of(const char *s, int only_point, double *v)
 {
-    const char *end = s + strlen(s);
-    char word[6];
-    int minus = 0, percent = 0;
-    while (*s == ' ')
-        s++;
-    while (end > s && end[-1] == ' ')
-        end--;
-    if (s == end)
+    char text[64], *from = text, *end;
+    int n = (int)strlen(s), percent = 0;
+    while (n > 0 && s[n - 1] == ' ')
+        n--;
+    for (; n > 0 && *s == ' '; s++)
+        n--;
+    if (n == 0)
         return EMPTY;
-    snprintf(word, sizeof(word), "%s", s);
-    if (end - s < (int)sizeof(word))
-        word[end - s] = '\0';
+    if (n >= (int)sizeof(text))
+        return TEXT;
+    memcpy(text, s, (size_t)n);
+    text[n] = '\0';
     for (int i = 0; i < 2; i++) {
         *v = i;
-        if (compare_texts(word, truths[i]) == 0 &&
-            end - s == (int)strlen(truths[i]))
+        if (compare_texts(text, truths[i]) == 0)
             return LOGICAL;
     }
-    if (*s == '-') {
-        minus = 1;
-        s++;
-    }
+    from += *text == '-';
+    end = text + n;
     if (end[-1] == '%') {
         percent = 1;
-        end--;
-        while (end > s && end[-1] == ' ')
-            end--;
+        for (end--; end > from && end[-1] == ' '; end--)
+            ;
     }
-    if (is_code(s, end) || !read_digits(s, end, only_point, v) || isinf(*v))
+    if (is_code(from, end) || !read_digits(from, end, only_point, v) ||
+        isinf(*v))
         return TEXT;
     *v = percent ? *v / 100 : *v;
-    *v = minus && *v != 0 ? -*v : *v;
+    *v = from > text && *v != 0 ? -*v : *v;
     return percent ? PERCENT : NUMBER;
 }
 
@@ -480,7 +481,7 @@ static int read_word(struct reading *r)
     const char *s = r->at;
     unsigned char t[7];
     char name[40], text[80];
-    int n = read_cell(s, t + 1), more = 0, size = 0, function = 0;
+    int n = read_cell(s, t + 1), more = 0, function = 0;
     if (n) {
         const char *next = s + n;
         while (*next == ' ')
@@ -498,17 +499,15 @@ static int read_word(struct reading *r)
     }
     while (is_letter(s[n]) || is_digit(s[n]) || s[n] == '$')
         n++;
-    for (int i = 0; i < n && size + 1 < (int)sizeof(name); i++)
-        name[size++] = lower(s[i]) >= 'a' && lower(s[i]) <= 'z'
-                       ? (char)(s[i] & ~0x20) : s[i];
-    name[size] = '\0';
+    snprintf(name, (size_t)min(n + 1, sizeof(name)), "%s", s);
     for (int i = 0; i < 2; i++) {
-        if (strcmp(name, truths[i]) == 0) {
+        if (compare_texts(name, truths[i]) == 0) {
             r->at = s + n;
             return add_token(r, i ? T_TRUE : T_FALSE, "", 0);
         }
     }
-    while (function < UNKNOWN && strcmp(name, functions[function].name) != 0)
+    while (function < UNKNOWN &&
+           compare_texts(name, functions[function].name) != 0)
         function++;
     r->at = s + n;
     skip_blanks(r);
@@ -572,15 +571,6 @@ static int read_value(struct reading *r, int *ready)
 /* What can stand behind a value. *ready is 0 if another one has to follow. */
 static int read_sign(struct reading *r, int *ready)
 {
-    static const struct {
-        char text[3];
-        unsigned char token;
-    } signs[] = {
-        { "<>", T_UNEQUAL }, { "<=", T_NOT_ABOVE }, { ">=", T_NOT_BELOW },
-        { "=", T_EQUAL }, { "<", T_BELOW }, { ">", T_ABOVE },
-        { "&", T_JOIN }, { "+", T_PLUS }, { "-", T_MINUS }, { "*", T_TIMES },
-        { "/", T_DIVIDE }, { "^", T_POWER },
-    };
     const char *s = r->at;
     *ready = *s == ')' || *s == '%' || !*s;
     if (!*s || *s == ')') {             /* at the end, all are closed */
@@ -606,14 +596,16 @@ static int read_sign(struct reading *r, int *ready)
         /* All of them are the same: or a comma could become a point. */
         return add_token(r, r->has_semicolon ? T_SEMICOLON : T_COMMA, "", 0);
     }
-    for (unsigned i = 0; i < sizeof(signs) / sizeof(signs[0]); i++) {
-        int n = (int)strlen(signs[i].text);
-        if (*s == *signs[i].text && (n == 1 || s[1] == signs[i].text[1])) {
-            r->at += n;
-            return add_token(r, signs[i].token, "", 0);
+    int token = T_END;                  /* the longest: <= and not < */
+    for (int i = T_EQUAL; i <= T_POWER; i++) {
+        const char *after = starts(s, signs[i]);
+        if (after && after > r->at) {
+            r->at = after;
+            token = i;
         }
     }
-    return problem(r, s, "Something is missing here, such as + or *.");
+    return token ? add_token(r, token, "", 0) :
+           problem(r, s, "Something is missing here, such as + or *.");
 }
 
 /* A sheet with formulas needs this to calculate. */
@@ -683,14 +675,6 @@ static char *write_cell(char *to, int row, int column, int row_fixed,
 
 static void write_formula(const struct formula *f, char to[CONTENT_SIZE])
 {
-    static const char signs[][3] = {
-        [T_MINUS_SIGN] = "-", [T_PLUS_SIGN] = "+", [T_PERCENT] = "%",
-        [T_OPEN] = "(", [T_CLOSE] = ")", [T_COMMA] = ",",
-        [T_SEMICOLON] = ";", [T_EQUAL] = "=", [T_UNEQUAL] = "<>",
-        [T_BELOW] = "<", [T_NOT_ABOVE] = "<=", [T_ABOVE] = ">",
-        [T_NOT_BELOW] = ">=", [T_JOIN] = "&", [T_PLUS] = "+",
-        [T_MINUS] = "-", [T_TIMES] = "*", [T_DIVIDE] = "/", [T_POWER] = "^",
-    };
     struct reference r;
     double v;
     *to++ = '=';
@@ -699,7 +683,7 @@ static void write_formula(const struct formula *f, char to[CONTENT_SIZE])
         switch (*t) {
         case T_NUMBER:
             memcpy(&v, t + 1, sizeof(v));
-            write_digits(to, v);
+            write_exact(to, v, 0);
             break;
         case T_TEXT:
             *to++ = '"';

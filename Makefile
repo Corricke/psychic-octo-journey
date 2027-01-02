@@ -127,9 +127,12 @@ $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
 # computer with 4 MB. Only what draws, reads pictures or runs programs in BASIC
 # is made for speed. What is for the network has to wait anyway, except for the
 # two files that do the calculating for https.
+# The stack needn't be kept a multiple of 16 for anybody here, and not doing so
+# saves 9 KB.
 $(filter-out %/draw.o %/text.o %/run.o $(PICTURE),$(DESKTOP)) \
 $(BUILD)/user/http.o $(BUILD)/user/inet.o \
-$(filter-out %/number.o %/cipher.o,$(TLS)): USER_CFLAGS += -Os
+$(filter-out %/number.o %/cipher.o,$(TLS)): \
+        USER_CFLAGS += -Os -mpreferred-stack-boundary=2
 
 # The programs use these two files of the kernel, too.
 $(BUILD)/user/utf8.o $(BUILD)/user/settings.o: $(BUILD)/user/%.o: \

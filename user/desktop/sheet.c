@@ -885,7 +885,7 @@ static void key(struct window *w, int key, const struct event *e)
     int row = t->to_row, column = t->to_column, extend = e->mods & MOD_SHIFT;
     if (arrow && t->doing == TYPING && wants_name(t)) {
         point(w, key, e->mods);
-    } else if (key == '\n' && !t->doing) {
+    } else if (key == '\n' && !t->doing && *content_of(t)) {
         start_typing(w, CHANGING, content_of(t));
     } else if (key == '\n' || key == '\t') {
         if (take(w))

@@ -3,8 +3,8 @@ screen."""
 
 import re
 
-from desktop import (AWAY, OCTOPUS, SMALL, SYSTEM, answer, choose, inverted, open_menu,
-                     place, reads, see, start, trim, type_text)
+from desktop import (AWAY, OCTOPUS, SMALL, SYSTEM, answer, choose, inverted,
+                     open_menu, reads, see, start, trim, type_text)
 from octo import LITTLE, VM
 from test_desktop import RTC
 from test_files import click as click_icon, on_icon, open_disk, says
@@ -205,6 +205,8 @@ def test_typing_a_table(image):
         v.press("shift-tab")
         t.name("C2")
         t.shows(D1="x", E1="y", F1="z")
+        v.press("ret", "ret")           # there is nothing to change
+        t.name("C4")
         # Nothing is left of what was selected.
         v.press("ctrl-home", "shift-down", "shift-down", "shift-right")
         t.line("Rent", "Sum 1314.9, average 438.3")
@@ -255,18 +257,18 @@ def test_what_is_typed(image):
     wrong = {
         "=2+": (3, "Something is missing here."),
         "=2 3": (3, "is missing here, such"),
-        "=summ(a1)": (1, "There is no function SUMM."),
-        "=rent*2": (1, "“RENT” means nothing here."),
+        "=summ(a1)": (1, "There is no function summ."),
+        "=rent*2": (1, "“rent” means nothing here."),
         "=(1))": (4, "There is no ( for this."),
         "=1;2": (2, "This can only stand between"),
         '="abc': (1, "This text has no \" at its end."),
         "=round(1)": (8, "ROUND needs 2 values."),
         "=sum()": (5, "Something is missing here."),
-        "=pi": (3, "PI needs a bracket."),
+        "=pi": (3, "pi needs a bracket."),
         "=1{2}": (2, "is missing here, such"),
         "={1": (1, "This sign means nothing here."),
         "=1.2.3": (1, "This isn't a number."),
-        "=a10000": (1, "“A10000” means nothing here."),
+        "=a10000": (1, "“a10000” means nothing here."),
         "=" + "(" * 17 + "1": (17, "There are too many brackets in"),
     }
     with VM(image, args=RTC) as v:
@@ -913,15 +915,16 @@ def test_sorting(image):
 
 def test_csv_files(image):
     """Each with its own separators, and it is written as it was."""
-    german = ("Name;Straße;PLZ;Betrag\r\nMüller;\"Am Bach; 3\";01069;1250,5\r\n"
-              "\"Öz \"\"Ö\"\"\";;10115;-3\r\n").encode("cp1252")
+    german = ("Name;Straße;PLZ;Betrag\r\n"
+              "Müller;\"Am Bach; 3\";01069;1250,5\r\n\"Öz \"\"Ö\"\"\";;10115;-3\r\n").encode("cp1252")
     files = {
         "german.csv": (german, german.decode("cp1252").encode()),
         "excel.csv": (b"\xef\xbb\xbfa;1,5\r\nb;2,25\r\n",) * 2,
         "tabs.csv": (b"a\t1.5\tx,y\n\tb;c\t\" z\"\n",) * 2,
         "numbers.csv": (b'"1","1,250","x""y"\n2,TRUE,-\n',
                         b'1,1250,"x""y"\n2,TRUE,-\n'),
-        "lines.csv": (b'a,"two\nlines",c\n\nd,,\n', b"a,two lines,c\n,,\nd,,\n"),
+        "lines.csv": (b'a,"two\nlines",c\n\nd,,\n',
+                      b"a,two lines,c\n,,\nd,,\n"),
         "one.csv": (b"only", b"only\n"),
         "formulas.csv": (b"2,=A1*3,=FOO(1),=x+,'5\n",
                          b"2,6,#NAME?,=x+,'5\n"),
