@@ -420,7 +420,8 @@ static void put_letter(void)
 {
     unsigned rows[LETTER_ROWS], c;
     int width = letter_now(rows, &c), foot = letter_foot(now.font);
-    put_f("%d 0 0 %d %d %d d1\n", width, foot - LETTER_ROWS, width, foot);
+    put_f("%d 0 0 %d %d %d d1\n", width, foot - line_height(now.font), width,
+          foot);
     draw_into(&pdf.shapes);
     for (int y = 0; y < LETTER_ROWS; y++)
         draw_row(0, y, rows[y], BLACK);
@@ -479,8 +480,9 @@ static void put_font(void)
     put_stream(PLAIN, "", put_meaning);
     begin_object(0, PLAIN);
     put_f("<</Type/Font/Subtype/Type3/FontBBox[0 %d 17 %d]/FontMatrix[%s 0 0 "
-          "%s 0 0]/FirstChar 0/LastChar %d/Widths[", foot - LETTER_ROWS, foot,
-          sizes[now.font].matrix, sizes[now.font].matrix, last);
+          "%s 0 0]/FirstChar 0/LastChar %d/Widths[",
+          foot - line_height(now.font), foot, sizes[now.font].matrix,
+          sizes[now.font].matrix, last);
     for (int code = 0; code <= last; code++) {
         now.code = code;
         put_f("%d ", next_letter() && now.code == code ? letter_now(rows, &c)

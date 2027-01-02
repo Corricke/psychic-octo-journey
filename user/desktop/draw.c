@@ -86,8 +86,8 @@ struct rect seen_part(int x, int y, int w, int h)
 
 int is_seen(int x, int y, int w, int h)
 {
-    struct rect r = seen_part(x, y, w, h);
-    return r.w > 0 && r.h > 0;
+    struct rect r = { x + origin_x, y + origin_y, w, h };
+    return overlap(&r, &clip);
 }
 
 /* ---- filling ------------------------------------------------------------ */
@@ -138,12 +138,14 @@ static const unsigned char *grey_pattern(int color)
 
 void fill(int x, int y, int w, int h, int color)
 {
-    struct rect r = seen_part(x, y, w, h);
-    if (r.w <= 0 || r.h <= 0)
+    struct rect r = { x + origin_x, y + origin_y, w, h };
+    r = common(&r, &clip);
+    if (r.w <= 0)
         return;
-    const unsigned char *grey = on_paper ? grey_pattern(color) : 0;
-    if (grey) {
-        pdf_dots(&r, 0, 0, 0, grey);
+    if (on_paper && grey_pattern(color)) {
+        struct rect seen = r;           /* r itself can stay in registers */
+        if (r.h > 0)
+            pdf_dots(&seen, 0, 0, 0, grey_pattern(color));
         return;
     }
     int last = r.x + r.w - 1, words = last / 32 - r.x / 32;

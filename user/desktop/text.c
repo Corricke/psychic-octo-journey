@@ -272,23 +272,26 @@ int byte_at(int font, const char *s, int n, int x)
     return (int)(end - start);
 }
 
-/* A letter as it is, or in bold: that is a dot wider. */
-static void dots_of(int font, const struct glyph *g, int bold,
-                    unsigned rows[ROWS])
+/* The row below the accent of a letter, or 0. */
+static int below_accent(const struct font *f, const struct glyph *g)
 {
-    int accent = 0;                     /* the row below it */
-    for (int i = 1; i < letter_foot(font) && bold; i++)
+    int accent = 0;
+    for (int i = 1; i < f->above + f->capitals; i++)
         if (!g->rows[i] && (g->rows[i - 1] || accent == i - 1))
             accent = i;
-    for (int i = 0; i < ROWS; i++) {
-        unsigned bits = (unsigned)g->rows[i] << 16, more = bits >> 1;
-        /* Two dots above a letter stay two: see draw_cells. */
-        if (font == TERMINAL || i < accent)
-            more &= ~(bits << 1);
-        if (font == TERMINAL)
-            more &= 0xF8000000;
-        rows[i] = bold ? bits | more : bits;
-    }
+    return accent;
+}
+
+/* A row of a letter in bold, which is a dot wider. */
+static unsigned bold_row(int font, const struct glyph *g, int i, int accent)
+{
+    unsigned bits = (unsigned)g->rows[i] << 16, more = bits >> 1;
+    /* Two dots above a letter stay two: see draw_cells. */
+    if (font == TERMINAL || i < accent)
+        more &= ~(bits << 1);
+    if (font == TERMINAL)
+        more &= 0xF8000000;
+    return bits | more;
 }
 
 /* ---- text on paper ------------------------------------------------------ */
@@ -305,9 +308,12 @@ int letter_dots(int font, int look, int number, unsigned rows[ROWS],
     const struct glyph *g = &f->glyphs[number < 0x180 ? f->latin[number]
                                        : f->others[number - 0x180]];
     *c = !number ? 0xFFFD : number < 0x180 ? (unsigned)number : g->code;
-    dots_of(font, g, look == IN_BOLD, rows);
-    for (int i = 0; i < ROWS && look >= GREY_EVEN; i++)
-        rows[i] &= (i + look - GREY_EVEN) & 1 ? 0x55555555 : 0xAAAAAAAA;
+    for (int i = 0, accent = below_accent(f, g); i < ROWS; i++) {
+        rows[i] = look == IN_BOLD ? bold_row(font, g, i, accent)
+                                  : (unsigned)g->rows[i] << 16;
+        if (look >= GREY_EVEN)
+            rows[i] &= (i + look - GREY_EVEN) & 1 ? 0x55555555 : 0xAAAAAAAA;
+    }
     return g->width + (look == IN_BOLD && font != TERMINAL);
 }
 
@@ -321,7 +327,8 @@ static int write_text(int font, int x, int y, const char *s, int n, int bold,
     unsigned rows[ROWS];
     while ((l.c = next(&s, &n)) != 0) {
         const struct glyph *g = &f->glyphs[place(f, l.c)];
-        int first = 0, last = ROWS - 1;
+        int first = 0, last = ROWS - 1, w;
+        unsigned all = 0;
         l.number = l.c < 0x180 ? (int)l.c : find_other(f, l.c) + 0x180;
         if (g == f->glyphs)
             l.number = 0;
@@ -330,14 +337,17 @@ static int write_text(int font, int x, int y, const char *s, int n, int bold,
             last--;
         while (first < last && !g->rows[first])
             first++;
-        struct rect r = seen_part(x, y + first, l.width - 1,
-                                  last + 1 - first);
+        for (int i = first; i <= last; i++)
+            all |= g->rows[i];
+        /* The dot at the right of a letter is free, but not that of a block. */
+        w = l.width - !(all >> (16 - g->width) & 1);
+        struct rect r = seen_part(x, y + first, w, last + 1 - first);
         if (color == GREY)              /* the dots go on in the next one */
             l.look = (r.x + r.y - first) & 1 ? GREY_ODD : GREY_EVEN;
-        if (color != WHITE && r.w == l.width - 1 && r.h == last + 1 - first) {
+        if (color != WHITE && r.w == w && r.h == last + 1 - first) {
             pdf_letter(&l, r.x, r.y - first);
         } else {
-            dots_of(font, g, bold, rows);
+            letter_dots(font, bold ? IN_BOLD : AS_IT_IS, l.number, rows, &all);
             for (int i = first; i <= last; i++)
                 draw_row(x, y + i, rows[i], color);
         }
@@ -386,7 +396,7 @@ int draw_styled(int font, int x, int y, const char *s, int n, int style)
     int rows = f->above + f->drawn, foot = f->above + f->capitals;
     int bold = style & BOLD, wider = bold && font != TERMINAL;
     int start = x, dots = 0;
-    unsigned c, bits[ROWS];
+    unsigned c;
 
     /* If hardly anything would be left of the line, as below "gypy", it is
      * further down instead. */
@@ -408,10 +418,11 @@ int draw_styled(int font, int x, int y, const char *s, int n, int style)
     while ((c = next(&s, &n)) != 0) {
         const struct glyph *g = &f->glyphs[place(f, c)];
         int width = g->width + wider;
-        dots_of(font, g, bold, bits);
+        int accent = bold ? below_accent(f, g) : 0;
         for (int i = 0; i < rows && !on_paper; i++)
-            if (bits[i])
-                draw_row(x, y + i, bits[i], BLACK);
+            if (g->rows[i])
+                draw_row(x, y + i, bold ? bold_row(font, g, i, accent)
+                         : (unsigned)g->rows[i] << 16, BLACK);
         if (dots) {
             unsigned line = line_below(f, g, width, bold);
             draw_row(x - 1, y + foot + 1, ~line & 0x80000000, WHITE);
