@@ -159,14 +159,15 @@ other, the kernel goes back to real mode for a moment and lets the BIOS do it.
   folder where it was started, and until it ends, that can't be moved.
 - **The check at the start** looks at all that is on the disk; with thousands of
   files that takes a tenth of a second. A file with two names, as a power cut
-  leaves it while something is moved, gets one again. The two FATs are made the
-  same, and if one is damaged, the other counts. Room that belongs to nobody
-  becomes free, or a file in `/Found` if something may be in it. A file that is
-  too short for its size ends where its own part of the disk ends, and two files
-  that share a part get one each. No file that could be read before is gone or
-  different after that. If more than eight things are damaged, if each FAT has
-  something that the other hasn't, or if something can't be read, all stays as
-  it is, and OctoOS only tells it.
+  leaves it while something is moved, gets one again. (One that was being
+  renamed may have only its short name.) The two FATs are made the same, and if
+  one is damaged, the other counts. Room that belongs to nobody becomes free, or
+  a file in `/Found` if something may be in it. A file that is too short for its
+  size ends where its own part of the disk ends, and two files that share a part
+  get one each. No file that could be read before is gone or different after
+  that. If more than eight things are damaged, if each FAT has something that
+  the other hasn't, or if something can't be read, all stays as it is, and
+  OctoOS only tells it.
 
 **Network**: drivers for Intel's 8254x and for the Realtek RTL8139, and on top
 of them Ethernet, ARP, IPv4, ICMP, UDP, DHCP, and TCP with retransmission,
@@ -250,7 +251,7 @@ int main(const char *args)
 | Header | What is in there |
 |---|---|
 | `syscall.h` | the system calls: files, console, time, sound |
-| `lib.h` | `malloc`, `printf`, strings, reading lines, and `next_word` to split the arguments |
+| `lib.h` | `malloc`, `printf` (also `%f` and `%g`), `strtod`, strings, reading lines, and `next_word` to split the arguments |
 | `math.h` | `sqrt`, `pow`, `exp`, logarithms, `sin`, `atan2` and the like, off by at most one unit in the last place |
 | `inet.h` | the network, and names to addresses |
 | `http.h` | things from web servers, without waiting for them |

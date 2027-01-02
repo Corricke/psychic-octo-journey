@@ -612,7 +612,8 @@ The PDF is only a copy: what is in the window counts as saved or not as before.
 is kept for the next start.
 
 - **Background**: what is behind the windows.
-- **Keyboard**: the layout. AltGr and dead keys work: ´ and then e make é.
+- **Keyboard**: the layout. At first it is the American one. AltGr and dead keys
+  work: ´ and then e make é.
 - **Sound**: without it, no program can be heard.
 - **Start with the windows**: the computer goes straight to the desktop. Any key
   in the second before the windows come keeps the text screen.
@@ -647,9 +648,10 @@ switched off.
 
 ![A program in BASIC, and the window in which it runs: a ball hits rows of bricks](pictures/basic.png)
 
-BASIC is a language for programs of your own, in the style of the 1980s. This
-chapter begins with a first program, and then has all words of the language. You
-can read it beside your program.
+BASIC is a language for programs of your own, in the style of the 1980s. Old
+listings with line numbers and `GOTO` mostly run, and new ones do without these.
+This chapter begins with a first program, and then has all words of the
+language. You can read it beside your program.
 
 ### A first program
 
@@ -1076,7 +1078,7 @@ as `docs/mine.elf`.
 | `ls [-l] [path]` | list a folder; with `-l` also when each file was changed |
 | `cd [dir]` | go to another folder; without a name to `/` |
 | `cat <file>` | print a file |
-| `write <file> <text>` | write the rest of the line to a file |
+| `write <file> <text>` | write the rest of the line to a file, with all signs that are in it |
 | `mkdir <dir>` | make a folder |
 | `mv <from> <to>` | rename a file or folder, or move it into the folder `<to>`. A file of that name is replaced |
 | `rm <path>` | remove a file or an empty folder. There is no trash here |
@@ -1327,6 +1329,7 @@ a window: then there is only the command line. How all this is made is in
   without [Share](#share). `make run-vga WEB_PORT=9000` takes another one.
 - In the window, each dot of OctoOS is 2 x 2 dots of the screen.
   `GDK_SCALE=1 make run-vga` makes it half as large.
+- The editor, `more` and the games need a terminal of at least 80 x 24 letters.
 - For sound, QEMU has to be told where to play it, with `pa`, `pipewire`, `alsa`
   or whatever `qemu-system-i386 -audiodev help` lists:
 

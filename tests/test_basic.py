@@ -2376,7 +2376,7 @@ def test_handling_mistakes_as_in_the_guide(image):
 
 def test_the_guide_knows_all_words(image):
     text = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
-    text = text[text.index("\n## BASIC"):]
+    text = text[text.index("\n## BASIC") + 1:]
     text = text[:text.index("\n## ")]
     source = (BASIC / "words.c").read_text()
     source = source[source.index("words[] = {"):source.index("#define WORDS")]
