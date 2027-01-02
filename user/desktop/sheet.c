@@ -17,7 +17,6 @@
 #define HEADER   (TOP + LINE)   /* and the letters of the columns */
 #define WIDTH    (SIDE + 6 * USUAL)
 #define HEIGHT   (16 * LINE)
-#define DASHES   (PATTERN + 12)
 #define AT_ONCE  30000          /* steps that nobody notices, see
                                  * sheet_calculate, */
 #define SLICE    1500           /* and while other things go on */
@@ -201,7 +200,10 @@ static void draw_cells_of(const struct table *t, int row, int y, int column,
             struct rect old = clip_to(&r);
             if (next > column + 1)
                 fill(x, y, min(all + PAD, width - 1), LINE - 1, WHITE);
-            draw_styled(SMALL, to, y + 1, text, (int)strlen(text), bold);
+            /* Hundreds of letters that nobody sees would take their time. */
+            draw_styled(SMALL, to, y + 1, text,
+                        bytes_that_fit(SMALL, text, (int)strlen(text),
+                                       width + 16), bold);
             clip_back(&old);
         }
         for (; column < next - 1; column++)
@@ -229,6 +231,22 @@ static void draw_around(const struct rect *r, int color)
     draw_box(r->x - 1, r->y - 1, r->w + 1, r->h + 1, 2, color);
 }
 
+/* The same in dashes, for what a formula points at. A pattern would not do:
+ * where its dashes are depends on the place. */
+static void draw_dashes(const struct rect *r)
+{
+    int x = r->x - 1, y = r->y - 1, w = r->w + 1, h = r->h + 1;
+    draw_around(r, WHITE);
+    for (int at = 0; at < w; at += 8) {
+        fill(x + at, y, min(w - at, 4), 2, BLACK);
+        fill(x + at, y + h - 2, min(w - at, 4), 2, BLACK);
+    }
+    for (int at = 0; at < h; at += 8) {
+        fill(x, y + at, 2, min(h - at, 4), BLACK);
+        fill(x + w - 2, y + at, 2, min(h - at, 4), BLACK);
+    }
+}
+
 /* What is typed is also in the cell, and over others if it needs them. */
 static void draw_typed(const struct window *w, const struct table *t,
                        struct rect r)
@@ -252,7 +270,7 @@ static void draw(struct window *w)
     struct area a = selected(t);
     struct area one = { t->row, t->column, t->row, t->column };
     struct rect all = place_of(t, &a), current = place_of(t, &one);
-    int first = w->scroll / LINE, rows = w->h / LINE + 1, x;
+    int first = w->scroll / LINE, rows = w->h / LINE, x;
     int column = column_at(t, w->across + SIDE, &x);
     struct rect r = { w->across + SIDE - 1, w->scroll, w->w - SIDE + 1, w->h };
     struct rect before = clip_to(&r);
@@ -269,7 +287,7 @@ static void draw(struct window *w)
     if (has_name(t)) {
         struct area there = meant(t);
         r = place_of(t, &there);
-        draw_around(&r, DASHES);
+        draw_dashes(&r);
     }
     if (t->doing)
         draw_typed(w, t, current);
@@ -610,9 +628,19 @@ static int wants_name(const struct table *t)
         return 0;
     if (has_name(t))
         return 1;
-    while (f->text[at - 1] == ' ')
+    while (at > 0 && f->text[at - 1] == ' ')
         at--;
     return at > 0 && strchr("=(+-*/^&<>;,:", f->text[at - 1]) != 0;
+}
+
+/* What was pointed at is now as good as typed. */
+static void leave_name(struct window *w)
+{
+    struct table *t = table_of(w);
+    struct area a = meant(t);
+    if (has_name(t))
+        redraw_area(w, &a);
+    t->name_from = t->name_to = 0;
 }
 
 static void put_name(struct window *w, struct area from_to)
@@ -784,7 +812,7 @@ static void click_header(struct window *w, int x, int y, int clicks, int mods)
         if (!t->doing)
             start_typing(w, CHANGING, content_of(t));
         t->doing = CHANGING;
-        t->name_from = t->name_to = 0;
+        leave_name(w);
         field_click(w, &t->field, x, clicks, mods);
         redraw_typed(w);
     } else if (border >= 0) {
@@ -897,10 +925,7 @@ static void key(struct window *w, int key, const struct event *e)
         if (key == KEY_HOME || key == KEY_END)
             t->doing = CHANGING;
         if (field_key(&t->field, key, e)) {
-            struct area a = meant(t);
-            if (has_name(t))
-                redraw_area(w, &a);
-            t->name_from = t->name_to = 0;
+            leave_name(w);
             redraw_typed(w);
             paper_title(&t->paper);
         }

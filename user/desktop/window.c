@@ -105,7 +105,7 @@ static struct rect thumb(const struct window *w, int sideways)
 {
     struct rect r = scroll_bar(w, sideways);
     int way = way_of(w, sideways), hidden = hidden_of(w, sideways);
-    int at = sideways ? w->across : w->scroll;
+    int at = min(sideways ? w->across : w->scroll, hidden); /* see stop */
     for (; hidden > 1000000; hidden /= 2)       /* way * at has to fit */
         at /= 2;
     at = BAR + (hidden > 0 ? way * at / hidden : 0);

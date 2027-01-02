@@ -26,6 +26,15 @@ def place_of(name):
     return int(digits) - 1, column - 1
 
 
+def bold(number):
+    """The dots of digits in bold: each is there twice, side by side."""
+    def twice(row):
+        return "".join("#" if "#" in pair else "." for pair in
+                       zip(row + "..", "." + row + "."))
+    return trim(["".join(twice(SMALL.by_name[c][y]) for c in number)
+                 for y in range(SMALL.rows)])
+
+
 class Table:
     """The window in front, by its title. first is the cell at the left top
     when it is scrolled, and widths has the columns that aren't as usual."""
@@ -119,6 +128,19 @@ class Table:
                         picture[y:y + h]) for i in (0, 1))
         self.v.wait_for(right)
 
+    def pointed(self, name, to):
+        """There are dashes around these cells."""
+        x, y, _, _ = self.cell(name)
+        right, bottom, w, h = self.cell(to)
+
+        def is_there():
+            picture = self.v.picture()
+            edges = [picture[bottom + h - 2][x:right + w - 1],
+                     "".join(row[right + w - 2] for row in
+                             picture[y:bottom + h - 1])]
+            return all("##" in edge and ".." in edge for edge in edges)
+        self.v.wait_for(is_there)
+
     def letter(self, column):
         """The middle of a column's letter, and its right border."""
         x, _, w, _ = self.cell(column + str(self.first[0] + 1))
@@ -153,6 +175,10 @@ def test_typing_a_table(image):
         t = new_sheet(v)
         t.name("A1")
         assert not see(v, "• Untitled")
+        v.press("x")
+        assert see(v, "• Untitled")     # it would be lost
+        v.press("esc")
+        assert not see(v, "• Untitled")
         type_text(v, "Rent\nFood\n")
         t.name("A3")
         type_text(v, "Pow")
@@ -174,6 +200,7 @@ def test_typing_a_table(image):
         t.line("=sum(B3")
         v.press("shift-up", "shift-up")
         t.line("=sum(B1:B3")
+        t.pointed("B1", "B3")
         v.press("ret")                  # the bracket closes itself
         t.shows(B1="850", B2="312.5", B3="64.9", B4="1227.4")
         t.name("B5")
@@ -210,6 +237,12 @@ def test_typing_a_table(image):
         # Nothing is left of what was selected.
         v.press("ctrl-home", "shift-down", "shift-down", "shift-right")
         t.line("Rent", "Sum 1314.9, average 438.3")
+        for row, is_on in (3, True), (4, False):
+            _, y, _, h = t.cell(f"A{row}")
+            number = trim(line[t.x:t.x + SIDE - 2]
+                          for line in v.picture()[y + 1:y + h - 1])
+            assert number == (bold(str(row)) if is_on else
+                              trim(SMALL.draw(str(row))))
         v.press("backspace")
         t.shows(A1="", B4="0", D1="x")
         t.shows(selected=True, A2="", A3="", B1="", B2="", B3="")
@@ -589,15 +622,6 @@ def test_scroll_bars(image):
 
 # ---- looks and widths -------------------------------------------------------
 
-def bold(number):
-    """The dots of digits in bold: each is there twice, side by side."""
-    def twice(row):
-        return "".join("#" if "#" in pair else "." for pair in
-                       zip(row + "..", "." + row + "."))
-    return trim(["".join(twice(SMALL.by_name[c][y]) for c in number)
-                 for y in range(SMALL.rows)])
-
-
 def test_looks_and_widths(image):
     """How numbers look, bold, and what fits into a column."""
     def is_bold(t, name, number):
@@ -638,6 +662,12 @@ def test_looks_and_widths(image):
         t.click("A10")
         type_text(v, "7\n")
         t.shows(A10="7.00")
+        # And so does a row, which counts for more.
+        v.click(t.x + 12, t.at("A11")[1])
+        use_cells(v, "1234")
+        t.click("A11")
+        type_text(v, "2.4\n")
+        t.shows(A11="2")
         t.click("A1")
         t.line("1234.567")              # all of it is still there
         use_cells(v, "1234")
@@ -688,7 +718,8 @@ def test_looks_and_widths(image):
         text = v.disk_file("/l.sheet").decode()
         assert text.startswith(
             "OctoOS sheet 1\nA 1234.50\nB width 16\n"
-            f"C width {t.widths[2]}\nA1 1234 bold: 1234.567\n"), text
+            f"C width {t.widths[2]}\n11 1234\nA1 1234 bold: 1234.567\n"
+        ), text
         assert "\nA2 plain: 0.125\nB2: " in text and \
             "\nA10: 7\n" in text, text
 
