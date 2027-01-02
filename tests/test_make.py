@@ -17,13 +17,13 @@ class Project:
     """A directory with what "make disk" needs, which is not much. os.img is
     as it was built, and disk.img is the disk of a VM."""
 
-    def __init__(self, v, image):
+    def __init__(self, v):
         self.dir = v.dir + "/project"
         os.mkdir(self.dir)
         for file in "Makefile", "update.sh":
             shutil.copy(ROOT / file, self.dir)
         self.image = self.dir + "/os.img"
-        shutil.copy(image, self.image)
+        shutil.copy(v.image, self.image)
         os.symlink(v.img, self.dir + "/disk.img")
 
     def make_disk(self, options=""):
@@ -68,7 +68,7 @@ def program(v, name):
 
 def test_the_disk_of_a_running_system_is_left_alone(image):
     with VM(image) as v:
-        p = Project(v, image)
+        p = Project(v)
         p.change_program("greet", 9000)
         v.cmd("write note.txt mine")
         with open(v.img, "rb") as f:
@@ -96,7 +96,7 @@ def test_the_disk_of_a_running_system_is_left_alone(image):
 def test_a_new_disk(image):
     with VM(image) as v:
         v.poweroff()
-        p = Project(v, image)
+        p = Project(v)
         os.unlink(p.dir + "/disk.img")
         assert p.make_disk() == (True, "")
         with open(p.dir + "/disk.img", "rb") as f, open(p.image, "rb") as g:
@@ -109,7 +109,7 @@ def test_what_a_disk_of_an_older_version_gets(image):
     """Its own programs and texts stay as they are, but this one is ours."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v, image)
+        p = Project(v)
         guess, shopping = ((ROOT / "examples" / name).read_bytes()
                            for name in ("guess.bas", "shopping.bas"))
         v.put("/examples/guess.bas", b"PRINT 1\n")
@@ -171,7 +171,7 @@ def test_an_older_disk_gets_what_nobody_has_changed(image):
     in these folders stay."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v, image)
+        p = Project(v)
         old = b"' an older version\n"
         for name in "/examples/life.bas", "/examples/tune.bas", \
                 "/web/start.html":
@@ -238,7 +238,7 @@ def test_kept_links_are_no_change(image):
     before, end, after = newest.partition(b"</ul>\n")
     with VM(image) as v:
         v.poweroff()
-        p = Project(v, image)
+        p = Project(v)
         p.was_ours("/web/start.html", page % (b"", b""))
         for old, new in (
                 (page % (links, b""), before + links + end + after),
@@ -265,7 +265,7 @@ def test_a_disk_without_room_for_a_new_version(image):
     is no help, as it may be written last."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v, image)
+        p = Project(v)
         sizes = [len(program(v, "greet"))]
         p.change_program("greet", 60000)
         sizes.append(sizes[0] + 60000)
@@ -301,7 +301,7 @@ def test_a_file_in_the_last_cluster(image):
     """mtools takes that for damage if it is told to check the disk."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v, image)
+        p = Project(v)
         with open(v.img, "rb") as f:
             f.seek(FAT_OFFSET)
             boot = f.read(512)

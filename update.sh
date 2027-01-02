@@ -84,11 +84,27 @@ ln -s "$disk" disk
 at=disk
 mkdir new old
 
-# mtools takes a FAT that uses the last cluster for damaged.
+# mtools takes a FAT that uses the last cluster for damaged. With one that is,
+# it may go round in circles, and doesn't even listen to Ctrl-C then.
 export LC_ALL=C MTOOLS_SKIP_CHECK=1
+ulimit -t 60                    # seconds of the processor for each command
+
+full="There isn't enough room on this computer for a copy of $name and of \
+what is on it, so it stays as it is."
+
+# A command that writes. mcopy doesn't always end with an error if there is no
+# room for a file, but it says so.
+run() {
+    said=$("$@" 2>&1)
+    ended=$?
+    case $said in
+    *"No space"* | *uota* | *"File too large"*) stay "$full" ;;
+    esac
+    return $ended
+}
 
 sectors() {     # $3 of the disk $1, from $2 on
-    dd if="$1" bs=512 skip="$2" count="$3" 2> /dev/null
+    dd if="$1" bs=512 skip=$2 count=$3 2> /dev/null
 }
 
 number() {      # the bytes of the disk $1 at $2, $3 of them, the lowest first
@@ -101,8 +117,7 @@ start=$((2048 * 512))           # of the filesystem
 # ---- are these the right disks? ---------------------------------------------
 
 # (mtools says nothing if the end of a disk is missing.)
-mcopy -s -n -i image@@1M '::*' new 2> /dev/null &&
-    [ -f new/bin/versions.md5 ] &&
+run mcopy -s -n -i image@@1M '::*' new && [ -f new/bin/versions.md5 ] &&
     [ $(wc -c < image) -ge $((start + 512 * $(number image 458 4))) ] ||
     fail "$1 isn't OctoOS 1.0 or anything newer, or it is damaged."
 # The boot sector leaves a mark there whenever it starts.
@@ -128,31 +143,36 @@ is_free() {
 is_free
 
 sectors disk 0 1 | grep -q OctoOS &&
-    [ $(number disk 454 4) = 2048 ] &&
-    mdir -i disk@@1M :: > /dev/null 2>&1 ||
+    [ $(number disk 454 4) = 2048 ] && listed=$(mdir -i disk@@1M :: 2>&1) ||
     fail "$name isn't a disk of OctoOS, or it is damaged."
 cluster=$((512 * $(number disk $((start + 13)) 1)))
+free=$(printf '%s\n' "$listed" | tail -n 1 | tr -dc 0-9)   # bytes
 
 # ---- changing it ------------------------------------------------------------
 
-# Without the partition table, as a larger disk has another one.
+copy_disk() {
+    run cp -p disk copy || stay "$name stays as it is. $said"
+}
+
+# The boot sector without its end: there are the partition table, as a larger
+# disk has another one, and a number that Windows gives to a disk.
 put_kernel() {
-    dd if=image of=copy bs=446 count=1 conv=notrunc 2> /dev/null &&
-        dd if=image of=copy bs=512 skip=1 seek=1 count=2046 conv=notrunc \
-            2> /dev/null || stay "So $name stays as it is."
+    run dd if=image of=copy bs=440 count=1 conv=notrunc &&
+        run dd if=image of=copy bs=512 skip=1 seek=1 count=2046 \
+            conv=notrunc || stay "$name stays as it is. $said"
 }
 
 finish() {
     is_free
     sync copy 2> /dev/null || sync
-    mv -f copy "$disk" || stay "So $name stays as it is."
+    mv -f copy "$disk" || stay "$name stays as it is."
 }
 
 # mtools believes what the disk says about itself, and could write to a place
 # that belongs to one of your files. The new kernel looks at such a disk when it
 # starts and repairs what can be repaired.
 only_kernel() {
-    cp -p disk copy || stay "So $name stays as it is."
+    copy_disk
     put_kernel
     finish
     stay "$name is damaged, so only its kernel is new now. Start it once," \
@@ -161,17 +181,37 @@ only_kernel() {
 
 # Its two tables have to be the same, and no folder may be within itself: mdir
 # comes to no end there until it runs out of something.
-is_damaged() {
+is_odd() {
     first=$((2048 + $(number disk $((start + 14)) 2)))
     size=$(number disk $((start + 22)) 2)
-    sectors disk $first $size > table
     if [ $(number disk $((start + 16)) 1) = 2 ] &&
-            ! sectors disk $((first + size)) $size | cmp -s - table; then
-        return 0
+            [ "$(sectors disk $first $size | cksum)" != \
+              "$(sectors disk $((first + size)) $size | cksum)" ]; then
+        return
     fi
     { mdir -/ -b -i disk@@1M :: ; echo $? > ended ; } 2> /dev/null |
         head -n 100000 > /dev/null
-    [ $(cat ended) -gt 128 ]
+    [ "$(cat ended)" -gt 128 ]
+}
+
+# All that can be read on the disk $1, except for what is changed here, gets
+# into "found". It fails if something can't be read. (With all letters, a name
+# can be too long for a file of this computer. In C it isn't, but then some
+# names are the same.)
+read_all() {
+    for letters in C.UTF-8 C; do
+        rm -rf all
+        mkdir all
+        run env LC_ALL=$letters mcopy -s -n -i $1@@1M '::*' all && break
+    done
+    found=$(
+        cd all && mkdir -p $(cd ../new && find * -type d) 2> /dev/null
+        rm -f $changed
+        find . -type d
+        find . -type f -exec cksum {} + | sort
+    )
+    rm -rf all
+    return $ended
 }
 
 # Before anything is changed: $1 is the name of a file, if it is one.
@@ -179,85 +219,86 @@ changed=
 change() {
     changed="$changed $1"
     [ $at = disk ] || return 0
-    ! is_damaged || only_kernel
-    cp -p disk copy || stay "So $name stays as it is."
+    size=$(wc -c < disk)
+    room=$(df -Pk . | awk 'NR == 2 { print $4 }')
+    [ $((room)) -ge $(((2 * size - free) / 1024 + 8000)) ] || stay "$full"
+    ! is_odd && read_all disk || only_kernel
+    copy_disk
     at=copy
 }
 
 put() {         # the file $1 as $2, and see whether it is there
-    change "$2"
-    mcopy -D o -i $at@@1M "$1" "::$2" &&
-        mcopy -i $at@@1M "::$2" - | cmp -s - "$1"
+    change $2
+    run mcopy -D o -i $at@@1M $1 ::$2 &&
+        mcopy -i $at@@1M ::$2 - 2> /dev/null | cmp -s - $1
 }
 
 get() {         # from the disk to "old"
-    mkdir -p "old/$(dirname "$1")"
-    mcopy -n -i disk@@1M "::$1" "old/$1" 2> /dev/null
+    mkdir -p old/$(dirname $1)
+    run mcopy -n -i disk@@1M ::$1 old/$1
 }
 
 there() {
-    mdir -i $at@@1M "::$1" > /dev/null 2>&1
+    mdir -i $at@@1M ::$1 > /dev/null 2>&1
 }
 
 # ---- what always has to fit together ----------------------------------------
 
-kernel() {
-    dd if="$1" bs=446 count=1 2> /dev/null
-    sectors "$1" 1 2046
+kernel_of() {
+    { dd if=$1 bs=440 count=1 2> /dev/null ; sectors $1 1 2046 ; } | cksum
 }
 
-kernel image > kernel
-if ! kernel disk | cmp -s - kernel; then
+if [ "$(kernel_of disk)" != "$(kernel_of image)" ]; then
     change
     put_kernel
 fi
 
 clusters() {
-    echo $((($(cat "$1" 2> /dev/null | wc -c) + cluster - 1) / cluster))
+    echo $((($(cat $1 2> /dev/null | wc -c) + cluster - 1) / cluster))
 }
 
 # mcopy deletes the old file before it writes the new one. What gets smaller
 # doesn't count, as it may come after one that gets larger.
-late= missing=0
+late= missing=0 folder=0
 for file in $(cd new && find README.md bin -type f 2> /dev/null); do
-    get $file
-    cmp -s new/$file old/$file && continue
+    get $file && cmp -s new/$file old/$file && continue
     late="$late $file"
     more=$(($(clusters new/$file) - $(clusters old/$file)))
     [ $more -le 0 ] || missing=$((missing + more))
+    [ -f old/$file ] || folder=1        # it may have to grow
 done
 if [ "$late" ]; then
-    free=$(mdir -i disk@@1M :: | tail -n 2 | tr -dc 0-9)
-    missing=$((missing - free / cluster))
+    missing=$((missing + folder - free / cluster))
     [ $missing -le 0 ] ||
         stay "$name has $((missing * cluster / 1024)) KB too little room for" \
              "the new OctoOS, so the one on it stays as it is. Delete" \
              "something there, empty the trash, shut down and do this again."
     change
-    there bin || mmd -i $at@@1M ::bin
+    there bin || run mmd -i $at@@1M ::bin
     for file in $late; do
-        put new/$file $file || stay "So $name stays as it is."
+        put new/$file $file || only_kernel
     done
 fi
 
 # ---- what may be somebody's own by now --------------------------------------
 
 sum_of() {
-    { md5sum 2> /dev/null || md5 -q; } < "$1" | cut -c 1-32
+    { md5sum 2> /dev/null || md5 -q; } < $1 | cut -c 1-32
 }
 
 # Is old/$1 as some OctoOS has brought it, apart from what "Keep This Page" in
 # Web adds to its first page? "kept" has these lines then.
 link='/^<li><a href="[^"]*">.*<\/a>$/'
 is_ours() {
-    cp old/$1 plain
+    plain=old/$1
     : > kept
     case $1 in
     *.html)
-        sed "$link d" old/$1 > plain
-        sed -n "$link p" old/$1 > kept
+        plain=plain
+        sed "$link d" old/$1 > plain && sed -n "$link p" old/$1 > kept ||
+            stay "$full"
     esac
-    sum=$(sum_of plain)
+    sum=$(sum_of $plain)
     grep -qxF "$sum  $1" new/bin/versions.md5
 }
 
@@ -270,19 +311,17 @@ for folder in $(cd new && find * -type d ! -name bin); do
             is_ours $file && [ $sum != $(sum_of new/$file) ] || continue
             if [ -s kept ]; then        # they belong into the first list
                 from=page
-                sed '/^<\/ul>/,$d' new/$file > page
-                cat kept >> page
-                sed -n '/^<\/ul>/,$p' new/$file >> page
+                { sed '/^<\/ul>/,$d' new/$file && cat kept &&
+                  sed -n '/^<\/ul>/,$p' new/$file ; } > page || stay "$full"
             fi
         elif there $file; then
             continue
         fi
         change $file
-        there $folder || mmd -i $at@@1M ::$folder
+        there $folder || run mmd -i $at@@1M ::$folder
         put $from $file || {
             say "There is no room for /$file on $name."
-            [ ! -f old/$file ] || put old/$file $file ||
-                stay "So $name stays as it is."
+            [ ! -f old/$file ] || put old/$file $file || only_kernel
         }
     done
 done
@@ -291,7 +330,7 @@ for file in $(sed -n 's/^[0-9a-f]\{32\}  //p' new/bin/versions.md5 | sort -u)
 do
     [ -e new/$file ] || ! get $file || ! is_ours $file || {
         change $file
-        mdel -i $at@@1M ::$file
+        run mdel -i $at@@1M ::$file || only_kernel
     }
 done
 
@@ -302,25 +341,10 @@ if [ $at = disk ]; then
     exit
 fi
 
-# Is all else on the copy as it was? It couldn't be if two files of the disk
-# were in the same place.
-rest() {
-    mkdir all
-    LC_ALL=C.UTF-8 mcopy -s -n -i $1@@1M '::*' all 2> said
-    ! grep -q 'No space\|quota\|too large' said ||
-        stay "There isn't enough room on this computer to check what is on" \
-             "$name, so it stays as it is."
-    (
-        cd all && mkdir -p $(cd ../new && find * -type d) 2> /dev/null
-        rm -f $changed
-        find . -type d
-        find . -type f -exec cksum {} +
-    ) | sort
-    rm -rf all
-}
-
-rest disk > before
-rest copy > after
-cmp -s before after || only_kernel
+# Is all else on the copy as it was? It can't be if two files of the disk were
+# in the same place.
+read_all disk
+before=$found
+read_all copy && [ "$found" = "$before" ] || only_kernel
 finish
 echo "$name has the new OctoOS now, and your files are as they were."

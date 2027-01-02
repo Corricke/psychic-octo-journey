@@ -30,10 +30,10 @@ def contents(path):
         return f.read()
 
 
-def outdated(v, image):
+def outdated(v):
     """A new os.img, with a little that the disk of this VM doesn't have yet.
     The disk also has files of its owner."""
-    p = Project(v, image)
+    p = Project(v)
     with open(p.image, "r+b") as f:
         f.seek(512)
         f.write(b"another kernel")
@@ -79,7 +79,7 @@ def test_shells_and_odd_names(image):
     leads to it. What else is in the directory stays as it is."""
     with VM(image) as v:
         v.poweroff()
-        p = outdated(v, image)
+        p = outdated(v)
         before = contents(v.img)
         names = ["a disk, mine.img", "-a@@b.img", "$(x) 'y' \"z\" \\n*.img"]
         shells = [s for s in ("sh", "dash", "bash") if shutil.which(s)]
@@ -109,7 +109,7 @@ def test_what_no_longer_belongs_to_octoos(image):
     """It goes, if it is as OctoOS has brought it."""
     with VM(image) as v:
         v.poweroff()
-        p = Project(v, image)
+        p = Project(v)
         # Here these have no older version that versions.md5 would know.
         for name in "greet", "ticker", "hello":
             p.was_ours(f"/bin/{name}.elf", program(v, name))
@@ -133,10 +133,11 @@ def test_what_no_longer_belongs_to_octoos(image):
 
 
 def test_a_larger_disk(image):
-    """It has another partition table, and larger clusters."""
+    """It has another partition table, perhaps a number from Windows, and
+    larger clusters."""
     with VM(image) as v:
         v.poweroff()
-        p = outdated(v, image)
+        p = outdated(v)
         sectors, part = 200_000, v.dir + "/part"
         with open(part, "wb") as f:
             f.truncate(sectors * 512)
@@ -167,7 +168,7 @@ def test_a_larger_disk(image):
 
         assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
         assert is_done(v, p)
-        assert contents(v.img)[446:512] == start[446:512]
+        assert contents(v.img)[440:512] == start[440:512]
         assert len(contents(v.img)) == FAT_OFFSET + sectors * 512
         # It starts, with a kernel that is one.
         assert update(image, v.img)[0] == 0
@@ -181,7 +182,7 @@ def test_it_is_never_half_done(image):
     leaves nothing else, either."""
     with VM(image) as v:
         v.poweroff()
-        p = outdated(v, image)
+        p = outdated(v)
         before, tools, count = contents(v.img), Tools(v), v.dir + "/count"
         for name in "cp", "dd", "mcopy", "mmd", "mdel", "mv":
             tools.add(name, f"""
@@ -225,7 +226,7 @@ def test_damaged_disks(image):
     repair some of that."""
     with VM(image) as v:
         v.poweroff()
-        p = outdated(v, image)
+        p = outdated(v)
         # Or nobody would notice that a file is in the same place.
         p.put_new("/bin/greet.elf", bytes(9000) + program(v, "greet"))
         fine = contents(v.img)
@@ -277,7 +278,7 @@ def test_it_looks_at_both_disks_first(image):
     """What isn't what it should be is left alone, and so is the other one."""
     with VM(image) as v:
         v.poweroff()
-        p = outdated(v, image)
+        p = outdated(v)
         mine, new = contents(v.img), contents(p.image)
         no_list, started = p.dir + "/no-list", p.dir + "/started"
         shutil.copy(p.image, no_list)
@@ -323,32 +324,46 @@ def test_it_looks_at_both_disks_first(image):
 
 
 def test_when_the_computer_is_in_the_way(image):
-    """A full disk around OctoOS, files that aren't written although nobody
-    says so, and an OctoOS that is started from the disk meanwhile."""
+    """A full disk around OctoOS, files that aren't there although nobody has
+    said so, and an OctoOS that is started from the disk meanwhile."""
     with VM(image) as v:
         v.poweroff()
-        p = outdated(v, image)
+        p = outdated(v)
         v.put("/web/start.html", v.disk_file("/web/start.html").replace(
             b"</ul>\n", b'<li><a href="/a">a</a>\n</ul>\n', 1))
         p.was_ours("/web/start.html", p.new_file("/web/start.html"))
         p.append("/web/start.html", b"new\n")
         before = contents(v.img)
 
-        def stays(code, why, **options):
+        def stays(code, why, kernel=False, **options):
+            """Or only the kernel is new."""
             result = update(p.image, v.img, **options)
             assert result[0] == code and why in result[1], result
+            now = contents(v.img)
+            if kernel:
+                assert now[512:526] == b"another kernel", why
+                assert now[FAT_OFFSET:] == before[FAT_OFFSET:], why
+                Path(v.img).write_bytes(before)
             assert contents(v.img) == before, why
             assert not [n for n in os.listdir(v.dir) if "disk.img." in n], why
 
         stays(2, "stays as it is", preexec_fn=lambda: resource.setrlimit(
             resource.RLIMIT_FSIZE, (8_000_000, 8_000_000)))
+        no_room = "echo 'x: No space left on device' >&2 ; exit "
         for name, what, code, why in (
-                ("mcopy", "*::bin/greet.elf) exit 0 ;;", 2, "stays as it is"),
+                ("df", "*) echo; echo x 9999999 9 20000 1% / ; exit ;;", 2,
+                 "isn't enough room on this computer"),
+                # It doesn't always end with an error then.
+                ("mcopy", f"*::bin/greet.elf) {no_room} 0 ;;", 2,
+                 "isn't enough room on this computer"),
+                ("mcopy", f"*all) {no_room} 1 ;;", 2,
+                 "isn't enough room on this computer"),
+                ("mcopy", f"*new) {no_room} 0 ;;", 2,
+                 "isn't enough room on this computer"),
+                ("mcopy", "*::bin/greet.elf) exit 0 ;;", 2, "is damaged"),
                 # Neither the new one gets there nor the old one again.
                 ("mcopy", "*copy*::web/start.html) exit 1 ;;", 2,
-                 "stays as it is"),
-                ("mcopy", "*all) echo 'x: No space left on device' >&2 ; "
-                 "exit 1 ;;", 2, "isn't enough room on this computer"),
+                 "is damaged"),
                 ("mv", "*) exit 1 ;;", 2, "stays as it is"),
                 ("mktemp", "*) exit 1 ;;", 2, "stays as it is"),
                 ("qemu", "*) [ -e disk ] && [ ! -e copy ] || {\n"
@@ -360,7 +375,7 @@ def test_when_the_computer_is_in_the_way(image):
             tools.add(name, f'case "$*" in\n{what}\nesac\nexec $real "$@"\n')
             env = {**tools.env, "QEMU": "qemu"} if name == "qemu" else \
                 tools.env
-            stays(code, why, env=env)
+            stays(code, why, why == "is damaged", env=env)
             shutil.rmtree(tools.dir)
 
         assert update(p.image, v.img)[0] == 0 and is_done(v, p)
@@ -373,7 +388,7 @@ def test_as_on_a_mac(image):
     program. (Only as far as that can be tried elsewhere.)"""
     with VM(image) as v:
         v.poweroff()
-        p = outdated(v, image)
+        p = outdated(v)
         before, tools = contents(v.img), Tools(v)
         tools.add("uname", "echo Darwin\n")
         tools.add("md5sum", "exit 127\n")

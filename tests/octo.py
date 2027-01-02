@@ -49,6 +49,7 @@ class VM:
         """setup(vm) runs before the first boot, to prepare the disk.
         wait=False returns without waiting for a prompt on the serial port."""
         self.dir = tempfile.mkdtemp(prefix="octo-")
+        self.image = image      # as it was built
         self.map = os.path.join(os.path.dirname(image), "kernel.map")
         self.img = os.path.join(self.dir, "disk.img")
         shutil.copyfile(image, self.img)
