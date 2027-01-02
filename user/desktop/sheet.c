@@ -800,6 +800,7 @@ static void change_width(struct window *w, int column, int x, int clicks)
 static void select_all(struct window *w)
 {
     struct area used = sheet_used(table_of(w)->cells);
+    table_of(w)->first = -1;
     select(w, 0, 0, max(used.bottom, 0), max(used.right, 0));
 }
 
@@ -818,11 +819,11 @@ static void click_header(struct window *w, int x, int y, int clicks, int mods)
     } else if (border >= 0) {
         if (take(w))
             change_width(w, border, x, clicks);
-    } else if (y >= TOP && may_select(w)) {
-        if (x < SIDE)
+    } else if (y >= TOP && x < SIDE) {
+        if (take(w))
             select_all(w);
-        else if (x < w->w)
-            drag(w, 0, column_at(t, x + w->across, 0), 0, 1, mods);
+    } else if (y >= TOP && x < w->w && may_select(w)) {
+        drag(w, 0, column_at(t, x + w->across, 0), 0, 1, mods);
     }
 }
 

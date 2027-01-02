@@ -176,8 +176,10 @@ def test_typing_a_table(image):
         t.name("A1")
         assert not see(v, "• Untitled")
         v.press("x")
+        v.settle()
         assert see(v, "• Untitled")     # it would be lost
         v.press("esc")
+        v.settle()
         assert not see(v, "• Untitled")
         type_text(v, "Rent\nFood\n")
         t.name("A3")
@@ -234,8 +236,17 @@ def test_typing_a_table(image):
         t.shows(D1="x", E1="y", F1="z")
         v.press("ret", "ret")           # there is nothing to change
         t.name("C4")
+        # What is typed needs the cells beside it, and then ends where the
+        # caret is.
+        t.click("E6")
+        type_text(v, "More than there is room for, and this is its end")
+        v.settle()
+        assert len(SMALL.find(v.picture(), "its end")) == 2
+        v.press("esc")
         # Nothing is left of what was selected.
-        v.press("ctrl-home", "shift-down", "shift-down", "shift-right")
+        v.press("ctrl-home", "shift-right")
+        t.line("Rent")                  # one number is its own sum
+        v.press("shift-down", "shift-down")
         t.line("Rent", "Sum 1314.9, average 438.3")
         for row, is_on in (3, True), (4, False):
             _, y, _, h = t.cell(f"A{row}")
@@ -249,7 +260,10 @@ def test_typing_a_table(image):
         v.press("ctrl-z")
         t.shows(A1="Rent", B4="1314.9")
         t.shows(selected=True, B1="950", A3="Power")
-        v.press("ctrl-end")
+        # And not of this, either, though one of them is bold.
+        t.click("E9")
+        type_text(v, "x\ty\n")
+        v.press("up", "delete", "right", "ctrl-b", "delete", "ctrl-end")
         t.name("F4")
         v.press("home")
         t.name("A4")
@@ -269,7 +283,7 @@ def test_typing_a_table(image):
         assert v.disk_file("/costs.sheet") == \
             b"OctoOS sheet 1\nA1: Rent\nB1: 950\nD1: x\nE1: y\nF1: z\n" \
             b"A2: Food and drink\nB2: 300\nA3: Power\nB3: 64.9\n" \
-            b"B4: =SUM(B1:B3)\n"
+            b"B4: =SUM(B1:B3)\nF9 bold:\n"
 
 
 def test_what_is_typed(image):
@@ -491,6 +505,11 @@ def test_mouse(image):
         v.click(*t.letter("A")[0])
         t.line("1", "Sum 1830, average 30.5")
         t.shows(selected=True, A2="2", A16="16")
+        total = sum(i + i * i % 101 for i in range(1, 61))
+        v.press("shift-right")
+        t.line("1", f"Sum {total}, average {total / 120:.8g}")
+        t.shows(selected=True, A2="2", B16=str(16 * 16 % 101))
+        v.settle(4)                     # Shift is up again
         y = t.at("A3")[1]
         v.drag(t.x + 10, y, t.x + 10, y + LINE)
         t.line("3", "Sum 32, average 8")
@@ -498,7 +517,6 @@ def test_mouse(image):
         v.click(t.x + 10, t.y - 8)
         v.move_to(*AWAY)
         t.name("A1")
-        total = sum(i + i * i % 101 for i in range(1, 61))
         t.line("1", f"Sum {total}, average {total / 120:.8g}")
 
         # A formula gets the name of what is clicked, and another one instead.
@@ -514,7 +532,7 @@ def test_mouse(image):
         v.click(*t.letter("B")[0])
         t.line("=B3*2+sum(B1:B9999")
         type_text(v, ")")
-        v.settle(4)                     # Shift is up again
+        v.settle(4)
         # It wants no name now: so it is ready, and the other one selected.
         t.click("F4")
         t.name("F4")
@@ -522,7 +540,12 @@ def test_mouse(image):
         t.shows(E2=str(18 + column))
         t.click("E2", 2)
         t.line("=B3*2+SUM(B1:B9999)")
+        type_text(v, "+")
+        v.click(t.x + 10, t.y - 8)      # everything has no name
+        says(v, "Something is missing here.")
+        t.line("=B3*2+SUM(B1:B9999)+")
         v.press("esc")
+        t.name("E2")
 
         # Held below the window, the mouse brings more rows; and there it is
         # again after the way back.
@@ -548,7 +571,10 @@ def test_scroll_bars(image):
     def setup(v):
         v.put("/w.sheet", ("OctoOS sheet 1\nB width 100\nC width 30\n" +
                            "".join(f"{chr(65 + i)}1: {i}\n"
-                                   for i in range(12))).encode())
+                                   for i in range(12)) +
+                           "A3: This text is longer than all others here, and "
+                           "goes on over the next columns, up to this one\n"
+                           ).encode())
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -574,6 +600,9 @@ def test_scroll_bars(image):
             t.first = place_of(first)
             t.shows(**{first: str(t.first[1]), "E1": "4", "F1": "5"})
         assert thumb() > start_at
+        picture = v.picture()           # where it began can't be seen
+        assert SMALL.find(picture, "goes on over the next") and \
+            not SMALL.find(picture, "than all others")
         click(t.x + 7, below)
         t.first = 0, 2
         t.shows(C1="2", D1="3")
@@ -599,17 +628,27 @@ def test_scroll_bars(image):
         t.first = 1, 0
         t.name("A2")
         v.press("ctrl-end")
-        t.first = 0, 6
-        t.name("L1")
+        t.first = 1, 6
+        t.name("L3")
         # A key shows the cell where it goes.
         v.press(*["left"] * 5)
-        t.name("G1")
+        t.name("G3")
         v.press("left")
-        t.first = 0, 5
-        t.name("F1")
+        t.first = 1, 5
+        t.name("F3")
         v.press("home")
+        t.first = 1, 0
+        t.name("A3")
+        # The line has room for the sum beside a long text.
+        v.press("shift-up", "shift-up", "shift-right")
+        v.settle()
+        sum_of = "Sum 1, average 0.5"
+        wide = len(SMALL.draw(sum_of)[0]) + 9
+        assert reads(v.picture(), t.x + WIDTH + BAR - 4 - wide,
+                     t.y - HEADER + 3, wide, 16, sum_of, SMALL)
+        v.press("ctrl-home")
         t.first = 0, 0
-        t.name("A1")
+        v.settle(4)
         # Another size of the window, and its bars go along.
         v.drag(t.x + WIDTH + 8, below, t.x + WIDTH - 92, below - 47)
         v.move_to(*AWAY)
@@ -712,6 +751,8 @@ def test_looks_and_widths(image):
         v.move_to(*AWAY)
         t.widths[1] = 16
         t.shows(B1="#", B2="#", C2="and ends here:")
+        t.click("E13")
+        type_text(v, "last")            # which is saved with all the rest
         v.press("ctrl-s")
         v.settle()
         check(v)
@@ -721,7 +762,7 @@ def test_looks_and_widths(image):
             f"C width {t.widths[2]}\n11 1234\nA1 1234 bold: 1234.567\n"
         ), text
         assert "\nA2 plain: 0.125\nB2: " in text and \
-            "\nA10: 7\n" in text, text
+            "\nA10: 7\n" in text and "\nE13: last\n" in text, text
 
 
 MENU = ("Insert Rows", "Insert Columns", "Delete Rows", "Delete Columns", "",
@@ -824,9 +865,10 @@ def test_moving_cells(image):
         v.press("ctrl-a", "ctrl-c", "ctrl-w")
         answer(v, "Don't Save")
         t.click("B9")
+        use_cells(v, "1234.50")         # and as numbers look there
         v.press("ctrl-v")
         t.click("F1")
-        t.shows(B9="1", C9="2", B10="10", C10="")
+        t.shows(B9="1.00", C9="2", B10="10", C10="")
         content(C9="2")
         # A copy inside keeps its formulas, and fills what is selected.
         t.click("C1")
@@ -953,7 +995,8 @@ def test_sorting(image):
 # ---- files ------------------------------------------------------------------
 
 def test_csv_files(image):
-    """Each with its own separators, and it is written as it was."""
+    """Each with its own separators, and it is written as it was. The new names
+    come after all others, so that no icon is somewhere else soon after."""
     german = ("Name;Straße;PLZ;Betrag\r\n"
               "Müller;\"Am Bach; 3\";01069;1250,5\r\n\"Öz \"\"Ö\"\"\";;10115;-3\r\n").encode("cp1252")
     files = {
@@ -998,17 +1041,17 @@ def test_csv_files(image):
                 v.press("ret")          # it offers a .sheet instead
                 says(v, "Save this sheet in “tables” as:")
                 Table(v, "lost.sheet")
-                save_as(v, "new-" + name)
+                save_as(v, "z-" + name)
                 answer(v, "As .csv")
             else:
-                save_as(v, "new-" + name)
-            Table(v, "new-" + name)
+                save_as(v, "z-" + name)
+            Table(v, "z-" + name)
             v.press("ctrl-w")
             v.settle()
         check(v)
         for name, (data, want) in files.items():
             assert v.disk_file("/tables/" + name) == data, name
-            assert v.disk_file("/tables/new-" + name) == want, name
+            assert v.disk_file("/tables/z-" + name) == want, name
         assert v.disk_file("/tables/lost.csv") is None
         assert lines(v.disk_file("/tables/lost.sheet")) == {
             "A1": "2", "B1": "=A1*3", "C1": "=FOO(1)", "D1": "'=x+",
