@@ -206,6 +206,16 @@ def test_something_has_changed(image):
         says(v, "“New Folder” can't be removed.", gone)
         assert v.cmd("cat 'New Folder'") == "not a folder\n"
 
+        # That was so before it got its name.
+        v.press("ctrl-n")
+        v.settle()
+        v.cmd("rm 'New Folder 2'")
+        v.cmd("write 'New Folder 2' nor is this")
+        type_text(v, "kept\n")
+        v.wait_for(lambda: "kept" in list_of(v, "/"))
+        undo(v, "/New Folder 2")
+        assert v.cmd("cat 'New Folder 2'") == "nor is this\n"
+
         # A copy that somebody has changed is work of somebody.
         click(v, "b.txt")
         again("ctrl-d", "write 'b copy.txt' changed")
@@ -285,6 +295,27 @@ def test_what_can_not_be_taken_back(image):
         choose(v, "System", "Empty Trash…")
         answer(v, "Delete")
         undo(v, "/hello.txt")
+        check(v)
+
+
+def test_no_room_for_a_trash(image):
+    """Undo never deletes, so a copy stays that has taken the last room."""
+    def setup(v):
+        no_examples(v)
+        v.put("/b.txt", b"b")
+        fill(v, 2048)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click(v, "b.txt")
+        v.press("ctrl-d")
+        v.wait_for(lambda: "b copy.txt" in list_of(v, "/"))
+        v.press("ctrl-z")
+        says(v, "There is no trash, and none can be made.")
+        assert v.cmd("cat 'b copy.txt'") == "b"
+        v.cmd("rm hello.txt")
+        undo(v, "/Trash/b copy.txt")
+        assert "b copy.txt" not in list_of(v, "/")
         check(v)
 
 

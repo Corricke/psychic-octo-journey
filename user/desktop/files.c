@@ -855,7 +855,7 @@ static void copy_to(const char *folder, struct window *w)
             snprintf(copy.name, sizeof(copy.name), "%s", name_of(to));
             copy.is_dir = item[i].is_folder;
             add_to(&copies, &copy);
-            add_deed(COPIED, "", to, copy.is_dir);
+            add_deed(COPIED, path, to, copy.is_dir);
         }
         if (ok >= 0)
             add_to_report(&r, path, ok);
@@ -1223,8 +1223,7 @@ static int use_new_name(struct window *w, int quiet)
         if (given > 0) {
             int is_folder = f->list.items[f->renaming].is_folder;
             new_step();
-            add_deed(f->is_new ? MADE : MOVED, f->is_new ? "" : path, to,
-                     is_folder);
+            add_deed(f->is_new ? MADE : MOVED, path, to, is_folder);
             moved(path, to);
             stop_rename(w);
             update();
@@ -1279,7 +1278,7 @@ void new_folder(void)
         return;
     }
     new_step();
-    add_deed(MADE, "", path, 1);
+    add_deed(MADE, path, path, 1);
     update();
     int i = find_in(&f->list, 1, name_of(path));
     if (i >= 0) {

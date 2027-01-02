@@ -63,13 +63,15 @@ struct deed *add_deed(int what, const char *from, const char *to,
         return 0;
     }
     memset(d, 0, sizeof(*d));
-    d->what = what;
-    d->done = 1;
     d->start = is_folder ? start_of(to) : 0;
+    /* Before a new folder got its name, somebody else can have put a file in
+     * its place. Then that has only got another name. */
+    d->what = what == MADE && !d->start ? MOVED : what;
+    d->done = 1;
     d->room = room;
     d->path[0] = (char *)(d + 1);
     d->path[1] = d->path[0] + room;
-    snprintf(d->path[0], room, "%s", from);
+    snprintf(d->path[0], room, "%s", d->what == MOVED ? from : "");
     snprintf(d->path[1], room, "%s", to);
     *end = d;
     end = &d->next;
