@@ -51,6 +51,7 @@ lines</a><!-- <a href="c.html">Gone</a> -->
 <li>More: <ul><li><a href=/web/c.html>Deeper</a></ul>
 <li><a href="/web/d.html"><img src=d.gif alt="A picture"></a>
 <li><a href=e.html></a><a href="mailto:ada@b.test">Ada</a>
+<li><label><input type=checkbox> Seen</label>
 <li><a href=d.html>This is a name that is too long for a menu: its end goes</a>
 </UL><p><a href="/web/a.html">Behind it</a>"""
     names = ("Ants & bees", "Two lines", "Deeper", "A picture", "Ada",
@@ -253,6 +254,7 @@ def test_history(image):
         "/find?q=red+fish": site("red fish: 2 results"),
         "/plain": page(b"text", "Content-Type: text/plain"),
         "/save": page(b"\0\1", "Content-Type: application/zip"),
+        "/late": b"",
     }
     with web(image, there, ("-rtc", "base=2026-12-28T23:10:00,clock=vm"),
              setup=pages({"mine.html": "<title>Mine</title>x"})) as v:
@@ -299,11 +301,17 @@ def test_history(image):
         assert is_kept(*lines)
 
         # A page that hasn't worked before is new when it does.
-        there["/late"] = page(b"", "Location: http://10.0.2.2:9/",
-                              status="302 Found")
         go(v, host + "/late")
-        comes(v, "There is no web server")
+        comes(v, "This page can't be loaded")
         assert is_kept(*lines)
+        there["/late"] = site("Late")
+        press(v, RELOAD)
+        comes(v, "Late")
+        press(v, RELOAD)
+        v.wait_for(lambda: v.asked[-1].startswith("GET /late") and
+                   v.asked[-2].startswith("GET /late"))
+        v.settle()
+        assert is_kept(*lines, f"2026-12-28 23:1{{}} {v.url}/late Late")
 
         # The next day, and one two days later. Each page is there once a day.
         day(v, "2026-12-29T08:00:00")
@@ -312,12 +320,13 @@ def test_history(image):
             go(v, host + path)
             comes(v, title)
         choose(v, "Go", "History")
-        titles = "Boats & more", "New boats", "plain", "red fish: 2 results"
+        titles = ("Boats & more", "New boats", "plain", "red fish: 2 results",
+                  "Late")
         newest = ["Boats & more", "New boats", "plain"]
-        before = ["red fish: 2 results", "New boats", "Boats & more"]
+        before = ["Late", "red fish: 2 results", "New boats", "Boats & more"]
         assert links(v, *titles) == newest + before
         assert see(v, "Today")[1] < see(v, "Yesterday")[1]
-        assert len(SMALL.find(v.picture(), "10.0.2.2")) == 6
+        assert len(SMALL.find(v.picture(), "10.0.2.2")) == 7
         follow(v, "red fish: 2 results")
         comes(v, "red fish: 2 results")
         assert has_address(v, v.url + "/find?q=red+fish")
@@ -325,7 +334,8 @@ def test_history(image):
         comes(v, "History")
         day(v, "2026-12-31T08:00:00")
         choose(v, "Go", "History")
-        assert links(v, *titles) == [titles[3]] + newest + before
+        now = [titles[3]] + newest + before     # and the last is below
+        assert links(v, *titles) == now[:-1]
         assert see(v, "29 Dec 2026")[1] < see(v, "28 Dec 2026")[1]
         assert not see(v, "Today") and not see(v, "Yesterday")
 
@@ -345,7 +355,7 @@ def test_history(image):
         click_icon(v, "web", 2)
         click_icon(v, "history", 2)
         assert shows(v, "/web/history")
-        assert links(v, *titles) == [titles[3]] + newest + before
+        assert links(v, *titles) == now[:-1]
 
         # And it can be forgotten.
         v.click(*place(v, "Clear History"))
@@ -533,6 +543,7 @@ def test_what_can_be_found(image):
         for _ in accents[1:]:
             v.press("ctrl-k")
             note_down()
+        v.press("tab")                  # into the field
         for word, _ in words:
             v.press("ctrl-f")
             type_text(v, word + "\n")
@@ -547,7 +558,7 @@ def test_what_can_be_found(image):
             v.press("ret")
         note_down()                     # the last one is still selected
         # A hyphen that nobody sees isn't in any page, and no picture either.
-        v.press("tab")
+        v.press("tab", "tab", "tab")    # past the field and the list
         type_text(v, "/soft.txt\n")
         v.settle()
         v.press("ctrl-g", "ctrl-a", "ctrl-c", "ctrl-w", "backspace")
@@ -571,7 +582,9 @@ def test_the_way_through_the_page(image):
     def text(a, b):
         return "".join(f"<p>Line {i}." for i in range(a, b))
     with VM(image, args=OFFLINE, setup=pages({
-            "long.html": "<title>Long</title><p>One fish" + text(1, 30) +
+            "long.html": "<title>Long</title><p>One fish" + text(1, 5) +
+                         "<p>Far from the edge of the window there is a whale" +
+                         text(6, 30) +
                          "<p>Two fish" + text(31, 60) + "<p>Three fish, and "
                          "four fish" + text(61, 90) + "<p>A cat"})) as v:
         def middle(*texts):
@@ -636,12 +649,12 @@ def test_the_way_through_the_page(image):
         find(v, "dog")
         assert see(v, "“dog” isn't here.") == usual
         v.press("ret")
-        find(v, "line 1.")
-        assert selected(v, "Line 1.")
+        find(v, "whale")
+        assert selected(v, "whale")
         v.press("ctrl-k")
         v.settle()
-        assert see(v, "“line 1.” is only here.")
-        assert SMALL.find(inverted(v.picture()), "Line 1.")
+        assert see(v, "“whale” is only here.")
+        assert SMALL.find(inverted(v.picture()), "whale")
         # Nothing can be found where there is no text.
         v.press("ret", "ctrl-w")
         v.settle()
