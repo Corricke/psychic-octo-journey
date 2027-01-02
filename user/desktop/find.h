@@ -6,8 +6,8 @@
  * once: that takes the same time whatever is in the word and in the text. This
  * knows nothing of windows, nor of how the text is kept.
  *
- * Small and capital letters are the same. So are all blanks and line ends, and
- * any number of them counts as one.
+ * Small and capital letters are the same, and so are straight and curly quotes.
+ * All blanks and line ends are, too, and any number of them counts as one.
  */
 
 #define WORD_SIZE 80            /* bytes, with the NUL */
@@ -26,8 +26,9 @@ struct finder {
     int from;                   /* where the word begins that was found */
 };
 
-/* A word or several, with no blank at the end. If the text doesn't have all letters as they are in the
- * word, `letter_of` says what one is there, or 0 for none. */
+/* A word or several. Blanks at both ends don't count. If the text doesn't have
+ * all letters as they are in the word, `letter_of` says what one is there, or 0
+ * for none. */
 void find_begin(struct finder *f, const char *word,
                 unsigned letter_of(unsigned c));
 /* The next letter of the text, and its place. 1 if that is the end of the word.

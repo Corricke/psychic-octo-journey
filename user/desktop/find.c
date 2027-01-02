@@ -12,6 +12,8 @@ static unsigned same_letter(unsigned c)
         return c;
     if (c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0xA0)
         return ' ';
+    if (c >= 0x2018 && c < 0x2020)      /* “it’s”: no keyboard has these */
+        return c < 0x201C ? '\'' : '"';
     return utf8_small(c);
 }
 
@@ -35,6 +37,8 @@ void find_begin(struct finder *f, const char *word,
         if (c && !(c == ' ' && f->last == ' '))
             f->word[f->length++] = f->last = c;
     }
+    if (f->length && f->last == ' ')
+        f->length--;
     if (!f->length)
         f->word[0] = 0xFFFFFFFF;        /* it is nowhere */
     for (int i = 1; i < f->length; i++)
