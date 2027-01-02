@@ -150,7 +150,7 @@ def test_somebody_types_meanwhile(image):
             over.set()
         for f in others:
             f.result(60)
-        assert "isn't saved" in v.cmd("shutdown")       # what was typed
+        assert "isn't saved" in v.cmd("shutdown")
         v.poweroff()
         there = downloads(v)
         assert there.pop("/") is None and len(there) == moved[1] >= 8

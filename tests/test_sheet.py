@@ -1084,7 +1084,7 @@ def test_cut(image):
         v.press("ctrl-v")
         t.click("F12")
         t.shows(F5="word", C1="10", C2="60")
-        assert "isn't saved" in v.cmd("shutdown")       # this sheet
+        assert "isn't saved" in v.cmd("shutdown")
         check(v)
 
 
@@ -1249,7 +1249,7 @@ def test_sorting(image):
         use_cells(v, "Sort Downwards")
         t.shows(A1="Bank", A2="Zeta", A3="Beta", A4="Axis", B5="2%",
                 B2="1%", A8="z", A9="a")
-        assert "isn't saved" in v.cmd("shutdown")       # this sheet
+        assert "isn't saved" in v.cmd("shutdown")
         check(v)
 
 
