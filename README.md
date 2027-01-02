@@ -6,7 +6,7 @@ GRUB, no libc, no dependencies beyond a compiler. It boots from a raw disk
 image, so far only tried in QEMU.
 
 ```
-  OctoOS 0.9 -- a tiny operating system for x86
+  OctoOS 1.0 -- a tiny operating system for x86
   Type 'desktop' for windows and a mouse, 'help' for a list of commands.
 
 octo:/> mkdir docs
@@ -17,18 +17,17 @@ saved to disk for real
 octo:/> wc docs/note.txt
 1 lines, 5 words, 23 bytes
 octo:/> ls | wc
-7 lines, 17 words, 117 bytes
+6 lines, 14 words, 93 bytes
 octo:/> ls > files.txt
-octo:/> ticker &
-[4] ticker
-octo:/> [tick]
+octo:/> sleep 60 &
+[4] sleep
 octo:/> ps
 pid  state    name
 1    ready    shell *
-4    blocked  ticker
+4    blocked  sleep
 free frames: 16375 (65500 KiB)
 octo:/> kill 4
-[4] ticker killed
+[4] sleep killed
 ```
 
 `desktop` turns the screen into [windows, menus and icons](#the-desktop) for a

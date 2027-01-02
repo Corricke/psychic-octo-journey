@@ -7,11 +7,9 @@ import shutil
 import struct
 import subprocess
 from hashlib import md5
-from pathlib import Path
 
-from octo import FAT_OFFSET, QEMU, UTF8, VM
+from octo import FAT_OFFSET, QEMU, ROOT, UTF8, VM
 
-ROOT = Path(__file__).resolve().parent.parent
 IN_USE = "disk.img is in use: shut down that OctoOS first."
 
 

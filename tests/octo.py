@@ -13,9 +13,13 @@ import subprocess
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 QEMU = os.environ.get("QEMU", "qemu-system-i386")
 QEMU_ARGS = os.environ.get("QEMU_ARGS", "").split()     # -accel kvm
+ROOT = Path(__file__).resolve().parent.parent
+VERSION = re.search(r'VERSION "(.+)"',
+                    (ROOT / "kernel/machine.h").read_text())[1]
 LITTLE = "-m", "3600K"          # for programs, 1.4 MB: it is soon used up
 FAT_OFFSET = 2048 * 512         # must match FAT_START in the Makefile
 UTF8 = {**os.environ, "LC_ALL": "C.UTF-8"}      # for the names in mtools
@@ -23,6 +27,11 @@ stopping = False                # after Ctrl-C: no test starts another VM
 LINE_END = "\x1b[?2004l"        # the terminal stops marking what is pasted
 # The shell wraps a long one, as it does with the command.
 PROMPT = re.compile(rb"octo:(?:[^\r\n>]|\r\n)*>(?:\r\n)? ")
+
+
+def the_users_disk(v):
+    """For setup: what is on os.img, and not on the image for the tests."""
+    shutil.copyfile(ROOT / "os.img", v.img)
 
 
 class Timeout(AssertionError):

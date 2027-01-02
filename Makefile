@@ -80,7 +80,7 @@ TEST_PROGS := $(patsubst tests/user/%.c,%,$(call files,tests/user/*.c))
 TEST_TEXTS := $(BUILD)/hello.txt $(BUILD)/lorem.txt
 TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 
-.PHONY: all disk run run-vga run-web test clean
+.PHONY: all disk run run-vga run-web test release clean
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
 .SECONDARY: $(USER_BINS:.elf=.o) $(SMALL_BINS:.elf=.o) $(TEST_BINS:.elf=.o) \
@@ -276,6 +276,11 @@ run run-web run-vga: disk
 # One test: make test T=name
 test: os.img $(BUILD)/test.img
 	python3 tests/run.py $(BUILD)/test.img $(T)
+
+# What people get who don't build it: build/octoos-1.0.zip, and SHA256SUMS.
+# GitHub does the same for a tag: see .github/workflows/release.yml.
+release: os.img
+	python3 release/release.py pack $(BUILD)
 
 # Leaves disk.img alone; delete that yourself to start afresh.
 clean:

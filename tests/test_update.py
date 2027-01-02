@@ -9,8 +9,8 @@ import struct
 import subprocess
 from pathlib import Path
 
-from octo import FAT_OFFSET, QEMU, VM
-from test_make import ROOT, Project, program
+from octo import FAT_OFFSET, QEMU, ROOT, VM
+from test_make import Project, program
 
 UPDATED = "has the new OctoOS now, and your files are as they were.\n"
 OURS = b"Hello from the OctoOS filesystem!\n"       # hello.txt

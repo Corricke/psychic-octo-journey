@@ -21,13 +21,12 @@ from pathlib import Path
 
 # These take long, most of them because they wait for something. They come
 # first, or one of them would still run when all others are done.
-LONG = """net.silence_ends_it games.winning_snake storage.broken_off
-net.download_on_a_bad_line fetch.big_files usb.an_odd_bios
+LONG = """release.the_same_source net.silence_ends_it games.winning_snake
+storage.broken_off net.download_on_a_bad_line fetch.big_files usb.an_odd_bios
 robust.disk_survives_concurrent_writers fetch.a_server_falls_silent
-net.lease_is_extended_and_lost http.silent_servers
-http.nobody_on_the_way https.servers_that_keep_us_waiting
-usb.a_stick_that_refuses_to_write complete.random_lines
-complete.more_random_lines net.nonsense""".split()
+net.lease_is_extended_and_lost http.silent_servers http.nobody_on_the_way
+https.servers_that_keep_us_waiting usb.a_stick_that_refuses_to_write
+complete.random_lines complete.more_random_lines net.nonsense""".split()
 
 
 def annotate(kind, title, text):

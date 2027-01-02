@@ -2,8 +2,7 @@
 
 import re
 
-from octo import PROMPT, VM
-from test_make import ROOT
+from octo import PROMPT, ROOT, VM, the_users_disk
 
 
 def test_files_persist_across_reboot(image):
@@ -25,13 +24,12 @@ def test_files_persist_across_reboot(image):
 
 
 def test_the_first_lines_of_the_readme(image):
-    """They say what comes out. (The disk of the tests has one directory more
-    than that of os.img.)"""
+    """They say what comes out on a new disk."""
     text = (ROOT / "README.md").read_text()
-    text = text[text.index("octo:/> mkdir docs"):text.index("octo:/> ticker")]
+    text = text[text.index("octo:/> mkdir docs"):text.index("octo:/> sleep")]
     lines = re.findall(r"^octo:/> (.*)\n((?:(?!octo:).*\n)*)", text, re.M)
     assert len(lines) == 6, lines
-    with VM(image, setup=lambda v: v.mtools("mdeltree", "::/test")) as v:
+    with VM(image, setup=the_users_disk) as v:
         for line, says in lines:
             assert v.cmd(line) == says, line
 

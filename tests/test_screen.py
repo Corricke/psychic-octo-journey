@@ -4,7 +4,7 @@ desktop. The program is tests/user/screen.c."""
 import re
 import time
 
-from octo import LINE_END, PROMPT, VM, utf8
+from octo import LINE_END, PROMPT, VERSION, VM, utf8
 from test_machine import elf
 from test_make import ROOT
 from test_storage import FAULTY, check, free_bytes, layout
@@ -795,7 +795,7 @@ def test_files(image):
         begin(v)
         first = now = info(v)
         assert now["time"][:5] == [2030, 5, 6, 7, 8]
-        assert now["version"] == "0.9"
+        assert now["version"] == VERSION
         assert now["free"] == free_bytes(v) // 1024
         assert now["free"] < now["total"] < 15 * 1024
         assert 120_000 < now["memory"] < 131072 and \
