@@ -173,6 +173,25 @@ def test_a_folder_that_was_removed_under_its_other_name(image):
         again(v)
 
 
+def test_a_folder_inside_itself(image):
+    """Its second name is in a folder in it. If the one outside went, nobody
+    could get there any more, whatever the "..", which is wrong as well, says.
+    """
+    def setup(v):
+        v.mtools("mmd", "::/A", "::/A/B", "::/A/B/C", "::/A/B/A2")
+        v.put("/A/LETTER", b"text")
+        same_start(v, "/", b"A          ", "/A/B", b"A2         ")
+        v.poke(cluster_at(v, chain(v, "/A")[0]) + 32 + 26,
+               struct.pack("<H", chain(v, "/A/B")[0]))
+
+    with VM(image, setup=setup) as v:
+        said(v)
+        assert v.cmd("cat a/letter") == "text"
+        v.poweroff()
+        v.start()
+        assert v.cmd("cat a/letter") == "text"
+
+
 def test_two_files_in_the_same_place(image):
     """They begin with the same cluster, but aren't the same: one was changed
     since. So none goes, and each gets its own."""
@@ -429,6 +448,27 @@ def test_a_folder_that_became_a_copy(image):
             v.poweroff()
             assert v.disk_file("/Found 1")[:4] == b"note"
             v.start()
+
+
+def test_a_folder_that_became_a_copy_of_the_root(image):
+    """There it can be seen from two places now that files are the same ones, and
+    the root's get their own. Those in the copy stay as they are, also the first
+    two, where "." and ".." were."""
+    was = {}
+
+    def setup(v):
+        v.mtools("mmd", "::/SUB")
+        _, root, _, _ = layout(v)
+        v.poke(cluster_at(v, chain(v, "/SUB")[0]), read(v, root, 512))
+        was.update((name, v.disk_file("/" + name)) for name in
+                   ("README.md", "hello.txt", "lorem.txt"))
+
+    with VM(image, setup=setup) as v:
+        assert said(v)[0] == HOPELESS
+        v.poweroff()
+        for name, text in was.items():
+            assert v.disk_file("/" + name) == text, name
+            assert v.disk_file("/SUB/" + name) == text, name
 
 
 def test_a_folder_without_a_cluster(image):

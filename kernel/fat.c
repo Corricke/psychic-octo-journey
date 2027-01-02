@@ -1930,8 +1930,8 @@ static int walk_next(struct walk *w, struct found *f)
     for (;;) {
         while (dir_next_file(&w->it, f) > 0) {
             f->dir = w->dir;
-            if (!w->dir || f->at.lba != cluster_lba(w->dir) ||
-                f->at.off >= 64)        /* "." and ".." come first */
+            if (!w->dir || !is_dots(&f->d) || f->at.off >= 64 ||
+                f->at.lba != cluster_lba(w->dir))       /* they come first */
                 return 1;
         }
         uint32_t n = 1;
@@ -2088,12 +2088,14 @@ static int drop_name(const struct found *f)
         gone = &twin;
         stays = f;
     }
-    /* On an odd disk another file can have the same name, and come first. */
+    /* Does the name that stays lead there from the root? If more is wrong,
+     * another file can have the same name and come first, or the directory is
+     * somewhere inside itself. */
     w.it = stays->first;
     dir_next_file(&w.it, &found);
     get_name(&found.d, &wanted);
     if (dir_find(stays->dir, 0, &found) <= 0 || !same_entry(&found, stays) ||
-        delete_entry(gone) < 0)
+        is_inside(stays->dir, f->d.cluster_lo) != 0 || delete_entry(gone) < 0)
         return 0;
     tidy(gone->first, gone->parts);
     if (++told <= NAMED)
