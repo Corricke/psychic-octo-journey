@@ -522,11 +522,13 @@ static int look(struct images *m, const char *base, int most)
     found.of = m;
     found.image = -1;
     found.count = 0;
-    if (m->bottom != EACH_ONCE)
+    if (m->bottom == EACH_ONCE) {
+        for (int i = 0; i < p->image_list.count; i++)
+            if (!p->files[p->images[i].file].read)
+                look_at_image(i);
+    } else {
         each_image(p, m->top, m->bottom, look_at_image);
-    for (int i = 0; i < p->image_list.count && m->bottom == EACH_ONCE; i++)
-        if (!p->files[p->images[i].file].read)
-            look_at_image(i);
+    }
     if (m->stopped || most == NOT_NOW) {        /* what is here can be read */
         m->look = !m->stopped;
         found.count = 0;

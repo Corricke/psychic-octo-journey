@@ -1087,7 +1087,7 @@ several, they have numbers.
 | a text | has lines as long as the paper is wide, whatever the window is |
 | a program | has its own letters, 80 in a line |
 | a picture | is in the middle, and smaller if it doesn't fit |
-| a page from Web | has the same lines as in its window, and is up to a quarter larger. All of it is there, with what you have typed: pictures that you haven't scrolled to are loaded first. No page ends within a line, or within a picture that fits on one. Links to the network can be clicked there |
+| a page from Web | has the same lines as in its window, and is up to a quarter larger. All of it is there, with what you have typed: pictures that you haven't scrolled to are loaded first, and if there isn't room for all of them at the same time, once more when it is their turn. No page ends within a line, or within a picture that fits on one. Links to the network can be clicked there |
 
 What takes long shows how far it is, and *Stop* ends it. If it is stopped, or the
 disk is full, no half of a file stays, and one that had that name before is as

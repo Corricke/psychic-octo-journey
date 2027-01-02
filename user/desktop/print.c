@@ -26,11 +26,10 @@ static int wait_for(struct window *w, const struct printing *p, int page,
                  p->what);
         work_begins(PDF_FILE, text, left);
     }
-    while (left && go_on) {
-        int now = p->waits(w, page);
-        go_on = work_goes_on(path, page == ALL_PAGES ? left - now : 0);
+    for (int now; left && go_on; left = now) {
         hold_on(1);
-        left = now;
+        now = p->waits(w, page);
+        go_on = work_goes_on(path, page == ALL_PAGES ? left - now : 0);
     }
     forget();                   /* what the kernel has said about that */
     return go_on;
