@@ -46,11 +46,11 @@ def test_the_menu(image):
     first = """<title>Mine</title><p><a href=/web/a.html>Not in the list</a>
 <UL class=x id="kept">
 <LI>To <A HREF='a.html'>Ants &amp; <b>bees</b></A>, which are small
-<li><a class="x" href=/web/b.html>Two
+<li><a class="x" href=/web/b.html>Two<br>
 lines</a><!-- <a href="c.html">Gone</a> -->
-<li>More: <ul><li><a href=/web/c.html>Deeper</a></ul>
+<li>More: <ul><li><a href=/web/c.html>Deeper <ul><li>and deeper</ul></a></ul>
 <li><a href="/web/d.html"><img src=d.gif alt="A picture"></a>
-<li><a href=e.html></a><a href="mailto:ada@b.test">Ada</a>
+<li><a href=e.html></a><a href=e.html>&nbsp;</a><a href="mailto:ada@b.test">Ada</a>
 <li><label><input type=checkbox> Seen</label>
 <li><a href=d.html>This is a name that is too long for a menu: its end goes</a>
 </UL><p><a href="/web/a.html">Behind it</a>"""
@@ -180,6 +180,9 @@ def test_taking_a_page_off(image):
         ours = '<li><a href="/web/other.html">Other</a>'
         for text in (f'<ul id="kept">\n{ours}, my favourite\n</ul>\n',
                      f'<ul id="kept">\n<b>{ours[4:]}</b>\n</ul>\n',
+                     f'<ul id="kept">\n{ours[:-4]}<br>\n</a></ul>\n',
+                     '<ul id="kept">\n' + ours.replace(">O", " class=x>O") +
+                     "\n</ul>\n",
                      f'<ul id="kept">\n</ul><ul>\n{ours}\n</ul>\n'):
             v.cmd("rm /web/start.html")
             for part in text.splitlines():
@@ -200,6 +203,7 @@ def test_taking_off_in_an_odd_page(image):
     """The lines end in CR LF, there is a list in the list, and no line end
     after its end."""
     page_ = ('<ul id="kept">\r\n<li>a <ul>\r\n<li>b</ul>\r\n'
+             '<li><a href="/web/other.html?all">Not this one</a>\r\n'
              '%s<li>c\r\n</ul>').encode()
     line = b'<li><a href="/web/other.html">Its old title</a>\r\n'
     with VM(image, args=OFFLINE, setup=pages({
