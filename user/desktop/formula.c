@@ -396,11 +396,13 @@ static void skip_blanks(struct reading *r)
         r->at++;
 }
 
+/* It is the next one. */
 static int open_bracket(struct reading *r, int function)
 {
     if (r->depth == DEPTH)
         return problem(r, r->at, "There are too many brackets in one "
                        "another.");
+    r->at++;
     r->open[r->depth] = (unsigned char)function;
     r->count[r->depth++] = 0;
     return add_token(r, function == GROUP ? T_OPEN : T_FUNCTION + function,
@@ -524,10 +526,7 @@ static int read_word(struct reading *r)
         if (!add_bytes(r, T_NAME, s, n))
             return 0;
     }
-    if (!is_call)
-        return 1;
-    r->at++;
-    return open_bracket(r, function);
+    return !is_call || open_bracket(r, function);
 }
 
 /* What can stand where a value has to be. *ready is 1 if it is there then. */
@@ -544,7 +543,6 @@ static int read_value(struct reading *r, int *ready)
     }
     if (*s == '(') {
         *ready = 0;
-        r->at++;
         return open_bracket(r, GROUP);
     }
     if (*s == '"')
@@ -989,8 +987,8 @@ struct bracket {
     short first;                /* of its arguments: a place in values */
     int count;                  /* of what was in its arguments so far; */
     int mistake;                /* the first one there, + 1; */
-    double best, largest;       /* the least or the most of it; the largest sum
-                                 * on the way; */
+    double best;                /* the least or the most of it, */
+    double all;                 /* the sum without signs, */
     long double sum;            /* and the sum or the product */
 };
 
@@ -1205,47 +1203,55 @@ static void open_up(struct work *w, int function)
     w->minus = 0;
 }
 
-/* One more for SUM and the like. In an area, only numbers count, but for AND
- * and OR also what is TRUE or FALSE. */
-static void gather(const struct sheet *s, struct bracket *b, struct value *v,
-                   int in_area)
+static int is_logical(const struct bracket *b)
 {
-    int function = b->function, logical = function == AND || function == OR;
-    if (v->kind == EMPTY || (in_area && (v->kind == TEXT ||
-        (v->kind == LOGICAL && !logical))))
-        return;
-    if (!make_number(s, v)) {
-        if (!b->mistake && function != COUNT)
-            b->mistake = (int)v->number + 1;
-        return;
-    }
-    double x = logical ? v->number != 0 : v->number;
-    if (b->count++ == 0) {
-        b->best = x;
-        b->sum = function == PRODUCT;
-    }
-    if (function == MIN || function == AND)
-        b->best = -larger(-b->best, -x);
-    else
-        b->best = larger(b->best, x);
-    if (function == PRODUCT)
-        b->sum *= x;
-    else
+    return b->function == AND || b->function == OR;
+}
+
+/* One more for SUM and the like. */
+static void gather(struct bracket *b, double x)
+{
+    int function = b->function, is_first = b->count++ == 0;
+    if (is_logical(b))
+        x = x != 0;
+    if (function == SUM || function == AVERAGE) {
         b->sum += x;
-    b->largest = larger(b->largest, larger(fabs(x), fabs((double)b->sum)));
+        b->all += fabs(x);
+    } else if (function == PRODUCT) {
+        b->sum = is_first ? x : b->sum * x;
+    } else if (is_first || (function == MIN || function == AND ? x < b->best
+                                                              : x > b->best)) {
+        b->best = x;
+    }
+}
+
+double sheet_sum(const struct sheet *s, const struct area *a, int *count)
+{
+    struct bracket b = { .function = SUM };
+    int row = a->top, column = a->left;
+    for (const struct cell *c; (c = sheet_next(s, a, &row, &column)); column++)
+        if (c->shows == NUMBER || c->shows == PERCENT)
+            gather(&b, c->number);
+    *count = b.count;
+    return without_rest((double)b.sum, b.all);
+}
+
+static void note_mistake(struct bracket *b, double which)
+{
+    if (!b->mistake && b->function != COUNT)
+        b->mistake = (int)which + 1;
 }
 
 /* The value of an argument is complete. 0 if there wasn't enough time for all
- * of a large area. */
+ * of a large area: there, only numbers count, but for AND and OR also what is
+ * TRUE or FALSE. */
 static int use_argument(const struct sheet *s, struct work *w, int *steps)
 {
     struct bracket *b = &w->brackets[w->depth];
-    struct value *v = &w->values[w->count - 1], one;
+    struct value *v = &w->values[w->count - 1];
     const struct cell *c;
     if (b->function > OR && b->function != UNKNOWN)
         return 1;
-    if (b->function <= OR && v->kind != FORMULA)
-        gather(s, b, v, 0);
     if (b->function <= OR && v->kind == FORMULA) {
         struct area a = { v->top, v->left, v->bottom, v->right };
         if (w->row < 0) {
@@ -1254,14 +1260,22 @@ static int use_argument(const struct sheet *s, struct work *w, int *steps)
         }
         for (int before = w->row;
              (c = sheet_next(s, &a, &w->row, &w->column)); before = w->row) {
-            set_cell(&one, c);
-            gather(s, b, &one, 1);
+            if (c->shows == NUMBER || c->shows == PERCENT ||
+                (c->shows == LOGICAL && is_logical(b)))
+                gather(b, c->number);
+            else if (c->shows == MISTAKE)
+                note_mistake(b, c->number);
             w->column++;
             *steps -= 1 + w->row - before;
             if (*steps <= 0)
                 return 0;
         }
         w->row = -1;
+    } else if (b->function <= OR && v->kind != EMPTY) {
+        if (make_number(s, v))
+            gather(b, v->number);
+        else
+            note_mistake(b, v->number);
     }
     w->count--;
     return 1;
@@ -1271,18 +1285,19 @@ static int use_argument(const struct sheet *s, struct work *w, int *steps)
 static void sum_up(const struct bracket *b, struct value *v)
 {
     int function = b->function;
-    double sum = function == PRODUCT ? (double)b->sum
-                                     : without_rest((double)b->sum, b->largest);
+    double sum = (double)b->sum;
     if (b->mistake)
         set_mistake(v, b->mistake - 1);
-    else if (function == AND || function == OR)
+    else if (is_logical(b))
         b->count ? set_truth(v, b->best != 0) : set_mistake(v, WRONG_KIND);
     else if (function == AVERAGE && !b->count)
         set_mistake(v, DIVIDED_BY_0);
     else
         set_number(v, function == COUNT ? b->count :
+                      function == PRODUCT ? sum :
                       function == MIN || function == MAX ? b->best :
-                      function == AVERAGE ? sum / b->count : sum);
+                      without_rest(sum, b->all) /
+                      (function == AVERAGE ? b->count : 1));
 }
 
 /* The bracket is closed: the first of its n arguments becomes the value. */

@@ -113,21 +113,19 @@ static void write_lines(const struct sheet *s, struct output *o)
     }
 }
 
-/* What a cell shows, with all digits. */
+/* What a cell shows, with all digits that matter: what was calculated has 15 of
+ * them. */
 static void write_value(const struct sheet *s, struct output *o,
                         const struct cell *c)
 {
     struct cell value = *c;
-    const char *text = o->text;
-    if (c->shows == TEXT || c->shows == MISTAKE) {
-        text = cell_shown(c, o->text, 0);
-    } else {
-        value.kind = c->shows;
-        cell_content(&value, o->text);
-        for (char *p = o->text; *p && s->comma; p++)
-            *p = *p == '.' ? ',' : *p;
-    }
+    value.look = AS_TYPED;
+    const char *text = cell_shown(&value, o->text, 15);
     int n = (int)strlen(text);
+    if (c->kind == NUMBER || c->kind == PERCENT)
+        cell_content(c, o->text);
+    for (char *p = o->text; *p && c->shows <= PERCENT && s->comma; p++)
+        *p = *p == '.' ? ',' : *p;
     if (!strchr(text, '"') && !strchr(text, s->separator) &&
         *text != ' ' && (n == 0 || text[n - 1] != ' ')) {
         put(o, text, n);
@@ -229,7 +227,7 @@ struct input {
     int fd;                     /* or -1: what is there is all */
     const char *at, *end;
     int failed, has_nul;
-    int cut;                    /* something was too long */
+    int most, cut;              /* bytes of text, and something had more */
     int has_quotes, separator, from;
     char bytes[PIECE];
     char text[CONTENT_SIZE];
@@ -268,10 +266,8 @@ static int next(struct input *in)
 
 static int add(struct input *in, int n, int c)
 {
-    if (n < CONTENT_SIZE - 1)
+    if (n < in->most - 1)
         in->text[n++] = (char)c;
-    else
-        in->cut = 1;
     return n;
 }
 
@@ -293,8 +289,12 @@ static void make_utf8(struct input *in)
         if (c >= 0x80)
             next_letter(s, 1, 1, &c);
         size = c ? utf8_put(c, letter) : 0;
-        for (int i = 0; i < size; i++)
-            n = add(in, n, letter[i]);
+        if (n + size >= in->most) {
+            in->cut = 1;
+            break;
+        }
+        memcpy(in->text + n, letter, (size_t)size);
+        n += size;
     }
     in->text[n] = '\0';
 }
@@ -312,11 +312,16 @@ static int read_field(struct input *in)
                     break;
                 in->at++;
             }
-            n = add(in, n, c == '\n' ? ' ' : c);
+            n = add(in, n, c < ' ' ? ' ' : c);
         }
     }
     while ((c = next(in)) >= 0 && c != '\n' && c != in->separator)
         n = add(in, n, c);
+    if (n == in->most - 1) {            /* too long: no half letter stays */
+        in->cut = 1;
+        while (n > 1 && (in->text[--n] & 0xC0) == 0x80)
+            ;
+    }
     in->text[n] = '\0';
     make_utf8(in);
     return c;
@@ -386,6 +391,7 @@ static void find_separator(struct sheet *s, struct input *in)
     s->separator = signs[best];
     s->comma = signs[best] == ';';
     in->separator = s->separator;
+    in->most = TYPED_SIZE;
     in->has_quotes = 1;
     in->from = s->comma ? IN_COMMA_TABLE : IN_TABLE;
 }
@@ -436,6 +442,7 @@ static enum loaded read_lines(struct sheet *s, struct input *in)
 {
     enum loaded result = LOADED;
     in->separator = '\n';
+    in->most = CONTENT_SIZE;
     for (int end = 0, first = 1; end >= 0; first = 0) {
         end = read_field(in);
         const char *p = in->text + (first ? utf8_mark(in->text, 3) : 0);
@@ -497,6 +504,7 @@ struct sheet *sheet_from_text(const char *text, int n, struct area *a)
         in->at = text;
         in->end = text + n;
         in->separator = '\t';
+        in->most = TYPED_SIZE;
         in->from = IN_TABLE;
         result = read_table(s, in, a);
         if (result != LOADED) {

@@ -432,7 +432,7 @@ static void find_place(struct window *new)
         /* One as large as that of Paint has no room for such steps. But the
          * upper edge of the first four can be seen, to click there, and no
          * two are at the same place. */
-        if (most < 24 && lowest < 70) {
+        if (most < 32 && lowest < 70) {
             x = 3 + (i + i / 5 + 1) % 5 * 4;
             y = 42 + (i + 1) % 5 * 4;
             near = 0;

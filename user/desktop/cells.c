@@ -759,15 +759,19 @@ int sheet_set_look(struct sheet *s, const struct area *a, int mask, int look)
     return finish(s, ok, a);
 }
 
-int sheet_set_widths(struct sheet *s, int left, int right, int width)
+int sheet_set_widths(struct sheet *s, const unsigned short widths[COLUMNS])
 {
-    struct area a = { 0, left, ROWS - 1, right };
+    struct area a = { 0, COLUMNS - 1, ROWS - 1, 0 };
     int ok = 1;
     if (!begin(s))
         return 0;
-    for (int i = left; ok && i <= right; i++)
-        if (s->widths[i] != width)
-            ok = set_value(s, WIDTH, -1, i, width);
+    for (int i = 0; ok && i < COLUMNS; i++) {
+        if (s->widths[i] != widths[i]) {
+            ok = set_value(s, WIDTH, -1, i, widths[i]);
+            a.left = min(a.left, i);
+            a.right = i;
+        }
+    }
     return finish(s, ok, &a);
 }
 

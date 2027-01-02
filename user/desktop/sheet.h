@@ -114,7 +114,7 @@ int sheet_clear(struct sheet *s, const struct area *a);
 int sheet_set_look(struct sheet *s, const struct area *a, int mask, int look);
 #define WIDTH_LEAST 16          /* dots, with the line at its right */
 #define WIDTH_MOST  400
-int sheet_set_widths(struct sheet *s, int left, int right, int width);
+int sheet_set_widths(struct sheet *s, const unsigned short widths[COLUMNS]);
 /* Of the first row into the others, or if there is only one, of the row above
  * it; and the same for columns. */
 int sheet_fill(struct sheet *s, const struct area *a, int down);
@@ -161,7 +161,9 @@ int compare_texts(const char *a, const char *b);
 
 /* ---- formula.c ---------------------------------------------------------- */
 
-#define CONTENT_SIZE 2048       /* of what a cell contains, with its NUL */
+#define CONTENT_SIZE 2048       /* of what a cell contains, with its NUL, */
+#define TYPED_SIZE   2016       /* as it is typed: in a file, more stands in the
+                                 * line */
 #define RESULT_SIZE  1024       /* and of a text that a formula makes */
 #define NUMBER_TEXT  32
 
@@ -217,6 +219,9 @@ void formula_lose(struct sheet *s, struct formula *f);
 /* The first cell with a mistake that a formula uses: 0 if there is none. */
 int formula_blames(const struct sheet *s, const struct cell *c, int *row,
                    int *column);
+
+/* Of the numbers that an area shows. */
+double sheet_sum(const struct sheet *s, const struct area *a, int *count);
 
 /* Everything has to be calculated again. */
 void sheet_restart(struct sheet *s);

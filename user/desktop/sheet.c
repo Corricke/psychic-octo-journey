@@ -309,7 +309,7 @@ static void draw_header(struct window *w, int width)
             draw_text_in(SMALL, r.x, y, r.w, t->says, BLACK, RIGHT);
             room -= text_width(SMALL, t->says) + 12;
         }
-        if (c) {
+        if (c && room > 20) {
             cell_content(c, t->text);
             draw_text_in(SMALL, r.x + 1, y, room, t->text, BLACK, LEFT);
         }
@@ -383,12 +383,7 @@ static void look_at_selected(struct window *w)
                                                   : "%s",
                  blamed ? name : reasons[(int)c->number]);
     } else if (!is_one(&a)) {
-        for (; (c = sheet_next(t->cells, &a, &row, &column)); column++) {
-            if (c->shows == NUMBER || c->shows == PERCENT) {
-                sum.number += c->number;
-                count++;
-            }
-        }
+        sum.number = sheet_sum(t->cells, &a, &count);
         average.number = sum.number / count;
         if (count > 1)
             snprintf(t->says, sizeof(t->says), "Sum %s, average %s",
@@ -505,7 +500,10 @@ static void go_to(struct window *w, int row, int column, int extend)
         select(w, t->row, t->column, row, column);
     else
         select(w, row, column, row, column);
-    show_cell(w, row, column);
+    /* All of a column or a row is as good as it is. */
+    struct area a = selected(t);
+    show_cell(w, WHOLE_COLUMNS(&a) ? w->scroll / LINE : row,
+              WHOLE_ROWS(&a) ? column_at(t, w->across + SIDE, 0) : column);
 }
 
 /* ---- changes ------------------------------------------------------------ */
@@ -547,7 +545,7 @@ static void start_typing(struct window *w, enum doing how, const char *text)
 {
     struct table *t = table_of(w);
     struct rect r = line_place(w);
-    field_init(&t->field, SMALL, &r, text, CONTENT_SIZE);
+    field_init(&t->field, SMALL, &r, text, TYPED_SIZE);
     t->field.in_header = 1;
     t->field.from = t->field.to;
     t->name_from = t->name_to = 0;
@@ -650,7 +648,7 @@ static void drag(struct window *w, int row, int column, int whole_rows,
                  int whole_columns, int mods)
 {
     struct table *t = table_of(w);
-    int pointing = wants_name(t), held = 1, x, y, up = 0;
+    int pointing = wants_name(t), held = 1, x, y;
     int from_row = row, from_column = column;
     if (mods & MOD_SHIFT && !pointing) {
         from_row = t->row;
@@ -679,7 +677,7 @@ static void drag(struct window *w, int row, int column, int whole_rows,
             scroll_to(w, w->scroll - LINE);
         else if (!whole_columns && y >= w->scroll + w->h)
             scroll_to(w, w->scroll + LINE);
-        if (!whole_rows && x < w->across + SIDE && up++)
+        if (!whole_rows && x < w->across + SIDE)
             scroll_sideways(w, stop(w, w->across - 1, -1));
         else if (!whole_rows && x >= w->across + w->w)
             scroll_sideways(w, stop(w, w->across + 1, 1));
@@ -719,10 +717,9 @@ static int border_at(const struct window *w, int x, int y)
 {
     const struct table *t = table_of(w);
     int left, column;
-    x += w->across;
-    if (y < TOP || x < w->across + SIDE + 3)
+    if (y < TOP || x < SIDE + 3 || x >= w->w)
         return -1;
-    column = column_at(t, x, &left);
+    column = column_at(t, x += w->across, &left);
     if (x < left + 3 && column > 0)
         return column - 1;
     return x >= left + width_of(t, column) - 3 ? column : -1;
@@ -745,29 +742,25 @@ static void change_width(struct window *w, int column, int x, int clicks)
 {
     struct table *t = table_of(w);
     struct area a = selected(t);
-    int old = t->cells->widths[column], start = width_of(t, column), y, to;
-    int first = column, last = column, width = old, ok = 1;
-    if (WHOLE_COLUMNS(&a) && column >= a.left && column <= a.right) {
-        first = a.left;
-        last = a.right;
-    }
-    if (clicks == 2) {
-        for (int i = first; ok && i <= last; i++)
-            ok = sheet_set_widths(t->cells, i, i, fitting_width(t, i));
-        changed(w, ok);
-        return;
-    }
+    unsigned short widths[COLUMNS], *now = &t->cells->widths[column];
+    int old = *now, start = width_of(t, column), y, to;
+    if (!WHOLE_COLUMNS(&a) || column < a.left || column > a.right)
+        a.left = a.right = column;
     x += w->across;
-    while (mouse_held(w, &to, &y)) {
+    while (clicks == 1 && mouse_held(w, &to, &y)) {
         int new = limit(start + to - x, WIDTH_LEAST, WIDTH_MOST);
-        if (new == width_of(t, column))
-            continue;
-        t->cells->widths[column] = (unsigned short)(width = new);
-        redraw(w);
+        if (new != width_of(t, column)) {
+            *now = (unsigned short)new;
+            redraw(w);
+        }
     }
-    t->cells->widths[column] = (unsigned short)old;
-    if (width != old)
-        changed(w, sheet_set_widths(t->cells, first, last, width));
+    memcpy(widths, t->cells->widths, sizeof(widths));
+    for (int i = a.left; i <= a.right; i++)
+        if (clicks > 1 || *now != old)
+            widths[i] = (unsigned short)(clicks > 1 ? fitting_width(t, i)
+                                                    : *now);
+    *now = (unsigned short)old;
+    changed(w, sheet_set_widths(t->cells, widths));
 }
 
 static void select_all(struct window *w)
@@ -784,6 +777,7 @@ static void click_header(struct window *w, int x, int y, int clicks, int mods)
     if (inside(&r, x, y)) {
         if (!t->doing)
             start_typing(w, CHANGING, content_of(t));
+        t->doing = CHANGING;
         t->name_from = t->name_to = 0;
         field_click(w, &t->field, x, clicks, mods);
         redraw_typed(w);
@@ -879,8 +873,11 @@ static void key(struct window *w, int key, const struct event *e)
 {
     struct table *t = table_of(w);
     int arrow = key >= KEY_UP && key <= KEY_LEFT;
+    /* These never stay in the line. */
+    int leaves = key == KEY_UP || key == KEY_DOWN || key == KEY_PAGE_UP ||
+                 key == KEY_PAGE_DOWN || (arrow && t->doing == TYPING);
     int row = t->to_row, column = t->to_column, extend = e->mods & MOD_SHIFT;
-    if (t->doing && arrow && t->doing == TYPING && wants_name(t)) {
+    if (arrow && t->doing == TYPING && wants_name(t)) {
         point(w, key, e->mods);
     } else if (key == '\n' && !t->doing) {
         start_typing(w, CHANGING, content_of(t));
@@ -889,9 +886,10 @@ static void key(struct window *w, int key, const struct event *e)
             go_on(w, key, e->mods);
     } else if (t->doing && key == 27) {
         stop_typing(w);
-    } else if (t->doing &&
-               !(arrow && (t->doing == TYPING || key <= KEY_DOWN))) {
-        /* For the line. */
+    } else if (t->doing && !leaves) {
+        /* Who goes back in it wants to change something. */
+        if (key == KEY_HOME || key == KEY_END)
+            t->doing = CHANGING;
         if (field_key(&t->field, key, e)) {
             struct area a = meant(t);
             if (has_name(t))
@@ -909,7 +907,12 @@ static void key(struct window *w, int key, const struct event *e)
             column = t->column;
             follow_key(w, key, e->mods, &row, &column);
         }
+        int old = w->scroll, page = w->h - LINE;
         go_to(w, row, column, extend);
+        if (key == KEY_PAGE_UP || key == KEY_PAGE_DOWN) {
+            scroll_to(w, key == KEY_PAGE_UP ? old - page : old + page);
+            show_cell(w, row, column);
+        }
     } else if (key == '\b' || key == KEY_DELETE) {
         struct area a = selected(t);
         changed(w, sheet_clear(t->cells, &a));
@@ -1206,8 +1209,8 @@ static int prepare(struct window *w, const char *path)
     if (!t->cells->separator)
         t->cells->separator = ',';
     if (sheet_is_more(t->cells) && !t->knows) {
-        snprintf(text, sizeof(text), "“%s” can only have what the cells show. "
-                 "Without formulas and looks?", name_of(path));
+        snprintf(text, sizeof(text), "“%s” would lose its formulas and looks: "
+                 "a .csv only has what the cells show.", name_of(path));
         int answer = ask(CAUTION, text, "As .sheet|As .csv|Cancel");
         if (answer != 1)
             return answer ? 0 : -1;
@@ -1453,24 +1456,23 @@ static void open_table(const char *path)
     }
     /* A table has no widths: all of it should be seen. */
     for (int i = sheet_used(t->cells).right; i >= 0 && t->is_csv; i--)
-        t->cells->widths[i] = (unsigned short)limit(fitting_width(t, i), 24,
-                                                    200);
+        t->cells->widths[i] = (unsigned short)min(fitting_width(t, i), 200);
     int is_part = loaded == TOO_LARGE || loaded == NONSENSE;
     paper_init(&t->paper, &paper_kind, is_part ? "" : path);
     if (loaded == LOADED || is_part)
         w = open_window(&kind, t->paper.name, WIDTH, HEIGHT, t);
-    if (loaded != LOADED)
-        complain_about(name_of(path), problems[loaded]);
-    if (!w) {
+    if (w) {
+        w->new_item = "New Sheet";
+        paper_opened(&t->paper, w);
+        sheet_calculate(t->cells, 10 * AT_ONCE);
+        arrange(w);
+        look_at_selected(w);
+    } else {
         sheet_free(t->cells);
         free(t);
-        return;
     }
-    w->new_item = "New Sheet";
-    paper_opened(&t->paper, w);
-    sheet_calculate(t->cells, 10 * AT_ONCE);
-    arrange(w);
-    look_at_selected(w);
+    if (loaded != LOADED)
+        complain_about(name_of(path), problems[loaded]);
 }
 
 void open_sheets(void)
