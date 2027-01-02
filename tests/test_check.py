@@ -509,6 +509,7 @@ def test_a_folder_without_a_cluster(image):
         assert said(v) == [HOPELESS, "the folder /DOCS/OLD is damaged",
                            "what has lost its name is called /Found 1 now"]
         assert "OLD  <DIR>\n" in v.cmd("ls docs")
+        assert v.cmd("test/calls.elf /docs").endswith("\nOLD 0\n")
         for line in ("ls docs/old", "cat docs/old/hello.txt",
                      "write docs/old/new.txt x", "mkdir docs/old/new",
                      "mv hello.txt docs/old", "rm docs/old/hello.txt",

@@ -3,7 +3,8 @@
 #include "lib.h"
 
 /* Calls with numbers that don't mean anything yet: see test_stable.py. With
- * "t" the time as programs get it, for test_time.py. */
+ * "t" the time as programs get it, for test_time.py, and with a path where the
+ * contents of what is in there begin, for test_check.py. */
 
 static void call(const char *what, int n, int a, int b, int c)
 {
@@ -14,6 +15,13 @@ int main(const char *args)
 {
     char text[8];
     struct machine m;
+    if (*args == '/') {
+        struct dir_entry e;
+        unsigned pos = 0;
+        while (list_dir(args, &pos, &e) > 0)
+            printf("%s %u\n", e.name, e.start);
+        return 0;
+    }
     if (*args == 't') {
         machine_info(&m);
         printf("%d-%d%d-%d%d %d%d:%d%d:%d%d\n", m.year, m.month / 10,
