@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include "disk.h"
+#include "walk.h"
 #include "../picture/picture.h"
 
 /* Paths, and what the windows with files do on the disk. */
@@ -362,42 +363,22 @@ char *read_all(const char *path, int *size)
 
 /* ---- a walk through a folder -------------------------------------------- */
 
-/*
- * All that is in a folder, and in the folders there, as deep as they go. No
- * function calls itself for that, as the stack is small. What was found last
- * may be deleted before the next step, and somebody else may change anything:
- * what is left keeps its place in its folder.
- */
-struct walk {
-    char path[PATH_SIZE];       /* what this step is about */
-    size_t top;                 /* the length of the first folder's path */
-    int depth;                  /* so many folders further down */
-    enum step {
-        FIRST, A_FILE,
-        INTO,                   /* a folder, before all that is in it, */
-        OUT_OF,                 /* and once more after that */
-        LOST,                   /* here it can't go on, but further up */
-        LAST
-    } step;
-    struct dir_entry e;
-    unsigned pos[PATH_SIZE / 2];        /* where to go on, at each depth */
-};
-
-static void walk_into(struct walk *w, const char *folder)
+void walk_into(struct walk *w, const char *folder)
 {
     memset(w, 0, sizeof(*w));
     snprintf(w->path, sizeof(w->path), "%s", folder);
     w->top = strlen(w->path);
 }
 
-static enum step next_step(struct walk *w)
+enum step next_step(struct walk *w)
 {
     int got = 0;
     forget();
     if (w->step == A_FILE || w->step == OUT_OF)
         last_name(w->path)[-1] = '\0';
     if (w->step != LOST)
-        while ((got = list_dir(w->path, &w->pos[w->depth], &w->e)) == 1)
+        while ((got = list_dir(*w->path ? w->path : "/",
+                               &w->pos[w->depth], &w->e)) == 1)
             if (!is_dots(w->e.name))
                 break;
     if (got < 0)
@@ -414,14 +395,12 @@ static enum step next_step(struct walk *w)
     return w->step = OUT_OF;
 }
 
-/* Is this step about something that no other was about? */
-static int is_next(const struct walk *w)
+int is_next(const struct walk *w)
 {
     return w->step == A_FILE || w->step == INTO;
 }
 
-/* Don't look into the folder of this step. */
-static void walk_past(struct walk *w)
+void walk_past(struct walk *w)
 {
     w->depth--;
     w->step = OUT_OF;

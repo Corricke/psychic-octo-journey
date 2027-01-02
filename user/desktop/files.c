@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include "disk.h"
+#include "files.h"
 #include "undo.h"
 
 /* The windows for files: one for each folder. disk.c does the work on the
@@ -140,8 +141,7 @@ static void free_list(struct list *l)
     memset(l, 0, sizeof(*l));
 }
 
-/* A date in one number. */
-static unsigned time_of(const struct dir_entry *e)
+unsigned time_of(const struct dir_entry *e)
 {
     return (unsigned)e->year << 20 | (unsigned)e->month << 16 |
            (unsigned)e->day << 11 | (unsigned)e->hour << 6 |
@@ -317,7 +317,6 @@ static int height(const struct window *w)
 /* In a list: a column for the name, one for the size and one for the date,
  * as long as there is room for them. Where each of them ends. */
 #define NAME_X 24
-#define DATE_W 96
 #define SIZE_W 44
 static void list_columns(const struct window *w, int *name, int *size)
 {
@@ -414,14 +413,19 @@ static void split_date(struct date *d, unsigned when)
              minute % 10);
 }
 
-static void draw_row_of(struct window *w, int i, int inverted)
+void draw_date(int x, int y, unsigned when)
 {
-    struct folder *f = w->data;
-    const struct item *item = &f->list.items[i];
-    struct rect r = cell(w, i);
-    int icon = icon_of(f, i), end, size, y = r.y + 1;
-    char text[24];
-    icon = icon == TEXT_FILE ? SMALL_TEXT_FILE :
+    struct date d;
+    split_date(&d, when);
+    draw_text_in(SMALL, x, y, 12, d.day, BLACK, RIGHT);
+    draw_text(SMALL, x + 16, y, d.month, BLACK);
+    draw_text(SMALL, x + 37, y, d.year, BLACK);
+    draw_text_in(SMALL, x, y, DATE_W, d.time, BLACK, RIGHT);
+}
+
+int small_icon(int icon)
+{
+    return icon == TEXT_FILE ? SMALL_TEXT_FILE :
            icon == BASIC_FILE ? SMALL_BASIC_FILE :
            icon == PICTURE_FILE || icon == WEB_PICTURE ? SMALL_PICTURE_FILE :
            icon == WEB_FILE ? SMALL_WEB_FILE :
@@ -429,6 +433,15 @@ static void draw_row_of(struct window *w, int i, int inverted)
            icon == SHEET_FILE ? SMALL_SHEET_FILE :
            icon == PROGRAM ? SMALL_PROGRAM :
            icon == OTHER_FILE ? SMALL_OTHER_FILE : SMALL_FOLDER;
+}
+
+static void draw_row_of(struct window *w, int i, int inverted)
+{
+    struct folder *f = w->data;
+    const struct item *item = &f->list.items[i];
+    struct rect r = cell(w, i);
+    int icon = small_icon(icon_of(f, i)), end, size, y = r.y + 1;
+    char text[24];
     draw_picture(&art[icon], 8, y + 10 - art[icon].h, 0);
     list_columns(w, &end, &size);
     if (i != f->renaming)
@@ -437,15 +450,8 @@ static void draw_row_of(struct window *w, int i, int inverted)
     size_text(text, in_kib(item->size));
     draw_text_in(SMALL, 0, y, size, item->is_folder ? "–" : text, BLACK,
                  RIGHT);
-    if (size < w->w - DATE_W) {
-        struct date d;
-        int x = w->w - DATE_W - 10;
-        split_date(&d, item->when);
-        draw_text_in(SMALL, x, y, 12, d.day, BLACK, RIGHT);
-        draw_text(SMALL, x + 16, y, d.month, BLACK);
-        draw_text(SMALL, x + 37, y, d.year, BLACK);
-        draw_text_in(SMALL, x, y, DATE_W, d.time, BLACK, RIGHT);
-    }
+    if (size < w->w - DATE_W)
+        draw_date(w->w - DATE_W - 10, y, item->when);
     if (inverted)
         fill(4, r.y, w->w - 8, r.h, INVERTED);
 }
@@ -1039,6 +1045,27 @@ static void run(const char *path)
     }
 }
 
+int open_thing(const char *path, int icon, int view, int *ran)
+{
+    if (icon == PDF_FILE || icon == OTHER_FILE)         /* why() not? */
+        icon = kind_by_look(path);
+    if (icon == FOLDER)
+        open_folder(path, view == LAST_VIEW ? view_now() : view);
+    else if (icon == TEXT_FILE || icon == BASIC_FILE)
+        open_document(path);
+    else if (icon == PICTURE_FILE)
+        open_picture(path);
+    else if (icon == WEB_FILE || icon == WEB_PICTURE)
+        open_page(path);
+    else if (icon == SHEET_FILE)
+        open_sheet(path);
+    else if (icon != PROGRAM)
+        return 0;
+    else if (!(*ran)++)
+        run(path);
+    return 1;
+}
+
 /* All that is selected, but only one program: there is one Terminal. And not
  * a whole crowd, for which nobody wants to close the windows again. */
 static void open_selected(struct window *w)
@@ -1057,25 +1084,9 @@ static void open_selected(struct window *w)
     if (!all)
         return;
     busy();
-    EACH_PATH(p, all) {
-        int what = *p;
-        if (what == PDF_FILE || what == OTHER_FILE)     /* why() not? */
-            what = kind_by_look(p + 1);
-        if (what == FOLDER)
-            open_folder(p + 1, view);
-        else if (what == TEXT_FILE || what == BASIC_FILE)
-            open_document(p + 1);
-        else if (what == PICTURE_FILE)
-            open_picture(p + 1);
-        else if (what == WEB_FILE || what == WEB_PICTURE)
-            open_page(p + 1);
-        else if (what == SHEET_FILE)
-            open_sheet(p + 1);
-        else if (what != PROGRAM)
+    EACH_PATH(p, all)
+        if (!open_thing(p + 1, *p, view, &ran))
             add_to_report(&r, p + 1, 0);
-        else if (!ran++)
-            run(p + 1);
-    }
     free(all);
     show_report(&r, "shown");
 }
@@ -1735,6 +1746,12 @@ static void let_go(struct window *w)
         redraw(other);          /* its icon is a closed folder again */
 }
 
+static int find(struct window *w, const char *word)
+{
+    search_folder(folder_of(w)->path, word);
+    return FOUND;               /* or nobody knows yet */
+}
+
 static int pointer(struct window *w, int x, int y)
 {
     const struct folder *f = w->data;
@@ -1746,4 +1763,5 @@ static const struct window_kind kind = {
     .header = HEADER, .draw = draw, .draw_header = draw_header,
     .click = click, .key = key, .tick = tick, .resized = resized,
     .close = let_go, .can = can, .command = command, .pointer = pointer,
+    .find = find,
 };
