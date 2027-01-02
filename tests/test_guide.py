@@ -375,7 +375,7 @@ def test_help(image):
         assert has_address(v, "/web/guide.html#basic")
         press(v, BACK)
         follow_down(v, "examples")
-        assert see(v, "This is a folder")
+        assert is_front(v, "examples")
 
     with VM(image, args=OFFLINE, setup=without_it) as v:
         start(v)

@@ -18,7 +18,7 @@ from test_files import click as click_icon, on_icon, says
 from test_make import ROOT
 from test_net import machine, nothing_leaked, used
 from test_paint import make_bmp
-from test_program import EDGE, close, ended, open_program, run
+from test_program import EDGE, close, ended, is_front, open_program, run
 from test_storage import FAULTY, check, fail_to_read, fill
 
 OFFLINE = *RTC, "-nic", "none"
@@ -341,10 +341,17 @@ def test_folders_and_pictures(image):
         v.press("ctrl-g")               # Edit
         v.press("ctrl-w")               # this window is one of Paint
         press(v, BACK)
+        # A folder isn't a page, so a link opens its window, and only whoever
+        # types that is told.
         follow(v, "Folder")
+        assert is_front(v, "web") and see(v, "tree.bmp", SMALL)
+        v.press("ctrl-w")
+        v.settle()
+        assert is_front(v, "Odd") and has_address(v, "/web/odd.html")
+        go(v, "/web/")
         assert see(v, "This is a folder")
         press(v, place(v, "Show the Folder"))
-        assert see(v, "web") and see(v, "tree.bmp", SMALL)
+        assert is_front(v, "web") and see(v, "tree.bmp", SMALL)
 
 
 LOOK = """<title>Look</title>
