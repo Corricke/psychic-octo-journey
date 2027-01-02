@@ -1,4 +1,5 @@
 #include "draw.h"
+#include "pdf.h"
 
 /* The leftmost dot is the highest bit of a byte, but the processor puts the
  * lowest byte first. So all rows of dots are worked out as words whose
@@ -13,6 +14,7 @@ static const struct bitmap screen = {
 static const struct bitmap *target = &screen;
 static struct rect clip = { 0, 0, SCREEN_W, SCREEN_H };
 static int origin_x, origin_y;
+int on_paper;
 
 static unsigned *row_words(int y)
 {
@@ -51,8 +53,15 @@ void draw_on(int x, int y, const struct rect *area)
 void draw_into(const struct bitmap *b)
 {
     target = b ? b : &screen;
+    on_paper = 0;
     struct rect all = { 0, 0, target->w, target->h };
     draw_on(0, 0, &all);
+}
+
+void draw_on_paper(const struct bitmap *shapes)
+{
+    draw_into(shapes);
+    on_paper = 1;
 }
 
 struct rect clip_to(const struct rect *r)
@@ -67,6 +76,12 @@ struct rect clip_to(const struct rect *r)
 void clip_back(const struct rect *before)
 {
     clip = *before;
+}
+
+struct rect seen_part(int x, int y, int w, int h)
+{
+    struct rect r = { x + origin_x, y + origin_y, w, h };
+    return common(&r, &clip);
 }
 
 int is_seen(int x, int y, int w, int h)
@@ -113,12 +128,26 @@ static unsigned pattern(int color, int y)
     return 0;
 }
 
+/* The same for paper, where only these aren't shapes. Else it is null. */
+static const unsigned char *grey_pattern(int color)
+{
+    int i = color >= PATTERN ? color - PATTERN : color == GREY ? 3 :
+            color == LIGHT_GREY ? 4 : 0;
+    return i > 1 ? patterns[i] : 0;
+}
+
 void fill(int x, int y, int w, int h, int color)
 {
     struct rect r = { x + origin_x, y + origin_y, w, h };
     r = common(&r, &clip);
     if (r.w <= 0)
         return;
+    if (on_paper && grey_pattern(color)) {
+        struct rect seen = r;           /* r itself can stay in registers */
+        if (r.h > 0)
+            pdf_dots(&seen, 0, 0, 0, grey_pattern(color));
+        return;
+    }
     int last = r.x + r.w - 1, words = last / 32 - r.x / 32;
     unsigned left = __builtin_bswap32(0xFFFFFFFF >> r.x % 32);
     unsigned right = __builtin_bswap32(0xFFFFFFFF << (31 - last % 32));
@@ -264,6 +293,12 @@ void draw_row(int x, int y, unsigned bits, int color)
 void draw_dots(const struct bitmap *b, int x, int y, int color)
 {
     const unsigned *row = b->words;
+    if (on_paper && color == BLACK) {
+        struct rect r = seen_part(x, y, b->w, b->h);
+        if (r.w > 0 && r.h > 0)
+            pdf_dots(&r, b, x + origin_x, y + origin_y, 0);
+        return;
+    }
     for (int i = 0; i < b->h; i++, row += WORDS(b->w)) {
         if (!is_seen(x, y + i, b->w, 1))
             continue;

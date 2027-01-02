@@ -568,6 +568,35 @@ static const char *const web_file[] = {
     0
 };
 
+static const char *const pdf_file[] = {
+    "....#################.......",
+    "....#               ##......",
+    "....#               # #.....",
+    "....#  ########     #  #....",
+    "....#               #   #...",
+    "....#  ######       #    #..",
+    "....#               ######..",
+    "....#  ########          #..",
+    "....#                    #..",
+    ".#######################.#..",
+    ".#######################.#..",
+    ".###    ###   ####    ##.#..",
+    ".### ### ## ## ### #####.#..",
+    ".### ### ## ### ##   ###.#..",
+    ".###    ### ### ## #####.#..",
+    ".### ###### ## ### #####.#..",
+    ".### ######   #### #####.#..",
+    ".#######################.#..",
+    ".#######################.#..",
+    "....#                    #..",
+    "....#  ############ ###  #..",
+    "....#                    #..",
+    "....#  #### ########     #..",
+    "....#                    #..",
+    "....######################..",
+    0
+};
+
 /* ---- the tools of Paint ------------------------------------------------- */
 
 static const char *const select_tool[] = {
@@ -996,6 +1025,20 @@ static const char *const small_web_file[] = {
     0
 };
 
+static const char *const small_pdf_file[] = {
+    ".#######...",
+    ".#     ##..",
+    ".# ### ###.",
+    ".#       #.",
+    "##########.",
+    "##########.",
+    "##########.",
+    ".#       #.",
+    ".#       #.",
+    ".#########.",
+    0
+};
+
 static const char *const small_program[] = {
     "############",
     "#          #",
@@ -1141,6 +1184,7 @@ static const char *const *const drawings[PICTURES] = {
     [PICTURE_FILE] = picture_file,
     [WEB_PICTURE] = picture_file,
     [WEB_FILE] = web_file,
+    [PDF_FILE] = pdf_file,
     [OTHER_FILE] = other_file,
     [BIN] = bin,
     [FULL_BIN] = full_bin,
@@ -1156,6 +1200,7 @@ static const char *const *const drawings[PICTURES] = {
     [SMALL_BASIC_FILE] = small_basic_file,
     [SMALL_PICTURE_FILE] = small_picture_file,
     [SMALL_WEB_FILE] = small_web_file,
+    [SMALL_PDF_FILE] = small_pdf_file,
     [SMALL_PROGRAM] = small_program,
     [SMALL_OTHER_FILE] = small_other_file,
     [SELECT_TOOL] = select_tool,

@@ -106,7 +106,7 @@ static const char *type_of(const char *name)
         { "css", "text/css" }, { "js", "text/javascript" },
         { "png", "image/png" }, { "jpg", "image/jpeg" },
         { "jpeg", "image/jpeg" }, { "gif", "image/gif" },
-        { "bmp", "image/bmp" },
+        { "bmp", "image/bmp" }, { "pdf", "application/pdf" },
     };
     const char *end = "";
     for (const char *s = name; *s; s++)

@@ -61,13 +61,20 @@ void images_end(struct images *m);
  * `base`, and so many more files and connections may be opened now, or with
  * NOT_NOW none, and nobody waits for that. Returns in how many ticks there is
  * more to do.
+ *
+ * With EACH_ONCE instead of the bottom, each picture of the page is read once.
+ * After that its size is known, and it can go again.
  */
 #define NOT_NOW (-1000)
+#define EACH_ONCE 0x7FFFFFFF
 unsigned images_work(struct images *m, const char *base, int top, int bottom,
                      int most);
 
 int images_open(const struct images *m);        /* files and connections */
 int images_busy(const struct images *m);
+int images_unread(const struct images *m);      /* so many haven't been here */
+/* While this isn't 0, all that has come stays as long as there is memory. */
+extern int images_stay;
 /* What isn't here yet comes later, or with `for_good` never. */
 void images_pause(struct images *m, int for_good);
 /* Close one connection, for something that is more important. 0 if there is

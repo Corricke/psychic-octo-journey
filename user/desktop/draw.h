@@ -44,8 +44,10 @@ void draw_on(int x, int y, const struct rect *clip);    /* both on the screen */
 /* From now on, everything here draws into this one, whose first dot is the
  * origin. Null: on the screen again. Not in a function that draws a window. */
 void draw_into(const struct bitmap *b);
-/* Is any of this going to be seen? Saves the drawing of long lists. */
+/* Is any of this going to be seen? Saves the drawing of long lists. And which
+ * part, in the dots of the whole picture: w or h is 0 or less if nothing. */
 int is_seen(int x, int y, int w, int h);
+struct rect seen_part(int x, int y, int w, int h);
 
 /* Leave only a part of the clipping rectangle, until clip_back. */
 struct rect clip_to(const struct rect *r);
@@ -150,6 +152,26 @@ int draw_paragraph(int font, int x, int y, int width, const char *s,
 void draw_cells(int x, int y, const unsigned char *s, int n, int style);
 /* The same character in Unicode. */
 unsigned cell_char(unsigned char c);
+
+/* ---- on paper ----------------------------------------------------------- */
+
+/* From now on, until draw_into, everything here goes on a page of pdf.h, and
+ * what has no better place there into this bitmap of it. The paper is white:
+ * what is white in a picture or a pattern isn't drawn, and nothing that is
+ * white covers letters, pictures or patterns. */
+void draw_on_paper(const struct bitmap *shapes);
+extern int on_paper;
+
+/* A letter has a number in its font, below 512: its character in Unicode as far
+ * as that is below 0x180, or 0 if the font hasn't got it. All looks that it can
+ * have are drawings of their own. */
+enum { AS_IT_IS, IN_BOLD, GREY_EVEN, GREY_ODD, LOOKS };
+#define LETTER_ROWS 16
+/* Its rows, the leftmost dot in the highest bit, and its character. Returns how
+ * wide it is. */
+int letter_dots(int font, int look, int number, unsigned rows[LETTER_ROWS],
+                unsigned *c);
+int letter_foot(int font);      /* this row is the first one below its foot */
 
 /* The drawings: see font_system.c. */
 extern const char *const font_system_drawing[];

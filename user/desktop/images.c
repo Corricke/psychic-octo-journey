@@ -23,6 +23,7 @@ static unsigned smaller(unsigned a, unsigned b)
 static struct images *all;      /* those of all pages */
 static unsigned looks;          /* a number for each look at one of them */
 static unsigned budget;         /* how much may be kept */
+int images_stay;
 
 /* One is read at a time, as that can take much memory. */
 static struct {
@@ -452,6 +453,7 @@ static void read_on(struct images *m)
         free(image->dots.words);
         picture_take(reading.reader, &image->dots);
         m->arrived = 1;
+        f->read = 1;
     }
     end_reading();
     if (state == PICTURE_FAILED) {
@@ -520,7 +522,13 @@ static int look(struct images *m, const char *base, int most)
     found.of = m;
     found.image = -1;
     found.count = 0;
-    each_image(p, m->top, m->bottom, look_at_image);
+    if (m->bottom == EACH_ONCE) {
+        for (int i = 0; i < p->image_list.count; i++)
+            if (!p->files[p->images[i].file].read)
+                look_at_image(i);
+    } else {
+        each_image(p, m->top, m->bottom, look_at_image);
+    }
     if (m->stopped || most == NOT_NOW) {        /* what is here can be read */
         m->look = !m->stopped;
         found.count = 0;
@@ -551,7 +559,7 @@ static int look(struct images *m, const char *base, int most)
             break;
         begun |= begin_coming(m, &m->coming[i], found.files[k++], base);
     }
-    while (kept() > budget && make_room())
+    while (!images_stay && kept() > budget && make_room())
         ;
     return begun;
 }
@@ -616,6 +624,14 @@ int images_busy(const struct images *m)
 {
     return images_open(m) ||
            (m->page && !m->stopped && (reading.of == m || m->wants));
+}
+
+int images_unread(const struct images *m)
+{
+    int n = 0;
+    for (int i = 0; m->page && i < m->page->file_list.count; i++)
+        n += !m->page->files[i].read && !m->page->files[i].lost;
+    return n;
 }
 
 int images_give_way(struct images *m)

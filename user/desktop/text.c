@@ -1,10 +1,11 @@
 #include "draw.h"
+#include "pdf.h"
 
 /* The fonts: from the drawings to dots, and text made of them. */
 
 /* No font has more rows than the system font, and none has a character wider
  * than 15 dots. */
-#define ROWS       16
+#define ROWS       LETTER_ROWS
 #define CHARACTERS 960          /* of all fonts together, and so many */
 #define OTHERS     120          /* of one that aren't in latin[] */
 
@@ -76,21 +77,29 @@ static unsigned next(const char **s, int *n)
     return c;
 }
 
-static int place(const struct font *f, unsigned c)
+/* Where it is in others[], or -1. */
+static int find_other(const struct font *f, unsigned c)
 {
-    if (c < 0x180)
-        return f->latin[c];
     int low = 0, high = f->more;        /* it is from one to before the other */
     while (low < high) {
-        int middle = (low + high) / 2, i = f->others[middle];
-        if (f->glyphs[i].code == c)
-            return i;
-        if (f->glyphs[i].code < c)
+        int middle = (low + high) / 2;
+        unsigned code = f->glyphs[f->others[middle]].code;
+        if (code == c)
+            return middle;
+        if (code < c)
             low = middle + 1;
         else
             high = middle;
     }
-    return 0;
+    return -1;
+}
+
+static int place(const struct font *f, unsigned c)
+{
+    if (c < 0x180)
+        return f->latin[c];
+    int i = find_other(f, c);
+    return i < 0 ? 0 : f->others[i];
 }
 
 static struct glyph *add(struct font *f, unsigned code, int width)
@@ -263,11 +272,99 @@ int byte_at(int font, const char *s, int n, int x)
     return (int)(end - start);
 }
 
+/* The row below the accent of a letter, or 0. */
+static int below_accent(const struct font *f, const struct glyph *g)
+{
+    int accent = 0;
+    for (int i = 1; i < f->above + f->capitals; i++)
+        if (!g->rows[i] && (g->rows[i - 1] || accent == i - 1))
+            accent = i;
+    return accent;
+}
+
+/* A row of a letter in bold, which is a dot wider. */
+static unsigned bold_row(int font, const struct glyph *g, int i, int accent)
+{
+    unsigned bits = (unsigned)g->rows[i] << 16, more = bits >> 1;
+    /* Two dots above a letter stay two: see draw_cells. */
+    if (font == TERMINAL || i < accent)
+        more &= ~(bits << 1);
+    if (font == TERMINAL)
+        more &= 0xF8000000;
+    return bits | more;
+}
+
+/* ---- text on paper ------------------------------------------------------ */
+
+int letter_foot(int font)
+{
+    return fonts[font].above + fonts[font].capitals;
+}
+
+int letter_dots(int font, int look, int number, unsigned rows[ROWS],
+                unsigned *c)
+{
+    const struct font *f = &fonts[font];
+    const struct glyph *g = &f->glyphs[number < 0x180 ? f->latin[number]
+                                       : f->others[number - 0x180]];
+    *c = !number ? 0xFFFD : number < 0x180 ? (unsigned)number : g->code;
+    for (int i = 0, accent = below_accent(f, g); i < ROWS; i++) {
+        rows[i] = look == IN_BOLD ? bold_row(font, g, i, accent)
+                                  : (unsigned)g->rows[i] << 16;
+        if (look >= GREY_EVEN)
+            rows[i] &= (i + look - GREY_EVEN) & 1 ? 0x55555555 : 0xAAAAAAAA;
+    }
+    return g->width + (look == IN_BOLD && font != TERMINAL);
+}
+
+/* A letter there is one of the text if all of it can be seen. What an edge has
+ * cut through is only dots, as well as white ones. */
+static int write_text(int font, int x, int y, const char *s, int n, int bold,
+                      int color)
+{
+    const struct font *f = &fonts[font];
+    struct letter l = { font, bold ? IN_BOLD : AS_IT_IS, 0, 0, 0 };
+    unsigned rows[ROWS];
+    while ((l.c = next(&s, &n)) != 0) {
+        const struct glyph *g = &f->glyphs[place(f, l.c)];
+        int first = 0, last = ROWS - 1, w;
+        unsigned all = 0;
+        l.number = l.c < 0x180 ? (int)l.c : find_other(f, l.c) + 0x180;
+        if (g == f->glyphs)
+            l.number = 0;
+        l.width = g->width + (bold && font != TERMINAL);
+        while (last > 0 && !g->rows[last])
+            last--;
+        while (first < last && !g->rows[first])
+            first++;
+        for (int i = first; i <= last; i++)
+            all |= g->rows[i];
+        /* The dot at the right of a letter is free, but not that of a block. */
+        w = l.width - !(all >> (16 - g->width) & 1);
+        struct rect r = seen_part(x, y + first, w, last + 1 - first);
+        if (color == GREY)              /* the dots go on in the next one */
+            l.look = (r.x + r.y - first) & 1 ? GREY_ODD : GREY_EVEN;
+        if (color != WHITE && r.w == w && r.h == last + 1 - first) {
+            pdf_letter(&l, r.x, r.y - first);
+        } else {
+            letter_dots(font, bold ? IN_BOLD : AS_IT_IS, l.number, rows, &all);
+            for (int i = first; i <= last; i++)
+                draw_row(x, y + i, rows[i], color);
+        }
+        x += l.width;
+    }
+    return x;
+}
+
+/* ---- drawing text ------------------------------------------------------- */
+
 int draw_bytes(int font, int x, int y, const char *s, int n, int color)
 {
     const struct font *f = &fonts[font];
     int rows = f->above + f->drawn;
     unsigned c;
+    if (on_paper)
+        return write_text(font, x, y, s, n, 0, color);
     while ((c = next(&s, &n)) != 0) {
         const struct glyph *g = &f->glyphs[place(f, c)];
         if (is_seen(x, y, g->width, rows))
@@ -316,25 +413,16 @@ int draw_styled(int font, int x, int y, const char *s, int n, int style)
         dots = dots * 2 > all ? dots : 0;
     }
 
+    if (on_paper)
+        write_text(font, x, y, s, n, bold, BLACK);
     while ((c = next(&s, &n)) != 0) {
         const struct glyph *g = &f->glyphs[place(f, c)];
         int width = g->width + wider;
-        int accent = 0;                 /* the row below it */
-        for (int i = 1; i < foot; i++)
-            if (!g->rows[i] && (g->rows[i - 1] || accent == i - 1))
-                accent = i;
-        for (int i = 0; i < rows; i++) {
-            unsigned bits = (unsigned)g->rows[i] << 16, more = bits >> 1;
-            /* Two dots above a letter stay two: see draw_cells. */
-            if (font == TERMINAL || i < accent)
-                more &= ~(bits << 1);
-            if (font == TERMINAL)
-                more &= 0xF8000000;
-            if (bold)
-                bits |= more;
-            if (bits)
-                draw_row(x, y + i, bits, BLACK);
-        }
+        int accent = bold ? below_accent(f, g) : 0;
+        for (int i = 0; i < rows && !on_paper; i++)
+            if (g->rows[i])
+                draw_row(x, y + i, bold ? bold_row(font, g, i, accent)
+                         : (unsigned)g->rows[i] << 16, BLACK);
         if (dots) {
             unsigned line = line_below(f, g, width, bold);
             draw_row(x - 1, y + foot + 1, ~line & 0x80000000, WHITE);

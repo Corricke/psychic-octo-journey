@@ -390,6 +390,7 @@ static void draw_row_of(struct window *w, int i, int inverted)
            icon == BASIC_FILE ? SMALL_BASIC_FILE :
            icon == PICTURE_FILE || icon == WEB_PICTURE ? SMALL_PICTURE_FILE :
            icon == WEB_FILE ? SMALL_WEB_FILE :
+           icon == PDF_FILE ? SMALL_PDF_FILE :
            icon == PROGRAM ? SMALL_PROGRAM :
            icon == OTHER_FILE ? SMALL_OTHER_FILE : SMALL_FOLDER;
     draw_picture(&art[icon], 8, y + 10 - art[icon].h, 0);
@@ -891,7 +892,9 @@ static void open_selected(struct window *w)
         return;
     busy();
     EACH_PATH(p, all) {
-        int what = *p == OTHER_FILE ? kind_by_look(p + 1) : *p;
+        int what = *p;
+        if (what == PDF_FILE || what == OTHER_FILE)     /* why() not? */
+            what = kind_by_look(p + 1);
         if (what == FOLDER)
             open_folder(p + 1, in_rows);
         else if (what == TEXT_FILE || what == BASIC_FILE)
@@ -938,6 +941,7 @@ static void get_info(struct window *w)
              icon == BASIC_FILE ? "program in BASIC" :
              icon == PICTURE_FILE || icon == WEB_PICTURE ? "picture" :
              icon == WEB_FILE ? "page for Web" :
+             icon == PDF_FILE ? "PDF" :
              icon == PROGRAM ? "program" : "document", size, more,
              *d.day ? d.day : "nobody knows when", d.month, d.year,
              *d.day ? "," : "", d.time,

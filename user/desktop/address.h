@@ -37,6 +37,8 @@ void address_of(char address[LINK_SIZE], const char *path);
  * the address, or that of the computer. A file can be called so: what OctoOS
  * doesn't have in names is left out, or replaced. */
 void name_in(char name[NAME_SIZE], const char *address);
+/* The same for something that has a title. */
+void name_for(char name[NAME_SIZE], const char *title);
 
 /* The next part of a text as HTML has it, such as "&lt;", and how long that is;
  * the text begins after it then. Null at the end. */

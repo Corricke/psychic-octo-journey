@@ -154,14 +154,20 @@ int doc_caret_row(const struct document *d)
     return doc_row_of(d, d->to) - d->at_end;
 }
 
-int doc_row_end(struct document *d, int row)
+/* The end of a row, without the line end if it has one. */
+static int without_line_end(struct document *d, int start, int end)
 {
-    int start = doc_row_start(d, row), end = doc_row_start(d, row + 1);
     int n = min(end - start, 2);
     const char *s = doc_bytes(d, end - n, n);
     if (n == 0 || s[n - 1] != '\n')
         return end;
     return end - (n == 2 && s[0] == '\r' ? 2 : 1);
+}
+
+int doc_row_end(struct document *d, int row)
+{
+    return without_line_end(d, doc_row_start(d, row),
+                            doc_row_start(d, row + 1));
 }
 
 int doc_advance(const struct document *d, int x, unsigned c)
@@ -191,6 +197,15 @@ static int next_row(struct document *d, int start)
             word = i;
     }
     return start + n < d->size ? start + n : -1;
+}
+
+int doc_row_on_paper(struct document *d, int start, int width, int *next)
+{
+    int here = d->width;
+    d->width = width;
+    *next = next_row(d, start);
+    d->width = here;
+    return without_line_end(d, start, *next < 0 ? d->size : *next);
 }
 
 /* Make room for n more rows. */

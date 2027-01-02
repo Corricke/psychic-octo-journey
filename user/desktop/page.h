@@ -79,6 +79,7 @@ struct file {
     unsigned char coming;
     unsigned char lost;         /* it can't be had, or not be read, */
     unsigned char nothing;      /* or it is only there to make some room */
+    unsigned char read;         /* it could be, at least once */
     unsigned seen, needed;      /* see images.c */
 };
 struct image {

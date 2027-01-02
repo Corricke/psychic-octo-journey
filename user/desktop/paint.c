@@ -1,6 +1,7 @@
 #include "bmp.h"
 #include "canvas.h"
 #include "paper.h"
+#include "print.h"
 
 /* Paint: black and white pictures. The dots and the way back to earlier ones
  * are in canvas.c, files in bmp.c, and Save and its questions in paper.c. */
@@ -270,6 +271,25 @@ static void draw(struct window *w)
         draw_small(p);
     if (is_seen(0, VIEW_H, WIDTH, HEIGHT - VIEW_H))
         draw_patterns(p);
+}
+
+/* On paper, with a dot for each, or smaller if it doesn't fit. */
+static int draw_page(struct window *w, int page)
+{
+    const struct bitmap *b = &((struct paint *)w->data)->canvas.dots;
+    if (page == 0)
+        draw_bitmap(b, (max(b->w, PAPER_W) - b->w) / 2, 0);
+    return page == 0;
+}
+
+static int print(struct window *w, struct printing *p)
+{
+    const struct paint *paint = w->data;
+    paper_prints(&paint->paper, "picture", p);
+    p->draw = draw_page;
+    p->width = max(paint->canvas.dots.w, PAPER_W);
+    p->height = max(paint->canvas.dots.h, PAPER_H);
+    return 1;
 }
 
 /* This part of the picture has changed. */
@@ -1039,7 +1059,7 @@ static void close_paint(struct window *w)
 static const struct window_kind kind = {
     .draw = draw, .click = click, .key = key, .tick = tick,
     .may_close = may_close, .close = close_paint, .can = can,
-    .command = command, .pointer = pointer,
+    .command = command, .pointer = pointer, .print = print,
 };
 
 /* Read a file. Returns 0 if that didn't work, and has said why. */

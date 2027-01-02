@@ -2,6 +2,7 @@
 #include "canvas.h"
 #include "images.h"
 #include "paper.h"
+#include "print.h"
 #include "../picture/picture.h"
 
 /*
@@ -102,6 +103,9 @@ struct web {
         unsigned told;          /* or was when it was drawn */
     } next;
     int wait;                   /* the page that is shown has to stay */
+    enum { NO_PAPER, EACH_PICTURE, NEXT_SHEET } paper;  /* it is to be saved as
+                                 * PDF, and needs these pictures now */
+    int printed;                /* the sheets so far end at this height */
 
     enum { NOWHERE = -2, ADDRESS } typing;      /* or the number of a control */
     struct field field;         /* for that */
@@ -1159,16 +1163,43 @@ static int is_busy(const struct web *web)
     return web->next.address || web->busy;
 }
 
-/* All that is in the window and as much again below it. Returns in how many
- * ticks there is more to do. */
+#define NARROWEST (PAPER_W * 4 / 5)     /* nothing gets larger than by a
+                                         * quarter */
+
+/* The size of the paper, in dots of this page. */
+static int sheet_width(const struct window *w)
+{
+    return max(w->w, NARROWEST);
+}
+
+static int sheet_height(const struct window *w)
+{
+    return PAPER_H * sheet_width(w) / PAPER_W;
+}
+
+/* The next sheet that it goes on is for what lies from *top to here. If there is
+ * nothing more, *top is -1. */
+static int sheet_end(const struct window *w, int *top)
+{
+    const struct web *web = w->data;
+    *top = html_page_start(web->page, web->printed);
+    return *top < 0 ? -1 : html_page_end(web->page, *top,
+                                         sheet_height(w) - 2 * OVER);
+}
+
+/* All that is in the window and as much again below it, or what the paper needs.
+ * Returns in how many ticks there is more to do. */
 static unsigned bring_pictures(struct window *w)
 {
     struct web *web = w->data;
     if (!web->images.page || web->goal.place >= 0)
         return FOREVER;
-    unsigned next = images_work(&web->images, base_of(web), w->scroll,
-                                w->scroll + 2 * w->h, web->next.address
-                                ? NOT_NOW : MOST - FOR_PAGES - in_use(w));
+    int top = w->scroll, bottom = top + 2 * w->h;
+    if (web->paper)
+        bottom = web->paper == EACH_PICTURE ? EACH_ONCE : sheet_end(w, &top);
+    unsigned next = images_work(&web->images, base_of(web), top, bottom,
+                                web->next.address && !web->paper ? NOT_NOW
+                                : MOST - FOR_PAGES - in_use(w));
     if (web->images.arrived)
         redraw_part(w, 0, w->scroll, w->w, w->h);
     web->images.arrived = 0;
@@ -1343,7 +1374,7 @@ static void draw(struct window *w)
     struct web *web = w->data;
     struct marks m = {
         min(web->from, web->to), max(web->from, web->to), web->held,
-        web->typing
+        web->typing, 0
     };
     if (web->goal.place >= 0)
         return;
@@ -1355,6 +1386,95 @@ static void draw(struct window *w)
     if (web->typing >= 0 && has_field(web))
         field_draw(w, field_now(w));
 }
+
+/* ---- on paper ----------------------------------------------------------- */
+
+/* The page that is drawn, for at_link. */
+static const struct web *on_sheet;
+
+static void at_link(int i, const struct rect *r)
+{
+    const char *link = html_link(on_sheet->page, i);
+    if (join_address(whole, *link == '#' ? address_shown(on_sheet)
+                     : base_of(on_sheet), link) && whole[0] != '/')
+        link_area(r, whole);
+}
+
+static int draw_page(struct window *w, int page)
+{
+    static const struct marks m = { 0, 0, -1, -1, at_link };
+    const struct rect all = { 0, 0, sheet_width(w), sheet_height(w) };
+    struct web *web = w->data;
+    int top, end = sheet_end(w, &top);
+    (void)page;
+    if (top < 0)
+        return 0;
+    on_sheet = web;
+    draw_on((all.w - w->w) / 2, OVER - top, &all);
+    html_draw(web->page, top, end, &m);
+    web->printed = end;
+    return 1;
+}
+
+static int printed(struct window *w)
+{
+    const struct web *web = w->data;
+    return web->printed / (html_height(web->page) / 1000 + 1);
+}
+
+/* Neither another page comes now nor other lines, except in page_waits. What is
+ * being typed is a part of the page. */
+static void hold_page(struct window *w, int on)
+{
+    struct web *web = w->data;
+    web->wait = images_stay = on;
+    web->paper = on ? EACH_PICTURE : NO_PAPER;
+    if (on && web->typing >= 0 && has_field(web))
+        html_type(web->page, web->typing, web->field.text);
+    if (!on && web->next.address)       /* this is more important again */
+        images_pause(&web->images, 0);
+}
+
+/* All pictures have to be read before all lines are right. But perhaps there is
+ * no room for all of them at the same time: then they come again, each for its
+ * sheet. */
+static int page_waits(struct window *w, int page)
+{
+    struct web *web = w->data;
+    web->paper = page == ALL_PAGES ? EACH_PICTURE : NEXT_SHEET;
+    if (page != ALL_PAGES)
+        return bring_pictures(w) != FOREVER;
+    web->printed = 0;
+    unsigned lines = go_on(w);
+    /* There is no page any more if it hasn't even memory for its lines. */
+    if (!web->page || (bring_pictures(w) == FOREVER && lines == FOREVER))
+        return 0;
+    return 1 + images_unread(&web->images);
+}
+
+static int print(struct window *w, struct printing *p)
+{
+    const struct web *web = w->data;
+    const char *address = address_shown(web);
+    if (!web->page || web->what != PAGE)
+        return 0;
+    page_title(web, written);
+    int kind = kind_by_name(written);
+    if (!*html_title(web->page) && kind && kind != OTHER_FILE)
+        written[ending_of(written) - written] = '\0';  /* not ".com" */
+    on_disk[0] = '\0';
+    if (address[0] == '/')
+        path_of(on_disk, address);
+    *p = (struct printing){
+        .what = web->source == SOURCE_PICTURE ? "picture" : "page",
+        .name = written, .draw = draw_page, .width = sheet_width(w),
+        .height = sheet_height(w), .path = on_disk,
+        .done = printed, .hold = hold_page, .waits = page_waits,
+    };
+    return 1;
+}
+
+/* ---- drawing the header ------------------------------------------------- */
 
 /* One that has nothing to do has only every other dot. GREY could take whole
  * diagonal lines away, depending on where the window is. */
@@ -2033,7 +2153,7 @@ static const struct window_kind kind = {
     .click = click, .click_header = click_header, .key = key, .tick = tick,
     .run = run, .resized = resized, .may_close = may_stop,
     .close = close_web, .can = can, .command = command, .pointer = pointer,
-    .pointer_header = pointer_header,
+    .pointer_header = pointer_header, .print = print,
 };
 
 static void open_address(const char *address)

@@ -125,10 +125,21 @@ struct marks {
     int link;                   /* the button is held on this one, or -1 */
     int control;                /* somebody types in this one: then only its
                                  * frame is drawn here. Or -1 */
+    /* If it isn't null, this is called for each link that is drawn, in each
+     * line. */
+    void (*at_link)(int link, const struct rect *r);
 };
 /* What lies between two heights, at the origin. */
 void html_draw(const struct page *p, int top, int bottom,
                const struct marks *m);
+/* Raised and lowered letters reach so far into the lines beside them. */
+#define OVER 2
+/* On paper, a page is so high and begins with the first line that has something
+ * in it, from this height on: -1 if there is none. It ends before the next line
+ * that it hasn't room for. Only one that is higher than a page goes on on the
+ * next one. */
+int html_page_start(const struct page *p, int y);
+int html_page_end(const struct page *p, int start, int h);
 
 /* ---- forms -------------------------------------------------------------- */
 

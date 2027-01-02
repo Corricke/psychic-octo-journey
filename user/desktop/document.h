@@ -54,6 +54,9 @@ int doc_caret_row(const struct document *d);
 int doc_row_start(const struct document *d, int row);
 /* Its end, without the line end if it has one. */
 int doc_row_end(struct document *d, int row);
+/* The end of a row that begins there and has another width, and in *next where
+ * the one after it begins, or -1. */
+int doc_row_on_paper(struct document *d, int start, int width, int *next);
 /* How many dots are in front of this place in the row, and what is there
  * after a character. */
 int doc_x(struct document *d, int row, int pos);
