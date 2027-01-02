@@ -668,8 +668,8 @@ def test_commands_from_other_windows(image):
         assert b"no\r\n" not in v.out
 
 
-NOT_YET = ("Something in the windows isn't saved, or a program runs there. Save "
-           "it first, or\ntype '{}' once more to lose it.\n")
+NOT_YET = ("Something in the windows isn't saved, or a program runs there. "
+           "Save it first, or\ntype '{}' once more to lose it.\n")
 
 
 def test_switching_off_with_a_text_that_is_not_saved(image):
@@ -684,8 +684,7 @@ def test_switching_off_with_a_text_that_is_not_saved(image):
         type_text(v, "two hours of work")
         w = Window(v)
         type_text(v, "shutdown\n")
-        w.shows("Something in the windows isn't saved, or a program runs there. "
-                "Save it first, or", "type 'shutdown' once more to lose it.")
+        w.shows(*NOT_YET.format("shutdown").splitlines())
         assert v.cmd("echo x") == "x\n"
         assert v.cmd("reboot") == NOT_YET.format("reboot")
         assert v.cmd("") == ""

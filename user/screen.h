@@ -155,8 +155,8 @@ static inline int disk_report(char *text, int n)
     return _sys(45, (int)text, n, 0);
 }
 
-/* Is there something in the program with the screen that isn't saved (1), or not
- * (0)? If so, the shell's shutdown and reboot have to be typed twice. */
+/* Is there something in the program with the screen that isn't saved (1), or
+ * not (0)? If so, the shell's shutdown and reboot have to be typed twice. */
 static inline int unsaved(int yes) { return _sys(46, yes, 0, 0); }
 
 /* As the shell's shutdown and reboot, for the program that has the screen.
