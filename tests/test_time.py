@@ -217,3 +217,52 @@ def test_the_pitch_of_a_tone(image):
                  for hz in (440, 1000)}
         assert heard[440] > 200 and heard[1000] > 450, (heard, periods)
         assert len(periods) - sum(heard.values()) < 10, (heard, periods)
+
+
+def boot_at(image, time, *settings):
+    """The time of the computer, and how it is put right."""
+    return VM(image, ["-rtc", f"base={time}"], setup=lambda v: v.put(
+        "/settings", "".join(f"clock {line}\n" for line in settings).encode()))
+
+
+def test_the_clock_is_put_right(image):
+    """With a difference, over the end of a day, a month and a year."""
+    for time, line, want in (
+            ("2026-12-31T22:10:00", "+2:00", "2027-01-01 00:10:0"),
+            ("2027-01-01T01:10:00", "-1:15", "2026-12-31 23:55:0"),
+            ("2028-03-01T05:00:00", "-23:30", "2028-02-29 05:30:0"),
+            ("2027-02-28T05:00:00", "+23:30", "2027-03-01 04:30:0"),
+            ("2028-02-28T12:00:00", "+12", "2028-02-29 00:00:0"),
+            ("2027-05-31T23:59:30", "0:01", "2027-06-01 00:00:3"),
+            ("2027-05-31T12:00:00", "+0:00", "2027-05-31 12:00:0")):
+        with boot_at(image, time, line) as v:
+            assert v.cmd("date").startswith(want), (time, line)
+            # Files and programs have the same.
+            v.cmd("echo x > new.txt")
+            assert v.cmd("test/calls.elf t").startswith(want), (time, line)
+            v.poweroff()
+            day, hour = want[:-1].split()
+            assert re.search(rf"new +txt +2 {day} +{hour[:5].lstrip('0')}",
+                             v.mtools("mdir", "::/NEW.TXT").decode().lower()
+                             .replace(" 0:", " :")), v.mtools(
+                "mdir", "::/NEW.TXT").decode()
+
+
+def test_a_clock_that_makes_no_sense(image):
+    """The file says so at the start, and the last good line counts."""
+    wrong = ("+23:31", "-24", "+1:60", "+2:0", "+2:", ":30", "+", "two",
+             "+100", "+2:00:00", "2:00 x", "--2", "+1:5x")
+    with boot_at(image, "2027-01-02T10:00:00", "+1:30", *wrong) as v:
+        for n in range(len(wrong)):
+            assert f"/settings: line {n + 2} makes no sense" in v.tail(4000), \
+                wrong[n]
+        assert "line 1 " not in v.tail(4000)
+        assert v.cmd("date").startswith("2027-01-02 11:30:0")
+
+
+def test_date_sets_nothing(image):
+    """But says what does."""
+    with VM(image) as v:
+        for line in "date 2027-01-02", "date +2", "date x":
+            assert "System > Settings" in v.cmd(line), line
+            assert "clock +2:00" in v.cmd(line), line

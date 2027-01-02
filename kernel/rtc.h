@@ -14,4 +14,7 @@ int datetime_ok(const struct datetime *t);
  * gives the first moment that FAT knows, 1980-01-01 00:00:00. */
 int rtc_read(struct datetime *t);
 
+/* By how many minutes the clock is wrong, which rtc_read adds. */
+void rtc_shift(int minutes);
+
 #endif

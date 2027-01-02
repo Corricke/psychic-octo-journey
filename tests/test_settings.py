@@ -4,7 +4,7 @@ desktop."""
 import re
 
 from desktop import (AWAY, SMALL, SYSTEM, answer, choose, open_menu, place,
-                     see, start)
+                     reads, see, start)
 from octo import PROMPT, VM
 from test_complete import abandon, line
 from test_desktop import RTC
@@ -207,6 +207,78 @@ def test_everything_at_once(image):
         v.press("esc")                  # as if it was a dialog
         v.settle()
         assert not see(v, "Settings")
+        check(v)
+
+
+def clock_arrows(v):
+    """The two beside the time: later, and earlier."""
+    x, y = SYSTEM.find(v.picture(), "Clock")[0]
+    return (x + 101, y + 8), (x + 118, y + 8)
+
+
+def time_shown(v):
+    """In the bar, and in the window for settings."""
+    v.settle()
+    picture = v.picture()
+    x, y = SYSTEM.find(picture, "Clock")[0]
+    found = [[f"{h}:{m:02}" for h in range(24) for m in (5, 35, 50)
+              if reads(picture, *place_, f"{h}:{m:02}")]
+             for place_ in ((460, 2, 44, 16), (x + 40, y - 2, 50, 16))]
+    assert found[0] == found[1] and len(found[0]) == 1, found
+    return found[0][0]
+
+
+def test_the_clock(image):
+    """Each click moves it by half an hour, at once and for the next start."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        open_settings(v)
+        later, earlier = clock_arrows(v)
+        assert time_shown(v) == "14:05"
+
+        def press(where, shown, line):
+            v.click(*where)
+            v.move_to(*AWAY)
+            assert time_shown(v) == shown
+            assert v.cmd("cat settings") == f"clock {line}\n"
+
+        press(later, "14:35", "+0:30")
+        press(later, "15:05", "+1:00")
+        for shown, line in (("14:35", "+0:30"), ("14:05", "+0:00"),
+                            ("13:35", "-0:30"), ("13:05", "-1:00")):
+            press(earlier, shown, line)
+        assert v.cmd("date").startswith("2026-12-29 13:05:")
+        # Let go elsewhere, it does nothing.
+        v.drag(*later, *earlier)
+        v.drag(*earlier, *AWAY)
+        assert time_shown(v) == "13:05"
+
+        # Somebody lives where the hours are at a quarter, and has written that
+        # into the file. It goes on from there, and no further than a day.
+        v.poweroff()
+        v.put("/settings", b"sound on\nclock +5:45\n")
+        v.start()
+        start(v)
+        assert v.cmd("date").startswith("2026-12-29 19:50:")
+        open_settings(v)
+        v.click(*later)
+        v.move_to(*AWAY)
+        assert v.cmd("cat settings") == "sound on\nclock +6:15\n"
+        v.click(*earlier)
+        v.move_to(*AWAY)
+        assert time_shown(v) == "19:50"
+        v.poweroff()
+        v.put("/settings", b"clock +23:15\n")
+        v.start()
+        start(v)
+        open_settings(v)
+        for _ in range(2):
+            v.click(*later)
+            v.settle()
+        assert v.cmd("cat settings") == "clock +23:15\n"
+        v.click(*earlier)
+        v.settle()
+        assert v.cmd("cat settings") == "clock +22:45\n"
         check(v)
 
 

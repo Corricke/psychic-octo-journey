@@ -1,8 +1,9 @@
 #include "desktop.h"
 
-/* Clock: a round one with three hands. */
+/* Clock: a round one with three hands, and the date. */
 
 #define SIZE   112
+#define HEIGHT (SIZE + 26)
 #define MIDDLE (SIZE / 2)
 
 /* The sine of so many sixtieths of a turn, times 1024. */
@@ -27,9 +28,34 @@ static void draw_hand(int sixtieth, int from, int to, int pen)
               MIDDLE + (y * to + (y < 0 ? -half : half)) / 1024, pen);
 }
 
+static const char *date(void)
+{
+    static const char *const months[] = {
+        "January", "February", "March", "April", "May", "June", "July",
+        "August", "September", "October", "November", "December"
+    };
+    static char text[24];
+    snprintf(text, sizeof(text), "%d %s %d", machine.day,
+             months[machine.month - 1], machine.year);
+    return text;
+}
+
+static const char *day_of_the_week(void)
+{
+    static const char *const days[] = {
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+        "Saturday"
+    };
+    /* The days since a year began in March: so the 29th of February, if there
+     * is one, is the last day of the year before. */
+    int year = machine.year - (machine.month < 3);
+    int month = (machine.month + 9) % 12;
+    return days[(year + year / 4 - year / 100 + year / 400 +
+                 (month * 306 + 5) / 10 + machine.day + 2) % 7];
+}
+
 static void draw(struct window *w)
 {
-    (void)w;
     fill_oval(5, 5, SIZE - 9, SIZE - 9, BLACK);
     fill_oval(7, 7, SIZE - 13, SIZE - 13, WHITE);
     for (int i = 0; i < 60; i += 5)
@@ -37,12 +63,30 @@ static void draw(struct window *w)
     draw_hand(machine.hour % 12 * 5 + machine.minute / 12, 0, 24, 5);
     draw_hand(machine.minute, 0, 36, 3);
     draw_hand(machine.second, 0, 40, 1);
+    draw_text_in(SMALL, 0, SIZE - 2, w->w, day_of_the_week(), BLACK, CENTER);
+    draw_text_in(SMALL, 0, SIZE + 10, w->w, date(), BLACK, CENTER);
 }
 
-static const struct window_kind kind = { .draw = draw, .tick = redraw };
+/* For a letter. */
+static int can(struct window *w, int command)
+{
+    (void)w;
+    return command == DO_COPY;
+}
+
+static void command(struct window *w, int command)
+{
+    (void)w;
+    (void)command;
+    set_clipboard(date(), (int)strlen(date()));
+}
+
+static const struct window_kind kind = {
+    .draw = draw, .tick = redraw, .can = can, .command = command,
+};
 
 void open_clock(void)
 {
     if (!raise_window(&kind))
-        open_window(&kind, "Clock", SIZE + 1, SIZE + 1, 0);
+        open_window(&kind, "Clock", SIZE + 1, HEIGHT, 0);
 }
