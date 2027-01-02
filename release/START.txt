@@ -14,9 +14,10 @@ To switch off, choose Shut Down in the menu System.
 Files out and in: open Share in the menu with the octopus, and then go to
 http://localhost:8080/files/ in the browser of your computer.
 
-A newer OctoOS: shut yours down, and bring your disk up to date with what comes
-with the new one. Your files stay. (Linux, a Mac, WSL. It needs mtools, too.)
-    ./update.sh octoos.img my-disk.img
+A newer OctoOS: shut yours down, put my-disk.img into the folder of the new one,
+and bring it up to date there. Your files stay. (On Linux, a Mac or WSL, and it
+needs mtools, too.)
+    sh update.sh octoos.img my-disk.img
 
 More: https://github.com/Corricke/psychic-octo-journey
 OctoOS is under the MIT licence, see LICENSE. The list of certificates on the

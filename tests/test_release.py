@@ -199,7 +199,7 @@ def test_the_zip(image):
         text = (there / "START.txt").read_text()
         assert text.startswith(f"OctoOS {VERSION}, ")
         assert "VERSION" not in text and len(text.splitlines()) <= 25
-        lines = re.findall(r"^ *(cp octoos|\./update|qemu-)(.*)$", text, re.M)
+        lines = re.findall(r"^ *(cp octoos|sh update|qemu-)(.*)$", text, re.M)
         copy, start, update = (
             shlex.split((a + b).split("  (")[0], comments=True)
             for a, b in lines)
@@ -233,9 +233,8 @@ def test_the_zip(image):
         v.poweroff()
         shutil.copy(v.img, mine)
 
-        assert update == ["./update.sh", "octoos.img", "my-disk.img"]
+        assert update == ["sh", "update.sh", "octoos.img", "my-disk.img"]
         env = {**os.environ, "QEMU": QEMU}
-        os.chmod(there / "update.sh", 0o755)    # as unzip does it
         for changed, says in (b"", "has this OctoOS already"), \
                 (b"another kernel", "has the new OctoOS now"):
             with open(new, "r+b") as f:

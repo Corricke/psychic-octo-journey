@@ -124,9 +124,11 @@ define filesystem
 	mcopy -i $@.tmp $(EXAMPLES) ::examples/
 	mcopy -i $@.tmp $(PAGES) ::web/
 endef
+DAY  := $(shell sed -n 's/^## .* \(20..-..-..\)$$/\1/p' CHANGELOG.md \
+                2> /dev/null | head -n 1)
+TIME := $(shell date -u -d "$(DAY)" +%s)
 $(BUILD)/fat.img $(BUILD)/fat-test.img: export TZ := UTC0
-$(BUILD)/fat.img $(BUILD)/fat-test.img: export SOURCE_DATE_EPOCH ?= $(shell \
-    date -u +%s -d `sed -n 's/^.* \(20..-..-..\)$$/\1/p' CHANGELOG.md | head -n 1`)
+$(BUILD)/fat.img $(BUILD)/fat-test.img: export SOURCE_DATE_EPOCH ?= $(TIME)
 
 # The disk of the user. It starts with the windows.
 $(BUILD)/fat.img: README.md $(BIN) $(EXAMPLES) $(PAGES) CHANGELOG.md \

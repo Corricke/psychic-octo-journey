@@ -5,6 +5,7 @@ import os
 import re
 import resource
 import shutil
+import signal
 import struct
 import subprocess
 from pathlib import Path
@@ -194,12 +195,15 @@ def test_it_is_never_half_done(image):
                 exec $real "$@"
                 """)
 
-        def run(at, signal="KILL"):
+        def run(at, name="KILL"):
             """What the disk was like when it began doesn't matter here."""
             Path(count).write_text("")
             code, said = update(
-                p.image, v.img, env={**tools.env, "AT": str(at),
-                                     "SIG": signal}, start_new_session=True)
+                p.image, v.img, start_new_session=True,
+                env={**tools.env, "AT": str(at), "SIG": name},
+                # Even if these tests run where Ctrl-C is ignored.
+                preexec_fn=lambda: signal.signal(signal.SIGINT,
+                                                 signal.SIG_DFL))
             return code, Path(count).read_text().split()
 
         code, commands = run(0)
@@ -208,16 +212,16 @@ def test_it_is_never_half_done(image):
         assert {"cp", "dd", "mcopy", "mdel"} < set(commands), commands
         Path(v.img).write_bytes(before)
         for at in range(1, len(commands) + 1):
-            for signal in "KILL", "INT":
-                code, done = run(at, signal)
-                assert code != 0 and len(done) >= at, (at, signal, code)
-                assert contents(v.img) == before, (at, signal)
-                left = [name for name in os.listdir(v.dir)
-                        if name.startswith("disk.img.")]
-                assert signal == "KILL" or (code, left) == (130, []), \
+            for name in "KILL", "INT":
+                code, done = run(at, name)
+                assert code != 0 and len(done) >= at, (at, name, code)
+                assert contents(v.img) == before, (at, name)
+                left = [n for n in os.listdir(v.dir)
+                        if n.startswith("disk.img.")]
+                assert name == "KILL" or (code, left) == (130, []), \
                     (at, code, left)
-                for name in left:
-                    shutil.rmtree(f"{v.dir}/{name}")
+                for n in left:
+                    shutil.rmtree(f"{v.dir}/{n}")
         assert run(0)[0] == 0 and is_done(v, p)
 
 
@@ -247,6 +251,11 @@ def test_damaged_disks(image):
         def second_table():
             v.poke(fat + size * 512 + 2 * first_cluster("mine.txt"), b"\0\0")
 
+        def both_tables():
+            for i in range(2):
+                v.poke(fat + i * size * 512 + 2 * first_cluster("mine.txt"),
+                       b"\0\0")
+
         def two_in_one_place():
             v.poke(entry(b"MINE    TXT", root),
                    struct.pack("<H", first_cluster("bin/greet.elf")))
@@ -258,11 +267,26 @@ def test_damaged_disks(image):
             v.poke(at, b"LOOP       \x10" + bytes(14) +
                    struct.pack("<H", letters) + bytes(4))
 
-        for damage in second_table, two_in_one_place, folder_in_itself:
+        # What is in a folder within itself would fill up this computer, and
+        # where the tables are wrong, mtools may come to no end when it writes.
+        tools, log = Tools(v), Path(v.dir, "log")
+        tools.add("mcopy", f"""
+            case "$*" in
+            "-s -n -i disk@@1M "*) echo reads >> "{log}" ;;
+            "-D "*) echo writes >> "{log}" ;;
+            esac
+            exec $real "$@"
+            """)
+        for damage, does in ((second_table, set()),
+                             (folder_in_itself, set()),
+                             (both_tables, {"reads"}),
+                             (two_in_one_place, {"reads", "writes"})):
             Path(v.img).write_bytes(fine)
             damage()
+            log.write_text("")
             before = contents(v.img)
-            code, said = update(p.image, v.img)
+            code, said = update(p.image, v.img, env=tools.env)
+            assert set(log.read_text().split()) == does, damage.__name__
             assert code == 2 and "is damaged, so only its kernel" in said, \
                 (damage.__name__, said)
             now = contents(v.img)
