@@ -486,9 +486,9 @@ WORDS = """<title>Words</title><h1>A page</h1>
 <table><tr><td>left<td>right<tr><td>below<td>it</table>
 <ul><li>Milk<li>Bread</ul><pre>if  a
 then  b</pre>
-<form>Name: <input name=n value=secret> <button>Press</button> <select><option>List
-</select> done. <img src=none.gif alt="A red fish"> <img src=none.gif>aaaab
-<p>Four<img src=dot.bmp alt=and>teen"""
+<form>Name: <input name=n value=secret> <button>Press</button>
+<select><option>List</select> done. <img src=none.gif alt="A red fish"> <img src=none.gif>aaaab
+<p>Four<img src=dot.bmp alt=and>teen, Six<img src=none.gif alt=teen>th"""
 
 
 def test_what_can_be_found(image):
@@ -498,8 +498,10 @@ def test_what_can_be_found(image):
              ("blue   whale swims", "blue\nwhale   swims"),
              ("left right below", "left\tright\nbelow"),
              ("if a then b", "if  a\nthen  b"), (" milk ", "Milk"),
-             ("cafe", "cafe"), ("aaab", "aaab"), ("name: done", "Name:    done"),
-             ("fish aaaab", "A red fish aaaab"), ("swims", "swims"))
+             ("cafe", "cafe"), ("aaab", "aaab"),
+             ("name: done", "Name:    done"),
+             ("fish aaaab", "A red fish aaaab"),
+             ("six teen th", "Six teen th"), ("swims", "swims"))
 
     def setup(v):
         dot = make_bmp(8, 8, 1, lambda x, y: 0, [0, 0xFFFFFF])
@@ -536,8 +538,9 @@ def test_what_can_be_found(image):
             note_down()
         # What is there to use has no words, and the title isn't in the page.
         # Nor is the text for a picture that can be seen.
-        for word in ("secret", "press", "list", "swims cafe", "wordss", "words "
-                     "a page", "fourteen", "four and", "page some bold words, and a link. the blue ab"):
+        for word in ("secret", "press", "list", "swims cafe", "wordss",
+                     "words a page", "fourteen", "four and", "sixteen",
+                     "page some bold words, and a link. the blue ab"):
             find(v, word)
             assert see(v, "isn't here.") or len(word) > 30, word
             v.press("ret")
