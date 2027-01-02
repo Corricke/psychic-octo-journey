@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Files in OctoOS</title>
+<link rel="icon" href="data:,">
+<style>
+html { height: 100%; background: #000; color: #fff; }
+body { height: 100%; margin: 0 1em; display: flex; align-items: center;
+       justify-content: center; font: 16px sans-serif; text-align: center; }
+p { max-width: 24em; line-height: 1.4; }
+</style>
+<!-- The button Files leads here, and so does nginx as long as Share is closed:
+     see nginx.conf. -->
+<p>Open <b>Share</b> in OctoOS first. It is in the first menu, the one with the
+octopus. Then its files come up here.</p>
+
+<script>
+async function look() {
+    const there = await fetch("/files/").then(r => r.ok, () => false);
+    if (there)
+        location.replace("/files/");
+    else
+        setTimeout(look, 1000);
+}
+look();
+</script>

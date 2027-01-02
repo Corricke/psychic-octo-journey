@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Does OctoOS come up in its container? This isn't one of the tests that
 run.py runs, as it needs Docker: it builds the container, looks at the screen
-as the page would and, if there is a Chrome, at the page itself, shuts down
-with the mouse, starts it again, and listens to a tone in the same two ways,
+as the page would and, if there is a Chrome, at the page itself, takes files out
+of OctoOS and puts some in, shuts down with the mouse, starts it again, and listens to a tone in the same two ways,
 and in the page once more after a restart. It has a disk and a port of its own,
 and leaves yours alone."""
 
 import base64
+import http.client
 import json
 import os
 import select
@@ -171,6 +172,7 @@ class Chrome:
         self.process = subprocess.Popen(
             ["bash", "-c", f'exec google-chrome "$@" 3<&{to} 4>&{answers}', "",
              "--headless", "--remote-debugging-pipe", "--no-first-run",
+             "--disable-background-networking",
              f"--user-data-dir={self.profile.name}"],
             pass_fds=(to, answers), stderr=self.errors)
         os.close(to)
@@ -244,9 +246,59 @@ def desktop():
 def page():
     """Has it got the screen, once its script has run?"""
     said = subprocess.run(["google-chrome", "--headless", "--dump-dom",
+                           "--disable-background-networking",
                            "--virtual-time-budget=5000", f"http://{HERE}/"],
                           capture_output=True, text=True).stdout
     return f'<canvas width="{W}" height="{H}"' in said
+
+
+def ask(path, data=None, site=HERE):
+    """What nginx says about a file, or about one that is sent."""
+    site_of_nginx = http.client.HTTPConnection("127.0.0.1", int(PORT), 60)
+    site_of_nginx.request("GET" if data is None else "PUT", path, data,
+                          {"Host": site})
+    answer = site_of_nginx.getresponse()
+    return answer.status, answer.read()
+
+
+def share():
+    """The files of OctoOS, which can't be had before its window is open."""
+    def address():
+        return SYSTEM.find(s.picture(), "http://localhost:8080/files/")
+
+    status, text = ask("/files/")
+    assert status in (502, 504) and b"Open <b>Share</b> in" in text, text
+    with Screen() as s:
+        s.choose(*OCTOPUS, "Share")
+        wait_for(address)
+    data = os.urandom(3_000_000)
+    assert ask("/files/a%20b.bin", data)[0] == 201
+    assert ask("/files/Downloads/a%20b.bin") == (200, data)
+    status, text = ask("/files/b.bin", bytes(30_000_000))
+    assert (status, text) == \
+        (507, b"There isn't enough room for it on the disk.\n"), text
+    for data in None, b"x":
+        status, text = ask("/files/c.txt", data, "elsewhere.example")
+        assert status == 403, "any page in the world can get in"
+
+
+def share_in_the_page():
+    """What its button Files leads to, and one more file."""
+    def there():
+        return chrome.run("location.pathname + "
+                          "document.querySelector('.folder')?.innerText") == \
+            "/files/Downloads"
+
+    def it_has_come():
+        return chrome.run("said.textContent.trim()") == \
+            "“Grüße_.txt” is in the folder Downloads now."
+
+    with Chrome() as chrome:
+        chrome.ask("Page.navigate", url=f"http://{HERE}/share.html")
+        wait_for(there)
+        chrome.run("put([new File(['hello'], 'Grüße?.txt')])")
+        wait_for(it_has_come)
+        assert ask("/files/Downloads/Gr%C3%BC%C3%9Fe_.txt") == (200, b"hello")
 
 
 def shut_down():
@@ -296,6 +348,14 @@ def main():
         print("ok   the page shows it")
     else:
         print("--   no google-chrome to look at the page with")
+
+    assert f"OctoOS is at http://localhost:{PORT}/" in \
+        compose("logs", capture_output=True, text=True).stdout
+    share()
+    print("ok   files get out of OctoOS, and into it")
+    if shutil.which("google-chrome"):
+        share_in_the_page()
+        print("ok   and the page does that, too")
 
     shut_down()
     wait_for(ended)

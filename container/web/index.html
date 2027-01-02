@@ -10,22 +10,29 @@ body { height: 100%; margin: 0; display: flex; flex-direction: column;
        align-items: center; justify-content: center;
        font: 14px sans-serif; }
 #screen canvas { image-rendering: pixelated; }
-button { margin: 12px 0 0; padding: 4px 14px; font: inherit; color: #aaa;
-         background: #000; border: 1px solid #555; border-radius: 6px; }
-:fullscreen button, #off:not([hidden]) + button { display: none; }
+#below { display: flex; gap: 12px; padding-top: 12px; }
+button, a { padding: 4px 14px; font: inherit; color: #aaa; background: #000;
+            border: 1px solid #555; border-radius: 6px;
+            text-decoration: none; cursor: default; }
+code { font-size: inherit; }
+:fullscreen #below, #off:not([hidden]) + #below { display: none; }
 </style>
 <div id="screen"></div>
-<p id="off" hidden>OctoOS is switched off. When it is started again, its
-screen comes back here.</p>
+<p id="off" hidden>OctoOS is switched off. <code>docker compose up</code> starts
+it again, and its screen comes back here.</p>
+<div id="below">
 <button title="In Chrome and Edge, OctoOS then gets Ctrl-W and such keys, too">
 Full screen</button>
+<a href="share.html" target="files"
+   title="Take files from OctoOS, or put some there">Files</a>
+</div>
 
 <script type="module">
 import RFB from "./core/rfb.js";
 
 const screen = document.getElementById("screen");
 const off = document.getElementById("off");
-const button = document.querySelector("button");
+const below = document.getElementById("below");
 let rfb;
 
 /* Each dot of OctoOS becomes a square of whole dots here, as large as there
@@ -34,9 +41,9 @@ function fit() {
     const canvas = screen.querySelector("canvas");
     if (!canvas || !canvas.width)
         return;
-    const below = button.offsetHeight ? button.offsetHeight + 24 : 0;
+    const rest = below.offsetHeight ? below.offsetHeight + 12 : 0;
     const room = Math.min(innerWidth / canvas.width,
-                          (innerHeight - below) / canvas.height);
+                          (innerHeight - rest) / canvas.height);
     const times = Math.floor(room * devicePixelRatio) / devicePixelRatio;
     screen.style.width = canvas.width * (times || room) + "px";
     screen.style.height = canvas.height * (times || room) + "px";
@@ -64,7 +71,7 @@ new MutationObserver(fit).observe(screen, {
 });
 addEventListener("resize", fit);
 
-button.addEventListener("click", async () => {
+document.querySelector("button").addEventListener("click", async () => {
     await document.documentElement.requestFullscreen();
     await navigator.keyboard?.lock?.();         /* not in every browser */
 });
