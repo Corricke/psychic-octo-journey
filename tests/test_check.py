@@ -482,6 +482,28 @@ def test_a_folder_that_makes_no_sense(image):
             assert said(v) == [HOPELESS, "the folder /DOCS/SUB is damaged"]
 
 
+def test_a_folder_that_leads_into_a_file(image):
+    """What is in the file can look like an entry of something damaged. But it
+    is the file's."""
+    def setup(v):
+        size = layout(v)[3]
+        entry = struct.pack("<11sB14sHI", b"LOOKS   OK ", 0, bytes(14), 0, 5000)
+        data.append(random_bytes(size) + entry + bytes(32) + random_bytes(999))
+        large_folder(v)
+        v.mtools("mmd", "::/LATER")
+        v.put("/LATER/LETTER", data[0])
+        link(v, chain(v, "/LARGE")[0], chain(v, "/LATER/LETTER")[1])
+
+    data = []
+    with VM(image, setup=setup) as v:
+        assert "the folder /LARGE is damaged" in said(v)
+        v.poweroff()
+        assert v.disk_file("/LATER/LETTER") == data[0]
+        v.start()
+        v.poweroff()
+        assert v.disk_file("/LATER/LETTER") == data[0]
+
+
 def test_a_folder_that_became_a_copy(image):
     """A sector was written to the wrong place. So all that is in the trash has
     two names, but those in the copy don't count."""

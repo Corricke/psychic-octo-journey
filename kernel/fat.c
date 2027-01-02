@@ -2007,12 +2007,14 @@ static int examine(const struct found *f, struct chain *c, int take)
 }
 
 /* May the entries of this directory be believed and changed? Not if it can be
- * something else, to which a wrong number leads. */
+ * something else, or goes on in something else, to which a wrong number leads:
+ * then they are in a file. */
 static int is_sure(uint16_t dir)
 {
     struct dirent up;
     struct loc l;
-    return !dir || find_parent(dir, &up, &l) == 0;
+    return !dir || (!(follow(dir, 0).marks & SHARED) &&
+                    find_parent(dir, &up, &l) == 0);
 }
 
 /* Is this file whole with the second FAT as well, and the same? */
