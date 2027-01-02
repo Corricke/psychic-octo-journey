@@ -177,10 +177,12 @@ static const char *fitting(const struct cell *c, int room,
     return buffer;
 }
 
-/* A row from this column on, which begins at x. A text goes on over the next
- * cells if they are empty, so the first one can have come from further left. */
+/* A row from this column on, which begins at x, with the grey lines below it
+ * and at the right of each cell, as far as `lines`. A text goes on over the next
+ * cells if they are empty, so the first one can have come from further left.
+ * There are no lines under it: on paper, white wouldn't hide them. */
 static void draw_cells_of(const struct table *t, int row, int y, int column,
-                          int x, int right)
+                          int x, int right, int lines)
 {
     const struct sheet *s = t->cells;
     struct area before = { row, 0, row, column - 1 };
@@ -199,8 +201,9 @@ static void draw_cells_of(const struct table *t, int row, int y, int column,
     if (last && last->shows == TEXT)
         column = from;
 
-    for (; column < COLUMNS && x < right; column++) {
-        int width = width_of(t, column), all, next = column + 1;
+    int left = x;
+    while (column < COLUMNS && x < right) {
+        int width = width_of(t, column), all, next = column + 1, end = x;
         int room = width - 1 - 2 * PAD + 1;     /* with that free dot */
         c = sheet_cell(s, row, column);
         if (c && c->shows != EMPTY) {
@@ -221,31 +224,20 @@ static void draw_cells_of(const struct table *t, int row, int y, int column,
                 to += (room - all) / 2;
             struct rect r = { x, y, width - 1, LINE - 1 };
             struct rect old = clip_to(&r);
-            if (next > column + 1)
-                fill(x, y, min(all + PAD, width - 1), LINE - 1, WHITE);
+            end += min(all + PAD, width - 1);
             /* Hundreds of letters that nobody sees would take their time. */
             draw_styled(SMALL, to, y + 1, text,
                         bytes_that_fit(SMALL, text, (int)strlen(text),
                                        width + 16), bold);
             clip_back(&old);
         }
-        for (; column < next - 1; column++)
+        for (; column < next; column++) {
             x += width_of(t, column);
-        x += width_of(t, column);
+            if (x > end && x <= lines)
+                fill(x - 1, y, 1, LINE, GREY);
+        }
     }
-}
-
-/* The grey lines at the right of each column and below each row. */
-static void draw_grid(const struct table *t, int x, int y, int column,
-                      int right, int rows)
-{
-    int start = x;
-    for (; column < COLUMNS && x < right; column++) {
-        x += width_of(t, column);
-        fill(x - 1, y, 1, rows * LINE, GREY);
-    }
-    for (int i = 1; i <= rows; i++)
-        fill(start, y + i * LINE - 1, x - start, 1, GREY);
+    fill(left, y + LINE - 1, min(x, lines) - left, 1, GREY);
 }
 
 /* A frame two dots wide, which takes the place of the lines around a cell. */
@@ -294,15 +286,15 @@ static void draw(struct window *w)
     struct area one = { t->row, t->column, t->row, t->column };
     struct rect all = place_of(t, &a), current = place_of(t, &one);
     int first = w->scroll / LINE, rows = w->h / LINE, x;
+    int right = w->across + w->w;
     int column = column_at(t, w->across + SIDE, &x);
     struct rect r = { w->across + SIDE - 1, w->scroll, w->w - SIDE + 1, w->h };
     struct rect before = clip_to(&r);
 
     rows = min(rows, ROWS - first);
-    draw_grid(t, x, first * LINE, column, w->across + w->w, rows);
     for (int i = first; i < first + rows; i++)
-        if (is_seen(0, i * LINE, w->across + w->w, LINE))
-            draw_cells_of(t, i, i * LINE, column, x, w->across + w->w);
+        if (is_seen(0, i * LINE, right, LINE))
+            draw_cells_of(t, i, i * LINE, column, x, right, right);
     if (!is_one(&a)) {
         fill(all.x, all.y, all.w, all.h, INVERTED);
         fill(current.x, current.y, current.w, current.h, INVERTED);
@@ -1344,14 +1336,12 @@ static int draw_page(struct window *w, int page)
     int right = 1 + column_x(t, last + 1) - column_x(t, first);
     fill(0, 0, 1, rows * LINE + 1, GREY);
     fill(0, 0, right, 1, GREY);
-    draw_grid(t, 1, 1, first, right, rows);
     /* Behind the last column, a long text goes on up to the edge, and else on
      * the next page. */
-    if (last == sheet_used(t->cells).right)
-        right = PAPER_W;
-    struct rect r = { 0, 0, right, PAPER_H }, before = clip_to(&r);
+    int end = last == sheet_used(t->cells).right ? PAPER_W : right;
+    struct rect r = { 0, 0, end, PAPER_H }, before = clip_to(&r);
     for (int i = 0; i < rows; i++)
-        draw_cells_of(t, from + i, 1 + i * LINE, first, 1, right);
+        draw_cells_of(t, from + i, 1 + i * LINE, first, 1, end, right);
     clip_back(&before);
     return 1;
 }
