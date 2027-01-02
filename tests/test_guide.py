@@ -5,7 +5,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
+import zlib
 from html.parser import HTMLParser
+from pathlib import Path
 
 from desktop import (AWAY, SMALL, SYSTEM, choose, open_menu, see, start,
                      type_text)
@@ -307,6 +311,24 @@ def test_where_links_lead(image):
     assert {"help.html", "guide.html", "page.html"} <= \
         set(pages["/web/start.html"].links)
     assert "guide.html" in pages["/web/help.html"].links
+
+
+def dots(png):
+    """Of a picture that tests/pictures.py has written."""
+    return png.read_bytes()[:33], \
+        zlib.decompress(png.read_bytes()[41:-16])
+
+
+def test_the_pictures(image):
+    """They are those of today's OctoOS: one of them shows it."""
+    ours = list((ROOT / "pictures").iterdir())
+    assert sum(path.stat().st_size for path in ours) < 100_000
+    with tempfile.TemporaryDirectory(prefix="octo-") as d:
+        subprocess.run([sys.executable, ROOT / "tests/pictures.py",
+                        ROOT / "os.img", d, "sheet"], check=True,
+                       stdout=subprocess.DEVNULL)
+        assert dots(Path(d, "sheet.png")) == dots(ROOT / "pictures/sheet.png"), \
+            "type 'make pictures', and look at them"
 
 
 def choose_help(v):
