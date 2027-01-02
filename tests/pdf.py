@@ -127,7 +127,7 @@ class Area:
 class Pdf:
     def __init__(self, data):
         self.data = data
-        assert data.startswith(b"%PDF-1.4\n%") and data.endswith(b"%%EOF\n")
+        assert data.startswith(b"%PDF-1.5\n%") and data.endswith(b"%%EOF\n")
         assert min(data[10:14]) > 127
         start = int(re.search(rb"startxref\n(\d+)\n%%EOF\n\Z", data)[1])
         head = re.compile(rb"xref\n0 (\d+)\n0000000000 65535 f \n").match(

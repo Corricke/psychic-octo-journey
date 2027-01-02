@@ -636,8 +636,9 @@ void pdf_begin(int fd, const char *title)
     pdf.fd = fd;
     reserve(FREE);
     pdf.count = FREE;
-    /* The second line tells those who carry the file that it isn't a text. */
-    put("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+    /* Only what a box stands for (ActualText, see pdf_letter) needs 1.5. The
+     * second line tells those who carry the file that it isn't a text. */
+    put("%PDF-1.5\n%\xE2\xE3\xCF\xD3\n");
     begin_object(INFO, PLAIN);
     put("<</Title<FEFF");
     for (size_t n = strlen(title); n > 0; ) {
