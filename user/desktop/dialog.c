@@ -43,7 +43,7 @@ void draw_button(const struct rect *r, const char *name, int first)
 static struct rect list_of(const struct dialog *d)
 {
     int w = text_width(SYSTEM, name_of(d->folder)) + 36;
-    return (struct rect){ TEXT_X, d->list_y, limit(w, 80, LIST_MOST), 20 };
+    return (struct rect){ TEXT_X, d->list_y, limit(w, 80, LIST_MOST), 19 };
 }
 
 static void open_list(struct window *w)
@@ -66,8 +66,8 @@ static void draw(struct window *w)
     clip_back(&before);
     if (d->folder) {
         r = list_of(d);
-        draw_list(&r, r.y + 14, name_of(d->folder), BLACK);
-        draw_text(SYSTEM, r.x + r.w + 6, r.y + 2, "as:", BLACK);
+        draw_list(&r, r.y + 13, name_of(d->folder), BLACK);
+        draw_text(SYSTEM, r.x + r.w + 6, r.y + 1, "as:", BLACK);
     }
     if (d->field) {
         r = d->field->r;

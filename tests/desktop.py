@@ -136,7 +136,7 @@ def asks_where(v, text, folder):
     at, picture = see(v, text), v.picture()
     if not at:
         return False
-    x, y = at[0] + 8, at[1] + 20
+    x, y = at[0] + 8, at[1] + 19
     width = len(SYSTEM.draw(folder)[0])
     left = max(width + 35, 78)          # of what goes on behind it
     return (x, y) in SYSTEM.find(picture, folder) and \
