@@ -6,6 +6,7 @@ import re
 from desktop import (AWAY, SMALL, SYSTEM, answer, choose, inverted, open_menu,
                      place, reads, see, start, type_text)
 from octo import VM, utf8
+from pdf import Pdf
 from test_fetch import page, web
 from test_files import click as click_icon, says
 from test_paint import make_bmp
@@ -375,6 +376,14 @@ def test_history(image):
         v.press("ret")
         v.settle()
         assert "<h1>History</h1>" in v.cmd("cat /history.html")
+        v.press("ctrl-p")
+        says(v, "Save this page as PDF in “web” as:", key=None)
+        type_text(v, "/seen.pdf\n")
+        v.settle(timeout=60)
+        pdf = Pdf(v.disk_file("/seen.pdf"))
+        assert pdf.title == "History"
+        lines = pdf.draw(0)[0].text()
+        assert "1 Mar 2027" in lines and any("red fish" in s for s in lines)
         v.press("ctrl-w")
         click_icon(v, "OctoOS", 2)
         click_icon(v, "web", 2)

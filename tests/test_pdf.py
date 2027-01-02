@@ -16,6 +16,7 @@ from test_files import (bar, click as click_icon, hold_stop, let_go, open_disk,
 from test_make import ROOT
 from test_notes import LINE, Note, is_changed, says, wrap
 from test_paint import Paint, make_bmp
+from test_sheet import SIDE, Table
 from test_storage import check, fill
 from test_web import BOLD, HEIGHT, HTML, OFFLINE, X, Y, comes, go, pages
 from test_web_pictures import all_there, places
@@ -196,6 +197,57 @@ def test_a_program(image):
         same(v, note.left, note.top + 2 * LINE, 384, 4 * LINE, area,
              top=2 * LINE)
         assert area.rows(W, TERMINAL.rows, 0, 1) == TERMINAL.draw(wide)
+
+
+def test_sheets(image):
+    """Their cells are as in the window, and go on beside each other on another
+    page if the paper is too narrow. No line goes through a long text."""
+    heading = "All the ships in the harbour, by their names and their flags, " \
+        "and when they have come"
+    cells = {f"{c}{i}": f"{c} is {i}" for i in range(2, 51) for c in "ABC"}
+    del cells["B3"]
+    wide = "OctoOS sheet 1\nA width 150\nB width 150\nC width 200\n1 bold\n" + \
+        f"A1: {heading}\n" + "".join(f"{k}: {s}\n" for k, s in cells.items())
+    with VM(image, args=RTC,
+            setup=lambda v: v.put("/wide.sheet", wide.encode())) as v:
+        open_disk(v)
+        choose(v, "OctoOS", "Sheet")
+        Table(v, "Untitled")
+        v.press("ctrl-p")               # there is nothing to be saved
+        assert not says(v, "Cancel")
+        v.press("ctrl-w")
+        v.settle()
+
+        click_icon(v, "wide.sheet", 2)
+        t = Table(v, "wide.sheet", {0: 150, 1: 150, 2: 200})
+        t.click("A16")
+        pdf = save(v, "sheet", "wide.pdf")
+        assert pdf.title == "wide" and len(pdf.pages) == 4
+        areas = [pdf.draw(i)[0] for i in range(4)]
+        # Only where the page ends, there is a line.
+        for area, width, left in (areas[0], 299, 0), (areas[2], 84, 300):
+            same(v, t.x + SIDE + left, t.y, width, 14 * LINE, area, 1, 1)
+        rows = ROWS * LINE
+        for i, (columns, last) in enumerate((("AB", 48), ("AB", 50),
+                                             ("C", 48), ("C", 50))):
+            want = [" ".join(cells[name] for c in columns
+                             if (name := f"{c}{row}") in cells)
+                    for row in range(max(last - 47, 2) if last == 48 else 49,
+                                     last + 1)]
+            assert [s.replace("\t", " ") for s in
+                    areas[i].text()][-len(want):] == want
+            assert max(y for _, y in areas[i].black) <= rows
+        v.press("ctrl-w")
+        v.settle()
+
+        click_icon(v, "examples", 2)
+        click_icon(v, "budget.sheet", 2)
+        t = Table(v, "budget.sheet", {0: 60, **dict.fromkeys(range(1, 7), 54)})
+        t.click("A16")
+        pdf = save(v, "sheet", "budget.pdf", "examples", "/budget.pdf")
+        assert len(pdf.pages) == 1
+        same(v, t.x + SIDE, t.y, 384, 14 * LINE, pdf.draw(0)[0], 1, 1)
+        check(v)
 
 
 # ---- pictures ---------------------------------------------------------------
