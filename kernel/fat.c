@@ -2242,8 +2242,8 @@ static int join(uint16_t dir)
     int lost = 0, done = 0;
     dir_begin(&it, dir);
     while (dir_next(&it, &d, &l) > 0)
-        lost |= d.name[0] != DELETED && !is_nonsense(&d) &&
-                is_lost(d.cluster_lo);
+        lost |= d.name[0] != DELETED && !(d.attr & ATTR_VOLUME) &&
+                !is_nonsense(&d) && is_lost(d.cluster_lo);
     if (!lost || unreadable)
         return 0;
     dir_begin(&it, dir);

@@ -567,6 +567,20 @@ def test_a_folder_that_says_it_is_a_file(image):
         assert v.disk_file("/DOCS/LETTER") == b"text"
 
 
+def test_a_folder_that_says_it_is_a_label(image):
+    """Another bit of its entry, and nobody sees that any more."""
+    def setup(v):
+        v.mtools("mmd", "::/DOCS", "::/DOCS/SUB")
+        v.put("/DOCS/SUB/LETTER", b"text")
+        v.poke(entry_at(v, "/DOCS", b"SUB        ") + 11, b"\x18")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == ["what has lost its name is called /Found 1 now"]
+        assert v.cmd("cat 'found 1/letter'") == "text"
+        v.poweroff()
+        again(v)
+
+
 def test_more_than_a_power_cut_leaves(image):
     """A few chains that nothing leads to are what programs were writing. With
     more, it is the directory that is damaged."""
