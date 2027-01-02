@@ -1245,6 +1245,8 @@ def test_the_desktop_tells_it_once(image):
         open_menu(v, "System")
         v.click(*place_of(v, "Text Screen"))
         v.wait_for(v.is_text)
+        # All of it is there again when this comes.
+        v.expect("Type 'desktop' to go back to the windows.")
         rows = "".join(row.ljust(80) for row in v.screen())
         for i in range(6):
             assert f"far away {i}.txt is damaged" in rows, v.screen()
