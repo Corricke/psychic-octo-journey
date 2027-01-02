@@ -12,8 +12,7 @@
 #define MARGIN   16
 #define LINE     88             /* between what it is, and what happens */
 #define VISITORS 2              /* so that Web can go on beside it */
-#define IDLE     5              /* ticks that nobody notices */
-#define SOON     2
+#define LATER    5              /* ticks that nobody notices */
 #define PAUSE    (5 * SECOND)   /* before it tries again */
 
 static int is_open;
@@ -39,9 +38,9 @@ static void hear(const char *name, int what, const char *why)
         [IS_COMING] = "is coming…", [HAS_COME] = "has come.",
         [HAS_NOT_COME] = "hasn't come.",
     };
-    char text[300];
-    snprintf(text, sizeof(text), "“%s” %s", name, words[what]);
-    say(text, why);
+    snprintf(last, sizeof(last), "“%s” %s", name, words[what]);
+    reason = why;
+    is_new = 1;
 }
 
 static void begin(void)
@@ -73,8 +72,7 @@ static void begin(void)
 
 static unsigned run(struct window *w)
 {
-    static unsigned busy;       /* when somebody has got something last */
-    unsigned next = IDLE;
+    static unsigned busy;       /* when there was something to do last */
     if (state) {
         if (state == NET_NOT_YET || ticks() - since >= PAUSE)
             begin();
@@ -89,13 +87,12 @@ static unsigned run(struct window *w)
             state = rc;
             begin();
         }
-        /* More comes at once, mostly: without sleeping it is faster. */
-        next = ticks() - busy < SOON ? 0 : server_is_busy() ? SOON : IDLE;
     }
     if (is_new)
         redraw(w);
     is_new = 0;
-    return next;
+    /* More comes at once, mostly: that is faster without sleeping. */
+    return !state && ticks() - busy < 2 ? 0 : LATER;
 }
 
 static void draw(struct window *w)

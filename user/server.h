@@ -10,9 +10,6 @@
  * is short. There is only one server in a program.
  */
 
-/* Where new files go, and nowhere else. */
-#define SERVER_FOLDER "/Downloads"
-
 /* What the program around it may want to know, as it happens. Either of these
  * can be null. */
 struct server_news {
@@ -34,8 +31,6 @@ int server_open(unsigned port, int visitors, const struct server_news *n);
 /* Do a little for each visitor who is ready, or wait for one for so many ticks.
  * Returns 1, 0 if nobody was, or an error after which it has to be closed. */
 int server_step(unsigned ticks);
-/* Is anybody there? */
-int server_is_busy(void);
 /* What has only come in part is thrown away. */
 void server_close(void);
 

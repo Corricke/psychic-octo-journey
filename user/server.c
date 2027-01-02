@@ -15,6 +15,7 @@
 #define END        100          /* and so is the end of a page */
 #define AT_ONCE    5            /* entries of a directory in one step */
 #define PAGE       "/bin/server.html"
+#define FOLDER     "/Downloads" /* where new files go, and nowhere else */
 
 /* How long one can take to ask, and then to get the answer, with a second more
  * for each so many bytes of a file. And for how long nothing may happen before
@@ -451,12 +452,12 @@ static void take(struct client *c, const char *data, unsigned n)
  * until there is nothing that has it. */
 static void name_it(struct client *c)
 {
-    char number[12] = "", *name = c->path + sizeof(SERVER_FOLDER), *end;
+    char number[12] = "", *name = c->path + sizeof(FOLDER), *end;
     size_t n;
     if (c->found++)
         snprintf(number, sizeof(number), " %d", c->found);
     n = strlen(number);
-    snprintf(c->path, PATH_LEN, SERVER_FOLDER "/%s", c->name);
+    snprintf(c->path, PATH_LEN, FOLDER "/%s", c->name);
     file_name(name, NAME_LEN - (int)n);
     end = (char *)ending_of(name);
     memmove(end + n, end, strlen(end) + 1);
@@ -489,7 +490,7 @@ static void decide(struct client *c, int found)
     if (c->wants == PUT) {
         /* That was the folder. If it can't be made, neither can the file. */
         if (!found)
-            make_dir(SERVER_FOLDER);
+            make_dir(FOLDER);
         c->state = NAMING;
         c->found = 0;
     } else if (!found) {
@@ -636,7 +637,7 @@ static void begin_work(struct client *c)
             refuse(c, "507 Insufficient Storage", full);
             return;
         }
-        memcpy(c->path, SERVER_FOLDER, sizeof(SERVER_FOLDER));
+        memcpy(c->path, FOLDER, sizeof(FOLDER));
     } else {
         c->left = 0;
     }
@@ -852,14 +853,6 @@ int server_step(unsigned wait)
             hang_up(c);
     }
     return done;
-}
-
-int server_is_busy(void)
-{
-    for (struct client *c = clients; c < clients + places; c++)
-        if (c->state != FREE)
-            return 1;
-    return 0;
 }
 
 int server_open(unsigned port, int visitors, const struct server_news *n)
