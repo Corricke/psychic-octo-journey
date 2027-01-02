@@ -454,9 +454,8 @@ def test_no_room_for_a_new_file(image):
         v.send("serve &\r")
         v.expect("now, until", 30)
         with sending(v, "/d.bin", len(data), data[:1000]) as s:
-            v.cmd("cp /README.md /1")
-            for i in range(6):
-                v.cmd(f"cp /README.md /{i}")
+            for i in range(5):
+                v.cmd(f"cp /bin/roots.pem /{i}")
             assert rest(s, data[1000:]) == NO_ROOM
         assert put(v, "/e.bin", b"small") == has_come("e.bin")
         v.poweroff()

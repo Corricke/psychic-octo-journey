@@ -1249,6 +1249,7 @@ def test_sorting(image):
         use_cells(v, "Sort Downwards")
         t.shows(A1="Bank", A2="Zeta", A3="Beta", A4="Axis", B5="2%",
                 B2="1%", A8="z", A9="a")
+        assert "isn't saved" in v.cmd("shutdown")       # this sheet
         check(v)
 
 
