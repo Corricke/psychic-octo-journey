@@ -129,10 +129,10 @@ static int save(int which, int value)
 /* ---- the window --------------------------------------------------------- */
 
 #define WIDTH  335
-#define HEIGHT 252
+#define HEIGHT 255
 #define MARGIN 16
 #define SWATCH 24
-#define CLOCK_Y 225
+#define CLOCK_Y 228
 #define ARROW  18               /* a button for the clock */
 #define STEP   30               /* minutes */
 #define MARK   12               /* a round or square one, with its name */
@@ -225,7 +225,7 @@ static void draw(struct window *w)
     draw_text(SYSTEM, MARGIN, 78, "Keyboard", BLACK);
     fill(MARGIN, 70, w->w - 2 * MARGIN, 1, GREY);
     fill(MARGIN, 172, w->w - 2 * MARGIN, 1, GREY);
-    fill(MARGIN, 218, w->w - 2 * MARGIN, 1, GREY);
+    fill(MARGIN, 220, w->w - 2 * MARGIN, 1, GREY);
     for (int i = 0; i < count; i++)
         draw_item(&items[i]);
 }

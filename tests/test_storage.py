@@ -1242,8 +1242,9 @@ def test_room_is_only_given_back_if_all_is_clear(image):
             # What is lost has a name now if something is damaged, and if
             # something can't be read all is as it was.
             assert ("Reclaimed" in v.fsck()[1]) == (setup == unreadable)
-            names = [v.disk_file(f"/Found {i}") for i in range(1, 5)]
-            sizes = [len(data) // 2048 for data in names if data is not None]
+            names = [v.disk_file(f"/Found/{i}") for i in range(1, 5)]
+            sizes = [(len(data) + 2047) // 2048 for data in names
+                     if data is not None]
             assert sizes == ([50, 70, 3] if setup == damaged else []), sizes
             for i in range(90):
                 assert v.disk_file(f"/a/b/file number {i}") == b"%d" % i * 900

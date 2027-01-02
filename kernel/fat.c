@@ -2166,11 +2166,14 @@ static void look(enum job what)
         seen.twice += (wrong & DOUBLE) != 0;
         seen.names += !(wrong & NONSENSE);
         seen.good += !(wrong & DAMAGE);
-        uint16_t at = f.d.cluster_lo;
-        for (uint32_t n = cluster_bytes(); other_table && !(wrong & DAMAGE) &&
-                                           n < f.d.size; n += cluster_bytes()) {
-            seen.differs |= table[at] != other_table[at];
-            at = table[at];
+        if (other_table && !(wrong & DAMAGE)) {
+            /* (The entry of a directory can say any size.) */
+            uint16_t at = f.d.cluster_lo;
+            for (uint32_t n = cluster_bytes(); n < f.d.size && cluster_ok(at);
+                 n += cluster_bytes()) {
+                seen.differs |= table[at] != other_table[at];
+                at = table[at];
+            }
         }
         /* Of a directory with nonsense in it, only that it has some counts. */
         if (!(wrong & DAMAGE) ||
