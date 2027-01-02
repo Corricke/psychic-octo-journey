@@ -652,6 +652,8 @@ def test_renaming(image):
         says(v, "“lorem.txt” can't be renamed.", "It isn't there any more.")
         # The next tick reads the folder again. Then all is in its place.
         v.wait_for(lambda: not names(v, "x.txt", "lorem.txt"))
+        # text.txt is there now, and a second click there would open it.
+        click(v, "bin")
         click(v, "text.txt")
         v.press("ctrl-r", "ctrl-a")
         type_text(v, "test")
