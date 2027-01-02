@@ -1879,7 +1879,8 @@ struct seen {
     } first[2 * A_FEW];
     int no_better, no_worse;    /* so many of `others` are damaged here, too,
                                  * and that isn't better, or worse */
-    int differs;                /* a file is good, but in other clusters */
+    int differs;                /* a file is good here, but not with the same
+                                 * clusters there */
 };
 static struct seen seen, others;        /* the same with the other FAT, */
 static const uint16_t *other_table;     /* this one */
@@ -2648,7 +2649,7 @@ static int choose_fat(uint16_t *other, uint32_t sectors)
     int worse = seen.no_worse < seen.damaged || seen.good < others.good;
     if (worse || (perfect && (seen.odd || seen.lost))) {
         if (!perfect && (seen.differs || seen.no_better < others.damaged ||
-                         seen.good > others.good || seen.names > others.names))
+                         seen.names > others.names))
             return -1;
         table = other;
         other = first;

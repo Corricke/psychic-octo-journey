@@ -477,6 +477,10 @@ def test_damage_in_both_fats(image):
             link(v, two[2], 0, [1])
         elif what == "a folder":
             link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
+        elif what == "a part":          # only one of them has all of this
+            v.put("/TWIN", b"")
+            same_start(v, "/", b"TWO        ", "/", b"TWIN       ")
+            link(v, two[2], 0, [1])
         elif what == "with another":
             link(v, two[-1], chain(v, "/LARGE/F69")[0], [1])
         elif what == "a name":          # of something that is damaged itself
@@ -489,11 +493,13 @@ def test_damage_in_both_fats(image):
             goes_on(v, two[1], old[2:])
         shutil.copyfile(v.img, v.dir + "/before")
 
-    for what in ("a file", "with another", "a folder", "a name",
+    for what in ("a file", "with another", "a folder", "a part", "a name",
                  "differently"):
         with VM(image, setup=setup) as v:
             assert said(v) == [HOPELESS, "/ONE" + BEGINS,
-                               *["/LARGE/LAST" + BEGINS] * (what == "a name")]
+                               *["/LARGE/LAST" + BEGINS] * (what == "a name"),
+                               *["/TWO" + SHARES, "/TWIN" + SHARES]
+                               * (what == "a part")], what
             v.poweroff()
             unchanged(v)
 
