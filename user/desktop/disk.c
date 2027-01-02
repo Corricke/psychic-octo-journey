@@ -550,11 +550,14 @@ int is_into_itself(const char *folder, const char *path)
     return rest_of_path(folder, path) != 0 && !because(into_itself);
 }
 
+/* Could this be one that the kernel shows instead of the real name, see
+ * name_show in kernel/fatname.c? It has small letters only behind a colon. */
 static int may_be_short(const char *name)
 {
-    while (*name && !(*name >= 'a' && *name <= 'z'))
-        name++;
-    return !*name;
+    int small = 0;
+    for (const char *s = name; *s; s++)
+        small |= *s >= 'a' && *s <= 'z';
+    return !small || strchr(name, ':');
 }
 
 int move_into(const char *folder, const char *path, int is_folder,
