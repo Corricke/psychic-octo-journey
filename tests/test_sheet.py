@@ -134,8 +134,8 @@ class Table:
                         picture[y:y + h]) for i in (0, 1))
         self.v.wait_for(right)
 
-    def pointed(self, name, to):
-        """There are dashes around these cells."""
+    def pointed(self, name, to, there=True):
+        """There are dashes around these cells, or there are none."""
         x, y, _, _ = self.cell(name)
         right, bottom, w, h = self.cell(to)
 
@@ -145,7 +145,7 @@ class Table:
                      "".join(row[right + w - 2] for row in
                              picture[y:bottom + h - 1])]
             return all("##" in edge and ".." in edge for edge in edges)
-        self.v.wait_for(is_there)
+        self.v.wait_for(lambda: is_there() == there)
 
     def letter(self, column):
         """The middle of a column's letter, and its right border."""
@@ -759,7 +759,7 @@ def test_looks_and_widths(image):
         use_cells(v, "12%")
         t.shows(A2="13%")
         t.shows(selected=True, A3="250%")
-        t.line("12.5%", "Sum 2.625, average 1.3125")
+        t.line("12.5%", "Sum 262.5%, average 131.25%")
         t.click("A3")
         type_text(v, "36\n")            # so many percent, as it looks
         v.press("up")
@@ -979,7 +979,8 @@ def test_cut(image):
     anything else changes before, it was only copied."""
     def setup(v):
         v.put("/c.sheet", b"OctoOS sheet 1\nA1: 10\nC1: =A1\nE1: =SUM(A1:A3)\n"
-              b"A2: 20\nC2: =SUM(A1:A9999)\nE2: =SUM(A2:A5000)\nA3: 30\n")
+              b"A2: 20\nC2: =SUM(A1:A9999)\nE2: =SUM(A2:A5000)\n"
+              b"A3 1234.50: 30\n")
 
     with VM(image, args=RTC, setup=setup) as v:
         open_disk(v)
@@ -989,17 +990,15 @@ def test_cut(image):
         v.press("ctrl-x")
         t.click("B1")
         t.pointed("A1", "A3")
-        t.shows(A1="10", A3="30", C1="10", C2="60")
+        t.shows(A1="10", A3="30.00", C1="10", C2="60")
         assert not see(v, "• c.sheet")          # nothing has changed yet
         use_cells(v, "Insert Rows")
         t.click("F5")
-        picture = v.picture()                   # there are no dashes now
-        x, y, _, _ = t.cell("A2")
-        assert all("##" not in row[x + 30:x + 60] for row in
-                   picture[y - 1:y + 1])
+        t.pointed("A2", "A4", False)
         v.press("ctrl-v")
         t.click("F12")
-        t.shows(A2="10", A4="30", C2="10", C3="60", E2="60", F5="10", F7="30")
+        t.shows(A2="10", A4="30.00", C2="10", C3="60", E2="60", F5="10",
+                F7="30.00")
         v.press("ctrl-z", "ctrl-z")
         t.name("B1")                            # where it was done
 
@@ -1009,7 +1008,7 @@ def test_cut(image):
         t.click("F5")
         v.press("ctrl-v")
         t.click("F12")
-        t.shows(A1="", F5="10", F7="30", C1="10", C2="0", E1="60")
+        t.shows(A1="", F5="10", F7="30.00", C1="10", C2="0", E1="60")
         v.press("ctrl-z")
         t.name("F5")
         t.click("F12")
@@ -1018,17 +1017,18 @@ def test_cut(image):
         v.press("ctrl-v")
         t.click("C1")
         t.line("=B4")
-        t.shows(A1="", B4="10", B6="30", E1="60")
+        t.shows(A1="", B4="10", B6="30.00", E1="60")
         v.press("ctrl-z")
 
         # After Esc it was only copied, too.
         t.drag("A1", "A3")
         v.press("ctrl-x", "esc")
         t.click("F5")
+        t.pointed("A1", "A3", False)
         v.press("ctrl-v")
         t.click("C1")
         t.line("=A1")
-        t.shows(A1="10", F5="10", F7="30")
+        t.shows(A1="10", F5="10", F7="30.00")
         v.press("ctrl-z")
 
         # All that uses a whole column follows it.
@@ -1041,6 +1041,10 @@ def test_cut(image):
         t.click("E2")
         t.line("=SUM(D2:D5000)")
         t.shows(A1="", D1="10", C1="10", C2="60", E1="60", E2="50")
+        t.click("A3")                           # nothing is left of it
+        type_text(v, "7\n")
+        t.shows(A3="7")
+        v.press("ctrl-z")
 
         # In another window it goes there, and leaves this one.
         t.drag("C1", "C2")
@@ -1058,6 +1062,19 @@ def test_cut(image):
         v.press("ctrl-z")
         t.click("F12")
         t.shows(C1="10", C2="60")
+
+        # Somebody else has copied something.
+        t.drag("C1", "C2")
+        v.press("ctrl-x")
+        choose(v, "OctoOS", "Notes")
+        type_text(v, "word")
+        v.press("ctrl-a", "ctrl-c", "ctrl-w")
+        answer(v, "Don't Save")
+        t.pointed("C1", "C2", False)
+        t.click("F5")
+        v.press("ctrl-v")
+        t.click("F12")
+        t.shows(F5="word", C1="10", C2="60")
         check(v)
 
 
@@ -1152,6 +1169,16 @@ def test_sorting(image):
         rows = set(v.cmd("cat league.csv").split("\n"))
         assert rows == set(LEAGUE.split("\n"))
         v.press("ctrl-z", "ctrl-z", "ctrl-z")
+        assert order() == column(LEAGUE, 0)
+        # A row without numbers is no heading if there are others above it.
+        wide = {i: 9 + max(len(SMALL.draw(row.split(",")[i])[0] or "") for row
+                           in LEAGUE.split("\n")[:-1]) for i in range(5)}
+        Table(v, "league.csv", wide).drag("D5", "E8")
+        use_cells(v, "Sort Upwards")
+        order()
+        assert column(v.cmd("cat league.csv"), 3) == \
+            ["22", "15", "22", "3.5", "20", "n/a", ""]
+        v.press("ctrl-z")
         assert order() == column(LEAGUE, 0)
         v.press("ctrl-w")
         v.settle()
@@ -1304,15 +1331,17 @@ def test_numbers_in_tables(image):
                   "Büro;2.5;1.250\r\n".encode()),
         "c.csv": (b"1.250;0,125\n-1.250.000;1,125\n",
                   b"1250;0,125\n-1250000;1,125\n"),
-        "d.csv": (b"3,50\t1,250\t1.250\n", b"3,5\t1,25\t1.250\n"),
+        "d.csv": (b"3,50\t1,250\t1.250\t24.12\n",
+                  b"3,5\t1,25\t1.250\t24.12\n"),
         "e.csv": (b'"3,50","1,250",1.250\n"1,2",,\n',
                   b'"3,5","1,25",1.250\n"1,2",,\n'),
         "f.csv": (b'"1,2",3.50,"1,250"\n,0.5,\n',
                   b'"1,2",3.5,"1,250"\n,0.5,\n'),
-        "g.csv": (b"2.5;1.125;1,250\n", b"2.5;1.1250;1,250\n"),
+        "g.csv": (b"2.5;1.125;1,250;1.125%\n", b"2.5;1.1250;1,250;1.1250%\n"),
         "h.csv": (b'"Smith; John",5\n"Miller; Ann",7\n',) * 2,
         "i.csv": (b'"a;b"\n"c,d"\n',) * 2,
         "k.csv": (cut_off,) * 2,
+        "m.csv": (b"1,125;\n2,5;\n", b'"1,1250"\n"2,5"\n'),
     }
 
     def setup(v):
