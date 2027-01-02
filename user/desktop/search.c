@@ -24,7 +24,7 @@ struct hit {
 };
 
 struct search {
-    char word[WORD_SIZE], folder[NAME_SIZE];
+    char word[WORD_SIZE], folder[PATH_SIZE];
     struct hit *hits;
     int count, room, selected;  /* or -1 */
     enum { GOES_ON, DONE, NO_ROOM } state;
@@ -163,16 +163,12 @@ static unsigned run(struct window *w)
 static void draw_header(struct window *w, int width)
 {
     const struct search *s = w->data;
-    char text[NAME_SIZE + 20];
-    snprintf(text, sizeof(text), "%d item%s", s->count,
-             s->count == 1 ? "" : "s");
-    draw_text(SMALL, 8, 2, text, BLACK);
+    char text[NAME_SIZE + 40];
+    draw_count(s->count, width);
     snprintf(text, sizeof(text), "%sin %s", s->state == GOES_ON ? "Looking " :
              s->state == NO_ROOM ? "Not enough memory to look further " : "",
-             s->folder);
+             name_of(s->folder));
     draw_text_in(SMALL, 90, 2, width - 98, text, BLACK, RIGHT);
-    fill(0, w->kind->header - 3, width, 1, BLACK);
-    fill(0, w->kind->header - 1, width, 1, BLACK);
 }
 
 /* Its name, the folder that it is in, and when it was changed last. */
@@ -254,11 +250,6 @@ static void key(struct window *w, int key, const struct event *e)
         select(w, limit(i, 0, s->count - 1));
 }
 
-static void resized(struct window *w)
-{
-    redraw(w);
-}
-
 static void let_go(struct window *w)
 {
     struct search *s = w->data;
@@ -271,14 +262,25 @@ static void let_go(struct window *w)
 
 static const struct window_kind kind = {
     .flags = SCROLLS | RESIZES, .min_w = 300, .min_h = 64, .line = ROW,
-    .header = 18, .draw = draw, .draw_header = draw_header, .click = click,
-    .key = key, .run = run, .resized = resized, .close = let_go, .can = can,
+    .header = HEADER, .draw = draw, .draw_header = draw_header, .click = click,
+    .key = key, .run = run, .resized = redraw, .close = let_go, .can = can,
     .command = command,
 };
 
 void search_folder(const char *folder, const char *word)
 {
     char title[WORD_SIZE + 10];
+    struct window *w = windows;
+    /* There is one list for the same word and folder: a new one, as things may
+     * have changed. */
+    for (; w; w = w->below) {
+        const struct search *old = w->data;
+        if (w->kind == &kind && compare(old->word, word) == 0 &&
+            same_path(old->folder, folder)) {
+            close_window(w);
+            break;
+        }
+    }
     struct search *s = malloc(sizeof(*s));
     if (!s) {
         ask(CAUTION, "There isn't enough memory for another window.", "OK");
@@ -286,7 +288,7 @@ void search_folder(const char *folder, const char *word)
     }
     memset(s, 0, sizeof(*s));
     snprintf(s->word, sizeof(s->word), "%s", word);
-    snprintf(s->folder, sizeof(s->folder), "%s", name_of(folder));
+    snprintf(s->folder, sizeof(s->folder), "%s", folder);
     s->selected = s->fd = -1;
     walk_into(&s->walk, folder);
     snprintf(title, sizeof(title), "“%s”", word);

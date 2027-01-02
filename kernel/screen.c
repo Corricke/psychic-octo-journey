@@ -29,14 +29,15 @@ struct {
 /*
  * Keys and clicks wait in the queue. Movements don't: if the pointer isn't
  * where the program was told last, and nothing else waits, it is time for an
- * EV_MOVE. EV_CONSOLE works in the same way.
+ * EV_MOVE. So it is if Shift, Ctrl or Alt have changed while a button is down,
+ * as that can mean something else then. EV_CONSOLE works in the same way.
  */
 #define QUEUE 64
 static struct event queue[QUEUE];
 static uint32_t head, tail;     /* running totals */
 static int up_owed;             /* an EV_DOWN has got in, its EV_UP hasn't */
 
-static int told_x, told_y, told_buttons;
+static int told_x, told_y, told_buttons, told_mods;
 static int told_console;        /* and it hasn't looked since */
 static int last_type;           /* of the last event it got */
 static uint32_t moved_at;
@@ -98,8 +99,10 @@ static void post(int type, const char *key)
  * and again take turns. */
 static int next(struct event *e)
 {
+    int mods = keyboard_mods();
     int moved = screen_state.x != told_x || screen_state.y != told_y ||
-                screen_state.buttons != told_buttons;
+                screen_state.buttons != told_buttons ||
+                (told_buttons && mods != told_mods);
     int console = !told_console && vga_changed();
 
     if (tail != head) {
@@ -118,6 +121,7 @@ static int next(struct event *e)
         told_x = e->x;
         told_y = e->y;
         told_buttons = e->buttons;
+        told_mods = mods;
     }
     return 1;
 }

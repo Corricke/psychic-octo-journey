@@ -19,10 +19,10 @@ static int ignore_case, invert, numbers, count_only;
 static int fd;
 static char in[4096], out[4096];
 static int in_pos, in_len, out_len;
-static int at_end, failed;
+static int at_end, failed, no_text;
 
 static char path[PATHS];        /* of the file, or "" */
-static int in_folder;
+static int in_folder;           /* it is one of those in there */
 
 static void fail(const char *why)
 {
@@ -77,8 +77,12 @@ static int next_byte(void)
         flush();                /* the next read may take a while */
         in_pos = 0;
         in_len = read(fd, in, sizeof(in));
-        if (in_len <= 0) {
-            failed = in_len < 0;
+        failed = in_len < 0;
+        /* In a folder, what isn't a text is passed over: programs and pictures
+         * have no lines for anybody. */
+        for (int i = 0; i < in_len && in_folder; i++)
+            no_text |= !in[i];
+        if (in_len <= 0 || no_text) {
             in_len = 0;
             return -1;
         }
@@ -121,7 +125,7 @@ static int get_line(char **line)
         }
         buf[len++] = (char)c;
     }
-    return len && !failed ? len : -1;
+    return len && !failed && !no_text ? len : -1;
 }
 
 /* How many bytes at a and b are the same, 0 if they differ: one, or a whole
@@ -262,28 +266,15 @@ static int is_folder(void)
     return found && e.is_dir;
 }
 
-/* Programs and pictures have no lines for anybody: they are passed over. */
-static int is_text(void)
-{
-    in_len = read(fd, in, sizeof(in));
-    for (int i = 0; i < in_len; i++)
-        if (!in[i])
-            return 0;
-    failed = in_len < 0;
-    at_end = in_len <= 0;
-    return 1;
-}
-
 /* The file that path leads to. */
 static int search_file(const char *pattern)
 {
-    in_pos = in_len = at_end = failed = 0;
+    in_pos = in_len = at_end = failed = no_text = 0;
     fd = open(path, O_RDONLY);
-    int ok = fd >= 0;
-    if (ok && is_text())
-        ok = search(pattern);
-    if (fd >= 0)
-        close(fd);
+    if (fd < 0)
+        return 0;
+    int ok = search(pattern);
+    close(fd);
     return ok;
 }
 

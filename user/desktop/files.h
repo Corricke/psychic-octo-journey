@@ -6,6 +6,11 @@
 /* What the windows for files (files.c) and the one with what has been found in
  * them (search.c) have in common. */
 
+/* The part above a list: how many things are in it, if that isn't less than 0,
+ * and two lines at its foot. */
+#define HEADER 18
+void draw_count(int count, int width);
+
 /* A date in one number, and how it is shown in lists: so wide. */
 unsigned time_of(const struct dir_entry *e);
 #define DATE_W 96

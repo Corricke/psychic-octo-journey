@@ -170,9 +170,9 @@ def test_long_names_and_many_folders(image):
             v.settle()
             x, y = see(v, "Save this text in")
             picture = v.picture()
-            return (x + 8, y + 20) in SYSTEM.find(picture, begin) and \
+            return (x + 8, y + 19) in SYSTEM.find(picture, begin) and \
                 SYSTEM.find(picture, end) and \
-                (x + 236, y + 20) in SYSTEM.find(picture, "as:")
+                (x + 236, y + 19) in SYSTEM.find(picture, "as:")
         assert is_long("A folder", "the same")
         v.press("down", "down", "ret")
         assert is_long(inside[:7], inside[-7:])
