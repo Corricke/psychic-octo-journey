@@ -1839,7 +1839,7 @@ enum {
 
 static int damaged, odd;        /* how much is, and how much isn't as it should
                                  * be at all */
-#define NAMED 4                 /* so many are told by name, */
+#define NAMED 3                 /* so many are told by name, */
 static int told;                /* of so many */
 
 /* What there is to say. The worst comes first, but is only known at the end:

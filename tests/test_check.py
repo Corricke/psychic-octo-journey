@@ -1,6 +1,6 @@
-"""Before anything else the kernel looks at all that is on the disk. What a power
-cut has left is put right, and what else is damaged is told. Nothing that could be
-read before may be gone or different after that."""
+"""Before anything else the kernel looks at all that is on the disk. What a
+power cut has left is put right, and what else is damaged is told. Nothing that
+could be read before may be gone or different after that."""
 
 import re
 import shutil
@@ -12,7 +12,8 @@ from test_storage import (FAULTY, FOUND, LOGGED, clusters, dirent_offset,
                           fail_to_read, layout, lose, random_bytes,
                           writes_between_flushes)
 
-HOPELESS = "Something is wrong with the disk: copy what you need to another one."
+HOPELESS = ("Something is wrong with the disk: "
+            "copy what you need to another one.")
 
 
 def said(v):
@@ -250,7 +251,7 @@ def test_no_room_to_put_it_right(image):
 
 def test_only_the_beginning_is_left(image):
     data = random_bytes(20_000)
-    names = "FREE", "BAD", "LOOP", "LONG", "NOWHERE", "NOTHING", "TAIL", "WHOLE"
+    names = "FREE", "NOTHING", "BAD", "LOOP", "LONG", "NOWHERE", "TAIL", "WHOLE"
 
     def setup(v):
         for name in names:
@@ -271,10 +272,10 @@ def test_only_the_beginning_is_left(image):
     with VM(image, setup=setup) as v:
         begins = " is damaged, and only its beginning is left"
         empty = " is damaged, and nothing of it is left"
-        assert said(v) == ["/FREE" + begins, "/BAD" + begins,
-                           "/LOOP" + begins, "/LONG" + begins, "and 2 more",
+        assert said(v) == ["/FREE" + begins, "/NOTHING" + empty,
+                           "/BAD" + begins, "and 3 more",
                            "what has lost its name is called "
-                           "/Found 1 to /Found 5 now"], (said(v), empty)
+                           "/Found 1 to /Found 5 now"], said(v)
         whole(v)
         size = layout(v)[3]
         for name, left in (("FREE", 3), ("BAD", 2), ("LOOP", 5), ("LONG", 10),
@@ -463,6 +464,25 @@ def test_a_folder_that_has_lost_its_name(image):
         again(v)
 
 
+def test_more_than_a_power_cut_leaves(image):
+    """A few chains that nothing leads to are what programs were writing. With
+    more, it is the directory that is damaged."""
+    def setup(v):
+        v.mtools("mmd", "::/DOCS")
+        for i in range(6):
+            v.put(f"/DOCS/F{i}", random_bytes(5000, i))
+        v.poke(cluster_at(v, chain(v, "/DOCS")[0]) + 64, bytes(512 - 64))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [
+            "what has lost its name is called /Found 1 to /Found 6 now"]
+        whole(v)
+        for i in range(6):
+            assert v.disk_file(f"/Found {i + 1}")[:5000] == \
+                random_bytes(5000, i)
+        again(v)
+
+
 def test_too_much_is_damaged(image):
     """That was no small accident, so what is there may be worth more as it is.
     Somebody has to look at it who can do more."""
@@ -476,7 +496,7 @@ def test_too_much_is_damaged(image):
     with VM(image, setup=setup) as v:
         assert said(v) == [HOPELESS] + [
             f"/F{i} is damaged, and only its beginning is left"
-            for i in range(4)] + ["and 8 more"]
+            for i in range(3)] + ["and 9 more"]
         v.poweroff()
         unchanged(v)
 
