@@ -111,6 +111,8 @@ number() {      # the bytes of the disk $1 at $2, $3 of them, the lowest first
     set -- $(od -An -tu1 -j $2 -N $3 $1)
     echo $(($1 + 256 * (${2:-0} + 256 * (${3:-0} + 256 * ${4:-0}))))
 }
+# (There is no $(...) within $((...)) here: if that is ended by Ctrl-C, some
+# shells stop at once, and nobody tidies up.)
 
 start=$((2048 * 512))           # of the filesystem
 
@@ -118,7 +120,8 @@ start=$((2048 * 512))           # of the filesystem
 
 # (mtools says nothing if the end of a disk is missing.)
 run mcopy -s -n -i image@@1M '::*' new && [ -f new/bin/versions.md5 ] &&
-    [ $(wc -c < image) -ge $((start + 512 * $(number image 458 4))) ] ||
+    size=$(number image 458 4) &&
+    [ $(wc -c < image) -ge $((start + 512 * size)) ] ||
     fail "$1 isn't OctoOS 1.0 or anything newer, or it is damaged."
 # The boot sector leaves a mark there whenever it starts.
 [ $(sectors image 2047 1 | tr -d '\0' | wc -c) -eq 0 ] ||
@@ -145,7 +148,8 @@ is_free
 sectors disk 0 1 | grep -q OctoOS &&
     [ $(number disk 454 4) = 2048 ] && listed=$(mdir -i disk@@1M :: 2>&1) ||
     fail "$name isn't a disk of OctoOS, or it is damaged."
-cluster=$((512 * $(number disk $((start + 13)) 1)))
+cluster=$(number disk $((start + 13)) 1)
+cluster=$((512 * cluster))
 free=$(printf '%s\n' "$listed" | tail -n 1 | tr -dc 0-9)   # bytes
 
 # ---- changing it ------------------------------------------------------------
@@ -182,7 +186,8 @@ only_kernel() {
 # Its two tables have to be the same, and no folder may be within itself: mdir
 # comes to no end there until it runs out of something.
 is_odd() {
-    first=$((2048 + $(number disk $((start + 14)) 2)))
+    first=$(number disk $((start + 14)) 2)
+    first=$((2048 + first))
     size=$(number disk $((start + 22)) 2)
     if [ $(number disk $((start + 16)) 1) = 2 ] &&
             [ "$(sectors disk $first $size | cksum)" != \
@@ -254,7 +259,8 @@ if [ "$(kernel_of disk)" != "$(kernel_of image)" ]; then
 fi
 
 clusters() {
-    echo $((($(cat $1 2> /dev/null | wc -c) + cluster - 1) / cluster))
+    size=$(cat $1 2> /dev/null | wc -c)
+    echo $(((size + cluster - 1) / cluster))
 }
 
 # mcopy deletes the old file before it writes the new one. What gets smaller
@@ -263,8 +269,9 @@ late= missing=0 folder=0
 for file in $(cd new && find README.md bin -type f 2> /dev/null); do
     get $file && cmp -s new/$file old/$file && continue
     late="$late $file"
-    more=$(($(clusters new/$file) - $(clusters old/$file)))
-    [ $more -le 0 ] || missing=$((missing + more))
+    more=$(clusters new/$file)
+    less=$(clusters old/$file)
+    [ $more -le $less ] || missing=$((missing + more - less))
     [ -f old/$file ] || folder=1        # it may have to grow
 done
 if [ "$late" ]; then

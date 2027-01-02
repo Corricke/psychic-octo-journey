@@ -183,15 +183,15 @@ def test_a_larger_disk(image):
 def test_it_is_never_half_done(image):
     """Killed before any of the commands that write to the copy of the disk,
     or that put it in the disk's place, it leaves the disk as it was. Ctrl-C
-    leaves nothing else, either."""
+    leaves nothing else, either, also before those that calculate."""
     with VM(image) as v:
         v.poweroff()
         p = outdated(v)
         before, tools, count = contents(v.img), Tools(v), v.dir + "/count"
-        for name in "cp", "dd", "mcopy", "mmd", "mdel", "mv":
+        for name in "cp", "dd", "mcopy", "mmd", "mdel", "mv", "od":
             tools.add(name, f"""
                 case "$*" in
-                *copy*)
+                *copy* | -An*)
                     echo {name} >> "{count}"
                     [ $(wc -l < "{count}") != "$AT" ] || kill -$SIG 0 ;;
                 esac
