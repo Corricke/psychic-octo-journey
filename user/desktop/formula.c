@@ -1,5 +1,6 @@
 #include "../math.h"
 #include "draw.h"
+#include "letter.h"
 #include "sheet.h"
 
 /* What a cell contains, from text and back; and formulas, which calculate. */
@@ -198,7 +199,7 @@ static enum kind kind_of(const char *s, int only_point, double *v)
     text[n] = '\0';
     for (int i = 0; i < 2; i++) {
         *v = i;
-        if (compare_texts(text, truths[i]) == 0)
+        if (compare(text, truths[i]) == 0)
             return LOGICAL;
     }
     from += *text == '-';
@@ -500,13 +501,13 @@ static int read_word(struct reading *r)
         n++;
     snprintf(name, (size_t)min(n + 1, sizeof(name)), "%s", s);
     for (int i = 0; i < 2; i++) {
-        if (compare_texts(name, truths[i]) == 0) {
+        if (compare(name, truths[i]) == 0) {
             r->at = s + n;
             return add_token(r, i ? T_TRUE : T_FALSE, "", 0);
         }
     }
     while (function < UNKNOWN &&
-           compare_texts(name, functions[function].name) != 0)
+           compare(name, functions[function].name) != 0)
         function++;
     r->at = s + n;
     skip_blanks(r);
@@ -1082,7 +1083,7 @@ static double compare_values(const struct value *a, const struct value *b)
     if (left != right)
         return left == NUMBER || right == LOGICAL ? -1 : 1;
     if (left == TEXT)
-        return compare_texts(a->kind == EMPTY ? "" : a->text,
+        return compare(a->kind == EMPTY ? "" : a->text,
                              b->kind == EMPTY ? "" : b->text);
     return plus(a->number, -b->number);
 }

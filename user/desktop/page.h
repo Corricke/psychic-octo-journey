@@ -2,6 +2,7 @@
 #define DESKTOP_PAGE_H
 
 #include "html.h"
+#include "letter.h"
 
 /*
  * What html.c, which reads the source, and page.c, which lays it out and draws
@@ -348,10 +349,6 @@ static inline int is_digit(int c)
 /* What a list says of which nothing is chosen, though many could be. */
 #define NONE_CHOSEN "None chosen"
 
-/* The next letter in the source, or in an attribute, with "&eacute;" for one.
- * Returns how many bytes it takes. ENTITY bytes are always enough to know. */
-#define ENTITY 16
-int next_letter(const char *s, int n, int windows, unsigned *c);
 /* What the fonts can show of it, or 0 for nothing. All spaces where a line can
  * be bent are the same, but for tabs and line ends. */
 unsigned plain_letter(unsigned c);

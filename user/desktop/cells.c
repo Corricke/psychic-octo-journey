@@ -1,4 +1,5 @@
 #include "draw.h"
+#include "letter.h"
 #include "sheet.h"
 
 /* The cells of a sheet, and everything that changes them. */
@@ -777,28 +778,6 @@ int sheet_set_widths(struct sheet *s, const unsigned short widths[COLUMNS])
 
 /* ---- sorting ------------------------------------------------------------ */
 
-static unsigned small_letter(const char **s)
-{
-    uint32_t c;
-    int n = utf8_get(*s, 4, &c);
-    if (n == 0) {                       /* the end, or not UTF-8 */
-        c = (unsigned char)**s;
-        n = c != 0;
-    }
-    *s += n;
-    return utf8_small(c);
-}
-
-int compare_texts(const char *a, const char *b)
-{
-    unsigned c, d;
-    do {
-        c = small_letter(&a);
-        d = small_letter(&b);
-    } while (c == d && c);
-    return (int)c - (int)d;
-}
-
 /* Numbers come first, and empty cells last. */
 static int place_of(const struct cell *c)
 {
@@ -822,7 +801,7 @@ static int is_after(const struct sorting *o, int i, int k)
     if (order)
         return order > 0;
     if (a && a->shows == TEXT)
-        same = compare_texts(cell_string(a), cell_string(b));
+        same = compare(cell_string(a), cell_string(b));
     else if (a && a->shows != EMPTY)
         same = a->number < b->number ? -1 : a->number > b->number;
     return same ? (o->down ? same < 0 : same > 0) : i > k;

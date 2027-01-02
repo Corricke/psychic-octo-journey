@@ -6,37 +6,6 @@
 
 /* ---- paths -------------------------------------------------------------- */
 
-/* The next character as a small letter; 0 at the end. */
-static unsigned next_small(const char **s)
-{
-    uint32_t c = 0;
-    int n = **s ? utf8_get(*s, 4, &c) : 0;
-    if (**s && !n) {            /* not UTF-8: a byte by itself */
-        c = (unsigned char)**s;
-        n = 1;
-    }
-    *s += n;
-    return utf8_small(c);
-}
-
-int compare(const char *a, const char *b)
-{
-    unsigned c, d;
-    do {
-        c = next_small(&a);
-        d = next_small(&b);
-    } while (c == d && c);
-    return (int)c - (int)d;
-}
-
-int begins_with(const char *name, const char *start)
-{
-    while (*start)
-        if (next_small(&name) != next_small(&start))
-            return 0;
-    return 1;
-}
-
 const char *rest_of_path(const char *path, const char *folder)
 {
     if (!folder[1])

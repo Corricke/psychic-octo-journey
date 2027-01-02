@@ -156,8 +156,6 @@ void *sheet_take(struct sheet *s, int size);
 void sheet_give(struct sheet *s, void *block, int size);
 char *sheet_text(struct sheet *s, const char *text);    /* a copy */
 void sheet_lose(struct sheet *s, struct cell *c);       /* what belongs to it */
-/* Less than 0, 0 or more; small and capital letters are the same. */
-int compare_texts(const char *a, const char *b);
 
 /* ---- formula.c ---------------------------------------------------------- */
 

@@ -1,9 +1,8 @@
 #include "draw.h"
+#include "letter.h"
 #include "sheet.h"
 
 /* The files of a sheet, and a part of one as a text for the clipboard. */
-
-int next_letter(const char *s, int n, int windows, unsigned *c);  /* letter.c */
 
 /*
  * A .sheet is a text. Its first line has the number of its version, and each
