@@ -98,8 +98,8 @@ static void draw(struct window *w)
             "browser on your computer at this address:";
         below = "When that ends, this window takes over.";
     } else if (why == NET_NO_ROUTE) {
-        what = "Share can't work: another program on your computer had its "
-            "port when OctoOS was started.";
+        what = "Share can't work: its port couldn't be used when OctoOS was "
+            "started. The terminal on your computer says more.";
     } else if (why) {
         snprintf(text, sizeof(text), "Share can't work: %s.", net_error(why));
         what = text;

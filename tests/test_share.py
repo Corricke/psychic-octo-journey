@@ -302,8 +302,8 @@ def test_by_which_port_others_get_there(image):
             v.press("ctrl-w")
         v.cmd("write /bin/web-port none")
         choose(v, "OctoOS", "Share")
-        shows(v, "Share can't work: another program on your computer",
-              "had its port when OctoOS was started.")
+        shows(v, "Share can't work: its port couldn't be used when",
+              "OctoOS was started. The terminal on your")
         assert not answers(v)
 
 

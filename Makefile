@@ -310,9 +310,9 @@ run-vga: SHARE := Open Share
 run-vga: export GDK_SCALE ?= 2
 
 # QEMU doesn't start if another program has the port: then OctoOS has to do
-# without it. What it says itself about the way to its files it has from
-# /bin/web-port. FAT has local time, and so do the files that mcopy puts on the
-# disk. rdrand: with it, the random numbers of this computer reach OctoOS.
+# without it. /bin/web-port tells it which one it is, for the address that it
+# shows. FAT has local time, and so do the files that mcopy puts on the disk.
+# rdrand: with it, the random numbers of this computer reach OctoOS.
 # (Older versions had run-web for what `run` does now.)
 run run-web run-vga: disk
 	@if echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
@@ -321,7 +321,7 @@ run run-web run-vga: disk
 	    echo "$(SHARE) in OctoOS, and a browser on this computer finds its" \
 	        "files at http://localhost:$(WEB_PORT)/files/" ; \
 	else \
-	    port=none ; \
+	    nic= ; port=none ; \
 	    echo "The port $(WEB_PORT) can't be used, so no browser gets at the" \
 	        "files of OctoOS. With another port: make $@" \
 	        "WEB_PORT=$(if $(filter 9000,$(WEB_PORT)),9001,9000)" ; \
