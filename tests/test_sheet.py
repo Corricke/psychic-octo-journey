@@ -515,7 +515,7 @@ def test_mouse(image):
         v.press("shift-right")
         t.line("1", f"Sum {total}, average {total / 120:.8g}")
         t.shows(selected=True, A2="2", B16=str(16 * 16 % 101))
-        v.settle(4)                     # Shift is up again
+        v.press("esc")                  # when it comes, Shift is up again
         y = t.at("A3")[1]
         v.drag(t.x + 10, y, t.x + 10, y + LINE)
         t.line("3", "Sum 32, average 8")
@@ -527,18 +527,18 @@ def test_mouse(image):
 
         # A formula gets the name of what is clicked, and another one instead.
         t.click("E2")
-        type_text(v, "=")
+        type_text(v, "= ")
         t.click("A3")
-        t.line("=A3")
+        t.line("= A3")
         t.click("B3")
-        t.line("=B3")
+        t.line("= B3")
         type_text(v, "*2+sum(")
         t.drag("A4", "B5")
-        t.line("=B3*2+sum(A4:B5")
+        t.line("= B3*2+sum(A4:B5")
         v.click(*t.letter("B")[0])
-        t.line("=B3*2+sum(B1:B9999")
+        t.line("= B3*2+sum(B1:B9999")
         type_text(v, ")")
-        v.settle(4)
+        v.press("end")                  # Shift is up again
         # It wants no name now: so it is ready, and the other one selected.
         t.click("F4")
         t.name("F4")
@@ -667,7 +667,7 @@ def test_scroll_bars(image):
                      t.y - HEADER + 3, wide, 16, sum_of, SMALL)
         v.press("ctrl-home")
         t.first = 0, 0
-        v.settle(4)
+        v.settle()
         # Another size of the window, and its bars go along.
         v.drag(t.x + WIDTH + 8, below, t.x + WIDTH - 92, below - 47)
         v.move_to(*AWAY)
