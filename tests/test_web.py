@@ -1250,8 +1250,9 @@ def test_what_servers_send(image):
         "/file": page(b"", "Location: file:///web/start.html",
                       status="302 Found"),
         "/marked": page(b"\xef\xbb\xbf <title>Marked</title><p>By three"),
-        "/lie": page(b"<title>Lie</title><p>Ten words", HTML,
-                     "Content-Length: 1048576", length=False),
+        **{f"/lie{i}": page(b"<title>Lie %d</title><p>Ten words" % i, HTML,
+                            "Content-Length: 1048576", length=False)
+           for i in range(3)},
         "/slash": page(b"<title>Slash</title><base href='file:///'><p>"
                        b"<a href='/web/start.html'>There</a>", HTML),
         "/evil": page(b"<title>\x1b[2J&lt;/title&gt;\x07</title><p>\x00\x01"
@@ -1296,13 +1297,14 @@ def test_what_servers_send(image):
         comes(v, "start.html")
         assert has_address(v, v.url + "/web/start.html")
         assert v.asked[-1].startswith("GET /web/start.html ")
-        # Three pages say that they have 1 MB, but don't keep that much.
+        # Three pages say that they have 1 MB, but don't keep that much once
+        # they have ended, which is perhaps a little after they are shown.
         before = free_frames(v)
-        for _ in range(3):
+        for i in range(3):
             v.press("ctrl-n")
             v.settle()
-            visit(v, v.url[7:] + "/lie", "Lie")
-        assert before - free_frames(v) < 400
+            visit(v, v.url[7:] + f"/lie{i}", f"Lie {i}")
+        v.wait_for(lambda: before - free_frames(v) < 400)
 
 
 def free_frames(v):
