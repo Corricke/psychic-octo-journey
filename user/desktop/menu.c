@@ -16,8 +16,8 @@ struct item {
 
 #define LINE { 0, 0, DO_NOTHING }
 
-static struct item octopus_menu[2 + 10] = {
-    { "About OctoOS…", 0, DO_ABOUT }, LINE,
+static struct item octopus_menu[3 + 10] = {
+    { "About OctoOS…", 0, DO_ABOUT }, { "Help", 0, DO_HELP }, LINE,
     /* and up to ten applications */
 };
 static const struct item file_menu[] = {
@@ -57,7 +57,7 @@ static struct menu {
     int count;
     int x, w;                   /* its title in the bar */
 } menus[] = {
-    { "", octopus_menu, 2, 0, 0 },
+    { "", octopus_menu, 3, 0, 0 },
     { "File", ITEMS(file_menu), 0, 0 }, { "Edit", ITEMS(edit_menu), 0, 0 },
     { "View", ITEMS(view_menu), 0, 0 }, { "System", ITEMS(system_menu), 0, 0 },
     { "Windows", ITEMS(windows_menu), 0, 0 },

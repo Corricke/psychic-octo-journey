@@ -52,6 +52,8 @@ def test_what_is_on_a_new_disk(image):
     with VM(image, args=("-nic", "none", *LITTLE),
             setup=the_users_disk) as v:
         # It starts with the windows, and the other terminal has the prompt.
+        v.wait_for(lambda: not v.is_text() and
+                   SYSTEM.find(v.picture(), "Help"), 60)
         v.settle()
         assert SYSTEM.find(v.picture(), "Windows")
         assert v.cmd("echo hello | wc") == "1 lines, 1 words, 6 bytes\n"
@@ -60,13 +62,14 @@ def test_what_is_on_a_new_disk(image):
         small = {"hello", "ticker", "greet"}
         assert small < programs
         meant = {
-            "/README.md", "/settings", "/bin/", "/examples/", "/web/",
+            "/settings", "/bin/", "/examples/", "/web/", "/web/guide.html",
             "/bin/desktop.elf", "/bin/server.html", "/bin/roots.pem",
             "/bin/versions.md5",
             *(f"/bin/{name}.elf" for name in programs - small),
             *(f"/{p.relative_to(ROOT)}" for folder in ("examples", "web")
               for p in (ROOT / folder).iterdir())}
         assert there == meant, there ^ meant
+        # Another line there was for the first start: see test_guide.py.
         assert v.disk_file("/settings") == b"windows yes\n"
         assert v.fsck()[0], v.fsck()[1]
 

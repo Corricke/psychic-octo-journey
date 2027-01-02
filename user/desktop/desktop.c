@@ -147,6 +147,7 @@ static int can(struct window *w, int command)
     case DO_NOTHING:
         return 0;
     case DO_ABOUT:
+    case DO_HELP:
     case DO_SETTINGS:
     case DO_TEXT_SCREEN:
     case DO_RESTART:
@@ -183,12 +184,27 @@ static int may_end(const char *how)
     return ask(CAUTION, text, buttons) == 1;
 }
 
+static void open_help(void)
+{
+    static const char page[] = "/web/help.html";
+    struct dir_entry e;
+    if (look_up(page, &e))
+        open_page(page);
+    else
+        ask(CAUTION, "There is no help any more:\n“/web/help.html” isn't on "
+            "the disk.", "OK");
+    forget();
+}
+
 static void command(struct window *w, int command)
 {
     (void)w;
     switch (command) {
     case DO_ABOUT:
         open_about();
+        break;
+    case DO_HELP:
+        open_help();
         break;
     case DO_SETTINGS:
         open_settings();
@@ -357,6 +373,8 @@ int main(const char *args)
     redraw_screen(0, 0, SCREEN_W, SCREEN_H);
     welcome();
     tell_about_disk();
+    if (first_start())
+        open_help();
     for (;;)
         next_turn();
 }

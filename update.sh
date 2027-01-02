@@ -6,7 +6,7 @@
 # The first is the new OctoOS as it came, the second the disk from which you
 # start yours. Shut that down first.
 #
-# New are then the kernel, README.md and all that /bin of the new one has. In
+# New are then the kernel, the guide and all that /bin of the new one has. In
 # the other folders, such as /examples and /web, files come that are missing,
 # and those that nobody has changed since an older OctoOS brought them get
 # their newest version. Links that Web has added to its first page come along.
@@ -266,7 +266,7 @@ clusters() {
 # mcopy deletes the old file before it writes the new one. What gets smaller
 # doesn't count, as it may come after one that gets larger.
 late= missing=0 folder=0
-for file in $(cd new && find README.md bin -type f 2> /dev/null); do
+for file in $(cd new && find bin -type f 2> /dev/null); do
     get $file && cmp -s new/$file old/$file && continue
     late="$late $file"
     more=$(clusters new/$file)
@@ -300,13 +300,14 @@ is_ours() {
     plain=old/$1
     : > kept
     case $1 in
+    web/guide.html) ;;          # the guide is never anybody's own
     *.html)
         plain=plain
         sed "$link d" old/$1 > plain && sed -n "$link p" old/$1 > kept ||
             stay "$full"
     esac
     sum=$(sum_of $plain)
-    grep -qxF "$sum  $1" new/bin/versions.md5
+    [ $1 = web/guide.html ] || grep -qxF "$sum  $1" new/bin/versions.md5
 }
 
 for folder in $(cd new && find * -type d ! -name bin); do

@@ -263,7 +263,7 @@ def test_a_long_text_in_little_memory(image):
         v.press("ctrl-w")
         v.settle()
         assert free() > before - 20
-        v.send("edit README.md\r")
+        v.send("edit web/guide.html\r")
         v.expect("Line 1  Col 1")
         v.send(QUIT)
         v.expect(PROMPT)
