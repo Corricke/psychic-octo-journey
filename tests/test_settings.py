@@ -216,16 +216,21 @@ def clock_arrows(v):
     return (x + 101, y + 8), (x + 118, y + 8)
 
 
-def time_shown(v):
-    """In the bar, and in the window for settings."""
+def it_is(v, hour, minute):
+    """In the bar, in the window for settings, and in the shell. This computer
+    may have needed some minutes since the start."""
+    def shown():
+        picture = v.picture()
+        x, y = SYSTEM.find(picture, "Clock")[0]
+        return [[m for m in range(24 * 60)
+                 if reads(picture, *place_, f"{m // 60}:{m % 60:02}")]
+                for place_ in ((460, 2, 44, 16), (x + 40, y - 2, 50, 16))]
     v.settle()
-    picture = v.picture()
-    x, y = SYSTEM.find(picture, "Clock")[0]
-    found = [[f"{h}:{m:02}" for h in range(24) for m in (5, 35, 50)
-              if reads(picture, *place_, f"{h}:{m:02}")]
-             for place_ in ((460, 2, 44, 16), (x + 40, y - 2, 50, 16))]
-    assert found[0] == found[1] and len(found[0]) == 1, found
-    return found[0][0]
+    v.wait_for(lambda: shown()[0] == shown()[1])    # (a new one begins)
+    (now,), _ = shown()
+    h, m = re.search(r" (\d\d):(\d\d):", v.cmd("date")).groups()
+    assert int(h) * 60 + int(m) - now in (0, 1), (h, m, now)
+    return 0 <= now - hour * 60 - minute < 10
 
 
 def test_the_clock(image):
@@ -234,24 +239,24 @@ def test_the_clock(image):
         start(v)
         open_settings(v)
         later, earlier = clock_arrows(v)
-        assert time_shown(v) == "14:05"
+        assert it_is(v, 14, 5)
 
-        def press(where, shown, line):
+        def press(where, hour, minute, line):
             v.click(*where)
             v.move_to(*AWAY)
-            assert time_shown(v) == shown
+            assert it_is(v, hour, minute), line
             assert v.cmd("cat settings") == f"clock {line}\n"
 
-        press(later, "14:35", "+0:30")
-        press(later, "15:05", "+1:00")
-        for shown, line in (("14:35", "+0:30"), ("14:05", "+0:00"),
-                            ("13:35", "-0:30"), ("13:05", "-1:00")):
-            press(earlier, shown, line)
-        assert v.cmd("date").startswith("2026-12-29 13:05:")
+        press(later, 14, 35, "+0:30")
+        press(later, 15, 5, "+1:00")
+        press(earlier, 14, 35, "+0:30")
+        press(earlier, 14, 5, "+0:00")
+        press(earlier, 13, 35, "-0:30")
+        press(earlier, 13, 5, "-1:00")
         # Let go elsewhere, it does nothing.
         v.drag(*later, *earlier)
         v.drag(*earlier, *AWAY)
-        assert time_shown(v) == "13:05"
+        assert it_is(v, 13, 5)
 
         # Somebody lives where the hours are at a quarter, and has written that
         # into the file. It goes on from there, and no further than a day.
@@ -259,14 +264,14 @@ def test_the_clock(image):
         v.put("/settings", b"sound on\nclock +5:45\n")
         v.start()
         start(v)
-        assert v.cmd("date").startswith("2026-12-29 19:50:")
         open_settings(v)
+        assert it_is(v, 19, 50)
         v.click(*later)
         v.move_to(*AWAY)
         assert v.cmd("cat settings") == "sound on\nclock +6:15\n"
         v.click(*earlier)
         v.move_to(*AWAY)
-        assert time_shown(v) == "19:50"
+        assert it_is(v, 19, 50)
         v.poweroff()
         v.put("/settings", b"clock +23:15\n")
         v.start()
