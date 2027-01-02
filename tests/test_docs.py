@@ -8,8 +8,8 @@ import re
 import textwrap
 from html import unescape
 
-from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, place, see,
-                     type_text)
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, after_welcome, choose, drag,
+                     place, see, type_text)
 from octo import PROMPT, ROOT, VERSION, VM, the_users_disk
 from test_files import click, on_icon
 from test_program import is_front
@@ -301,8 +301,9 @@ def test_the_first_five_minutes(image):
                      "Switch off"]
     disk, trash = (478, 45), (478, 305)
     with VM(image, args=("-nic", "none"), setup=the_users_disk) as v:
-        v.wait_for(lambda: not v.is_text() and see(v, "System") and
-                   not see(v, "Welcome to OctoOS."), 60)
+        after_welcome(v)
+        v.wait_for(lambda: is_front(v, "Help"))
+        v.settle()
         choose(v, "OctoOS", "Notes")
         type_text(v, "a few words")
         v.press("ctrl-s")

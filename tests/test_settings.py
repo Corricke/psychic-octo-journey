@@ -3,8 +3,8 @@ desktop."""
 
 import re
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, open_menu, place,
-                     reads, see, start)
+from desktop import (AWAY, SMALL, SYSTEM, after_welcome, answer, choose,
+                     open_menu, place, reads, see, start)
 from octo import PROMPT, VM
 from test_complete import abandon, line
 from test_desktop import RTC
@@ -114,9 +114,7 @@ def text_screen(v):
 def windows(v):
     """The computer has been switched on: wait for the desktop."""
     v.expect(ELSEWHERE.replace("\n", "\r\n"), 30)
-    v.wait_for(lambda: v.screen_state()["quiet"] > 0 and
-               not see(v, "Welcome to OctoOS."), 30)
-    v.settle()
+    after_welcome(v)
 
 
 def switch_on(v, *files):

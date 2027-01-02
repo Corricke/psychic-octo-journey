@@ -110,12 +110,17 @@ def begin(v, command="desktop"):
     v.wait_for(lambda: v.screen_state()["quiet"] > before, 30)
 
 
-def start(v, command="desktop"):
-    """The same, with the welcome gone again."""
-    begin(v, command)
-    # It is there for a second. Nobody has to see it.
-    v.wait_for(lambda: not see(v, "Welcome to OctoOS."), 30)
+def after_welcome(v):
+    """Somebody has begun the desktop, or the disk does: wait until it has
+    rested, and the welcome, which comes for a second, is gone."""
+    v.wait_for(lambda: v.screen_state()["quiet"] > 0 and
+               not see(v, "Welcome to OctoOS."), 60)
     v.settle()
+
+
+def start(v, command="desktop"):
+    begin(v, command)
+    after_welcome(v)
 
 
 def start_and_read(v):

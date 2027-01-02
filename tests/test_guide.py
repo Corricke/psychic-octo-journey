@@ -11,8 +11,8 @@ import zlib
 from html.parser import HTMLParser
 from pathlib import Path
 
-from desktop import (AWAY, SMALL, SYSTEM, choose, open_menu, see, start,
-                     type_text)
+from desktop import (AWAY, SMALL, SYSTEM, after_welcome, choose, open_menu, see,
+                     start, type_text)
 from octo import FAT_OFFSET, LITTLE, PROMPT, ROOT, UTF8, VM, the_users_disk
 from test_files import says
 from test_pdf import save
@@ -388,22 +388,12 @@ def test_help(image):
         assert not see(v, "Help")
 
 
-def begins(v):
-    """A disk that starts with the windows by itself: wait until they are
-    there, and the welcome is gone."""
-    def is_there():
-        return not v.is_text() and see(v, "System") and \
-            not see(v, "Welcome to OctoOS.")
-    v.wait_for(is_there, 60)
-    v.settle()
-
-
 def test_the_first_start(image):
     """A new disk shows the windows and Help, once. Whoever does what is written
     there sees what it says."""
     with VM(image, args=OFFLINE, setup=the_users_disk) as v:
         assert v.disk_file("/settings") == b"windows yes\nhelp yes\n"
-        begins(v)
+        after_welcome(v)
         comes(v, "Help")
         # Nothing that one needs is below it.
         for name in "OctoOS", "Trash":
@@ -424,7 +414,7 @@ def test_the_first_start(image):
         v.expect(PROMPT)
         v.poweroff()
         v.start()
-        begins(v)
+        after_welcome(v)
         assert not see(v, "Help")
         v.poweroff()
         assert v.fsck()[0], v.fsck()[1]
@@ -432,7 +422,7 @@ def test_the_first_start(image):
 
 def test_the_first_start_with_little_memory(image):
     with VM(image, args=(*OFFLINE, *LITTLE), setup=the_users_disk) as v:
-        begins(v)
+        after_welcome(v)
         comes(v, "Help")
         follow_down(v, "The guide")
         comes(v, "The OctoOS guide")
@@ -463,7 +453,7 @@ def test_a_first_start_that_cannot_be_remembered(image):
     for options in {"setup": the_users_disk, "drive": usb}, {"setup": full}:
         with VM(image, args=OFFLINE, **options) as v:
             for _ in range(2):
-                begins(v)
+                after_welcome(v)
                 assert see(v, "OctoOS", SMALL) and not see(v, "Help")
                 assert "help yes" in v.cmd("cat /settings")
                 v.poweroff()
