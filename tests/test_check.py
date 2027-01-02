@@ -128,7 +128,7 @@ def test_two_names_become_one(image):
 
     with VM(image, setup=setup) as v:
         assert sorted(said(v)) == [
-            f"{name} was in two places: it isn't {old} any more"
+            f"{name} was {old} as well, and isn't any more"
             for name, old in (("/B/SUB", "/A/SUB"),
                               ("/KEEP.TXT", "/Trash/KEEP.TXT"),
                               ("/OLD", "/Trash/OLD"))], said(v)
@@ -161,7 +161,7 @@ def test_a_name_that_leads_to_another_file(image):
 
     with VM(image, setup=setup) as v:
         assert said(v) == [
-            "/D/REAL.TXT was in two places: it isn't /SAME.TXT any more"]
+            "/D/REAL.TXT was /SAME.TXT as well, and isn't any more"]
         whole(v)
         assert v.disk_file("/D/REAL.TXT") == data
         assert v.disk_file("/SAME.TXT") == b"first"
@@ -413,7 +413,7 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
             assert [line for line in said(v) if "KiB" not in line] == (
                 [] if damage in (second, full) else
                 ["the disk was damaged, and is right again"] +
-                ["/ONE was in two places: it isn't /TWIN any more"]
+                ["/ONE was /TWIN as well, and isn't any more"]
                 * (damage == at_last)), damage.__name__
             if damage not in (second, loosely):
                 fat, root, _, _ = layout(v)
@@ -462,13 +462,16 @@ def goes_on(v, c, free):
 
 
 def test_damage_in_both_fats(image):
-    """Each has something that the other hasn't. So nobody knows what is right,
-    and nothing is changed."""
+    """Each has something that the other hasn't, or has differently. So nobody
+    knows what is right, and nothing is changed."""
     def setup(v):
         large_folder(v)
-        for i, name in enumerate(("/ONE", "/TWO")):
+        for i, name in enumerate(("/ONE", "/TWO", "/OLD")):
             v.put(name, random_bytes(9000, i))
-        one, two = chain(v, "/ONE"), chain(v, "/TWO")
+        one, two, old = [chain(v, p) for p in ("/ONE", "/TWO", "/OLD")]
+        v.mtools("mdel", "::/OLD")
+        if what == "differently":
+            lose(v, 1)          # else the second one could be right everywhere
         link(v, one[2], 0, [0])
         if what == "a file":
             link(v, two[2], 0, [1])
@@ -476,15 +479,18 @@ def test_damage_in_both_fats(image):
             link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
         elif what == "with another":
             link(v, two[-1], chain(v, "/LARGE/F69")[0], [1])
-        else:                           # of something that is damaged itself
+        elif what == "a name":          # of something that is damaged itself
             v.mtools("mdel", *(f"::/LARGE/F{i}" for i in range(62, 70)))
             v.put("/LARGE/LAST", random_bytes(9000))
             link(v, chain(v, "/LARGE/LAST")[2], 0)
             link(v, one[2], one[3], [1])
             link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
+        else:
+            goes_on(v, two[1], old[2:])
         shutil.copyfile(v.img, v.dir + "/before")
 
-    for what in "a file", "with another", "a folder", "a name":
+    for what in ("a file", "with another", "a folder", "a name",
+                 "differently"):
         with VM(image, setup=setup) as v:
             assert said(v) == [HOPELESS, "/ONE" + BEGINS,
                                *["/LARGE/LAST" + BEGINS] * (what == "a name")]
@@ -519,9 +525,10 @@ def test_names_behind_the_end_that_have_others(image):
         assert v.cmd("ls docs") == ".  <DIR>\n..  <DIR>\n" + "".join(
             f"F{i}  2 bytes\n" for i in range(14, 19))
         assert v.cmd("ls first") == ".  <DIR>\n..  <DIR>\n"
-        # The folder that had the name "first", and that file.
+        # The folder that had the name "first", and that file, without the
+        # zeros at its end.
         assert v.cmd("ls found") == (".  <DIR>\n..  <DIR>\n1  <DIR>\n"
-                                     "2  6144 bytes\n")
+                                     "2  4097 bytes\n")
         whole(v)
         again(v)
 
@@ -751,7 +758,7 @@ def test_a_folder_that_has_lost_its_name(image):
         whole(v)
         for path, text in (("/Found/1/LETTER", data), ("/DOCS/F20", b"20"),
                            ("/Found/1/SUB/LETTER", data),
-                           ("/Found/2", b"5" + bytes(2047))):
+                           ("/Found/2", b"5")):
             assert v.disk_file(path) == text, path
         again(v)
 
@@ -825,7 +832,7 @@ def test_a_folder_that_ends_too_early(image):
         assert said(v) == [NAMED]
         v.poweroff()
         rest = {v.disk_file(f"/Found/{i}")[:4] for i in (1, 2)}
-        assert rest == {b"62\0\0", b"F62 "}, rest
+        assert rest == {b"62", b"F62 "}, rest
         again(v)
 
 
@@ -839,7 +846,7 @@ def test_what_another_system_did_not_finish(image):
     with VM(image, setup=setup) as v:
         assert said(v) == [NAMED]
         assert v.cmd("ls found") == ".  <DIR>\n..  <DIR>\n" + "".join(
-            f"{i}  6144 bytes\n" for i in range(1, 21))
+            f"{i}  4097 bytes\n" for i in range(1, 21))
         whole(v)
         again(v)
         # It can be deleted, and the next one gets another name.
@@ -918,7 +925,7 @@ def test_a_part_of_a_folder_is_a_copy_of_another(image):
     for n in 4, 5, 9:
         with VM(image, setup=setup) as v:
             if n == 4:
-                lines = [f"/A/F{i} was in two places: it isn't /B/F{i} any more"
+                lines = [f"/A/F{i} was /B/F{i} as well, and isn't any more"
                          for i in range(n)]
             elif n == 5:            # both names of each, and no more than 8
                 lines = [f"/{d}/F{i}" + SHARES for d in "AB" for i in range(n)]

@@ -106,7 +106,7 @@ static struct {
 static uint16_t cwd_cluster;
 static struct fat_hold *holds;  /* on directories that have to stay */
 static struct fat_reader *readers;      /* of files, and so of their chains */
-static char cwd_path[NAME_SIZE] = "/";
+static char cwd_path[NAME_SIZE];
 
 static uint8_t sector_buf[SECTOR_SIZE];
 
@@ -1873,10 +1873,16 @@ struct seen {
     int doubt;                  /* is there something in the place of a
                                  * directory? */
     uint32_t lost;              /* clusters that nothing leads to */
-    uint32_t where[2 * A_FEW];  /* the places of the first damaged ones, */
-    int there;                  /* and how many of `others` are so here, too */
+    struct {                    /* the first damaged ones: in which place, */
+        uint32_t lba, off;
+        int badly;              /* and is a part missing? */
+    } first[2 * A_FEW];
+    int no_better, no_worse;    /* so many of `others` are damaged here, too,
+                                 * and that isn't better, or worse */
+    int differs;                /* a file is good, but in other clusters */
 };
-static struct seen seen, others;        /* the same with the other FAT */
+static struct seen seen, others;        /* the same with the other FAT, */
+static const uint16_t *other_table;     /* this one */
 
 /* What there is to say. The worst comes first, but is only known at the end:
  * there is room for it in front. */
@@ -2133,9 +2139,9 @@ static const char *path_of_dir(uint16_t dir)
     return dir && dir_up(&dir, &f) == 0 ? path_of(&f) : "/";
 }
 
-/* Look at all that has a name, and mark what it has. Of two that share something
- * only the second is known to do so then. Once more, when all is marked, it is
- * both, and it can also be said what is damaged. */
+/* Look at all that has a name, and mark what it has. Of two that share
+ * something only the second is known to do so then. Once more, when all is
+ * marked, it is both, and it can also be said what is damaged. */
 enum job { MARK, AGAIN, TELL };
 
 static void look(enum job what)
@@ -2160,17 +2166,31 @@ static void look(enum job what)
         seen.twice += (wrong & DOUBLE) != 0;
         seen.names += !(wrong & NONSENSE);
         seen.good += !(wrong & DAMAGE);
+        uint16_t at = f.d.cluster_lo;
+        for (uint32_t n = cluster_bytes(); other_table && !(wrong & DAMAGE) &&
+                                           n < f.d.size; n += cluster_bytes()) {
+            seen.differs |= table[at] != other_table[at];
+            at = table[at];
+        }
         /* Of a directory with nonsense in it, only that it has some counts. */
         if (!(wrong & DAMAGE) ||
             ((wrong & NONSENSE) && nonsense == f.dir) ||
             (what != MARK && is_in_a_file(w.it.cluster, f.d.cluster_lo)))
             continue;
-        uint32_t place = f.at.lba * ENTRIES_PER_SECTOR + f.at.off / 32;
-        if (seen.damaged < 2 * A_FEW)
-            seen.where[seen.damaged] = place;
+        int badly = (wrong & (NONSENSE | BROKEN)) != 0;
+        if (seen.damaged < 2 * A_FEW) {
+            seen.first[seen.damaged].lba = f.at.lba;
+            seen.first[seen.damaged].off = f.at.off;
+            seen.first[seen.damaged].badly = badly;
+        }
         seen.damaged++;
-        for (int i = 0; i < 2 * A_FEW; i++)
-            seen.there += others.where[i] == place;
+        for (int i = 0; i < 2 * A_FEW; i++) {
+            if (others.first[i].lba == f.at.lba &&
+                others.first[i].off == f.at.off) {
+                seen.no_better += badly >= others.first[i].badly;
+                seen.no_worse += badly <= others.first[i].badly;
+            }
+        }
         if (wrong & NONSENSE)
             nonsense = f.dir;
         if (what != TELL)
@@ -2235,7 +2255,7 @@ static int drop_name(const struct found *f)
     if (delete_entry(gone) < 0)
         return 0;
     tidy(gone->first, gone->parts);
-    say("%s was in two places: it isn't %s any more\n", path_of(stays), old);
+    say("%s was %s as well, and isn't any more\n", path_of(stays), old);
     return 1;
 }
 
@@ -2297,11 +2317,15 @@ static int copy(struct found *f)
     return disk_sync() == 0;
 }
 
-/* Put right what has one of these things wrong with it: if `what` is damage, by
- * cutting it, or with DOUBLE by a copy. Else it is what a power cut leaves. Of
- * what is twice only the first, as the marks aren't right any more then.
- * Returns whether anything is different now. */
-static int put_right(int what)
+/*
+ * POWER_CUT: put right what that leaves, and what else is certain. CUT: let
+ * what is damaged end where its own part ends. COPY: let a file have its own
+ * clusters. Of what is twice only the first is put right, as the marks aren't
+ * right any more then. Returns whether anything is different now.
+ */
+enum repair { POWER_CUT, CUT, COPY };
+
+static int put_right(enum repair how)
 {
     struct walk w;
     struct found f;
@@ -2311,29 +2335,26 @@ static int put_right(int what)
     while (walk_next(&w, &f)) {
         int wrong = examine(&f, &c, 0), is_dir = f.d.attr & ATTR_DIR;
         uint16_t first = f.d.cluster_lo;
-        if (is_in_a_file(w.it.cluster, first))
+        if (!wrong || is_in_a_file(w.it.cluster, first))
             continue;
         nsaved = 0;
-        if (what == DOUBLE) {
-            if ((wrong & DOUBLE) && !is_dir && copy(&f))
+        if (wrong & DOUBLE) {
+            if (how == COPY ? !is_dir && copy(&f)
+                            : how == POWER_CUT && (marks[first] & SHARED) &&
+                              seen.twice <= A_FEW && drop_name(&f))
                 return 1;
-        } else if (what & DAMAGE) {
+        } else if (wrong & DAMAGE) {
             /* Without its first entry nobody knows what a directory was. */
-            if (!(wrong & what) || (wrong & (DOUBLE | MASKED)) ||
-                (is_dir && (wrong & BROKEN)) ||
-                (is_dir && (wrong & NONSENSE) && c.last &&
-                 table[first] != CLUSTER_FREE))
-                continue;
-            if (!cut(&f, &c, wrong))
+            if (how != CUT || (wrong & MASKED) ||
+                (is_dir && ((wrong & BROKEN) ||
+                            ((wrong & NONSENSE) && c.last &&
+                             table[first] != CLUSTER_FREE))) ||
+                !cut(&f, &c, wrong))
                 continue;
             done = 1;
             if (!(c.marks & SURE))
                 take(first, &c, 1);     /* it is the next one's no more */
-        } else if (wrong & DAMAGE) {
-            if ((wrong & DOUBLE) && (marks[first] & SHARED) &&
-                seen.twice <= A_FEW && drop_name(&f))
-                return 1;
-        } else {
+        } else if (how == POWER_CUT) {
             if (wrong & MASKED) {
                 f.d.attr ^= ATTR_DIR;
                 done |= loc_update(&f.at, &f.d) == 0;
@@ -2348,8 +2369,8 @@ static int put_right(int what)
     return done;
 }
 
-/* Mark what nothing leads to and has another cluster before it. Returns how many
- * chains end there. */
+/* Mark what nothing leads to and has another cluster before it. Returns how
+ * many chains end there. */
 static int mark_lost(void)
 {
     int ends = 0;
@@ -2377,15 +2398,15 @@ static int is_lost_name(const struct dirent *d)
 }
 
 /* Are there such entries among the first n in a directory, or in what could be
- * a part of one? They can be behind what looks like its end, if a part of it was
- * overwritten with zeros. Then it goes on, with "deleted" in their place, and in
- * that of anything else that has been there. */
+ * a part of one? They can be behind what looks like its end, if a part of it
+ * was overwritten with zeros. Then it goes on, with "deleted" in their place,
+ * and in that of anything else that has been there. */
 static int find_names(uint16_t dir, uint32_t n)
 {
-    struct dir_iter it;
+    struct dir_iter it, from, here;
     struct dirent d;
     struct loc l;
-    int found = 0, end = 0;
+    int found = 0, end = 0, run = 0, rc = 0;
     uint32_t last = 0;
     dir_begin(&it, dir);
     for (uint32_t i = 1; i <= n && dir_next(&it, &d, &l) > 0; i++) {
@@ -2401,18 +2422,22 @@ static int find_names(uint16_t dir, uint32_t n)
         return found;
     dir_begin(&it, dir);
     end = 0;
-    for (uint32_t i = 1; i <= n && dir_next(&it, &d, &l) > 0; i++) {
-        if (i > last && !d.name[0])
-            break;              /* that is the real end */
+    for (uint32_t i = 1; i <= n && (here = it, dir_next(&it, &d, &l) > 0) &&
+                         (i <= last || d.name[0]); i++) {
         end |= !d.name[0];
-        if (!end || d.name[0] == DELETED || (d.attr & ATTR_MASK) == ATTR_LFN ||
-            is_lost_name(&d))
-            continue;
-        d.name[0] = DELETED;
-        if (loc_update(&l, &d) < 0)
-            return found;
+        if (end && (d.attr & ATTR_MASK) != ATTR_LFN && !is_lost_name(&d)) {
+            if (!run++)
+                from = here;
+        } else if (run) {
+            rc |= tidy(from, run);
+            run = 0;
+        }
     }
-    say("the folder %s was damaged, and is right again\n", path_of_dir(dir));
+    if (run)
+        rc |= tidy(from, run);
+    if (rc == 0)
+        say("the folder %s was damaged, and is right again\n",
+            path_of_dir(dir));
     return found;
 }
 
@@ -2445,6 +2470,19 @@ static uint32_t put_number(char *to, uint32_t n)
     return len;
 }
 
+/* How much of a cluster isn't only zeros at its end? Without them a text is one
+ * again. But never nothing, as the cluster belongs to the file. */
+static uint32_t bytes_used(uint16_t cluster)
+{
+    uint32_t n = cluster_bytes();
+    for (; n > 1; n--)
+        if ((n % SECTOR_SIZE == 0 &&
+             disk_read(cluster_lba(cluster) + n / SECTOR_SIZE - 1, 1,
+                       sector_buf) < 0) || sector_buf[(n - 1) % SECTOR_SIZE])
+            break;
+    return n;
+}
+
 /* Collect what has lost its name as the entries of a directory, from `all + 2`
  * on, and mark it. Returns how many entries there are then. */
 static uint32_t collect(struct dirent *all, uint32_t most)
@@ -2465,9 +2503,9 @@ static uint32_t collect(struct dirent *all, uint32_t most)
              !(examine(&f, &c, 0) & (NONSENSE | BROKEN))))
             examine(&f, &c, 1);
 
-    /* First the directories that aren't in others, as they have names for more,
-     * and once more if there were any. Then what begins somewhere, and last what
-     * goes in a circle. */
+    /* First the directories that aren't in others, as they have names for
+     * more, and once more if there were any. Then what begins somewhere, and
+     * last what goes in a circle. */
     set_time(&born, 1);
     uint32_t at = 1;
     for (uint32_t i = 0; i < 3 * clusters && n < most; i++) {
@@ -2494,12 +2532,12 @@ static uint32_t collect(struct dirent *all, uint32_t most)
         for (; is_lost(first); first = table[first]) {
             marks[first] |= OWNED;
             last = first;
-            if (!is_dir)
-                d->size += cluster_bytes();
+            d->size += cluster_bytes();
         }
+        d->size = is_dir ? 0 : d->size - cluster_bytes() + bytes_used(last);
         if (!IS_EOC(first) && fat_set(last, CLUSTER_EOC) < 0)
             return 0;
-        while (walk_next(&w, &f))
+        while (is_dir && walk_next(&w, &f))
             examine(&f, &c, 1);
     }
     return unreadable ? 0 : n;
@@ -2587,7 +2625,7 @@ static int clear_up(int keep)
 /* The two FATs aren't the same. After a power cut either is as good, but with
  * one that is damaged itself something doesn't fit, or nothing leads to it any
  * more. Make both like the good one, which is in `table` then. -1 on an error,
- * or if each has something that the other hasn't. */
+ * or if each has something that the other hasn't, or has differently. */
 static int choose_fat(uint16_t *other, uint32_t sectors)
 {
     uint16_t *first = table;
@@ -2598,13 +2636,15 @@ static int choose_fat(uint16_t *other, uint32_t sectors)
     others = seen;
     table = first;
     look(MARK);
+    other_table = other;
     look(AGAIN);
+    other_table = 0;
     if (unreadable)
         return -1;
     int perfect = !others.odd && !others.lost;
-    int worse = seen.there < seen.damaged || seen.good < others.good;
+    int worse = seen.no_worse < seen.damaged || seen.good < others.good;
     if (worse || (perfect && (seen.odd || seen.lost))) {
-        if (!perfect && (seen.there < others.damaged ||
+        if (!perfect && (seen.differs || seen.no_better < others.damaged ||
                          seen.good > others.good || seen.names > others.names))
             return -1;
         table = other;
@@ -2621,11 +2661,10 @@ static int choose_fat(uint16_t *other, uint32_t sectors)
     return disk_flush();
 }
 
-/* What a power cut leaves. That one thing is right can show what is wrong with
- * another. */
+/* When one thing is right, something else can be seen to be wrong. */
 static void put_all_right(void)
 {
-    for (int i = 0; i < 2 * A_FEW && seen.odd && put_right(0); i++)
+    for (int i = 0; i < 2 * A_FEW && seen.odd && put_right(POWER_CUT); i++)
         look(MARK);
 }
 
@@ -2652,20 +2691,23 @@ static void check(uint16_t *other, uint32_t sectors)
     if (seen.damaged && !unreadable)
         look(TELL);
     leave |= unreadable || seen.damaged > 2 * A_FEW;
-    int more = seen.damaged;
+    /* A power cut doesn't leave names for what is lost, nor several names
+     * twice. */
+    int more = seen.damaged || twice > 1;
     if (writable && !leave && seen.lost) {
-        /* A power cut doesn't leave names for it, nor several names twice. */
-        int keep = find_all_names() || seen.damaged || twice > 1;
-        if (keep)
+        more |= find_all_names();
+        if (more)
             look(MARK);
-        leave = unreadable || (more |= clear_up(keep)) < 0;
+        int named = unreadable ? -1 : clear_up(more);
+        leave = named < 0;
+        more |= named;
     }
     if (writable && !leave && more) {
         look(MARK);
-        if (put_right(NONSENSE | BROKEN | FOREIGN))
+        if (put_right(CUT))
             look(MARK);
         put_all_right();
-        while (put_right(DOUBLE))
+        while (put_right(COPY))
             look(MARK);
     }
 
@@ -2711,7 +2753,7 @@ int fat_cd(const char *path)
 
 const char *fat_cwd(void)
 {
-    return cwd_path;
+    return fs.mounted ? cwd_path : "/";
 }
 
 static void hold(struct fat_hold *h, uint16_t dir, const char *why)

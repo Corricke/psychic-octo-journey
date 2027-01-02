@@ -147,13 +147,15 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   of what was being written is free. (A file that was being renamed may have
   only its short name, and one that something was being added to can keep some
   room behind its end.) If something else has damaged the disk, it says what, by
-  name. A damaged first FAT comes back from the second. A file ends where its own
-  good part ends, and two that share a part of the disk get one each, so that
-  they can be copied and deleted without harm to others. What has lost its name
-  is called `Found 1` and so on. But nothing that could be read before is gone
-  or different after that, and if more than eight things are damaged, each FAT
-  has something that the other hasn't, or something can't be read, all stays as
-  it is.
+  name. If one FAT is damaged, it comes back from the other. A file that is too
+  short for its size ends where its own part of the disk ends, and two files
+  that share a part get one each, so that they can be copied and deleted without
+  harm to others. What has lost its name is in the folder `/Found` then, or
+  `/Found 2` if there is one already, under a number. But no file that could be
+  read before is gone or different after that, and if more than eight things are
+  damaged, each FAT has something that the other hasn't, or something can't be
+  read, all stays as it is. In a folder that is damaged itself nothing can be
+  deleted or replaced, as its names may lead to what belongs to others.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
   write and read them. Their case is kept but makes no difference, for `Ä`, `Σ`
   or `Ж` as little as for ASCII. (Linux may see two files there. Then each is
@@ -426,8 +428,9 @@ room for `/Trash`, you can delete something directly instead. Outside of all
 folders, nothing else can be called "Trash".
 
 If the power fails while something is moved, it is in one of the two places
-after the next start. If there was something on the disk then that had to be put
-right, a dialog says what.
+after the next start, and a dialog says in which. It also tells if anything else
+on the disk was damaged. What there is no room for in the dialog is on the *Text
+Screen*.
 
 What a file is goes by the end of its name, such as `.txt`, `.bas`, `.bmp`,
 `.html` or `.elf`, and for all others by its first bytes; the icons of unknown
