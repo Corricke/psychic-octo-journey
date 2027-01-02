@@ -1872,8 +1872,8 @@ static int find(struct window *w, const char *word)
     int first = min(web->from, web->to), last = max(web->from, web->to), to;
     if (!web->page)
         return NOT_FOUND;
-    int from = first != last ? last : web->goal.place >= 0 ? web->goal.place
-               : html_place(web->page, w->scroll + LINE / 4);
+    int from = first != last ? last
+                             : html_place(web->page, w->scroll + LINE / 4);
     if (html_last(web->page) > LONG)
         busy();
     if (!html_find(web->page, word, &from, &to)) {

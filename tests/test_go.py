@@ -487,7 +487,8 @@ WORDS = """<title>Words</title><h1>A page</h1>
 <ul><li>Milk<li>Bread</ul><pre>if  a
 then  b</pre>
 <form>Name: <input name=n value=secret> <button>Press</button>
-<select><option>List</select> done. <img src=none.gif alt="A red fish"> <img src=none.gif>aaaab
+<select><option>List</select> done. <img src=none.gif alt="A red fish"> <img
+src=none.gif>aaaab
 <p>Four<img src=dot.bmp alt=and>teen, Six<img src=none.gif alt=teen>th"""
 
 
@@ -613,6 +614,10 @@ def test_the_way_through_the_page(image):
         v.settle()
         find(v, "line 8")
         assert selected(v, "Line 8") and shows(v, "0.", "Line 81.")
+        last = see(v, "Line 85.", SMALL)
+        v.press("ctrl-k", "ctrl-k")     # what can be seen stays where it is
+        assert selected(v, "Line 8") and shows(v, "2.", "Line 81.")
+        assert see(v, "Line 85.", SMALL) == last
         # The first line is just above the window.
         v.click(X + 300, Y + 100)
         v.press("home", "down")
