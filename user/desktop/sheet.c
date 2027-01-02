@@ -851,7 +851,7 @@ static void go_on(struct window *w, int key, int mods)
     struct table *t = table_of(w);
     int step = mods & MOD_SHIFT ? -1 : 1, first = t->first;
     if (key == '\t') {
-        t->first = first < 0 ? t->column : min(first, t->column + step);
+        t->first = min(first < 0 ? t->column : first, t->column + step);
         go_to(w, t->row, t->column + step, 0);
     } else {
         t->first = -1;
@@ -1268,8 +1268,14 @@ static int draw_page(struct window *w, int page)
     fill(0, 0, 1, rows * LINE + 1, GREY);
     fill(0, 0, right, 1, GREY);
     draw_grid(t, 1, 1, first, right, rows);
+    /* Behind the last column, a long text goes on up to the edge, and else on
+     * the next page. */
+    if (last == sheet_used(t->cells).right)
+        right = PAPER_W;
+    struct rect r = { 0, 0, right, PAPER_H }, before = clip_to(&r);
     for (int i = 0; i < rows; i++)
-        draw_cells_of(t, from + i, 1 + i * LINE, first, 1, PAPER_W);
+        draw_cells_of(t, from + i, 1 + i * LINE, first, 1, right);
+    clip_back(&before);
     return 1;
 }
 

@@ -254,6 +254,21 @@ def test_what_is_typed(image):
         "=if(1>2,3": "=IF(1>2,3)", "=-2^2%": "=-2^2%", "=.5": "=0.5",
         "=pi()": "=PI()", "=#ref!+1": "=#REF!+1",
     }
+    with VM(image, args=RTC) as v:
+        start(v)
+        t = new_sheet(v)
+        for text in typed:
+            type_text(v, text + "\n")
+        save_as(v, "typed")
+        check(v)
+        found = lines(v.disk_file("/typed.sheet"))
+        assert found == {f"A{i + 1}": want
+                         for i, want in enumerate(typed.values())}
+
+
+def test_what_is_wrong(image):
+    """A formula with a mistake isn't taken. A dialog says what it is, and the
+    caret is there."""
     wrong = {
         "=2+": (3, "Something is missing here."),
         "=2 3": (3, "is missing here, such"),
@@ -274,21 +289,14 @@ def test_what_is_typed(image):
     with VM(image, args=RTC) as v:
         start(v)
         t = new_sheet(v)
-        for text in typed:
-            type_text(v, text + "\n")
-        v.press("ctrl-home", "right", "right")
         for text, (at, why) in wrong.items():
             type_text(v, text + "\n")
             says(v, why, key=None)
             v.press("ret", "z")         # the caret is there
             t.line(text[:at] + "z" + text[at:])
             v.press("esc")
-            t.name("C1")
-        save_as(v, "typed")
+            t.name("A1")
         check(v)
-        found = lines(v.disk_file("/typed.sheet"))
-        assert found == {f"A{i + 1}": want
-                         for i, want in enumerate(typed.values())}
 
 
 # ---- formulas ---------------------------------------------------------------
@@ -697,7 +705,7 @@ def use_cells(v, item, click=True):
     open_menu(v, "Cells")
     picture = v.picture()
     y = 21 + 16 * MENU.index(item)
-    assert reads(picture, left - 1, y, 100, 15, item), item
+    assert reads(picture, left - 1, y, 110, 15, item), item
     ticks = [at[1] for at in SYSTEM.find(picture, "✓") if y <= at[1] < y + 16]
     if click:
         v.click(left + 20, y + 8)
