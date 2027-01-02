@@ -888,6 +888,7 @@ def test_finding(image):
     lines[2:5] = ("a Blue  whale and a red\tone, an", "other blue",
                   "WHALE. cafe café CAFÉ")
     lines[50] = "the last blue whale, aaaab"
+    lines[55] = "line 57.\u00a0"         # a space that no line ends at
     text = "\r\n".join(lines).encode() + b"\r\n\xff end"
 
     def setup(v):
@@ -954,6 +955,12 @@ def test_finding(image):
         find("end")
         assert not is_changed(v)
         type_text(v, "End")
+        # A blank at the end of the word is never half a line end.
+        v.press("ctrl-end", "up", "up", "up", "up", "up", "home", "shift-end")
+        v.press("ctrl-c", "ctrl-f", "ctrl-v", "ret")
+        v.settle()
+        assert note.black(14) == (-MARGIN, MARGIN + width("Line 57."))
+        v.press("delete")
         v.press("ctrl-s", "ctrl-w")
         v.settle()
 
@@ -967,4 +974,5 @@ def test_finding(image):
         assert row == (3 * 6 - 1, 7 * 6 + 1), row
         v.press("ctrl-w")
         check(v)
-        assert v.disk_file("/notes.txt") == text[:-3] + b"End"
+        assert v.disk_file("/notes.txt") == \
+            text[:-3].replace(b"Line 57.", b"") + b"End"

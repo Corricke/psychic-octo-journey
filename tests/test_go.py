@@ -50,7 +50,8 @@ def test_the_menu(image):
 lines</a><!-- <a href="c.html">Gone</a> -->
 <li>More: <ul><li><a href=/web/c.html>Deeper <ul><li>and deeper</ul></a></ul>
 <li><a href="/web/d.html"><img src=d.gif alt="A picture"></a>
-<li><a href=e.html></a><a href=e.html>&nbsp;</a><a href="mailto:ada@b.test">Ada</a>
+<li><a href=e.html></a><a href=e.html>&nbsp;</a>
+<a href="mailto:ada@b.test">Ada</a>
 <li><label><input type=checkbox> Seen</label>
 <li><a href=d.html>This is a name that is too long for a menu: its end goes</a>
 </UL><p><a href="/web/a.html">Behind it</a>"""
@@ -108,11 +109,14 @@ lines</a><!-- <a href="c.html">Gone</a> -->
 
 
 def test_many_kept_pages(image):
-    """More than fit on the screen, and more than a menu can have."""
+    """More than fit on the screen, and more than a menu can have, in a page
+    that is so long that there is no room for it twice."""
     links = "".join(f"<li><a href=/web/p.html?{i}>Page number {i}</a>\n"
                     for i in range(1, 231))
     with VM(image, args=OFFLINE, setup=pages({
-            "start.html": f'<title>Mine</title><ul id="kept">{links}</ul>',
+            "start.html": "<title>Mine</title>" + 16000 *
+                          "<p>Some words, and there are many more of them.\n" +
+                          f'<ul id="kept">{links}</ul>',
             "p.html": "<title>One of them</title>"})) as v:
         def reading():
             """How much of the disk does it need to open the menu?"""
@@ -123,6 +127,7 @@ def test_many_kept_pages(image):
 
         start(v)
         choose(v, "OctoOS", "Web")
+        comes(v, "Mine")
         first = reading()
         v.press("esc")
         v.cmd("write /other.txt x")     # only a look into the folder
@@ -211,9 +216,12 @@ def test_taking_a_page_off(image):
 
 def test_taking_off_in_an_odd_page(image):
     """The lines end in CR LF, there is a list in the list, and no line end
-    after its end."""
-    page_ = ('<ul id="kept">\r\n<li>a <ul>\r\n<li>b</ul>\r\n'
+    after its end. What is in a comment doesn't count."""
+    page_ = ('<a href=a.html>Above</a><!-- <ul id="kept">\r\n'
+             '<li><a href="/web/other.html">Gone</a>\r\n</ul> -->'
+             '<ul id="kept">\r\n<li>a <ul>\r\n<li>b</ul>\r\n'
              '<li><a href="/web/other.html?all">Not this one</a>\r\n'
+             '<!-- </ul><li><a href=a.html>Nor this</a> -->\r\n'
              '%s<li>c\r\n</ul>').encode()
     line = b'<li><a href="/web/other.html">Its old title</a>\r\n'
     with VM(image, args=OFFLINE, setup=pages({
@@ -222,10 +230,13 @@ def test_taking_off_in_an_odd_page(image):
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/other.html")
+        assert menu(v, "Back", *FIXED[1:], "-", "Not this one",
+                    "Its old title")
         v.press("ctrl-s")
         answer(v, "Take It Off")
         v.press("ctrl-s")
         says(v, "“Other” is on the start page now.")
+        assert menu(v, "Back", *FIXED[1:], "-", "Not this one", "Other")
         v.press("ctrl-w")
         v.settle()
         check(v)
@@ -383,6 +394,92 @@ def test_history(image):
         check(v)
 
 
+def test_a_page_that_works_at_last(image):
+    """It is remembered when it is shown for the first time, also by Reload or
+    Back, if there has only been a page that says why it isn't there."""
+    there = {"/none": b"", "/busy": site("Busy", status="503 Busy"),
+             "/a": site("Ants", "<a href=#b>Further down</a><p><a name=b>B")}
+    with web(image, there, OFFLINE[:2]) as v:
+        host = v.url[7:]
+
+        def remembered():
+            return [line.split(" ", 3)[3] for line in
+                    v.cmd("cat /web/history").splitlines()]
+
+        v.cmd("net", 30)
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, host + "/none")
+        comes(v, "This page can't be loaded")
+        go(v, host + "/busy")
+        comes(v, "Busy")
+        assert "history" not in v.cmd("ls /web")
+        there["/none"], there["/busy"] = site("Nothing"), site("Free")
+        press(v, RELOAD)
+        comes(v, "Free")
+        press(v, BACK)
+        comes(v, "Nothing")
+        choose(v, "Go", "Forward")
+        comes(v, "Free")
+        assert remembered() == ["Free", "Nothing"]
+        # Another place in a page is no other page.
+        go(v, host + "/a")
+        comes(v, "Ants")
+        follow(v, "Further down")
+        v.settle()
+        assert has_address(v, v.url + "/a#b")
+        press(v, RELOAD)
+        v.wait_for(lambda: sum(a.startswith("GET /a") for a in v.asked) == 2)
+        v.settle()
+        assert remembered() == ["Free", "Nothing", "Ants"]
+
+
+def test_a_page_comes_during_a_question(image):
+    """What is done then is about the page that the question was about."""
+    slow = Slow()
+    with web(image, {"/a": slow, "/b": slow, "/x": site("x")},
+             OFFLINE[:2]) as v:
+        def answer_with(title):
+            call = slow.call()
+            call.send(site(title))
+            call.hang_up()
+
+        def comes_during(title, button):
+            """This page comes while the question with this button is there."""
+            v.wait_for(lambda: see(v, button))
+            answer_with(title)
+            v.cmd(f"fetch {v.url}/x")   # by then it is there, most likely
+            v.settle()
+
+        v.cmd("net", 30)
+        start(v)
+        choose(v, "OctoOS", "Web")
+        old = v.cmd("cat /web/start.html")
+        go(v, v.url[7:] + "/a")
+        answer_with("First")
+        comes(v, "First")
+        v.press("ctrl-s", "ret")
+        v.settle()
+        assert v.cmd("cat /web/start.html") != old
+        press(v, RELOAD)
+        v.press("ctrl-s")
+        comes_during("Once more", "Take It Off")
+        assert see(v, "First")          # it has to wait
+        answer(v, "Take It Off")
+        comes(v, "Once more")
+        assert v.cmd("cat /web/start.html") == old
+
+        choose(v, "Go", "History")
+        assert links(v, "First", "Once more") == ["First"]
+        go(v, v.url[7:] + "/b")
+        v.click(*place(v, "Clear History"))
+        comes_during("Second", "Cancel")
+        answer(v, "Clear")
+        comes(v, "Second")
+        assert has_address(v, v.url + "/b")
+        assert "history" not in v.cmd("ls /web")
+
+
 def test_an_odd_history(image):
     """Somebody else has written into the file."""
     good = "2026-12-29 9:05 http://a.test/x?<\"&amp;'> <b>Bold</b> & \"more\""
@@ -513,7 +610,8 @@ then  b</pre>
 <form>Name: <input name=n value=secret> <button>Press</button>
 <select><option>List</select> done. <img src=none.gif alt="A red fish"> <img
 src=none.gif>aaaab
-<p>Four<img src=dot.bmp alt=and>teen, Six<img src=none.gif alt=teen>th"""
+<p>Four<img src=dot.bmp alt=and>teen, Six<img src=none.gif alt=teen>th
+<p>It&rsquo;s &ldquo;new&rdquo;"""
 
 
 def test_what_can_be_found(image):
@@ -526,7 +624,8 @@ def test_what_can_be_found(image):
              ("cafe", "cafe"), ("aaab", "aaab"),
              ("name: done", "Name:    done"),
              ("fish aaaab", "A red fish aaaab"),
-             ("six teen th", "Six teen th"), ("swims", "swims"))
+             ("six teen th", "Six teen th"), ('it\'s "NEW"', "It’s “new”"),
+             ("swims", "swims"))
 
     def setup(v):
         dot = make_bmp(8, 8, 1, lambda x, y: 0, [0, 0xFFFFFF])

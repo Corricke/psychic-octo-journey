@@ -445,8 +445,8 @@ or click with Shift. *Cut*, *Copy* and *Paste* work from one window to another.
 *Edit → Find* (Ctrl-F) asks for a word, or several, and selects the next place
 where they are, from the caret on; behind the last one the first one follows.
 *Find Next* (Ctrl-K) goes on with the same word. Small and capital letters are
-the same, and so are blanks and the ends of lines, any number of them. This
-works in Web, too, and both share the word.
+the same, and so are straight and curly quotes, and blanks and the ends of
+lines, any number of them. This works in Web, too, and both share the word.
 
 A dot in front of the name in the title says that something hasn't been saved.
 *Save* asks for a name if there is none yet, and *Save As* always does. A name
@@ -958,7 +958,7 @@ there may be more.
 | copy | drag over the text, or click twice on a word, or *Select All*; then *Copy*. A picture with nothing else beside it is copied as it is shown, for Paint |
 | see a picture alone | click twice on it. That leads to its own address, where *File → Save As* saves its file. The way back is the same as ever |
 | find a word | *Edit → Find*, or Ctrl-F, and Ctrl-K for the next place. It begins behind what is selected, or else at the top of the window. The words can go on across links, bold letters and the ends of lines. What is in fields, buttons and lists doesn't count |
-| keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. For a page that is there already, *Take It Off* takes that line out again. The menu *Go* has all links in this list |
+| keep a page | *File → Keep This Page*, or Ctrl-S, adds a link to the list in `/web/start.html`. For a page that is there already, *Take It Off* takes out the line that Web has written; others you can take out with *Edit*. The menu *Go* has all links in this list |
 | see where you have been | *Go → History*: see below |
 | save a page | *File → Save As*. One from the network gets a first line with its address, so that its links go on leading to where they did |
 
