@@ -270,7 +270,7 @@ def test_history(image):
         "/save": page(b"\0\1", "Content-Type: application/zip"),
         "/late": b"",
     }
-    with web(image, there, ("-rtc", "base=2026-12-28T23:10:00,clock=vm"),
+    with web(image, there, ("-rtc", "base=2027-02-28T23:10:00,clock=vm"),
              setup=pages({"mine.html": "<title>Mine</title>x"})) as v:
         host = v.url[7:]
         v.cmd("net", 30)
@@ -302,9 +302,9 @@ def test_history(image):
         go(v, "/web/mine.html")
         go(v, "10.0.2.2:9/x")
         comes(v, "There is no web server")
-        lines = [f"2026-12-28 23:1{{}} {v.url}/ Boats & more",
-                 f"2026-12-28 23:1{{}} {v.url}/new New boats",
-                 f"2026-12-28 23:1{{}} {v.url}/find?q=red+fish "
+        lines = [f"2027-02-28 23:1{{}} {v.url}/ Boats & more",
+                 f"2027-02-28 23:1{{}} {v.url}/new New boats",
+                 f"2027-02-28 23:1{{}} {v.url}/find?q=red+fish "
                  "red fish: 2 results"]
 
         def is_kept(*lines):
@@ -325,10 +325,10 @@ def test_history(image):
         v.wait_for(lambda: v.asked[-1].startswith("GET /late") and
                    v.asked[-2].startswith("GET /late"))
         v.settle()
-        assert is_kept(*lines, f"2026-12-28 23:1{{}} {v.url}/late Late")
+        assert is_kept(*lines, f"2027-02-28 23:1{{}} {v.url}/late Late")
 
         # The next day, and one two days later. Each page is there once a day.
-        day(v, "2026-12-29T08:00:00")
+        day(v, "2027-03-01T08:00:00")
         for path, title in (("/plain", "plain"), ("/", "Boats & more"),
                             ("/new", "New boats"), ("/", "Boats & more")):
             go(v, host + path)
@@ -346,11 +346,11 @@ def test_history(image):
         assert has_address(v, v.url + "/find?q=red+fish")
         press(v, BACK)
         comes(v, "History")
-        day(v, "2026-12-31T08:00:00")
+        day(v, "2027-03-03T08:00:00")
         choose(v, "Go", "History")
         now = [titles[3]] + newest + before     # and the last is below
         assert links(v, *titles) == now[:-1]
-        assert see(v, "29 Dec 2026")[1] < see(v, "28 Dec 2026")[1]
+        assert see(v, "1 Mar 2027")[1] < see(v, "28 Feb 2027")[1]
         assert not see(v, "Today") and not see(v, "Yesterday")
 
         # It is like any page: a word can be found in it, and its text be

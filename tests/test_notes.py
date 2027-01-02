@@ -942,6 +942,10 @@ def test_finding(image):
         v.press("ret")
         find("aaab")
         assert found(9, "the last blue whale, a", "aaab")
+        find("line 53")                 # what can be seen stays where it is
+        v.settle()
+        assert note.black(12) == (-MARGIN, MARGIN + width("Line 53"))
+        find("aaab")
         find("no such thing")
         assert says(v, "“no such thing” isn't here.")
         v.press("ret")
