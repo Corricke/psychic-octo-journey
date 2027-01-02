@@ -202,7 +202,7 @@ enum {
 /* ---- the commands of the menus ------------------------------------------ */
 
 enum {
-    DO_NOTHING, DO_ABOUT,
+    DO_NOTHING, DO_ABOUT, DO_HELP,
     DO_NEW, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_SAVE_PDF, DO_RUN,
     DO_GET_INFO,
     DO_DUPLICATE, DO_RENAME, DO_TRASH,
@@ -480,6 +480,8 @@ void open_about(void);
 void open_settings(void);
 int kept_view(void);                    /* how windows for files look: the */
 void keep_view(int view);               /* number of the item in View */
+int first_start(void);                  /* of a new disk with the windows? Only
+                                         * the first call says so */
 extern int background;                  /* of the ground: one of patterns */
 
 struct application {

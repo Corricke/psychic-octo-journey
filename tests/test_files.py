@@ -126,6 +126,7 @@ def test_windows(image):
         v.put("/docs/data", bytes(3000))
         v.put("/docs/Übung.txt", b"")
         v.put("/docs/αβγ", b"greek")
+        v.put("/Letter.txt", b"Dear A.")
 
     with VM(image, args=RTC, setup=setup) as v:
         v.cmd("rm lorem.txt")
@@ -133,7 +134,7 @@ def test_windows(image):
         open_disk(v)
         # In order, folders first, and without the trash.
         shown = [find(v, name)[1::-1] for name in
-                 ("bin", "docs", "test", "Zoo", "hello.txt", "README.md")]
+                 ("bin", "docs", "test", "Zoo", "hello.txt", "Letter.txt")]
         assert shown == sorted(shown)
         assert shows(v, "6 items", SMALL) and shows(v, "MB free", SMALL)
         assert find(v, "Trash")[0] > 450
@@ -163,7 +164,7 @@ def test_windows(image):
         v.press("right", "right")
         assert those() == "d"
         v.press("down", "left")
-        assert selected(v, "hello.txt", "README.md") == ["hello.txt"]
+        assert selected(v, "hello.txt", "Letter.txt") == ["hello.txt"]
         v.press("up", "z")
         assert selected(v, "bin", "Zoo") == ["Zoo"]
         v.press("left", "shift-d", "ret")   # or it would be a name with "zd"

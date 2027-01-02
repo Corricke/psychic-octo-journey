@@ -92,7 +92,7 @@ def test_no_fpu(image):
         for line in ("test/crash.elf f", "calc 1+1"):
             assert "device not available" in v.cmd(line), line
         assert v.cmd("wc lorem.txt") == "700 lines, 7700 words, 38392 bytes\n"
-        assert v.cmd("ls | sort | head -n 1").startswith("README.md")
+        assert v.cmd("ls | sort | head -n 1").startswith("bin")
         assert v.cmd("echo alive") == "alive\n"
 
 

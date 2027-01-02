@@ -40,7 +40,7 @@ def outdated(v):
         f.seek(512)
         f.write(b"another kernel")
     p.change_program("greet", 9000)
-    p.append("/README.md", b"new\n")
+    p.append("/web/guide.html", b"new\n")
     p.put_new("/web/new.html", b"new\n")
     subprocess.run(["mdel", "-i", f"{p.image}@@{FAT_OFFSET}", "::hello.txt"],
                    check=True)
@@ -51,10 +51,10 @@ def outdated(v):
 
 
 def is_done(v, p):
-    return (program(v, "greet"), v.disk_file("/README.md"),
+    return (program(v, "greet"), v.disk_file("/web/guide.html"),
             v.disk_file("/web/new.html"), v.disk_file("/hello.txt"),
             v.disk_file("/mine.txt")) == \
-        (p.new_file("/bin/greet.elf"), p.new_file("/README.md"), b"new\n",
+        (p.new_file("/bin/greet.elf"), p.new_file("/web/guide.html"), b"new\n",
          None, b"mine\n" * 1000) and \
         contents(v.img)[512:526] == b"another kernel" and v.fsck()[0]
 
@@ -121,16 +121,22 @@ def test_what_no_longer_belongs_to_octoos(image):
                         *("::" + name for name in gone)], check=True)
         v.put("/hello.txt", OURS + b"and from me\n")
         v.put("/bin/ticker.elf", b"my own ticker")
+        # There was a text before there was the guide.
+        p.was_ours("/README.md", b"# OctoOS\n")
+        v.put("/README.md", b"# OctoOS\n")
         v.put("/settings", b"sound no\n")
         p.put_new("/settings", b"windows yes\n")
         v.put("/My Letter", OURS)
         assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
-        for name in gone:
+        for name in *gone, "/README.md":
             assert v.disk_file(name) == {
                 "/hello.txt": OURS + b"and from me\n",
                 "/bin/ticker.elf": b"my own ticker"}.get(name), name
         assert v.disk_file("/settings") == b"sound no\n"
         assert v.disk_file("/My Letter") == OURS
+        v.put("/README.md", b"# OctoOS\nand from me\n")
+        assert update(p.image, v.img)[0] == 0
+        assert v.disk_file("/README.md") == b"# OctoOS\nand from me\n"
         assert v.fsck()[0], v.fsck()[1]
 
 
@@ -160,10 +166,9 @@ def test_a_larger_disk(image):
         # The sizes are counted in the clusters of this disk: in smaller ones
         # it would be more.
         p.put_new("/bin/greet.elf", bytes(5 * 4096 + 3000))
-        old, new = ([-(-len(f("/bin/greet.elf")) // 4096),
-                     -(-len(f("/README.md")) // 4096)]
+        old, new = (-(-len(f("/bin/greet.elf")) // 4096)
                     for f in (v.disk_file, p.new_file))
-        p.leave_free(v, (sum(new) - sum(old) - 1) * 4096)
+        p.leave_free(v, (new - old - 1) * 4096)
         before = contents(v.img)
         code, said = update(p.image, v.img)
         assert code == 2 and "has 4 KB too little room" in said, said

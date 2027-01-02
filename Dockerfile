@@ -8,7 +8,7 @@ RUN apt-get update -q && \
         make dosfstools mtools && \
     cd /tmp && apt-get download -q novnc && dpkg-deb -x novnc_*.deb /novnc
 WORKDIR /octoos
-COPY Makefile README.md CHANGELOG.md versions.md5 ./
+COPY Makefile GUIDE.md guide.awk CHANGELOG.md versions.md5 ./
 COPY boot boot
 COPY kernel kernel
 COPY user user

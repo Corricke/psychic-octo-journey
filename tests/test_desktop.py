@@ -8,7 +8,7 @@ import socket
 from desktop import (AWAY, BAR, H, SMALL, SYSTEM, TERMINAL, W, choose, drag,
                      inverted, is_grey, open_menu, place, reads, see, start,
                      type_text)
-from octo import VERSION, VM
+from octo import ROOT, VERSION, VM
 
 # A clock that doesn't depend on how fast this computer is.
 RTC = "-rtc", "base=2026-12-29T14:05:00,clock=vm"
@@ -117,7 +117,7 @@ def test_ground_and_menus(image):
 
         # The arrows and Enter work as well in an open menu.
         open_menu(v, "OctoOS")
-        v.press("down", "down", "down", "down", "up", "ret")
+        v.press("down", "down", "down", "down", "down", "up", "ret")
         v.settle()
         assert see(v, "Calculator")
 
@@ -492,8 +492,12 @@ def test_about(image):
         start(v)
         choose(v, "OctoOS", "About OctoOS…")
         assert see(v, "About OctoOS")
-        for text in "Version " + VERSION, "Memory", "Disk":
+        for text in ("Version " + VERSION, "Memory", "Disk",
+                     "A small operating system, written from scratch."):
             assert see(v, text, SMALL), text
+        years, name = re.search(r"Copyright \(c\) (\S+) (.+)\n",
+                                (ROOT / "LICENSE").read_text()).groups()
+        assert see(v, f"MIT licence, © {years} {name}", SMALL)
         assert len(SMALL.find(v.picture(), "MB free")) == 2
         for key in "ret", "esc":
             v.press(key)
