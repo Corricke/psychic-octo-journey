@@ -629,7 +629,8 @@ def test_a_folder_that_makes_no_sense(image):
 
 def test_a_folder_that_goes_on_in_a_file(image):
     """What is in the file can look like an entry of something damaged, or of
-    something that is in another place as well. But it is the file's."""
+    something that is in another place as well, or of that file itself. But it
+    is the file's."""
     def setup(v):
         v.put("/NOTE", b"text")
         entry = struct.pack("<11sB14sHI", b"LOOKS   OK ", 0, bytes(14), 0, 9999)
@@ -639,10 +640,16 @@ def test_a_folder_that_goes_on_in_a_file(image):
         large_folder(v)
         v.mtools("mmd", "::/LATER")
         v.put("/LATER/LETTER", data[-1])
-        link(v, chain(v, "/LARGE")[0], chain(v, "/LATER/LETTER")[1])
+        letter = chain(v, "/LATER/LETTER")
+        if what == "that file":
+            entry = struct.pack("<11sB14sHI", b"LOOKS\1  OK ", 0, bytes(14),
+                                letter[0], 1 << 30)
+            data[-1] = data[-1][:layout(v)[3]] + entry + bytes(999)
+            v.poke(cluster_at(v, letter[1]), entry)
+        link(v, chain(v, "/LARGE")[0], letter[1])
 
     data = []
-    for what in "damaged", "twice":
+    for what in "damaged", "twice", "that file":
         with VM(image, setup=setup) as v:
             assert "the folder /LARGE is damaged" in said(v)
             for _ in range(2):

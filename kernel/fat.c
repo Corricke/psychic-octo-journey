@@ -2096,9 +2096,10 @@ static int examine(const struct found *f, struct chain *c, int taking)
 
 /* A directory can also go on in a file. What looks like an entry in this part
  * is the file's then, and stays as it is until that has its own copy. But it
- * can be a file, beginning at `first`, that goes on in the directory. */
-static int is_in_a_file(uint16_t here, uint16_t first)
+ * can be one for a file that fits, and goes on in the directory. */
+static int is_in_a_file(uint16_t here, const struct found *f, int wrong)
 {
+    uint16_t first = wrong & DOUBLE ? f->d.cluster_lo : 0;
     if (!(marks[here] & SHARED))
         return 0;
     for (uint32_t n = 0; cluster_ok(first) && n < fs.max_cluster; n++) {
@@ -2186,7 +2187,7 @@ static void look(enum job what)
         /* Of a directory with nonsense in it, only that it has some counts. */
         if (!(wrong & DAMAGE) ||
             ((wrong & NONSENSE) && nonsense == f.dir) ||
-            (what != MARK && is_in_a_file(w.it.cluster, f.d.cluster_lo)))
+            (what != MARK && is_in_a_file(w.it.cluster, &f, wrong)))
             continue;
         int badly = (wrong & (NONSENSE | BROKEN)) != 0;
         if (seen.damaged < 2 * A_FEW) {
@@ -2240,7 +2241,7 @@ static int drop_name(const struct found *f)
             return 0;
     } while (same_entry(f, &twin) || f->d.attr != twin.d.attr ||
              memcmp(&f->d.ctime_10ms, &twin.d.ctime_10ms, 19) != 0 ||
-             is_in_a_file(w.it.cluster, 0));
+             is_in_a_file(w.it.cluster, &twin, 0));
 
     name_set(&wanted, "Trash", 5);
     int is_dir = f->d.attr & ATTR_DIR, in_trash = 0;
@@ -2346,7 +2347,7 @@ static int put_right(enum repair how)
     while (walk_next(&w, &f)) {
         int wrong = examine(&f, &c, 0), is_dir = f.d.attr & ATTR_DIR;
         uint16_t first = f.d.cluster_lo;
-        if (!wrong || is_in_a_file(w.it.cluster, first))
+        if (!wrong || is_in_a_file(w.it.cluster, &f, wrong))
             continue;
         nsaved = 0;
         if (wrong & DOUBLE) {
