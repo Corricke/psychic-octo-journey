@@ -126,7 +126,14 @@ def test_names_and_texts(image):
         look_for(v, "gate")
         v.wait_for(lambda: see(v, "8 items", SMALL))
         assert found(v, *no) == ["no5"]
-        v.press("ctrl-w")
+        # The same once more is no other window. It is a new list.
+        v.cmd("rm no5.txt")
+        v.press("ctrl-e")
+        look_for(v, "GATE")
+        v.wait_for(lambda: see(v, "7 items", SMALL))
+        open_menu(v, "Windows")
+        assert see(v, "OctoOS") and not SYSTEM.find(v.picture(), "“gate”")
+        v.press("esc", "ctrl-w")
         click(v, "Trash", 2)
         look_for(v, "gate")
         v.wait_for(lambda: see(v, "1 item", SMALL))
