@@ -105,9 +105,10 @@ If you come from 0.9:
 
 ## 0.3, 2026-12-28
 
-- A text editor for the whole screen, `edit`, with undo.
-- Long names for files, and Tab completes them.
-- `a | b` and `a > file` connect programs with each other and with files, and
-  Ctrl-C ends one.
-- New programs: `grep`, `head`, `sort`, `more`, and the calculator `calc`.
-- Files show their date and time, and can be moved with `mv`.
+- A text editor for the whole screen, `edit`, with undo and redo.
+- Long names for files, and the Tab key completes them.
+- New programs: `grep`, `head`, `sort` and `more`, and `calc`, a calculator with
+  decimals.
+- Files have a date and a time, and `mv` renames and moves them.
+- What couldn't be written to its end isn't saved, so no half of a file takes
+  the place of a whole one.

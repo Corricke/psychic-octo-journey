@@ -276,12 +276,6 @@ def test_damaged_disks(image):
             said = v.mtools("mshowfat", "::" + name).decode()
             return int(re.search(r"<(\d+)", said)[1])
 
-        def entry(name, where, length=512 * 32):
-            """Where the number of its first cluster is."""
-            at = fine.index(name, FAT_OFFSET + where,
-                            FAT_OFFSET + where + length)
-            return at - FAT_OFFSET + 26
-
         def second_table():
             v.poke(fat + size * 512 + 2 * first_cluster("mine.txt"), b"\0\0")
 
@@ -291,13 +285,14 @@ def test_damaged_disks(image):
                        b"\0\0")
 
         def two_in_one_place():
-            v.poke(entry(b"MINE    TXT", root),
+            entry = fine.index(b"MINE    TXT", FAT_OFFSET + root) - FAT_OFFSET
+            v.poke(entry + 26,
                    struct.pack("<H", first_cluster("bin/greet.elf")))
 
         def folder_in_itself():
             letters = first_cluster("My Letters")
             at = root + entries * 32 + (letters - 2) * fine[FAT_OFFSET + 13] \
-                * 512 + 32 * 4     # behind the last one
+                * 512 + 32 * 4      # behind the last one
             v.poke(at, b"LOOP       \x10" + bytes(14) +
                    struct.pack("<H", letters) + bytes(4))
 
