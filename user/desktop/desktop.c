@@ -303,9 +303,10 @@ static void welcome(void)
 /* What the start has said about the disk was only to be seen for a moment. */
 static void tell_about_disk(void)
 {
-    static char text[7000] = "Found on the disk at the start:\n";
+    static char text[7000];
     static const char more[] = "and more, on the Text Screen";
     const int size = (int)(sizeof(text) - sizeof(more));
+    snprintf(text, sizeof(text), "Found on the disk at the start:\n");
     const int first = (int)strlen(text);
     int end = first + disk_report(text + first, size - first);
     if (end <= first)
