@@ -246,17 +246,20 @@ static void draw_around(const struct rect *r, int color)
     draw_box(r->x - 1, r->y - 1, r->w + 1, r->h + 1, 2, color);
 }
 
-/* The same in dashes, for what a formula points at. A pattern would not do:
- * where its dashes are depends on the place. */
-static void draw_dashes(const struct rect *r)
+/* The same in dashes, for what a formula points at, and what is cut. A pattern
+ * would not do: where its dashes are depends on the place. */
+static void draw_dashes(const struct window *window, const struct rect *r)
 {
     int x = r->x - 1, y = r->y - 1, w = r->w + 1, h = r->h + 1;
+    /* A whole column has more than 10,000 that nobody can see. */
+    int first = max(window->scroll - y, 0) & ~7;
+    int end = min(h, window->scroll + window->h - y);
     draw_around(r, WHITE);
     for (int at = 0; at < w; at += 8) {
         fill(x + at, y, min(w - at, 4), 2, BLACK);
         fill(x + at, y + h - 2, min(w - at, 4), 2, BLACK);
     }
-    for (int at = 0; at < h; at += 8) {
+    for (int at = first; at < end; at += 8) {
         fill(x, y + at, 2, min(h - at, 4), BLACK);
         fill(x + w - 2, y + at, 2, min(h - at, 4), BLACK);
     }
@@ -301,12 +304,12 @@ static void draw(struct window *w)
     }
     if (is_cut(t)) {
         r = place_of(t, &copied.cut);
-        draw_dashes(&r);
+        draw_dashes(w, &r);
     }
     if (has_name(t)) {
         struct area there = meant(t);
         r = place_of(t, &there);
-        draw_dashes(&r);
+        draw_dashes(w, &r);
     }
     if (t->doing)
         draw_typed(w, t, current);
