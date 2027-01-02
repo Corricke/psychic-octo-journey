@@ -43,6 +43,7 @@ def outdated(v):
     p.was_ours("/README.md", v.disk_file("/README.md"))
     p.append("/README.md", b"new\n")
     p.put_new("/web/new.html", b"new\n")
+    p.put_new("/settings", b"windows yes\n")       # only for new disks
     subprocess.run(["mdel", "-i", f"{p.image}@@{FAT_OFFSET}", "::hello.txt"],
                    check=True)
     v.put("/mine.txt", b"mine\n" * 1000)
@@ -54,9 +55,9 @@ def outdated(v):
 def is_done(v, p):
     return (program(v, "greet"), v.disk_file("/README.md"),
             v.disk_file("/web/new.html"), v.disk_file("/hello.txt"),
-            v.disk_file("/mine.txt")) == \
+            v.disk_file("/settings"), v.disk_file("/mine.txt")) == \
         (p.new_file("/bin/greet.elf"), p.new_file("/README.md"), b"new\n",
-         None, b"mine\n" * 1000) and \
+         None, None, b"mine\n" * 1000) and \
         contents(v.img)[512:526] == b"another kernel" and v.fsck()[0]
 
 
