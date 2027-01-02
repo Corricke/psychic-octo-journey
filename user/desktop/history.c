@@ -106,7 +106,6 @@ static int read_entry(char *s, struct entry *e)
     s += length_until(s, " ");
     e->title = *s ? s + 1 : e->address;
     *s = '\0';
-    e->title[length_until(e->title, "\r")] = '\0';
     return e->month >= 1 && e->month <= 12 && e->day >= 1 && e->day <= 31 &&
            (starts(e->address, "http://") || starts(e->address, "https://"));
 }
