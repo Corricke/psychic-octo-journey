@@ -263,19 +263,22 @@ class VM:
             cells = f.read()[::2].decode("cp437")
         return [cells[i:i + 80].rstrip() for i in range(0, 2000, 80)]
 
-    def cursor_register(self, index):
-        """One of the VGA's registers for the cursor. The kernel uses the same
-        ports at any tick, so stop it, and leave them as they were."""
+    def vga_register(self, port, index):
+        """One of the VGA's registers. The kernel uses the same ports at any
+        tick, so stop it, and leave them as they were."""
         def read(port):
             return int(self.monitor(f"i /b {port}").split("= ")[1].split()[0],
                        16)
         self.monitor("stop")
-        chosen = read(0x3D4)
-        self.monitor(f"o /b 0x3d4 {index}")
-        value = read(0x3D5)
-        self.monitor(f"o /b 0x3d4 {chosen}")
+        chosen = read(port)
+        self.monitor(f"o /b {port} {index}")
+        value = read(port + 1)
+        self.monitor(f"o /b {port} {chosen}")
         self.monitor("cont")
         return value
+
+    def cursor_register(self, index):
+        return self.vga_register(0x3D4, index)
 
     # ---- the screen as a picture, and the mouse --------------------------
 
@@ -290,7 +293,10 @@ class VM:
         return (*map(int, size.split()), dots)
 
     def is_text(self):
-        return self.dump()[:2] == (720, 400)
+        """Is the text there, and all of it? While the screen changes, it is
+        dark: that is a bit in a register, which QEMU doesn't show."""
+        return self.dump()[:2] == (720, 400) and \
+            not self.vga_register(0x3C4, 1) & 0x20
 
     def picture(self):
         """The 342 rows of the picture, as strings of 512: # is black and

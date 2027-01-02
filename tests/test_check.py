@@ -6,8 +6,9 @@ import re
 import shutil
 import struct
 
-from desktop import open_menu, place as place_of, see, start
+from desktop import place as place_of, see, start
 from octo import FAT_OFFSET, LITTLE, PROMPT, VM
+from test_settings import text_screen
 from test_storage import (FAULTY, FOUND, LOGGED, clusters, dirent_offset,
                           fail_to_read, layout, lose, random_bytes,
                           rules_from, writes_between_flushes)
@@ -1242,11 +1243,7 @@ def test_the_desktop_tells_it_once(image):
         assert see(v, "and more, on the Text Screen")
         v.press("ret")
         v.settle()
-        open_menu(v, "System")
-        v.click(*place_of(v, "Text Screen"))
-        v.wait_for(v.is_text)
-        # All of it is there again when this comes.
-        v.expect("Type 'desktop' to go back to the windows.")
+        text_screen(v)
         rows = "".join(row.ljust(80) for row in v.screen())
         for i in range(6):
             assert f"far away {i}.txt is damaged" in rows, v.screen()
