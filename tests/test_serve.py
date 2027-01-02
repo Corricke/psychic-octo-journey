@@ -43,9 +43,9 @@ def server(image, setup=None, args=(), **options):
         yield v
 
 
-def get(v, path, method="GET", body=None):
+def get(v, path, method="GET", body=None, head={}):
     c = http.client.HTTPConnection("127.0.0.1", v.port, timeout=30)
-    c.request(method, path, body)
+    c.request(method, path, body, head)
     r = c.getresponse()
     return r.status, dict(r.getheaders()), r.read()
 
@@ -292,7 +292,8 @@ def test_strange_requests(image):
         for method in ("POST", "DELETE", "OPTIONS", "PATCH"):
             out = raw(v, method.encode() + b" /hello.txt HTTP/1.1\r\n"
                       b"Content-Length: 0\r\n\r\n")
-            assert out.startswith(b"HTTP/1.1 405 ") and b"Allow: GET" in out
+            assert out.startswith(b"HTTP/1.1 405 ") and \
+                b"Allow: GET, HEAD, PUT\r\n" in out and b"curl -T" in out
         assert status(b"GET /" + b"a" * 5000) in (0, 431)
         assert status(b"GET / HTTP/1.1\r\n" + b"X: y\r\n" * 20000) in (0, 431)
 
@@ -371,8 +372,9 @@ def test_new_files(image):
         assert v.disk_file("/settings") == b"sound on\n"
 
         # Without its size, curl sends one in pieces that nobody here knows.
-        assert raw(v, b"PUT /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
-                   b"1\r\nx\r\n0\r\n\r\n").startswith(b"HTTP/1.1 411 ")
+        out = raw(v, b"PUT /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+                  b"1\r\nx\r\n0\r\n\r\n")
+        assert out.startswith(b"HTTP/1.1 411 ") and b"send it from a" in out
         stop(v)
         assert downloads(v) == there
         assert v.disk_file("/startup") is None
@@ -510,12 +512,49 @@ def test_what_browsers_may_do_with_it(image):
             if path in ("/files/", "/files/paper.pdf", "/missing"):
                 assert not rules, path
             else:
-                assert rules[0] == "sandbox" and "allow-scripts" not in rules
+                assert rules == ["sandbox", "allow-same-origin",
+                                 "allow-downloads", "allow-forms",
+                                 "allow-popups"], rules
         # Browsers show it by themselves, but not all do so in a sandbox.
         assert get(v, "/files/paper.pdf")[1]["Content-Type"] == \
             "application/pdf"
         # Before they send a file for another site, they ask with this.
         assert get(v, "/files/a.txt", "OPTIONS")[0] == 405
+
+
+def test_what_another_site_can_find_out(image):
+    """A browser shows a text, saves a program, and does neither if there is
+    nothing of that name. The page that has led it there notices which, so it
+    always gets the same. Browsers say so if it's such a page."""
+    with server(image) as v:
+        def asks(path, site, method="GET", body=None):
+            return get(v, path, method, body, {"Sec-Fetch-Site": site})
+
+        def connects(path):
+            """With a WebSocket, for which they don't say it."""
+            return raw(v, f"GET {path} HTTP/1.1\r\nHost: localhost\r\n"
+                       "Connection: Upgrade\r\nUpgrade: websocket\r\n"
+                       "Sec-WebSocket-Key: eA==\r\n\r\n".encode())
+
+        no = asks("/files/hello.txt", "cross-site")
+        assert no[0] == 403 and b"only lead to the first page" in no[2], no
+        for site in "cross-site", "same-site", "":
+            for path in ("/files/none.txt", "/files/bin/serve.elf", "/none",
+                         "/files/web/", "/files/none/", "/hello.txt"):
+                assert asks(path, site) == no, (path, site)
+            assert asks("/files/a.txt", site, "PUT", b"x") == no
+            for path in "/files/", "/files", "/":
+                assert asks(path, site)[0] == 200, path
+        out = connects("/files/hello.txt")
+        assert out.startswith(b"HTTP/1.1 403 ") and out.endswith(no[2])
+        assert connects("/files/none.txt") == out
+        # Our own pages, or somebody has typed it.
+        for site in "same-origin", "none":
+            assert asks("/files/hello.txt", site)[0] == 200
+            assert asks("/files/none.txt", site)[0] == 404
+            assert asks("/files/a.txt", site, "PUT", b"x")[0] == 201
+        stop(v)
+        assert downloads(v) == {"/": None, "/a.txt": b"x", "/a 2.txt": b"x"}
 
 
 def test_the_page_of_a_large_folder(image):

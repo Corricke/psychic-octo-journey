@@ -54,7 +54,8 @@ static struct client {
     int ends;                   /* newlines in a row */
     unsigned head;              /* all bytes of it */
     enum { GET, HEAD, PUT } wants;
-    int is_foreign;             /* he came by a name that isn't ours */
+    int is_foreign;             /* he came by a name that isn't ours, */
+    int is_led;                 /* or the page of another site led him here */
     int has_size, waits;        /* is that of his file known, and does he wait
                                  * until somebody wants it? */
     unsigned left;              /* still to come of it */
@@ -78,7 +79,9 @@ static struct server_news news;
 static char *piece;             /* what is sent next, or has just come */
 static int used;                /* bytes of it */
 
+static const char failed[] = "500 Internal Server Error";
 static const char full[] = "There isn't enough room for it on the disk.";
+static const char not_saved[] = "It can't be saved in the folder Downloads.";
 
 static void add(const char *s)
 {
@@ -274,7 +277,7 @@ static void send_file(struct client *c)
     if (c->wants != HEAD) {
         c->file = open(c->path, O_RDONLY);
         if (c->file < 0 || (n = read(c->file, piece + BEGIN, 1024)) < 0) {
-            answer(c, "500 Internal Server Error", "It can't be read.");
+            answer(c, failed, "It can't be read.");
             return;
         }
         if (!type)
@@ -282,11 +285,12 @@ static void send_file(struct client *c)
                                             : "application/octet-stream";
     }
     begin(c, "200 OK", type);
-    /* A page may be from anywhere, and its scripts could read all files. But
-     * browsers don't show a PDF in such a sandbox, and its scripts have one
-     * anyway. */
+    /* A page may be from anywhere, and its scripts could read all files: so all
+     * works in it but those. Browsers don't show a PDF in such a sandbox, and
+     * its scripts have one anyway. */
     if (type != pdf)
-        add("\r\nContent-Security-Policy: sandbox allow-same-origin");
+        add("\r\nContent-Security-Policy: sandbox allow-same-origin "
+            "allow-downloads allow-forms allow-popups");
     add("\r\nContent-Length: ");
     add_number(c->size);
     add("\r\n\r\n");
@@ -418,8 +422,10 @@ static void finish(struct client *c)
 {
     char text[NAME_LEN + 60];
     /* Somebody else may have made one of that name meanwhile. */
-    if (is_there(c->path)) {
-        refuse(c, "409 Conflict", "There is something of that name already.");
+    int there = is_there(c->path);
+    if (there) {
+        refuse(c, there > 0 ? "409 Conflict" : failed, there > 0
+               ? "There is something of that name already." : not_saved);
         return;
     }
     int saved = close(c->file) == 0;
@@ -468,8 +474,7 @@ static void name_it(struct client *c)
         return;
     if (there || (c->file = open(c->path, O_WRONLY)) < 0) {
         c->file = -1;
-        refuse(c, "500 Internal Server Error",
-               "It can't be saved in the folder Downloads.");
+        refuse(c, failed, not_saved);
         return;
     }
     if (c->waits) {
@@ -607,7 +612,8 @@ static void begin_work(struct client *c)
              : GET;
     c->since = c->moved = ticks();
     if (c->wants == GET && memcmp(c->line, "GET ", 4) != 0) {
-        answer(c, not_allowed, "This can only be read.");
+        answer(c, not_allowed, "Files can only be taken here, or put with PUT, "
+               "as curl -T does.");
         return;
     }
     if (!end || memcmp(end, " HTTP/1.", 8) != 0 ||
@@ -620,6 +626,13 @@ static void begin_work(struct client *c)
                "by localhost or the numbers of its address.");
         return;
     }
+    /* What a browser does with a file tells the page that led it there whether
+     * there is one. The first page here is always there. */
+    if (c->is_led && *c->path && c->path[1]) {
+        answer(c, "403 Forbidden",
+               "Another site can only lead to the first page here, /files/.");
+        return;
+    }
     if (c->wants == PUT) {
         char *name = (char *)name_in(c->path);
         file_name(name, NAME_LEN);
@@ -630,7 +643,8 @@ static void begin_work(struct client *c)
             return;
         }
         if (!c->has_size) {
-            refuse(c, "411 Length Required", "Nobody knows how large it is.");
+            refuse(c, "411 Length Required",
+                   "Its size has to be known first: send it from a file.");
             return;
         }
         if (!has_room(c)) {
@@ -645,29 +659,39 @@ static void begin_work(struct client *c)
     c->is_dir = 1;
 }
 
+/* What the line says, if it begins with this name, or null. */
+static char *field(struct client *c, const char *name)
+{
+    char *s = (char *)starts(c->field, name);
+    while (s && *s == ' ')
+        s++;
+    return s;
+}
+
 /*
  * One of the other lines. Somebody can have any name lead to this computer, and
  * then the scripts of his pages could read what is here, as if it was his. So
- * only localhost and numbers are ours.
+ * only localhost and numbers are ours. And browsers say whether the page of
+ * another site asks, or has a link that leads here, except for a WebSocket: no
+ * page of ours has one.
  */
 static void look_at_field(struct client *c)
 {
-    const char *s;
+    char *s;
     c->field[c->field_len] = '\0';
     c->field_len = 0;
-    if ((s = starts(c->field, "host:"))) {
-        const char *port;
+    if ((s = field(c, "host:"))) {
+        char *port = strchr(s, ':');
         unsigned ip;
-        while (*s == ' ')
-            s++;
-        port = strchr(s, ':');
         if (port && *s != '[')
-            c->field[port - c->field] = '\0';
+            *port = '\0';
         c->is_foreign |= *s != '[' && !same(s, "localhost") &&
                          !net_address(s, &ip);
-    } else if ((s = starts(c->field, "content-length:"))) {
-        while (*s == ' ')
-            s++;
+    } else if ((s = field(c, "sec-fetch-site:"))) {
+        c->is_led |= !same(s, "same-origin") && !same(s, "none");
+    } else if (starts(c->field, "sec-websocket-key:")) {
+        c->is_led = 1;
+    } else if ((s = field(c, "content-length:"))) {
         c->has_size = *s != '\0';
         c->left = 0;
         for (; *s >= '0' && *s <= '9'; s++)     /* or more than any disk has */
