@@ -565,7 +565,10 @@ def test_a_folder_that_makes_no_sense(image):
     data = random_bytes(3000)
 
     def text(v, at):
+        """And two of its letters are the number of the cluster of a letter."""
+        letter = read(v, at + 64 + 26, 2)
         v.poke(at, b"This is no directory any more but a text. " * 12)
+        v.poke(at + 26, letter)
 
     def noise(v, at):
         v.poke(at + 512, random_bytes(512))
@@ -851,6 +854,39 @@ def test_a_strange_name_is_no_damage(image):
         unchanged(v)
 
 
+def test_folders_in_each_other_without_a_name(image):
+    """They are found in any order, and each gets one name, or none if it has
+    that in another one."""
+    def setup(v):
+        v.mtools("mmd", "::/IN", "::/OUT", "::/OUT/MID")
+        v.put("/IN/NOTE", b"note")
+        v.mtools("mmove", "::/IN", "::/OUT/MID")
+        v.poke(cluster_at(v, chain(v, "/OUT")[0]) + 64, bytes(32))
+        v.poke(dirent_offset(v, b"OUT        "), b"\xe5")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [NAMED]
+        assert v.cmd("cat found/2/in/note") == "note"
+        assert v.cmd("ls found") == (".  <DIR>\n..  <DIR>\n1  <DIR>\n"
+                                     "2  <DIR>\n")
+        whole(v)
+        again(v)
+
+
+def test_an_empty_folder_without_a_name(image):
+    """As after a power cut in the middle of a mkdir or rm: its room is free
+    again, as its dots aren't names for anything."""
+    def setup(v):
+        v.mtools("mmd", "::/NEW")
+        v.poke(dirent_offset(v, b"NEW        "), b"\xe5")
+
+    with VM(image, setup=setup) as v:
+        assert FOUND.search(v.out)[1] == b"2"
+        whole(v)
+        assert v.disk_file("/Found/1") is None
+        again(v)
+
+
 def test_a_folder_that_ends_too_early(image):
     """In both FATs. The rest of it looks like a file that wasn't written to its
     end, but there are names in it for more."""
@@ -893,20 +929,24 @@ def test_what_another_system_did_not_finish(image):
 
 def test_an_empty_file_that_leads_to_an_old_folder(image):
     """That one was removed, so this is still a file. And its number can also be
-    far behind the last cluster."""
+    far behind the last cluster, or that of a part of another file."""
     def setup(v):
         v.mtools("mmd", "::/OLD")
         old, = chain(v, "/OLD")
         v.mtools("mrd", "::/OLD")
-        v.put("/EMPTY", b"")
-        v.put("/NOTHING", b"")
-        for name, c in (b"EMPTY      ", old), (b"NOTHING    ", 0xFFEF):
+        for name in "EMPTY", "NOTHING", "INSIDE":
+            v.put("/" + name, b"")
+        v.put("/LETTER", DATA[0])
+        for name, c in ((b"EMPTY      ", old), (b"NOTHING    ", 0xFFEF),
+                        (b"INSIDE     ", chain(v, "/LETTER")[1])):
             v.poke(entry_at(v, "/", name) + 26, struct.pack("<H", c))
 
     with VM(image, setup=setup) as v:
         assert said(v) == []
         assert "EMPTY  0 bytes\n" in v.cmd("ls")
+        assert v.cmd("rm inside") == ""
         whole(v)
+        assert v.disk_file("/LETTER") == DATA[0]
 
 
 def test_a_folder_that_says_it_is_a_label(image):
@@ -1041,6 +1081,9 @@ def hurt(v):
     v.put("/A/SUB/DEEP", DATA[0])
     v.put("/A/A LONG NAME", b"")
     same_start(v, "/A", b"SUB        ", "/B", b"SUB        ")
+    v.mtools("mmd", "::/C", "::/C/IN")      # and this loses its name
+    v.put("/C/IN/NOTE", b"note")
+    v.poke(dirent_offset(v, b"C          "), b"\xe5")
     lose(v, 3)
     link(v, chain(v, "/F0")[1], chain(v, "/F1")[2])
     link(v, chain(v, "/F2")[1], 0)
