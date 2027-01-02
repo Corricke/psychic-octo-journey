@@ -179,8 +179,8 @@ have put on the disk, are shown in a short form, such as `LONGNA~1.TXT`.
 - Each time OctoOS starts, it looks at the whole disk. What a power cut has left
   half done is put right: a file that was being moved is in one of the two
   places then. If anything was damaged, the first thing that you see is a dialog
-  that says what, by name. Parts of files that have lost their names are in the
-  folder `Found` then.
+  that says what, by name. What has lost its name is in the folder `Found` then,
+  under a number.
 
 Work that takes longer than a second shows how far it is, and *Stop* or Esc ends
 it. What has been done by then stays done, except for a file or a folder that is
@@ -1400,7 +1400,8 @@ OctoOS is a small computer to play and to work with. Don't keep anything in it
 that has to stay a secret, or that you have nowhere else.
 
 - **No users, no passwords.** Whoever sits in front of it can do everything, and
-  every program can read and change every file.
+  every program can read and change every file. So run only programs that you
+  know.
 - **Nothing secret through the network.** The encryption for `https` was written
   for OctoOS, and nobody from outside has checked it. It is there so that sites
   open. And what goes over `http` can be read by everybody on the way.

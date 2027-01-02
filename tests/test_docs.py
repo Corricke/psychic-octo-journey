@@ -7,8 +7,11 @@ import re
 import textwrap
 from html import unescape
 
-from desktop import SMALL, SYSTEM, TERMINAL
-from octo import ROOT, VM
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, place, see,
+                     type_text)
+from octo import ROOT, VM, the_users_disk
+from test_files import click, on_icon
+from test_program import is_front
 
 TEXTS = "README.md", "GUIDE.md", "TECHNICAL.md", "CONTRIBUTING.md", \
     "CHANGELOG.md"
@@ -255,3 +258,52 @@ def test_the_example_for_a_test(image):
     made = [thing for name, thing in known.items() if name.startswith("test_")]
     assert len(made) == 1
     made[0](image)
+
+
+def test_the_first_five_minutes(image):
+    """What the guide says to somebody who sees OctoOS for the first time."""
+    steps = re.findall(r"(?m)^\d\. \*\*(.*?)\.\*\*", chapter(
+        "GUIDE.md", "The first five minutes"))
+    assert steps == ["Write something", "Save it", "Find it again",
+                     "Throw it away, and get it back", "Play", "Draw",
+                     "Switch off"]
+    disk, trash = (478, 45), (478, 305)
+    with VM(image, args=("-nic", "none"), setup=the_users_disk) as v:
+        v.wait_for(lambda: not v.is_text() and see(v, "System") and
+                   not see(v, "Welcome to OctoOS."), 60)
+        choose(v, "OctoOS", "Notes")
+        type_text(v, "a few words")
+        v.press("ctrl-s")
+        v.settle()
+        type_text(v, "hello\n")
+        v.settle()
+        assert is_front(v, "hello.txt")
+
+        v.click(*disk, 2)
+        v.move_to(*AWAY)
+        drag(v, *on_icon(v, "hello.txt"), *trash)
+        assert "hello.txt" not in v.cmd("ls")
+        v.press("ctrl-z")
+        v.settle()
+        assert "hello.txt  11 bytes" in v.cmd("ls")
+
+        click(v, "examples", 2)
+        click(v, "bricks.bas", 2)
+        v.press("ctrl-g")
+        v.wait_for(lambda: see(v, "Click to throw the ball."))
+        v.click(200, 250)
+        v.wait_for(lambda: not see(v, "Click to throw the ball."))
+        for name in "bricks", "bricks.bas":
+            assert is_front(v, name)
+            v.press("ctrl-w")
+            v.settle()
+
+        click(v, "harbour.bmp", 2)
+        drag(v, 150, 150, 200, 160)
+        choose(v, "System", "Shut Down")
+        assert see(v, "Save changes to “harbour.bmp”?")
+        v.move_to(*place(v, "Don't Save"))
+        v.button(1)
+        v.mon.sendall(b"mouse_button 0\n")      # QEMU ends before it answers
+        v.proc.wait(20)
+        assert v.disk_file("/hello.txt") == b"a few words"

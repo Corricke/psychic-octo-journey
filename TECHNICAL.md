@@ -18,7 +18,8 @@ change in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 It takes a compiler for 32-bit x86 (gcc on x86-64 Linux has that), NASM, GNU
 make, `dosfstools` and `mtools`. Running and testing need QEMU
-(`qemu-system-i386`), testing also Python 3 and the program `openssl`.
+(`qemu-system-i386`), testing also Python 3 and the program `openssl`. All of
+this has been tried on Ubuntu 24.04; on another system, use the container.
 
 ```sh
 make                # os.img, the disk of the user
@@ -161,13 +162,14 @@ other, the kernel goes back to real mode for a moment and lets the BIOS do it.
   files that takes a tenth of a second. A file with two names, as a power cut
   leaves it while something is moved, gets one again. (One that was being
   renamed may have only its short name.) The two FATs are made the same, and if
-  one is damaged, the other counts. Room that belongs to nobody becomes free, or
-  a file in `/Found` if something may be in it. A file that is too short for its
-  size ends where its own part of the disk ends, and two files that share a part
-  get one each. No file that could be read before is gone or different after
-  that. If more than eight things are damaged, if each FAT has something that
-  the other hasn't, or if something can't be read, all stays as it is, and
-  OctoOS only tells it.
+  one is damaged, the other counts. The room of what was being written becomes
+  free, and what has lost its name in another way is in the folder `/Found`
+  under a number. A file that is too short for its size ends where its own part
+  of the disk ends, and two files that share a part get one each. No file that
+  could be read before is gone or different after that. If more than eight
+  things are damaged, if each FAT has something that the other hasn't, or if
+  something can't be read, all stays as it is, and OctoOS only tells it. In a
+  folder that is damaged itself nothing can be deleted or replaced.
 
 **Network**: drivers for Intel's 8254x and for the Realtek RTL8139, and on top
 of them Ethernet, ARP, IPv4, ICMP, UDP, DHCP, and TCP with retransmission,
@@ -367,7 +369,7 @@ Makefile           builds the disk images, runs them and the tests
 update.sh          brings an older disk up to date, with nothing but a new one
 versions.md5       what OctoOS has ever brought, for older disks
 examples/          programs in BASIC, a sheet and a picture, for /examples
-web/               the first page of Web, and one about writing pages
+web/               pages for Web: its first one, and one about writing pages
 certificates/      whom OctoOS believes when a site says who it is: Mozilla's
                    list as roots.pem, its licence, and what makes that list from
                    a newer one
