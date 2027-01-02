@@ -1537,3 +1537,13 @@ tests/user/*.c     programs for the tests, most misbehave on purpose
 tests/boot/*.asm   a BIOS that misbehaves
 .github/workflows/test.yml  has GitHub run the tests for every push
 ```
+
+## Licence
+
+OctoOS is under the MIT licence: see `LICENSE`. Use it, change it and pass it
+on as you like, as long as that text stays with it.
+
+`certificates/roots.pem`, which is `/bin/roots.pem` in OctoOS, is the list of
+certificates of Mozilla, under the
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). The container
+fetches QEMU, nginx and noVNC from Ubuntu. They have licences of their own.
