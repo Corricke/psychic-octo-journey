@@ -111,6 +111,21 @@ double fmod(double x, double y)
     return (double)r;
 }
 
+double round_to(double v, int digits)
+{
+    long double unit = 1, scaled;
+    if (digits > 15 || digits < -300)
+        return digits > 0 ? v : 0;
+    for (int i = digits < 0 ? -digits : digits; i; i--)
+        unit *= 10;
+    scaled = digits < 0 ? fabs(v) / unit : fabs(v) * unit;
+    if (scaled >= 1e15)
+        return v;
+    scaled = floor((double)(scaled + 0.5L + scaled * 1e-15L));
+    scaled = digits < 0 ? scaled * unit : scaled / unit;
+    return (double)(v < 0 ? -scaled : scaled);
+}
+
 /* ---- powers and logarithms --------------------------------------------- */
 
 #define LOG2_E   1.44269504088896340735992L
