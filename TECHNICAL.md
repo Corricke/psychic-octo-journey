@@ -49,8 +49,9 @@ compiler).
 
 **The same source gives the same `os.img`**, byte for byte, in whatever folder
 and at whatever time it is built, with the same compiler, linker, `mkfs.fat` and
-mtools. So anybody can check what has been released. The day of the files on the
-disk isn't that of the build, but the last one in `CHANGELOG.md`, or
+mtools. So anybody can check what has been released:
+`cmp octoos-1.0/octoos.img os.img` then says nothing. The day of the files on
+the disk isn't that of the build, but the last one in `CHANGELOG.md`, or
 `SOURCE_DATE_EPOCH` if that is set.
 
 ## Testing
@@ -295,17 +296,24 @@ says, is in the [guide](GUIDE.md#a-newer-octoos). It is written for any `sh`,
 and uses mtools, QEMU and what every Linux and Mac has.
 
 - It works on a copy beside the disk, and `mv` puts that in the disk's place in
-  one step. Before that it reads all files of the owner from both, and compares
-  them.
+  one step. Before that it reads all files from both and compares them: what is
+  new has to be as on the new disk, and all else as it was. Small things are in
+  the usual place for temporary files, so the disk can also be on a drive that
+  has no links, such as a USB stick.
 - It leaves the partition table alone (the first sector from byte 440 on), so a
   larger disk than 16 MB stays one.
 - QEMU tells whether an OctoOS is running from the disk: a second one doesn't
-  start from it. On a Mac, QEMU doesn't look, so `lsof` is asked there.
+  start from it. On a Mac, QEMU doesn't look, so `lsof` is asked there. That is
+  asked once more at the very end, and the mark that the boot sector leaves at
+  each start tells whether the disk was started in between.
 - mtools trusts the tables on the disk. If something in them is wrong, if a file
   can't be read, or if the files don't read the same afterwards, the disk only
   gets the new boot sector and kernel, and that looks after the rest when it
   starts. On some damaged disks mtools goes round in circles, so no command may
   calculate for more than a minute.
+- Whoever changes it: never two `$(...)` in one command. If Ctrl-C comes while
+  the first one runs, bash doesn't end, but goes on as if the command had
+  failed.
 - If nothing is new, the disk isn't even opened for writing.
 - It ends with 0 if the disk is up to date, 1 if it can't be looked after now
   (in use, not a disk of OctoOS, wrong names), and 2 if it isn't up to date but
@@ -345,7 +353,8 @@ tests and packs the zip. Only when all of that has worked, the last job makes
 the release, with the zip, `SHA256SUMS` and that section as its text. It is the
 only job that may write, and it runs nothing from the repository. If something
 fails there is no release: delete the tag (`git push origin :v1.0`), repair it,
-and tag again.
+and tag again. That also works while the first run still goes on: the second one
+ends it, and what gets released is always what the tag names at that moment.
 
 ## Other computers than QEMU
 

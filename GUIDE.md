@@ -1072,14 +1072,15 @@ octo:/> ls docs | wc
 3 lines, 7 words, 38 bytes
 octo:/> ls docs > files.txt
 octo:/> sleep 60 &
-[4] sleep
+[5] sleep
 octo:/> ps
 pid  state    name
 1    ready    shell *
-4    blocked  sleep
-free frames: 16375 (65500 KiB)
-octo:/> kill 4
-[4] sleep killed
+2    blocked  desktop
+5    blocked  sleep
+free frames: 16205 (64820 KiB)
+octo:/> kill 5
+[5] sleep killed
 ```
 
 `octo:/>` is the prompt, and `/` in it the folder in which you are. What you
@@ -1268,21 +1269,24 @@ releases](https://github.com/Corricke/psychic-octo-journey/releases). Unpack it.
 In a terminal, in the folder `octoos-1.0`:
 
 ```sh
-cp octoos.img my-disk.img
+cp -i octoos.img my-disk.img
 qemu-system-i386 -drive format=raw,file=my-disk.img -rtc base=localtime -cpu qemu32,+rdrand -nic user,hostfwd=tcp:127.0.0.1:8080-:80
 ```
 
-The first line makes a disk of your own, and is needed only once. On Windows it
-is `copy octoos.img my-disk.img`. The second line is the same on Linux, a Mac
-and Windows.
+The first line makes a disk of your own, which keeps all that you save: it is
+for the first time only. From then on, the second one starts OctoOS. It is the
+same on Linux, a Mac and Windows, where the first is
+`copy octoos.img my-disk.img`.
 
 - `-rtc base=localtime` gives OctoOS the time of your computer. Without it, the
   clock shows UTC.
 - `-cpu qemu32,+rdrand` lets the random numbers of your computer reach OctoOS,
   for `https`.
 - `-nic user,hostfwd=tcp:127.0.0.1:8080-:80` is the way for [Share](#share). If
-  QEMU says that it can't set up that rule, another program has the port 8080:
-  close that first, or leave this part away and do without Share.
+  QEMU doesn't start and says "Could not set up host forwarding rule", another
+  program has the port 8080: write another number there, such as 8090, and go to
+  http://localhost:8090/files/ then. (Share itself goes on saying 8080, unless
+  you type `write /bin/web-port 8090` at the command line.)
 - On some systems the program is called `qemu-system-x86_64`. That works as
   well.
 - QEMU's menu *View* makes the window larger.
@@ -1385,10 +1389,10 @@ Your files stay when OctoOS gets newer. Shut it down first.
 - **From the source**: `git pull`, and then `make run-vga` as ever.
 
 In all three cases the same happens to your disk. New are the system itself and
-the programs in `/bin`, so don't keep programs of your own there. In `/examples`
-and `/web` you get what is missing, and the newest version of everything that
-you haven't changed. All else stays, also your settings and the links on the
-start page of Web.
+the programs in `/bin`, so don't keep programs of your own there under the same
+names. In `/examples` and `/web` you get what is missing, and the newest version
+of everything that you haven't changed. All else stays, also your settings and
+the links on the start page of Web.
 
 `update.sh` says at the end that your disk has the new OctoOS, and that your
 files are as they were. All of it is done to a copy beside your disk, which
@@ -1397,7 +1401,10 @@ either your old disk or the finished new one.
 
 What it may say:
 
-- "… is in use": nothing has been done. Shut that OctoOS down first.
+- "… is in use": nothing has been done. Shut that OctoOS down first. "… has been
+  started meanwhile" means that somebody was faster: do it again.
+- "… is a folder, but OctoOS needs a file of that name": nothing has been done.
+  Start yours, give the folder another name, shut it down, and do it again.
 - "… has 12 KB too little room": nothing has been done. Start yours, delete
   something, empty the trash, shut it down, and do it again.
 - "There is no room for …": the new OctoOS is there, only that example isn't. It

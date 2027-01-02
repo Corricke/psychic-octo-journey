@@ -22,12 +22,13 @@ releases](https://github.com/Corricke/psychic-octo-journey/releases). Unpack it,
 and in a terminal, in its folder `octoos-1.0`:
 
 ```sh
-cp octoos.img my-disk.img
+cp -i octoos.img my-disk.img
 qemu-system-i386 -drive format=raw,file=my-disk.img -rtc base=localtime -cpu qemu32,+rdrand -nic user,hostfwd=tcp:127.0.0.1:8080-:80
 ```
 
-A window opens. The second line is the same on Linux, a Mac and Windows; the
-first one is `copy octoos.img my-disk.img` on Windows, and needed only once.
+The first line makes a disk of your own, and is for the first time only. From
+then on, the second one starts OctoOS, in a window. It is the same on Linux, a
+Mac and Windows, where the first is `copy octoos.img my-disk.img`.
 
 **In your browser**, with [Docker](https://docs.docker.com/get-docker/):
 

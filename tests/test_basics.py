@@ -24,14 +24,20 @@ def test_files_persist_across_reboot(image):
 
 
 def test_the_first_lines_in_the_guide(image):
-    """They say what comes out on a new disk."""
+    """They say what comes out on a new disk. How much memory is free depends
+    on more than that."""
     text = (ROOT / "GUIDE.md").read_text()
-    text = text[text.index("octo:/> mkdir docs"):text.index("octo:/> sleep")]
-    lines = re.findall(r"^octo:/> (.*)\n((?:(?!octo:).*\n)*)", text, re.M)
-    assert len(lines) == 6, lines
+    text = text[text.index("octo:/> mkdir docs"):]
+    lines = re.findall(r"^octo:/> (.*)\n((?:(?!octo:).*\n)*)",
+                       text[:text.index("```")], re.M)
+    assert len(lines) == 9, lines
+
+    def steady(says):
+        return re.sub(r"free frames: \d+ \(\d+ KiB\)", "free", says)
+
     with VM(image, setup=the_users_disk) as v:
         for line, says in lines:
-            assert v.cmd(line) == says, line
+            assert steady(v.cmd(line)) == steady(says), line
 
 
 def test_programs(image):
