@@ -44,7 +44,7 @@ void remember_page(const char *title, const char *address)
     const char *new = line + !(old_size && old[old_size - 1] != '\n');
     if (is_full) {
         from = max(old_size - MOST / 2, 0);
-        while (from < old_size && old[from - 1] != '\n')
+        while (from && from < old_size && old[from - 1] != '\n')
             from++;
     }
     forget();
