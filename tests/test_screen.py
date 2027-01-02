@@ -947,8 +947,7 @@ def test_the_command(image):
         assert b"skips it" in v.out and b"started\r\n" in v.out
         v.settle()
         look_the_same(v.picture(), drawing((256, 171)))
-        assert v.cmd("desktop") == \
-            "the desktop can't start: it is running already\n"
+        assert v.cmd("desktop") == "the desktop is running already\n"
         assert v.cmd("fg") == "no background program\n"
         number = re.search(r"(\d+) .* desktop\n", v.cmd("ps"))[1]
         assert v.cmd("fg " + number) == "that one has the screen already\n"

@@ -1,8 +1,9 @@
 #include "lib.h"
 
 /*
- * grep [-i] [-v] [-n] [-c] <text> [file]: print the lines that contain a
- * text.
+ * grep [-i] [-v] [-n] [-c] <text> [file or folder]: print the lines that
+ * contain a text. In a folder, it looks into all texts there and further down,
+ * and the name of the file comes before each line.
  *
  * One with spaces needs quotes, or "\ " for each space; then "\\" is
  * a backslash.
@@ -11,6 +12,7 @@
  */
 
 #define CHUNK 4096              /* how much to grow the line at a time */
+#define PATHS 766               /* the longest path that the kernel takes */
 
 static int ignore_case, invert, numbers, count_only;
 
@@ -18,6 +20,9 @@ static int fd;
 static char in[4096], out[4096];
 static int in_pos, in_len, out_len;
 static int at_end, failed;
+
+static char path[PATHS];        /* of the file, or "" */
+static int in_folder;
 
 static void fail(const char *why)
 {
@@ -28,7 +33,7 @@ static void fail(const char *why)
 static int usage(void)
 {
     fdprintf(2,
-        "usage: grep [-i] [-v] [-n] [-c] <text> [file]\n"
+        "usage: grep [-i] [-v] [-n] [-c] <text> [file or folder]\n"
         "  -i ignore case   -v lines without the text   -n line numbers\n"
         "  -c only count    -- end of options\n"
         "Put a text with spaces in quotes, or write \"\\ \" for a space\n"
@@ -104,8 +109,14 @@ static int get_line(char **line)
             break;
         }
         if (len == size) {
-            if (sbrk(CHUNK) == (void *)-1)
-                fail("out of memory, a line is too long");
+            if (sbrk(CHUNK) == (void *)-1) {
+                if (!in_folder)
+                    fail("out of memory, a line is too long");
+                fdprintf(2, "grep: out of memory, a line is too long: %s\n",
+                         path);
+                failed = 1;
+                return -1;
+            }
             size += CHUNK;
         }
         buf[len++] = (char)c;
@@ -180,9 +191,141 @@ static int set_options(const char *s)
     return 0;
 }
 
+static void begin_line(unsigned number)
+{
+    if (in_folder) {
+        put(path, (int)strlen(path));
+        put(":", 1);
+    }
+    if (number) {
+        put_number(number);
+        put(":", 1);
+    }
+}
+
+/* All lines of what is open now. 0 if it couldn't be read to its end. */
+static int search(const char *pattern)
+{
+    unsigned number = 0, found = 0;
+    char *line;
+    int len;
+    while ((len = get_line(&line)) >= 0) {
+        number++;
+        if (contains(line, len, pattern) == invert)
+            continue;
+        found++;
+        if (count_only)
+            continue;
+        begin_line(numbers ? number : 0);
+        put(line, len);
+        put("\n", 1);
+    }
+    if (count_only && !failed && (found || !in_folder)) {
+        begin_line(0);
+        put_number(found);
+        put("\n", 1);
+    }
+    flush();
+    return !failed;
+}
+
+/* ---- folders ------------------------------------------------------------- */
+
+static int is_dots(const char *name)
+{
+    return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
+}
+
+/* Is path a folder? What is around it tells, as the kernel would complain
+ * about a file. */
+static int is_folder(void)
+{
+    static struct dir_entry e;
+    char *name = last_name(path), c = *name;
+    int length = (int)strlen(name), found = 0, was = ignore_case;
+    unsigned pos = 0;
+    if (!c || is_dots(name))
+        return 1;
+    ignore_case = 1;
+    while (!found) {
+        *name = '\0';
+        int got = list_dir(*path ? path : ".", &pos, &e);
+        *name = c;
+        if (got != 1)
+            break;
+        found = (int)strlen(e.name) == length &&
+                contains(e.name, length, name);
+    }
+    ignore_case = was;
+    return found && e.is_dir;
+}
+
+/* Programs and pictures have no lines for anybody: they are passed over. */
+static int is_text(void)
+{
+    in_len = read(fd, in, sizeof(in));
+    for (int i = 0; i < in_len; i++)
+        if (!in[i])
+            return 0;
+    failed = in_len < 0;
+    at_end = in_len <= 0;
+    return 1;
+}
+
+/* The file that path leads to. */
+static int search_file(const char *pattern)
+{
+    in_pos = in_len = at_end = failed = 0;
+    fd = open(path, O_RDONLY);
+    int ok = fd >= 0;
+    if (ok && is_text())
+        ok = search(pattern);
+    if (fd >= 0)
+        close(fd);
+    return ok;
+}
+
+/* All that is in the folder, and in those in there. No function calls itself
+ * for that, as the stack is small. */
+static int search_folder(const char *pattern)
+{
+    static struct dir_entry e;
+    static unsigned pos[PATHS / 2];     /* where to go on, at each depth */
+    static int length[PATHS / 2];       /* of the path of that folder */
+    int depth = 0, ok = 1, got;
+    size_t n = strlen(path);
+    if (path[n - 1] != '/')
+        path[n++] = '/';
+    length[0] = (int)n;
+    while (depth >= 0) {
+        n = (size_t)length[depth];
+        path[n] = '\0';
+        got = list_dir(path, &pos[depth], &e);
+        if (got <= 0) {
+            ok = ok && !got;
+            depth--;
+        } else if (is_dots(e.name)) {
+            continue;
+        } else if (n + strlen(e.name) + 2 > sizeof(path)) {
+            fdprintf(2, "grep: path too long: %s%s\n", path, e.name);
+            ok = 0;
+        } else {
+            snprintf(path + n, sizeof(path) - n, "%s%s", e.name,
+                     e.is_dir ? "/" : "");
+            if (e.is_dir) {
+                pos[++depth] = 0;
+                length[depth] = (int)strlen(path);
+            } else {
+                ok = search_file(pattern) && ok;
+            }
+        }
+    }
+    return ok;
+}
+
 int main(const char *args)
 {
-    char word[ARGS_MAX], pattern[ARGS_MAX] = "", path[ARGS_MAX] = "";
+    char word[ARGS_MAX], pattern[ARGS_MAX] = "";
     int options = 1;            /* until "--" */
 
     while (*args) {
@@ -197,7 +340,7 @@ int main(const char *args)
         } else if (!*pattern) {
             memcpy(pattern, word, sizeof(pattern));
         } else if (!*path) {
-            memcpy(path, word, sizeof(path));
+            memcpy(path, word, sizeof(word));
         } else {
             return usage();
         }
@@ -205,6 +348,10 @@ int main(const char *args)
     if (!*pattern)
         return usage();
 
+    if (*path && is_folder()) {
+        in_folder = 1;
+        return end_output(search_folder(pattern));
+    }
     fd = *path ? open(path, O_RDONLY) : 0;
     if (fd < 0) {
         /* With input from a pipe or a file (which can't be written to),
@@ -215,27 +362,5 @@ int main(const char *args)
         return end_output(0);
     }
 
-    unsigned number = 0, found = 0;
-    char *line;
-    int len;
-    while ((len = get_line(&line)) >= 0) {
-        number++;
-        if (contains(line, len, pattern) == invert)
-            continue;
-        found++;
-        if (count_only)
-            continue;
-        if (numbers) {
-            put_number(number);
-            put(":", 1);
-        }
-        put(line, len);
-        put("\n", 1);
-    }
-    if (count_only && !failed) {
-        put_number(found);
-        put("\n", 1);
-    }
-    flush();
-    return end_output(!failed);
+    return end_output(search(pattern));
 }

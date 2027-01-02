@@ -93,10 +93,11 @@ def test_mistakes_in_a_script(image):
         "ls < hello.txt": "ls does not read any input",
         "wc < gone": "no such file or directory: /gone",
         "echo x > gone/x": "no such directory in the path: /gone/x",
-        "hello.txt": "hello.txt is not a program (to run it as a script: "
-                     "do hello.txt)",
-        "hello | ./hello.txt": "./hello.txt is not a program (to run it as "
-                               "a script: do ./hello.txt)",
+        "hello.txt": "hello.txt is not a program: more \"hello.txt\" shows "
+                     "it, do \"hello.txt\" runs it",
+        "hello | ./hello.txt": "./hello.txt is not a program: more "
+                               "\"./hello.txt\" shows it, do "
+                               "\"./hello.txt\" runs it",
         "rm": "usage: rm <path>",
         "write": "usage: write <file> <text>",
         "write x": "usage: write <file> <text>",

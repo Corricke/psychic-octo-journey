@@ -14,6 +14,11 @@ from test_storage import FAULTY, check, fail_to_read, fill, rules_from
 from test_usb import XHCI
 
 
+# What the program itself says, when the shell doesn't know that it is that.
+ALREADY = "the desktop is running already, or this computer can't show it\n" \
+    "exit code 1\n"
+
+
 def shows(v, text, font=SYSTEM):
     """Is it there when everything is done?"""
     v.settle()
@@ -442,7 +447,7 @@ def test_opening(image):
         v.expect("\"/it's here/my program.elf\"")
         v.expect("Hello from ring 3!")
         # Not even the desktop itself ends without a word.
-        assert v.cmd("/bin/desktop.elf").startswith("the desktop can't start: ")
+        assert v.cmd("/bin/desktop.elf") == ALREADY
 
 
 def type_fast(v, letters):

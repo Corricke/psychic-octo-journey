@@ -320,8 +320,8 @@ int main(const char *args)
 {
     (void)args;
     if (screen_take(1) < 0) {
-        puts("the desktop can't start: another program has the screen, or "
-             "there is none\n");
+        puts("the desktop is running already, or this computer can't show "
+             "it\n");
         return 1;
     }
     load_fonts();
