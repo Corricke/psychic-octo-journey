@@ -1,8 +1,63 @@
 #include "desktop.h"
+#include "disk.h"
+#include "find.h"
 
 /* Find and Find Next, for all windows that have a text. */
 
-static char word[80];
+/* ---- the word in the text ----------------------------------------------- */
+
+static unsigned same_letter(unsigned c)
+{
+    if (c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0xA0)
+        return ' ';
+    return c < 0x80 ? (unsigned)lower((char)c) : utf8_small(c);
+}
+
+/* So many letters are there, and now this one. */
+static int after_letter(const struct finder *f, int matched, unsigned c)
+{
+    while (matched && f->word[matched] != c)
+        matched = f->still[matched];
+    return matched + (f->word[matched] == c);
+}
+
+void find_begin(struct finder *f, const char *word,
+                unsigned letter_of(unsigned c))
+{
+    memset(f, 0, sizeof(*f));
+    f->last = ' ';              /* none at the beginning of a word, */
+    while (*word) {
+        uint32_t c = 0xFFFD;
+        word += max(utf8_get(word, 4, &c), 1);
+        c = same_letter(letter_of ? letter_of(c) : c);
+        if (c && !(c == ' ' && f->last == ' '))
+            f->word[f->length++] = f->last = c;
+    }
+    f->length -= f->length && f->last == ' ';   /* nor at its end */
+    for (int i = 1; i < f->length; i++)
+        f->still[i + 1] = (unsigned char)after_letter(f, f->still[i],
+                                                      f->word[i]);
+    f->last = ' ';
+}
+
+int find_letter(struct finder *f, unsigned c, int place)
+{
+    c = same_letter(c);
+    if (!f->length || (c == ' ' && f->last == ' '))
+        return 0;
+    f->last = c;
+    f->places[f->count++ % WORD_SIZE] = place;
+    f->matched = c ? after_letter(f, f->matched, c) : 0;
+    if (f->matched < f->length)
+        return 0;
+    f->from = f->places[(f->count - (unsigned)f->length) % WORD_SIZE];
+    f->matched = 0;
+    return 1;
+}
+
+/* ---- the question ------------------------------------------------------- */
+
+static char word[WORD_SIZE];
 
 int has_word(void)
 {
@@ -15,9 +70,9 @@ void find_word(struct window *w, int again)
     if (!again) {
         snprintf(answer, sizeof(answer), "%s", word);
         if (ask_text(NOTE, "Find what?", answer, sizeof(answer),
-                     "Find|Cancel") != 0 || !*answer)
+                     "Find|Cancel") != 0 || !*trim(answer))
             return;
-        snprintf(word, sizeof(word), "%s", answer);
+        snprintf(word, sizeof(word), "%s", trim(answer));
     }
     int found = w->kind->find(w, word);
     if (found == FOUND)
@@ -25,4 +80,5 @@ void find_word(struct window *w, int again)
     snprintf(text, sizeof(text), found ? "“%s” is only here." :
              "“%s” isn't here.", word);
     ask(NOTE, text, "OK");
+    keep_in_sight.h = 0;
 }

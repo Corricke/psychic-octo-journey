@@ -1,7 +1,8 @@
 """The Windows menu: it finds the windows that lie below others."""
 
-from desktop import (AWAY, BAR, SMALL, SYSTEM, choose, inverted, is_grey,
-                     open_menu, place, reads, see, start, type_text)
+from desktop import (AWAY, BAR, SMALL, SYSTEM, Faint, choose, inverted,
+                     is_grey, open_menu, place, reads, see, start, trim,
+                     type_text)
 from octo import VM
 from test_files import click as click_icon, no_examples
 
@@ -10,19 +11,19 @@ UP = ["#" * n for n in (1, 3, 5, 7, 9)]
 FIRST = "Next Window", "-"
 
 
-def rows(v, *names):
+def rows(v, *names, title="Windows"):
     """Does the open menu have exactly these rows? > is before the name of the
     one that is chosen, and then comes a tick if it has one. - is a line, and
-    ▲ and ▼ are the arrows."""
+    ▲ and ▼ are the arrows. What is grey has a ~ before its name."""
     picture = v.picture()
-    title = SYSTEM.find(inverted(picture), "Windows")
+    title = SYSTEM.find(inverted(picture), title)
     if not title:
         return False                    # it isn't open yet
     left = title[0][0] - 8
     # One of the first two rows isn't chosen: it is white above its name.
     right = next((picture[y].index("#", left + 1) for y in (20, 20 + ROW)
                   if picture[y][left + 1] == "."), left + 1)
-    foot = picture[20 + ROW * len(names)][left:left + 100]
+    foot = picture[20 + ROW * len(names)][left:right]
 
     def is_there(i, name):
         inside = [row[left + 1:right] for row in
@@ -35,6 +36,9 @@ def rows(v, *names):
                 len(inside[7]) // 2
         if name[0] == ">":
             inside, name = inverted(inside), name[1:]
+        if name[0] == "~":
+            return trim(inside) in [trim(Faint(SYSTEM, odd).draw(name[1:]))
+                                    for odd in (0, 1)]
         tick, name = "✓" * (name[0] == "✓"), name.lstrip("✓")
         return reads(inside, 0, 0, 15, ROW, tick) and \
             reads(inside, 15, 0, len(SYSTEM.draw(name)[0]) + 9, ROW, name)

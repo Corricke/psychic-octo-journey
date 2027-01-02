@@ -333,6 +333,8 @@ void redraw_menu(void)
 static void open_menu(struct menu *m)
 {
     redraw_menu();
+    if (m == VIEW && owner()->kind->menu_opens)
+        owner()->kind->menu_opens(owner());
     lit = m;
     menu_is_open = m != 0;
     chosen = -1;

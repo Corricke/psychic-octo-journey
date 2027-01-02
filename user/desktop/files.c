@@ -353,11 +353,6 @@ static void draw_header(struct window *w, int width)
         fill(0, 0, width, HEADER - 3, INVERTED);
 }
 
-static const char *const months[] = {
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
-    "Nov", "Dec"
-};
-
 /* The parts of a date; all "" if it isn't one. */
 struct date {
     char day[4];
@@ -372,7 +367,7 @@ static void split_date(struct date *d, unsigned when)
     d->month = "";
     if (month < 1 || month > 12 || !day)
         return;
-    d->month = months[month - 1];
+    d->month = month_names[month - 1];
     snprintf(d->day, sizeof(d->day), "%u", day);
     snprintf(d->year, sizeof(d->year), "%u", when >> 20);
     snprintf(d->time, sizeof(d->time), "%u:%u%u", when >> 6 & 31, minute / 10,

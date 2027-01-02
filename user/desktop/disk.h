@@ -69,13 +69,21 @@ int folder_exists(const char *path);
  * outside ASCII is small instead of capital there, or the other way round,
  * that is found as well: see its name. */
 int look_up(const char *path, struct dir_entry *e);
+/* Nobody has written to this file between the two looks at it. */
+int is_unchanged(const struct dir_entry *a, const struct dir_entry *b);
+/* All that is in a file, with a NUL behind it, for free. Or null: it can't be
+ * read. */
+char *read_all(const char *path, int *size);
+
+#define HISTORY "/web/history"
 
 /* What kind of file it is, by its icon in art.h: TEXT_FILE, BASIC_FILE,
  * PICTURE_FILE (for Paint), WEB_PICTURE (which Paint can't read, but Web
  * shows it), WEB_FILE, PROGRAM or OTHER_FILE. By its name, that may be 0:
- * only its contents can tell, but not that it is a WEB_FILE. Nobody looks
- * inside if the name says OTHER_FILE; -1 if that can't be done. After both,
- * why() tells why the file can't be shown. */
+ * only its contents can tell, but not that it is a WEB_FILE, other than the
+ * one with the history of Web. Nobody looks inside if the name says OTHER_FILE;
+ * -1 if that can't be done. After both, why() tells why the file can't be
+ * shown. */
 int kind_by_name(const char *name);
 int kind_by_look(const char *path);
 

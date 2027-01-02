@@ -213,6 +213,40 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
     }
 }
 
+/* ---- finding a word ----------------------------------------------------- */
+
+/* Where what is selected is on the screen. */
+static struct rect selected_place(struct window *w)
+{
+    struct document *d = &((struct note *)w->data)->text;
+    int first = doc_row_of(d, min(d->from, d->to));
+    int last = doc_row_of(d, max(d->from, d->to));
+    return (struct rect){ w->x, w->y + row_y(first) - w->scroll, w->w,
+                          (last - first + 1) * LINE };
+}
+
+static int find(struct window *w, const char *word)
+{
+    struct document *d = &((struct note *)w->data)->text;
+    int first = min(d->from, d->to), last = max(d->from, d->to);
+    int from = last, to;
+    if (d->size > LONG)
+        busy();
+    if (!doc_find(d, word, &from, &to)) {
+        from = 0;
+        if (!doc_find(d, word, &from, &to))
+            return NOT_FOUND;
+    }
+    select(w, from, to, 0);
+    struct rect r = selected_place(w);
+    if (r.y < w->y + TOP || r.y + r.h > w->y + w->h)    /* to the middle */
+        scroll_to(w, (doc_row_of(d, from) - rows_in(w) / 2) * LINE);
+    if (from != first || to != last)
+        return FOUND;
+    keep_in_sight = selected_place(w);
+    return FOUND_SAME;
+}
+
 /* ---- editing ------------------------------------------------------------ */
 
 /* Something was done to the text that had so many rows before. */
@@ -617,7 +651,7 @@ static const struct window_kind kind = {
     .min_w = 120, .min_h = TOP + 7 * LINE, .line = LINE,
     .draw = draw, .click = click, .key = key, .tick = tick,
     .resized = resized, .may_close = may_close, .close = close_note,
-    .can = can, .command = command, .pointer = pointer,
+    .can = can, .command = command, .pointer = pointer, .find = find,
 };
 
 /* ---- what others call --------------------------------------------------- */
@@ -691,7 +725,6 @@ const char *note_text(struct window *w, int *size)
 
 struct rect note_select_line(struct window *w, int line)
 {
-    struct document *d = &((struct note *)w->data)->text;
     int size, from = 0;
     const char *s = note_text(w, &size);
     for (; line > 1 && from < size; from++)
@@ -701,7 +734,5 @@ struct rect note_select_line(struct window *w, int line)
         to++;
     select(w, from, to, 0);
     show_caret(w);
-    int first = doc_row_of(d, from), last = doc_row_of(d, to);
-    return (struct rect){ w->x, w->y + row_y(first) - w->scroll, w->w,
-                          (last - first + 1) * LINE };
+    return selected_place(w);
 }

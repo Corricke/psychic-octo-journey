@@ -7,8 +7,9 @@ import random
 import re
 import threading
 
-from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
-                     inverted, open_menu, place, see, start, trim, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, Faint, answer, choose,
+                     drag, inverted, open_menu, place, see, start, trim,
+                     type_text)
 from netpeer import Bridge, Stream
 from octo import LITTLE, VM, utf8
 from test_desktop import RTC
@@ -66,21 +67,6 @@ class Bold:
                 rows[i] += "".join("#" if "#" in row[max(x - 1, 0):x + 1]
                                    else "." for x in range(len(row))) + "."
         return [row[:-1] for row in rows]
-
-    find = type(SMALL).find
-
-
-class Faint:
-    """A font with only every other dot of its letters, as for what can't be
-    chosen: these, or with `odd` the others."""
-
-    def __init__(self, font, odd):
-        self.font, self.rows, self.odd = font, font.rows, odd
-
-    def draw(self, text):
-        return ["".join("." if (x + y) % 2 == self.odd else c
-                        for x, c in enumerate(row))
-                for y, row in enumerate(self.font.draw(text))]
 
     find = type(SMALL).find
 
