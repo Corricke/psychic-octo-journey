@@ -17,7 +17,7 @@ saved to disk for real
 octo:/> wc docs/note.txt
 1 lines, 5 words, 23 bytes
 octo:/> ls | wc
-7 lines, 17 words, 116 bytes
+7 lines, 17 words, 117 bytes
 octo:/> ls > files.txt
 octo:/> ticker &
 [4] ticker
