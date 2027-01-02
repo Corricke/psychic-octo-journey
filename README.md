@@ -151,8 +151,9 @@ identity-mapped in ring 0; user programs run paged in ring 3.
   good part ends, and two that share a part of the disk get one each, so that
   they can be copied and deleted without harm to others. What has lost its name
   is called `Found 1` and so on. But nothing that could be read before is gone
-  or different after that, and if more than eight things are damaged, or
-  something can't be read, all stays as it is.
+  or different after that, and if more than eight things are damaged, each FAT
+  has something that the other hasn't, or something can't be read, all stays as
+  it is.
 - **File names**: long ones (VFAT), up to 255 characters, as other systems
   write and read them. Their case is kept but makes no difference, for `Ä`, `Σ`
   or `Ж` as little as for ASCII. (Linux may see two files there. Then each is
