@@ -1862,16 +1862,18 @@ static void copy(const struct web *web)
 
 /* ---- finding a word ----------------------------------------------------- */
 
-/* Behind what is selected, or else from the top of the window on. If not all of
- * it can be seen now, it comes into the middle. There, or where it was, it also
- * stays when pictures come. */
+/* Behind what is selected, or else from the top of the window on, but not in a
+ * line of which hardly anything is left there. If not all of the word can be
+ * seen now, it comes into the middle. There, or where it was, it also stays when
+ * pictures come. */
 static int find(struct window *w, const char *word)
 {
     struct web *web = w->data;
     int first = min(web->from, web->to), last = max(web->from, web->to), to;
     if (!web->page)
         return NOT_FOUND;
-    int from = first == last ? goal_now(w).place : last;
+    int from = first != last ? last : web->goal.place >= 0 ? web->goal.place
+               : html_place(web->page, w->scroll + LINE / 4);
     if (html_last(web->page) > LONG)
         busy();
     if (!html_find(web->page, word, &from, &to)) {

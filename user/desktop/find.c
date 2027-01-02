@@ -8,9 +8,11 @@
 
 static unsigned same_letter(unsigned c)
 {
+    if (c >= 'a' && c <= 'z')           /* most are, and there can be many */
+        return c;
     if (c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == 0xA0)
         return ' ';
-    return c < 0x80 ? (unsigned)lower((char)c) : utf8_small(c);
+    return utf8_small(c);
 }
 
 /* So many letters are there, and now this one. */
@@ -34,6 +36,8 @@ void find_begin(struct finder *f, const char *word,
             f->word[f->length++] = f->last = c;
     }
     f->length -= f->length && f->last == ' ';   /* nor at its end */
+    if (!f->length)
+        f->word[0] = 0xFFFFFFFF;        /* then it is nowhere */
     for (int i = 1; i < f->length; i++)
         f->still[i + 1] = (unsigned char)after_letter(f, f->still[i],
                                                       f->word[i]);
@@ -43,14 +47,16 @@ void find_begin(struct finder *f, const char *word,
 int find_letter(struct finder *f, unsigned c, int place)
 {
     c = same_letter(c);
-    if (!f->length || (c == ' ' && f->last == ' '))
+    if (c == ' ' && f->last == ' ')
         return 0;
     f->last = c;
-    f->places[f->count++ % WORD_SIZE] = place;
-    f->matched = c ? after_letter(f, f->matched, c) : 0;
+    if (!f->matched && c != f->word[0])
+        return 0;
+    f->places[f->count++ % PLACES] = place;
+    f->matched = after_letter(f, f->matched, c);
     if (f->matched < f->length)
         return 0;
-    f->from = f->places[(f->count - (unsigned)f->length) % WORD_SIZE];
+    f->from = f->places[(f->count - (unsigned)f->length) % PLACES];
     f->matched = 0;
     return 1;
 }

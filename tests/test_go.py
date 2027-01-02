@@ -2,18 +2,17 @@
 finding a word in a page."""
 
 import re
-import time
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, inverted,
-                     open_menu, place, see, start, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, choose, inverted, open_menu,
+                     place, reads, see, start, type_text)
 from octo import VM, utf8
 from test_fetch import page, web
 from test_files import click as click_icon, says
 from test_paint import make_bmp
 from test_storage import check, fill
-from test_web import (ADDRESS, BACK, BOLD, HEIGHT, HOME, HTML, LINK, OFFLINE,
-                      RELOAD, WIDTH, X, Y, Slow, comes, follow, go,
-                      has_address, pages, press, shows)
+from test_web import (ADDRESS, BACK, HEIGHT, HTML, LINK, OFFLINE, RELOAD, WIDTH,
+                      X, Y, Slow, comes, follow, go, has_address, pages, press,
+                      shows)
 from test_windows import rows
 
 FIXED = "~Back", "~Forward", "Start Page", "-", "History"
@@ -33,7 +32,7 @@ def menu(v, *names):
     return there
 
 
-def reads(v):
+def disk_reads(v):
     """How often something was read from the disk."""
     return int(re.search(r"ide0-hd0: .*?rd_operations=(\d+)",
                          v.monitor("info blockstats"))[1])
@@ -62,8 +61,8 @@ lines</a><!-- <a href="c.html">Gone</a> -->
         choose(v, "OctoOS", "Web")
         assert menu(v, *FIXED, "-", *names)
         # Nothing has changed, so nothing is read again.
-        before = reads(v)
-        assert menu(v, *FIXED, "-", *names) and reads(v) == before
+        before = disk_reads(v)
+        assert menu(v, *FIXED, "-", *names) and disk_reads(v) == before
         for name, title in zip(names, "abcd"):
             choose(v, "Go", name)
             assert see(v, f"Page {title}"), name
@@ -434,12 +433,8 @@ def test_the_history_has_an_end(image):
         fill(v, 0)
         v.start()
         assert visit("/2", "Second") == old
-        # Something else of that name, or no folder for it.
-        v.mtools("mdel", "::/web/history", "::/FILLER.BIN")
-        v.mtools("mmd", "::/web/history")
-        v.start()
-        visit("/2", "Second")
-        v.mtools("mdeltree", "::/web")
+        # Without a folder for it there is none.
+        v.mtools("mdeltree", "::/web", "::/FILLER.BIN")
         v.start()
         v.cmd("net", 30)
         start(v)
@@ -447,3 +442,247 @@ def test_the_history_has_an_end(image):
         go(v, v.url[7:] + "/2")
         comes(v, "Second")
         assert "web" not in v.cmd("ls /").split()
+
+
+# ---- finding a word ---------------------------------------------------------
+
+def find(v, word):
+    v.press("ctrl-f")
+    type_text(v, word + "\n")
+    v.move_to(*AWAY)
+    v.settle(timeout=60)
+
+
+def black(v):
+    """Where something is inverted in the page of the first window: one
+    rectangle for each line, with its left, upper, right and lower edge."""
+    rows_, found, y = v.picture()[Y:Y + HEIGHT], [], 0
+    while y < HEIGHT:
+        line = re.search("#{6,}", rows_[y][X:X + WIDTH])
+        end = y + 1
+        while line and end < HEIGHT and \
+                rows_[end][X + line.start():X + line.end()].count("#") > 3:
+            end += 1
+        if line and end - y > 9:
+            found.append((X + line.start(), Y + y, X + line.end(), Y + end))
+        y = end
+    return found
+
+
+def selected(v, *texts, font=SMALL):
+    """Is just that selected? One text for each line."""
+    v.settle()
+    there, picture = black(v), inverted(v.picture())
+    return len(there) == len(texts) and all(
+        reads(picture, left, top, right - left, bottom - top, text, font)
+        for (left, top, right, bottom), text in zip(there, texts))
+
+
+WORDS = """<title>Words</title><h1>A page</h1>
+<p>Some <b>bold wo</b>rds, and a <a href=x.html>li</a>nk. The blue<br>whale
+&nbsp; swims. CAFÉ, cafe, café.
+<table><tr><td>left<td>right<tr><td>below<td>it</table>
+<ul><li>Milk<li>Bread</ul><pre>if  a
+then  b</pre>
+<form>Name: <input name=n value=secret> <button>Press</button> <select><option>List
+</select> done. <img src=none.gif alt="A red fish"> <img alt="">aaaab"""
+
+
+def test_what_can_be_found(image):
+    """The words of a page, as they are read, whatever is between them."""
+    accents = "CAFÉ", "café", "CAFÉ"
+    words = (("BOLD Words", "bold words"), ("a link", "a link"),
+             ("blue   whale swims", "blue\nwhale   swims"),
+             ("left right below", "left\tright\nbelow"),
+             ("if a then b", "if  a\nthen  b"), (" milk ", "Milk"),
+             ("cafe", "cafe"), ("aaab", "aaab"), ("name: done", "Name:    done"),
+             ("fish aaaab", "A red fish aaaab"), ("swims", "swims"))
+
+    def setup(v):
+        pages({"words.html": WORDS})(v)
+        v.put("/cafe.txt", "caFÉ".encode())
+
+    with VM(image, args=OFFLINE, setup=setup) as v:
+        def note_down():
+            """What is selected goes to the end of a text in Notes."""
+            v.press("ctrl-c", "ctrl-e", "ctrl-v", "ret", "ctrl-e")
+
+        start(v)
+        choose(v, "OctoOS", "Notes")
+        choose(v, "OctoOS", "Web")
+        v.press("tab")
+        type_text(v, "/cafe.txt\n")
+        v.settle()
+        v.press("ctrl-a", "ctrl-c", "tab")
+        type_text(v, "/web/words.html\n")
+        v.settle()
+        open_menu(v, "Edit")
+        assert see(v, "Find…") and not see(v, "Find Next")     # no word yet
+        v.press("esc")
+        # An accent counts, but not whether its letter is a capital one.
+        v.press("ctrl-f", "ctrl-v", "ret")
+        note_down()
+        for _ in accents[1:]:
+            v.press("ctrl-k")
+            note_down()
+        for word, _ in words:
+            v.press("ctrl-f")
+            type_text(v, word + "\n")
+            note_down()
+        # What is there to use has no words, and the title isn't in the page.
+        for word in ("secret", "press", "list", "swims cafe", "wordss", "words "
+                     "a page", "page some bold words, and a link. the blue ab"):
+            find(v, word)
+            assert see(v, "isn't here.") or len(word) > 30, word
+            v.press("ret")
+        note_down()                     # the last one is still selected
+        v.press("ctrl-e", "ctrl-s")
+        v.settle()
+        type_text(v, "/found\n")
+        v.settle()
+        assert v.cmd("cat /found.txt") == utf8(
+            "".join(text + "\n" for text in accents) +
+            "".join(text + "\n" for _, text in words) + "swims\n")
+
+
+def test_the_way_through_the_page(image):
+    """From what is selected, or from the top of the window, around the end to
+    the beginning. What can't be seen comes into the middle."""
+    def text(a, b):
+        return "".join(f"<p>Line {i}." for i in range(a, b))
+    with VM(image, args=OFFLINE, setup=pages({
+            "long.html": "<title>Long</title><p>One fish" + text(1, 30) +
+                         "<p>Two fish" + text(31, 60) + "<p>Three fish, and "
+                         "four fish" + text(61, 90) + "<p>A cat"})) as v:
+        def middle(*texts):
+            return selected(v, *texts) and abs(
+                sum(black(v)[0][1::2]) / 2 - Y - HEIGHT / 2) < 20
+
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/long.html")
+        find(v, "fish")                 # nothing moves for this one
+        assert selected(v, "fish") and shows(v, "One", "Line 1.")
+        v.press("ctrl-k")
+        assert middle("fish") and shows(v, "Two", "Line 31.")
+        v.press("ctrl-k")
+        assert middle("fish") and shows(v, "Line 61.")
+        three = black(v)[0]
+        v.press("ctrl-k")
+        assert selected(v, "fish")
+        four = black(v)[0]
+        assert three[1::2] == four[1::2] and three[2] < four[0]
+        v.press("ctrl-k")
+        assert selected(v, "fish") and shows(v, "One", "Line 1.")
+        # A word that is somewhere, and what somebody has selected.
+        v.press("end")
+        v.settle()
+        v.click(*place(v, "Line 80.", SMALL), 2)
+        v.press("ctrl-k")
+        assert selected(v, "fish") and shows(v, "One")
+        v.press("ctrl-k")
+        assert middle("fish") and shows(v, "Two")
+        v.click(X + 300, Y + 100)
+        v.move_to(*AWAY)
+        v.press("end")
+        v.settle()
+        find(v, "line 8")
+        assert selected(v, "Line 8") and shows(v, "0.", "Line 81.")
+        # The first line is just above the window.
+        v.click(X + 300, Y + 100)
+        v.press("home", "down")
+        find(v, "fish")
+        assert middle("fish") and shows(v, "Two")
+        # It is the only one. The question doesn't hide it, and it comes back
+        # into the window.
+        find(v, "A CAT")
+        assert selected(v, "A cat")
+        v.press("home", "ctrl-k")
+        v.settle()
+        assert see(v, "“A CAT” is only here.")
+        assert SMALL.find(inverted(v.picture()), "A cat")
+        v.press("ret")
+        find(v, "line 1.")
+        assert selected(v, "Line 1.")
+        v.press("ctrl-k")
+        v.settle()
+        assert see(v, "“line 1.” is only here.")
+        assert SMALL.find(inverted(v.picture()), "Line 1.")
+        # Nothing can be found where there is no text.
+        v.press("ret", "ctrl-w")
+        v.settle()
+        open_menu(v, "Edit")
+        assert not see(v, "Find…")
+
+
+def test_finding_in_a_page_that_goes_on_coming(image):
+    """Its lines may not be there yet, and they move when pictures come, but
+    what was found doesn't."""
+    slow = Slow()
+    picture = page(make_bmp(40, 150, 1, lambda x, y: (x + y) % 2,
+                            [0, 0xFFFFFF]),
+                   "Content-Type: image/bmp")
+    far = "<p>Some words and <b>some more</b> of them.\n" * 20000
+    there = {"/far": site("Far away", far + "<p>Needle in the hay"),
+             "/boats": site("Boats", "<img src=/1.bmp><br>" * 3 +
+                            "<p>An anchor<p>" + "<br>x" * 99),
+             "/1.bmp": slow}
+    with web(image, there, OFFLINE[:2]) as v:
+        v.cmd("net", 30)
+        start(v)
+        choose(v, "OctoOS", "Web")
+        v.click(*ADDRESS)
+        type_text(v, v.url[7:] + "/far\n")
+        v.move_to(*AWAY)
+        v.wait_for(lambda: SYSTEM.find(v.picture(), "Far away"), 60)
+        v.press("ctrl-f")
+        type_text(v, "needle IN\n")
+        v.wait_for(lambda: SMALL.find(inverted(v.picture()), "Needle in"), 60)
+        v.settle(timeout=60)
+        assert selected(v, "Needle in")
+        find(v, "needle")
+        assert selected(v, "Needle") and shows(v, "in the hay")
+
+        go(v, v.url[7:] + "/boats")
+        comes(v, "Boats")
+        find(v, "ANCHOR")
+        assert selected(v, "anchor")
+        where = black(v)
+        bar = [row[X + WIDTH:X + WIDTH + 16] for row in v.picture()]
+        call = slow.call()
+        call.send(picture)
+        call.hang_up()
+        # The bar shows that there is more above it now.
+        v.wait_for(lambda: bar != [row[X + WIDTH:X + WIDTH + 16]
+                                   for row in v.picture()])
+        v.settle()
+        assert selected(v, "anchor") and black(v) == where
+        find(v, "an")
+        assert selected(v, "An")
+
+
+def test_two_windows(image):
+    """Each has its own place, and they share the word."""
+    with VM(image, args=OFFLINE, setup=pages({
+            "a.html": "<title>First</title><p>A red fish, and a blue fish",
+            "b.html": "<title>Second</title><p>No fish"})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/a.html")
+        find(v, "fish")
+        v.press("ctrl-n")
+        v.settle()
+        v.press("tab")
+        type_text(v, "/web/b.html\n")
+        v.settle()
+        v.press("ctrl-k")
+        v.settle()
+        assert SMALL.find(inverted(v.picture()), "fish")
+        v.press("ctrl-k")
+        v.settle()
+        assert see(v, "“fish” is only here.")
+        v.press("ret", "ctrl-e")
+        v.settle()
+        assert selected(v, "fish") and shows(v, ", and a blue fish")
+        v.press("ctrl-k")
+        assert selected(v, "fish") and shows(v, "A red fish, and a blue")

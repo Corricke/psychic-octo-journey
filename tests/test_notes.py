@@ -879,3 +879,88 @@ def test_random_writing(image):
         v.settle()
         check(v)
         assert v.disk_file("/Untitled.txt") == text.encode()
+
+
+def test_finding(image):
+    """From the caret or what is selected, around the end to the beginning.
+    Blanks and line ends are all the same, also those of CR LF."""
+    lines = [f"Line {i}." for i in range(60)]
+    lines[2:5] = ("a Blue  whale and a red\tone, an", "other blue",
+                  "WHALE. cafe café CAFÉ")
+    lines[50] = "the last blue whale, aaaab"
+    text = "\r\n".join(lines).encode() + b"\r\n\xff end"
+
+    def setup(v):
+        v.mtools("mdeltree", "::/examples", "::/web")
+        v.put("/notes.txt", text)
+        v.put("/sums.bas", b"10 PRINT 1\n20 GOTO  10\n30 goto 20\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        def find(word):
+            v.press("ctrl-f")
+            type_text(v, word + "\n")
+            v.settle()
+
+        def found(row, before, text):
+            """Just this is selected, in one row and behind another text."""
+            v.settle()
+            return note.black(row) == (width(before) - 1, width(text) + 1) and \
+                not note.black(row - 1) and not note.black(row + 1)
+
+        start(v)
+        v.click(*place(v, "OctoOS", SMALL), 2)
+        x, y = place(v, "notes.txt", SMALL)
+        v.click(x, y - 20, 2)
+        v.move_to(*AWAY)
+        note = Note(v, "notes.txt")
+        find("BLUE Whale")
+        assert found(2, "a ", "Blue  whale")
+        v.press("ctrl-k")
+        assert note.black(3)[0] == width("other ") - 1
+        assert note.black(4) == (-MARGIN, MARGIN + width("WHALE"))
+        # It comes into the middle.
+        v.press("ctrl-k")
+        assert found(9, "the last ", "blue whale")
+        note.rows(8, "Line 49.")
+        v.press("ctrl-k")
+        assert found(2, "a ", "Blue  whale")
+        # From the caret, which is behind the first one of them.
+        v.click(*note.at(3, "ot"))
+        v.move_to(*AWAY)
+        find("blue")
+        assert found(3, "other ", "blue")
+        v.press("ctrl-home", "ctrl-k")
+        assert found(2, "a ", "Blue")
+        find("red one, an other")
+        assert note.black(3) == (-MARGIN, MARGIN + width("other"))
+        assert note.black(2)
+        find("cafe")                    # not those with an accent
+        assert found(4, "WHALE. ", "cafe")
+        v.press("ctrl-k")
+        assert says(v, "“cafe” is only here.")
+        assert SMALL.find(inverted(v.picture()), "cafe")
+        v.press("ret")
+        find("aaab")
+        assert found(9, "the last blue whale, a", "aaab")
+        find("no such thing")
+        assert says(v, "“no such thing” isn't here.")
+        v.press("ret")
+        assert found(9, "the last blue whale, a", "aaab")
+        # What is found can be written over.
+        find("end")
+        assert not is_changed(v)
+        type_text(v, "End")
+        v.press("ctrl-s", "ctrl-w")
+        v.settle()
+
+        # A program has another font.
+        x, y = place(v, "sums.bas", SMALL)
+        v.click(x, y - 20, 2)
+        v.move_to(*AWAY)
+        note = Note(v, "sums.bas")
+        find("goto 1")
+        row = note.black(1)
+        assert row == (3 * 6 - 1, 7 * 6 + 1), row
+        v.press("ctrl-w")
+        check(v)
+        assert v.disk_file("/notes.txt") == text[:-3] + b"End"

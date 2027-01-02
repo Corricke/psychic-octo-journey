@@ -11,6 +11,7 @@
  */
 
 #define WORD_SIZE 80            /* bytes, with the NUL */
+#define PLACES    128           /* at least as many, and quick to divide by */
 
 struct finder {
     unsigned word[WORD_SIZE];   /* its letters, all of them small */
@@ -19,8 +20,9 @@ struct finder {
     unsigned char still[WORD_SIZE + 1];
     int length, matched;
     unsigned last;
-    int places[WORD_SIZE];      /* of the last letters of the text */
-    unsigned count;             /* of all letters so far */
+    /* Where the last letters were that can belong to the word. */
+    int places[PLACES];
+    unsigned count;
     int from;                   /* where the word begins that was found */
 };
 
