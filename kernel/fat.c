@@ -1828,8 +1828,9 @@ enum {
     TODO   = 0x08,              /* which hasn't been looked through yet, */
     TODO_2 = 0x10,              /* or not by drop_name */
     MINE   = 0x20,              /* it is in the chain that is being followed */
-    FINE   = 0x40,              /* what begins here is whole with the FAT that
-                                 * is in `table`, */
+    FINE   = 0x40,              /* with the FAT that is in `table`, what begins
+                                 * here is whole, or a directory goes on here
+                                 * with more names, */
     FINE_2 = 0x80,              /* or with the other one */
 };
 
@@ -2173,16 +2174,15 @@ static int go_through(enum job what, uint8_t fine)
     while (walk_next(&w, &f)) {
         int wrong = examine(&f, &c, what == LOOK);
         uint16_t first = f.d.cluster_lo;
+        uint16_t here = w.it.cluster;   /* the part of the directory with it */
         nsaved = 0;
         if (unreadable) {
             path = path_of(&f);
             break;
         }
-        if (!(wrong & DAMAGE) && what == LOOK)
+        if (what == LOOK && !(wrong & DAMAGE))
             marks[first] |= fine;
-        /* And is its name there, if that isn't where the directory begins? */
-        uint16_t here = w.it.cluster;
-        if (!(wrong & NONSENSE) && here != w.dir && what == LOOK)
+        if (what == LOOK && !(wrong & NONSENSE) && here != w.dir)
             marks[here] |= fine;
         if (second && !(wrong & NONSENSE) &&
             ((here != w.dir && !(marks[here] & FINE_2)) ||
