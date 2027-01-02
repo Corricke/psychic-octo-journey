@@ -191,8 +191,10 @@ def test_grep_in_a_folder(image):
             set(v.cmd("grep apple /", 60).splitlines())
         # One file is what it was: no name.
         assert v.cmd("grep apple docs/a.txt") == "an apple\n"
-        assert v.cmd("grep x gone") == \
-            "no such file or directory: /gone\nexit code 1\n"
+        for path in "gone", "gone/":
+            assert v.cmd(f"grep x {path}") == \
+                f"no such file or directory: /{path}\nexit code 1\n"
+        assert v.cmd("grep x gone/a") == v.cmd("grep x gone/")
 
 
 def test_grep_goes_on_in_a_folder(image):

@@ -100,7 +100,7 @@ static void choose(void *data, int i)
 void choose_folder(char *folder, const struct rect *r)
 {
     char path[PATH_SIZE];
-    int depth = 0, now;
+    int depth = 0, now, before;
     /* All that are around it have a slash behind their names. */
     add("/", depth++);
     for (const char *s = folder + 1; *s; s++) {
@@ -111,13 +111,13 @@ void choose_folder(char *folder, const struct rect *r)
     }
     if (folder[1])
         add(folder, depth++);
-    now = count - 1;
+    now = before = count - 1;
     add_inside(folder, depth);
     add_windows();
     struct choices c = { .count = count, .now = now, .get = get,
                          .choose = choose, .data = &now };
     choose_from(&c, r);
-    if (count)
+    if (now != before)
         snprintf(folder, PATH_SIZE, "%s", spots[now].path);
     while (count)
         free(spots[--count].path);

@@ -251,7 +251,9 @@ static int is_folder(void)
         *name = '\0';
         int got = list_dir(*path ? path : ".", &pos, &e);
         *name = c;
-        if (got != 1)
+        if (got < 0)
+            exit(end_output(0));        /* the kernel has said why */
+        if (!got)
             break;
         found = (int)strlen(e.name) == length &&
                 contains(e.name, length, name);
