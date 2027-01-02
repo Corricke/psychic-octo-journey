@@ -914,8 +914,8 @@ void server_close(void)
     places = 0;
 }
 
-/* The port of the computer around QEMU that leads to our port 80. "make run" and
- * the container write it down each time they start; else it's the usual one. */
+/* The port of the computer around QEMU that leads to our port 80. "make run"
+ * and the container write it down when they start; else it's the usual one. */
 static int port_outside(void)
 {
     char text[8] = "", *end;
