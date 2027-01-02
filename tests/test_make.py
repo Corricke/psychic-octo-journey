@@ -103,6 +103,13 @@ def test_a_new_disk(image):
             assert f.read() == g.read()
         assert sorted(os.listdir(p.dir)) == ["Makefile", "disk.img", "os.img",
                                              "update.sh"]
+        # A disk that isn't there at the moment is no reason for a new one.
+        os.unlink(p.dir + "/disk.img")
+        os.symlink("/none/octo.img", p.dir + "/disk.img")
+        ok, said = p.make_disk()
+        assert not ok and "disk.img leads to /none/octo.img, which isn't " \
+            "there.\n" in said, said
+        assert os.readlink(p.dir + "/disk.img") == "/none/octo.img"
 
 
 def test_what_a_disk_of_an_older_version_gets(image):
@@ -116,6 +123,7 @@ def test_what_a_disk_of_an_older_version_gets(image):
         v.put("/examples/mine.bas", b"PRINT 2\n")
         v.mtools("mdel", "::/examples/shopping.bas", "::/web/page.html")
         v.put("/web/start.html", b"mine")
+        p.was_ours("/README.md", b"OctoOS 0.7\n")
         v.put("/README.md", b"OctoOS 0.7\n")
         v.put("/bin/roots.pem", b"whom we believed before\n")
         v.mtools("mdel", "::/bin/server.html")
@@ -132,6 +140,11 @@ def test_what_a_disk_of_an_older_version_gets(image):
             (ROOT / "web/page.html").read_bytes()
         assert v.disk_file("/README.md") == (ROOT / "README.md").read_bytes()
         assert v.fsck()[0], v.fsck()[1]
+
+        # What he has written there is his own, too.
+        v.put("/README.md", b"to do\n")
+        assert p.make_disk() == (True, "")
+        assert v.disk_file("/README.md") == b"to do\n"
 
         # A folder that isn't there at all.
         v.mtools("mdeltree", "::/examples")
@@ -273,6 +286,7 @@ def test_a_disk_without_room_for_a_new_version(image):
         with open(p.image, "r+b") as f:
             f.seek(512)
             f.write(b"another kernel")
+        p.was_ours("/README.md", v.disk_file("/README.md"))
         for name in "/README.md", "/examples/life.bas", "/web/new.html":
             p.append(name, b"new\n")
         old, new = (-(-size // 2048) for size in sizes)
