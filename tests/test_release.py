@@ -163,6 +163,30 @@ def test_which_tag_may_be_a_release(image):
         assert release(here)[0] == 1 and release(here, "check")[0] == 1
 
 
+def test_what_github_runs(image):
+    """Nothing that somebody else has named gets into a script as a part of
+    it, only as the value of a variable. One job may write, and it has
+    nothing from the repository. Only GitHub's own actions are used."""
+    may_write = []
+    for file in (ROOT / ".github/workflows").iterdir():
+        text = file.read_text()
+        jobs = re.split(r"(?m)^  (?=\w+:\n)", text[text.index("\njobs:\n"):])
+        for job in jobs:
+            for indent, script in re.findall(
+                    r"(?m)^( +)(?:- )?run: (.*\n(?:\1 +.*\n|\n)*)", job):
+                assert "${{" not in script, script
+            for used in re.findall(r"uses: (.*)", job):
+                assert re.fullmatch(r"actions/[\w-]+@v\d+|\./\.github/.*",
+                                    used), used
+            if "write" in re.sub("#.*", "", job):
+                may_write.append(job)
+        assert "pull_request_target" not in text
+        assert "\npermissions:\n  contents: read\n\n" in text
+    job, = may_write
+    assert job.startswith("publish:") and "needs: [test, pack]" in job and \
+        "checkout" not in job
+
+
 def test_the_zip(image):
     """What somebody finds who unpacks it: the line that START.txt tells
     starts OctoOS, a browser reaches it, and update.sh works there."""
