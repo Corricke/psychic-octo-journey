@@ -52,15 +52,22 @@ static int read_file(void)
 #define GONE     -1             /* for save: no such line any more */
 static const char *const views[] = { "icons", "list", "date" };
 
+static int is_blank(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r';
+}
+
 /* As settings_line, but it also knows those. */
 static int next_line(int *pos, char word[SETTING_SIZE])
 {
-    const char *line = text + *pos;
-    int is_long = length - *pos > 5;
-    int is_view = is_long && memcmp(line, "view ", 5) == 0;
-    int is_help = is_long && memcmp(line, "help ", 5) == 0;
+    int i = *pos, own = 0;
+    while (i < length && is_blank(text[i]))
+        i++;
+    if (length - i > 4 && is_blank(text[i + 4]))
+        own = memcmp(text + i, "view", 4) == 0 ? SET_VIEW :
+              memcmp(text + i, "help", 4) == 0 ? SET_HELP : 0;
     int which = settings_line(text, length, pos, word);
-    return is_view ? SET_VIEW : is_help ? SET_HELP : which;
+    return own ? own : which;
 }
 
 /* -1 if the word makes no sense. */
