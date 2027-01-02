@@ -138,6 +138,32 @@ def test_the_kernel_can_always_say_why_it_stops(image):
         assert any("PANIC" in row for row in v.screen())
 
 
+def test_after_a_panic_enter_starts_again(image):
+    """From the keyboard or the serial port, when nothing else works. Another
+    key may be one that somebody was just typing."""
+    for press in (lambda v: v.keys("ret"), lambda v: v.send("\r")):
+        with VM(image) as v:
+            v.args.remove("-no-reboot")
+            v.proc.kill()
+            v.proc.wait()
+            v.start()
+            v.cmd("write kept.txt text")
+            v.monitor("nmi")
+            v.expect("This is a mistake in OctoOS, not yours. What was saved "
+                     "is on the disk.\r\nPress Enter to start again.\r\n")
+            v.keys("a", "spc", "up")
+            v.monitor("mouse_move 5 5")
+            v.send("text")
+            # A start would clear the screen first.
+            v.run_for(1)
+            assert "Press Enter to start again." in v.screen()
+            v.mark = len(v.out)
+            press(v)
+            v.expect("OctoOS")
+            v.expect(PROMPT, 30)
+            assert v.cmd("cat kept.txt") == "text\n"
+
+
 def test_disk_survives_concurrent_writers(image):
     """A background program and the shell write at the same time. Before
     the kernel was non-preemptible this cross-linked files."""

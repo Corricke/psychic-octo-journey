@@ -46,11 +46,17 @@ void machine_info(struct machine *m)
 
 int machine_setting(int which, int value)
 {
-    static int background = GREY_BACKGROUND;
+    static int background = GREY_BACKGROUND, clock = CLOCK_RIGHT;
     if (which == SET_KEYBOARD)
         return keyboard_use(value);
     if (which == SET_SOUND)
         return console_sound(value);
+    if (which == SET_CLOCK && value <= CLOCK_MOST) {
+        if (value >= 0)
+            clock = value;
+        rtc_shift(clock - CLOCK_RIGHT);
+        return clock;
+    }
     if (which != SET_BACKGROUND || value >= BACKGROUNDS)
         return -1;
     if (value >= 0)
@@ -80,14 +86,14 @@ static int stop_programs(void)
     return 0;
 }
 
-static void restart(void)
+void machine_restart(void)
 {
     /* Pulse the CPU reset line via the 8042 keyboard controller. */
     for (int i = 0; i < 100000 && inb(0x64) & 0x02; i++)
         ;
     outb(0x64, 0xFE);
-    for (uint32_t since = timer_ticks(); timer_ticks() - since < TIMER_HZ; )
-        __asm__ volatile ("hlt");
+    for (int i = 0; i < 100000; i++)            /* that takes a moment */
+        inb(0x64);
     /* There may be none. An interrupt without a handler does it as well. */
     static const uint8_t no_idt[6];
     __asm__ volatile ("lidt %0; int3" : : "m"(no_idt));
@@ -119,7 +125,7 @@ void machine_power(int how)
     if (how == POWER_OFF)
         switch_off();
     else
-        restart();
+        machine_restart();
     for (;;)
         __asm__ volatile ("cli; hlt");
 }

@@ -2,7 +2,6 @@
 #include "io.h"
 #include "console.h"
 
-#define COM1 0x3F8
 
 static int present;
 static int held;                /* RTS is off */
