@@ -14,6 +14,7 @@ from octo import VM
 from test_fetch import page, web
 from test_net import machine
 from test_serve import NO_ROOM, downloads, get, has_come, put, rest, sending
+from test_usb import uptime
 from test_web import comes, visit
 
 ADDRESS = "http://localhost:8080/files/"
@@ -149,6 +150,26 @@ def test_somebody_types_meanwhile(image):
         assert there.pop("/") is None and len(there) == moved[1] >= 8
         assert all(data == DATA[:200_000] for data in there.values())
         assert v.fsck()[0], v.fsck()[1]
+
+
+def test_it_leaves_the_desktop_alone(image):
+    """While nobody can go on, the desktop sleeps until the next key, and not
+    until a visitor does something."""
+    def rests():
+        """A good part of the next seconds."""
+        quiet, began = v.screen_state()["quiet"], uptime(v)
+        v.wait_for(lambda: uptime(v) > began + 2, 60)
+        seconds = uptime(v) - began
+        return v.screen_state()["quiet"] - quiet > seconds * 100 / 4
+
+    with windows(image, setup=lambda v: v.put("/big.bin", DATA)) as v:
+        share(v)
+        assert rests()
+        with taking(v, "/files/big.bin") as s:
+            assert s.recv(10)
+            with sending(v, "/files/a.bin", len(DATA), DATA[:1000]):
+                shows(v, "“a.bin” is coming…")
+                assert rests()
 
 
 def test_beside_web(image):

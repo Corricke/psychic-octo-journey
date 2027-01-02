@@ -366,24 +366,18 @@ static int add_row(struct client *c)
     return 1;
 }
 
-/* As many of them as fit into a piece. */
+/* A few of them, and after the last the end of the page. */
 static void send_rows(struct client *c)
 {
     struct machine m;
     int more = 1;
     used = 0;
-    for (int i = 0; more && i < AT_ONCE; i++) {
-        unsigned pos = c->pos;
+    /* The longest path and name there can be need nearly all of a piece. */
+    for (int i = 0; more && i < AT_ONCE && used < 200; i++) {
         int before = used;
         more = add_row(c);
-        if (used < PIECE - END)
-            continue;
-        used = before;
-        if (before) {           /* it comes first next time */
-            c->pos = pos;
-            more = 1;
-            break;
-        }                       /* else its path is too long to be asked for */
+        if (used > PIECE - END)         /* too long to be asked for */
+            used = before;
     }
     if (!more) {
         machine_info(&m);
@@ -445,9 +439,9 @@ static void take(struct client *c, const char *data, unsigned n)
     if (n > c->left)
         n = c->left;
     c->left -= n;
-    if (c->file >= 0 && write(c->file, data, (int)n) != (int)n)
-        refuse(c, "507 Insufficient Storage", full);
-    else if (!c->left && c->file >= 0)
+    if (c->file >= 0)           /* if that fails, close will say so */
+        write(c->file, data, (int)n);
+    if (!c->left && c->file >= 0)
         finish(c);
     else if (!c->left)          /* he has had his answer */
         hang_up(c);

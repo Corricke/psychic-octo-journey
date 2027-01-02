@@ -522,6 +522,8 @@ def test_the_page_of_a_large_folder(image):
     """It comes in many pieces, with each name once, and ends with the KB that
     are free."""
     names = [f"{'&<long>' * (i % 30)} {i}.txt".strip() for i in range(700)]
+    deep = "ä" * 120
+    deepest = f"{deep}/{deep}/{deep}"
 
     def setup(v):
         out = v.dir + "/files"
@@ -530,7 +532,12 @@ def test_the_page_of_a_large_folder(image):
             open(f"{out}/{name}".replace("<", "(").replace(">", ")"), "w") \
                 .close()
         v.mtools("mcopy", "-s", out, "::/")
-        v.mtools("mmd", "::Trash", "::files/Trash", "::files/bin")
+        v.mtools("mmd", "::Trash", "::files/Trash", "::files/bin", "::" + deep,
+                 f"::{deep}/{deep}", "::" + deepest)
+        v.put("/files.txt", b"a list")
+        for letter in "abc":            # each of them nearly fills a piece
+            v.put(f"/{deep}/{letter}{'&' * 239}", b"")
+        v.put(f"/{deepest}/{'&' * 240}", b"")
 
     with server(image, setup) as v:
         text = get(v, "/files/files/")[2].decode()
@@ -544,6 +551,14 @@ def test_the_page_of_a_large_folder(image):
                              for n in names)])
         end = r"<script>show\((\d+)\)</script>\n</table>\n$"
         assert re.search(end, text)
+        rows = re.findall('<tr><td><a href="([^"]*)">([^<]*)</a><td>0\n',
+                          get(v, f"/files/{quote(deep)}/")[2].decode())
+        assert sorted(rows) == [
+            (f"/files/{quote(deep)}/{letter}{'%26' * 239}",
+             letter + "&amp;" * 239) for letter in "abc"]
+        # Nobody can ask for that path: it's longer than the kernel takes.
+        text = get(v, f"/files/{quote(deepest)}/")[2].decode()
+        assert "&" not in text and re.search(end, text), text
         # As windows show it, the disk has no /bin and no trash.
         top = [name for _, name in re.findall(
             '<tr><td><a href="(/[^"]*)">([^<]*)</a>',
@@ -551,6 +566,8 @@ def test_the_page_of_a_large_folder(image):
         assert "files/" in top and "hello.txt" in top
         assert not {"bin/", "Trash/"} & set(top), top
         assert get(v, "/files/bin/")[0] == 200
+        assert get(v, "/files.txt")[2] == get(v, "/files/files.txt")[2] == \
+            b"a list"
         v.send("\x03")
         v.expect(PROMPT)
         # What the page looks like is a file, too. Without it, there are still
@@ -595,23 +612,24 @@ def test_a_slow_disk(image):
         return s
 
     def setup(v):
-        out = v.dir + "/many"
+        out = v.dir + "/Downloads"
         os.mkdir(out)
         for n in range(800):
             open(f"{out}/one of a lot of files, number {n}", "w").close()
         v.mtools("mcopy", "-s", out, "::/")
 
     with server(image, setup, drive=XHCI) as v:
-        # The first one has the first place, so the others are looked at in
-        # the same round, after all those names. No single read takes so long
-        # that the BIOS gives up.
-        with ask("/many/none") as first, ask("/hello.txt") as quick, \
-                ask("/hello.txt") as slow:
-            v.monitor("block_set_io_throttle stick 0 0 0 2 0 0")
-            first.sendall(b"\r\n")
+        # The first one has the first place. When his file is there, the
+        # kernel looks through all those names, a few times and in one go, and
+        # the others have to wait for that. No single read takes so long that
+        # the BIOS gives up.
+        with sending(v, "/new.txt", 2, b"a") as first, \
+                ask("/hello.txt") as quick, ask("/hello.txt") as slow:
+            v.monitor("block_set_io_throttle stick 0 0 0 8 0 0")
+            first.sendall(b"b")
             time.sleep(0.5)             # so that it's reading that
             quick.sendall(b"\r\n")
-            assert first.recv(12) == b"HTTP/1.1 404"
+            assert rest(first) == has_come("new.txt")
             assert quick.recv(12) == b"HTTP/1.1 200"
             assert slow.recv(12) == b""
 

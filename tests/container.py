@@ -296,6 +296,12 @@ def share_in_the_page():
     with Chrome() as chrome:
         chrome.ask("Page.navigate", url=f"http://{HERE}/share.html")
         wait_for(there)
+        rows = chrome.run("[...document.querySelectorAll('tr')].map(r => "
+                          "r.className + ' ' + r.cells[0].textContent + ' ' + "
+                          "r.cells[2]?.textContent).join('\\n')").split("\n")
+        assert rows == sorted(rows, key=lambda row: (
+            row.startswith("file"), row.lower())), rows
+        assert {"folder web undefined", "file README.md Save"} <= set(rows)
         chrome.run("put([new File(['hello'], 'Grüße?.txt')])")
         wait_for(it_has_come)
         assert ask("/files/Downloads/Gr%C3%BC%C3%9Fe_.txt") == (200, b"hello")
