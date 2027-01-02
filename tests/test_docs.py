@@ -10,7 +10,7 @@ from html import unescape
 
 from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, place, see,
                      type_text)
-from octo import PROMPT, ROOT, VM, the_users_disk
+from octo import PROMPT, ROOT, VERSION, VM, the_users_disk
 from test_files import click, on_icon
 from test_program import is_front
 
@@ -67,6 +67,17 @@ def test_how_long_they_are(image):
     """A README is read if it is short."""
     assert read("README.md").count("\n") <= 120
     assert read("CONTRIBUTING.md").count("\n") <= 40
+
+
+def test_how_to_start_it(image):
+    """With the version that it is now, and with the line of START.txt, which
+    test_release.py tries."""
+    line = re.search(r"(?m)^qemu-system-i386 .*$", read("release/START.txt"))[0]
+    for name in "README.md", "GUIDE.md":
+        text = read(name)
+        assert f"\n{line}\n" in text, name
+        assert f"`octoos-{VERSION}.zip`" in text, name
+    assert f"\n  OctoOS {VERSION} -- " in read("GUIDE.md")
 
 
 def test_no_formulas(image):

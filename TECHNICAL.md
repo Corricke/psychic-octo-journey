@@ -340,7 +340,9 @@ The second line writes the size of the partition, 129024 sectors.
 
 ## Making a release
 
-1. `VERSION` in `kernel/machine.h` is the number, and nothing else repeats it.
+1. `VERSION` in `kernel/machine.h` is the number. Only `README.md` and
+   `GUIDE.md` repeat it, for the name of the download, and a test says so if
+   they have another one.
 2. `CHANGELOG.md` has a section for it. Its title says "not released yet" until
    the day of the release: then write the day there, as in `## 1.0, 2027-01-31`.
 3. `python3 release/release.py check v1.0` says whether something is missing.
