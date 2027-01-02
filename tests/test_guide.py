@@ -17,6 +17,7 @@ from octo import FAT_OFFSET, LITTLE, PROMPT, ROOT, UTF8, VM, the_users_disk
 from test_files import says
 from test_pdf import save
 from test_program import Program, ended, is_front
+from test_storage import fill
 from test_usb import XHCI
 from test_web import BACK, HEADING, LINK, OFFLINE, comes, has_address, press
 
@@ -451,11 +452,16 @@ def test_the_first_start_with_little_memory(image):
 
 def test_a_first_start_that_cannot_be_remembered(image):
     """Then it would be the first one for ever, so Help stays closed."""
-    drive = XHCI.replace("file={}", "readonly=on,file={}")
-    with VM(image, args=OFFLINE, setup=the_users_disk, drive=drive) as v:
-        for _ in range(2):
-            begins(v)
-            assert see(v, "OctoOS", SMALL) and not see(v, "Help")
-            assert "help yes" in v.cmd("cat /settings")
-            v.poweroff()
-            v.start()
+    def full(v):
+        the_users_disk(v)
+        fill(v, 0)
+
+    usb = XHCI.replace("file={}", "readonly=on,file={}")
+    for options in {"setup": the_users_disk, "drive": usb}, {"setup": full}:
+        with VM(image, args=OFFLINE, **options) as v:
+            for _ in range(2):
+                begins(v)
+                assert see(v, "OctoOS", SMALL) and not see(v, "Help")
+                assert "help yes" in v.cmd("cat /settings")
+                v.poweroff()
+                v.start()
