@@ -780,10 +780,11 @@ static void shift_tokens(unsigned char *t, const struct shift *how)
             if (y->first < a->top || y->last > a->bottom ||
                 x->first < a->left || x->last > a->right)
                 continue;
-            y->first += how->rows;
-            y->last += how->rows;
-            x->first += how->columns;
-            x->last += how->columns;
+            /* Whole rows and columns end at the same place as before. */
+            y->first = min(y->first + how->rows, ROWS - 1);
+            y->last = min(y->last + how->rows, ROWS - 1);
+            x->first = min(x->first + how->columns, COLUMNS - 1);
+            x->last = min(x->last + how->columns, COLUMNS - 1);
         } else if (!shift_side(y, ROWS - 1, 1, how) ||
                    !shift_side(x, COLUMNS - 1, 0, how)) {
             *t = *t == T_CELL ? T_LOST_CELL : T_LOST_RANGE;

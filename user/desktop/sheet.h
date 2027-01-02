@@ -74,6 +74,8 @@ struct sheet {
 
     struct step *undo, *redo;   /* the next ones */
     int steps, last_id, bottom, saved, is_open;
+    struct area selected;       /* each step remembers it, and the way back
+                                 * leads there. Top can be below bottom here */
 
     /* What is calculated now: see formula.c. */
     struct work *work;
@@ -127,22 +129,28 @@ int sheet_has_room(const struct sheet *s, int in_rows, int n);
 int sheet_insert(struct sheet *s, int in_rows, int at, int n);
 int sheet_delete(struct sheet *s, int in_rows, int at, int n);
 /* What was copied from an area of another sheet, or of the same, to this
- * place. If it was cut from here, formulas that use it follow. Plain is only
- * for what the cells contain. */
+ * place. What is cut stays there until then. If it comes from here, it goes
+ * there now, and all formulas that use it follow; but if anything else has
+ * changed since then, it is only a copy. Plain is only for what the cells
+ * contain. */
 struct copied {
     struct sheet *cells;        /* from A1 on */
     struct area from;
-    const struct sheet *cut_from;
-    int is_cut, is_plain;
+    struct sheet *cut_from;     /* or null */
+    struct area cut;            /* whole rows or columns go on to the end */
+    int state;                  /* of that sheet then */
+    int is_plain;
 };
 int sheet_paste(struct sheet *s, const struct copied *c, const struct area *to);
+/* What there is now has a number: that of the step that led to it. */
+int sheet_state(const struct sheet *s);
 /* The cells of an area as another sheet, whose first one is A1. */
 struct sheet *sheet_copy(const struct sheet *s, const struct area *a);
 
-/* If there is such a step in s->undo or s->redo. They tell what to show, and
- * never fail. */
-void sheet_undo(struct sheet *s, struct area *changed);
-void sheet_redo(struct sheet *s, struct area *changed);
+/* If there is such a step in s->undo or s->redo. They tell what was selected
+ * before it, and never fail. */
+void sheet_undo(struct sheet *s, struct area *selected);
+void sheet_redo(struct sheet *s, struct area *selected);
 int sheet_changed(const struct sheet *s);       /* since the last of this: */
 void sheet_saved(struct sheet *s);
 

@@ -302,7 +302,7 @@ struct change {
 struct step {
     struct step *older;
     struct change *changes;     /* the last one first */
-    struct area where;
+    struct area selected;       /* before it */
     int id, size;
 };
 
@@ -523,20 +523,19 @@ static void lose_step(struct sheet *s, struct step *step)
     sheet_give(s, step, sizeof(*step));
 }
 
-/* What there is now has a number: that of the step that led to it. */
-static int state(const struct sheet *s)
+int sheet_state(const struct sheet *s)
 {
     return s->undo ? s->undo->id : s->bottom;
 }
 
 int sheet_changed(const struct sheet *s)
 {
-    return state(s) != s->saved;
+    return sheet_state(s) != s->saved;
 }
 
 void sheet_saved(struct sheet *s)
 {
-    s->saved = state(s);
+    s->saved = sheet_state(s);
 }
 
 /* But not the one that is still being done. What could be done again goes
@@ -561,7 +560,7 @@ static int begin(struct sheet *s)
     struct step *new = sheet_take(s, sizeof(*new));
     if (!new)
         return 0;
-    *new = (struct step){ .older = s->undo };
+    *new = (struct step){ .older = s->undo, .selected = s->selected };
     s->undo = new;
     s->is_open = 1;
     return 1;
@@ -590,7 +589,7 @@ static int size_of(const struct cell *c)
 }
 
 /* The step is ready, or if it isn't ok, all of it is taken back. */
-static int finish(struct sheet *s, int ok, const struct area *where)
+static int finish(struct sheet *s, int ok)
 {
     struct step *step = s->undo;
     if (!ok)
@@ -603,7 +602,6 @@ static int finish(struct sheet *s, int ok, const struct area *where)
     }
     while (s->redo)
         forget_oldest(s);
-    step->where = *where;
     step->id = ++s->last_id;
     for (const struct change *c = step->changes; c; c = c->next) {
         step->size += (int)sizeof(*c);
@@ -694,12 +692,11 @@ static struct cell empty(int look)
 
 int sheet_put(struct sheet *s, int row, int column, struct cell *new)
 {
-    struct area a = { row, column, row, column };
     if (!begin(s)) {
         sheet_lose(s, new);
         return 0;
     }
-    return finish(s, set(s, row, column, new), &a);
+    return finish(s, set(s, row, column, new));
 }
 
 static int clear(struct sheet *s, const struct area *a)
@@ -716,7 +713,7 @@ static int clear(struct sheet *s, const struct area *a)
 
 int sheet_clear(struct sheet *s, const struct area *a)
 {
-    return begin(s) && finish(s, clear(s, a), a);
+    return begin(s) && finish(s, clear(s, a));
 }
 
 /* Only some bits of a cell's look change. */
@@ -757,23 +754,18 @@ int sheet_set_look(struct sheet *s, const struct area *a, int mask, int look)
             for (column = a->left; ok && column <= a->right; column++)
                 ok = set_look(s, row, column, mask, look);
     }
-    return finish(s, ok, a);
+    return finish(s, ok);
 }
 
 int sheet_set_widths(struct sheet *s, const unsigned short widths[COLUMNS])
 {
-    struct area a = { 0, COLUMNS - 1, ROWS - 1, 0 };
     int ok = 1;
     if (!begin(s))
         return 0;
-    for (int i = 0; ok && i < COLUMNS; i++) {
-        if (s->widths[i] != widths[i]) {
+    for (int i = 0; ok && i < COLUMNS; i++)
+        if (s->widths[i] != widths[i])
             ok = set_value(s, WIDTH, -1, i, widths[i]);
-            a.left = min(a.left, i);
-            a.right = i;
-        }
-    }
-    return finish(s, ok, &a);
+    return finish(s, ok);
 }
 
 /* ---- sorting ------------------------------------------------------------ */
@@ -865,7 +857,7 @@ int sheet_sort(struct sheet *s, const struct area *a, int column, int down)
         return 0;
     struct change *c = add(s, ORDER, to.top, -1, cells + 2 * n);
     if (!c)
-        return finish(s, 0, a);
+        return finish(s, 0);
     s->undo->changes = c->next;         /* it comes after the others */
     struct order *o = c->data;
     o->a = to;
@@ -893,7 +885,7 @@ int sheet_sort(struct sheet *s, const struct area *a, int column, int down)
     } else {
         lose_change(s, c);
     }
-    return finish(s, ok, &to);
+    return finish(s, ok);
 }
 
 /* ---- rows and columns that come and go ---------------------------------- */
@@ -991,7 +983,7 @@ static int insert_or_delete(struct sheet *s, int in_rows, int at, int n)
     struct area out = n > 0 ? lines(in_rows, COLUMNS - n, n) : a;
     return begin(s) && finish(s, (in_rows || take_out(s, &out)) &&
                               move_lines(s, in_rows, at, n) &&
-                              (n < 0 || look_between(s, in_rows, at, n)), &a);
+                              (n < 0 || look_between(s, in_rows, at, n)));
 }
 
 int sheet_insert(struct sheet *s, int in_rows, int at, int n)
@@ -1050,13 +1042,14 @@ int sheet_paste(struct sheet *s, const struct copied *c, const struct area *to)
 {
     int height = c->from.bottom - c->from.top + 1;
     int width = c->from.right - c->from.left + 1, ok = 1;
-    struct shift how = { .how = c->is_cut ? TAKEN : COPIED, .from = c->from };
+    int moves = c->cut_from == s && c->state == sheet_state(s);
+    struct shift how = { .how = moves ? TAKEN : COPIED, .from = c->cut };
     if (!begin(s))
         return 0;
     how.rows = to->top - c->from.top;
     how.columns = to->left - c->from.left;
-    if (c->cut_from == s)
-        ok = follow(s, &how);
+    if (moves)
+        ok = clear(s, &c->cut) && follow(s, &how);
     for (int row = to->top; ok && row <= to->bottom; row++) {
         for (int i = to->left; ok && i <= to->right; i++) {
             int up = (row - to->top) % height, left = (i - to->left) % width;
@@ -1075,7 +1068,7 @@ int sheet_paste(struct sheet *s, const struct copied *c, const struct area *to)
             ok = set(s, row, i, &new);
         }
     }
-    return finish(s, ok, to);
+    return finish(s, ok);
 }
 
 int sheet_fill(struct sheet *s, const struct area *a, int down)
@@ -1111,24 +1104,24 @@ int sheet_fill(struct sheet *s, const struct area *a, int down)
 /* ---- the way back ------------------------------------------------------- */
 
 static void go(struct sheet *s, struct step **from, struct step **to,
-               struct area *changed)
+               struct area *selected)
 {
     struct step *step = *from;
     *from = step->older;
     turn(s, step);
     step->older = *to;
     *to = step;
-    *changed = step->where;
+    *selected = step->selected;
 }
 
-void sheet_undo(struct sheet *s, struct area *changed)
+void sheet_undo(struct sheet *s, struct area *selected)
 {
-    go(s, &s->undo, &s->redo, changed);
+    go(s, &s->undo, &s->redo, selected);
 }
 
-void sheet_redo(struct sheet *s, struct area *changed)
+void sheet_redo(struct sheet *s, struct area *selected)
 {
-    go(s, &s->redo, &s->undo, changed);
+    go(s, &s->redo, &s->undo, selected);
 }
 
 /* ---- the start and the end ---------------------------------------------- */

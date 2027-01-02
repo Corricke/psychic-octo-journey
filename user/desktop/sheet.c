@@ -123,6 +123,29 @@ static struct rect line_place(const struct window *w)
     return (struct rect){ NAME_W + 4, 3, w->w + BAR - NAME_W - 8, TOP - 7 };
 }
 
+/* What the current cell contains, for the line above. */
+static const char *content_of(struct table *t)
+{
+    const struct cell *c = sheet_cell(t->cells, t->row, t->column);
+    struct cell value = c ? *c : (struct cell){ .kind = EMPTY };
+    if (value.kind == NUMBER && (value.look & NUMBER_LOOK) == PERCENTS)
+        value.kind = PERCENT;           /* as it is typed there: see take */
+    cell_content(&value, t->text);
+    return t->text;
+}
+
+/* The same as on the clipboard, with formulas and looks, as long as nobody has
+ * put something else there. What is cut stays where it is until it is pasted,
+ * with dashes around it. */
+static struct copied copied;
+static unsigned copied_number;
+static struct window *cut_window;
+
+static int is_cut(const struct table *t)
+{
+    return copied.cut_from == t->cells && copied.state == sheet_state(t->cells);
+}
+
 /* ---- drawing ------------------------------------------------------------ */
 
 static int is_bold(const struct cell *c)
@@ -288,6 +311,9 @@ static void draw(struct window *w)
         struct area there = meant(t);
         r = place_of(t, &there);
         draw_dashes(&r);
+    } else if (is_cut(t)) {
+        r = place_of(t, &copied.cut);
+        draw_dashes(&r);
     }
     if (t->doing)
         draw_typed(w, t, current);
@@ -322,15 +348,12 @@ static void draw_header(struct window *w, int width)
     if (t->doing) {
         field_draw(w, &t->field);
     } else {
-        const struct cell *c = sheet_cell(t->cells, t->row, t->column);
         if (*t->says) {
             draw_text_in(SMALL, r.x, y, r.w, t->says, BLACK, RIGHT);
             room -= text_width(SMALL, t->says) + 12;
         }
-        if (c && room > 20) {
-            cell_content(c, t->text);
-            draw_text_in(SMALL, r.x + 1, y, room, t->text, BLACK, LEFT);
-        }
+        if (room > 20)
+            draw_text_in(SMALL, r.x + 1, y, room, content_of(t), BLACK, LEFT);
     }
 
     fill(0, HEADER - 1, width, 1, BLACK);
@@ -372,6 +395,14 @@ static void redraw_typed(struct window *w)
     redraw_line(w);
     redraw_part(w, x - 1, t->row * LINE - 1, w->across + w->w - x + 1,
                 LINE + 1);
+}
+
+/* It was only copied. */
+static void forget_cut(void)
+{
+    if (copied.cut_from)
+        redraw(cut_window);
+    copied.cut_from = 0;
 }
 
 /* ---- results ------------------------------------------------------------ */
@@ -505,8 +536,19 @@ static void select(struct window *w, int row, int column, int to_row,
     t->column = column;
     t->to_row = to_row;
     t->to_column = to_column;
+    t->cells->selected = (struct area){ row, column, to_row, to_column };
     arrange(w);
     look_at_selected(w);
+}
+
+/* One of its ends. All of a column or a row is as good as what can be seen of
+ * it. */
+static void show_selected(struct window *w, int row, int column)
+{
+    const struct table *t = table_of(w);
+    struct area a = selected(t);
+    show_cell(w, WHOLE_COLUMNS(&a) ? w->scroll / LINE : row,
+              WHOLE_ROWS(&a) ? column_at(t, w->across + SIDE, 0) : column);
 }
 
 static void go_to(struct window *w, int row, int column, int extend)
@@ -518,10 +560,7 @@ static void go_to(struct window *w, int row, int column, int extend)
         select(w, t->row, t->column, row, column);
     else
         select(w, row, column, row, column);
-    /* All of a column or a row is as good as it is. */
-    struct area a = selected(t);
-    show_cell(w, WHOLE_COLUMNS(&a) ? w->scroll / LINE : row,
-              WHOLE_ROWS(&a) ? column_at(t, w->across + SIDE, 0) : column);
+    show_selected(w, row, column);
 }
 
 /* ---- changes ------------------------------------------------------------ */
@@ -549,14 +588,6 @@ static int changed(struct window *w, int ok)
     return 1;
 }
 
-static const char *content_of(struct table *t)
-{
-    const struct cell *c = sheet_cell(t->cells, t->row, t->column);
-    *t->text = '\0';
-    if (c)
-        cell_content(c, t->text);
-    return t->text;
-}
 
 /* Begin with this text in the line above. */
 static void start_typing(struct window *w, enum doing how, const char *text)
@@ -919,8 +950,8 @@ static void key(struct window *w, int key, const struct event *e)
     } else if (key == '\n' || key == '\t') {
         if (take(w))
             go_on(w, key, e->mods);
-    } else if (t->doing && key == 27) {
-        stop_typing(w);
+    } else if (key == 27) {
+        t->doing ? stop_typing(w) : forget_cut();
     } else if (t->doing && !leaves) {
         /* Who goes back in it wants to change something. */
         if (key == KEY_HOME || key == KEY_END)
@@ -1091,25 +1122,21 @@ static int can_use(const struct table *t, int row)
 
 /* ---- cut, copy and paste ------------------------------------------------ */
 
-/* The same as on the clipboard, with formulas and looks, as long as nobody has
- * put something else there. */
-static struct copied copied;
-static unsigned copied_number;
-
 static void forget_copied(void)
 {
+    forget_cut();
     if (copied.cells)
         sheet_free(copied.cells);
     copied.cells = 0;
 }
 
-static int copy(struct window *w, int cut)
+static void copy(struct window *w, int cut)
 {
     struct table *t = table_of(w);
-    struct area a = selected(t), used = sheet_used(t->cells);
-    int n = 0, ok;
+    struct area a = selected(t), all = a, used = sheet_used(t->cells);
+    int n = 0;
     if (!all_right(w))
-        return 0;
+        return;
     if (WHOLE_COLUMNS(&a))
         a.bottom = max(used.bottom, 0);
     if (WHOLE_ROWS(&a))
@@ -1118,19 +1145,19 @@ static int copy(struct window *w, int cut)
     forget_copied();
     char *text = sheet_as_text(t->cells, &a, &n);
     struct sheet *cells = text ? sheet_copy(t->cells, &a) : 0;
-    ok = cells != 0;
-    if (!ok)
+    if (!cells) {
         no_memory_for_this();
-    else if (!set_clipboard(text, n))
-        ok = 0;
-    free(text);
-    if (ok) {
-        copied = (struct copied){ cells, a, cut ? t->cells : 0, cut, 0 };
+    } else if (set_clipboard(text, n)) {
+        copied = (struct copied){ .cells = cells, .from = a, .cut = all,
+                                  .cut_from = cut ? t->cells : 0,
+                                  .state = sheet_state(t->cells) };
         copied_number = clipboard_number;
-    } else if (cells) {
+        cut_window = w;
+        redraw(w);
+    } else {
         sheet_free(cells);
     }
-    return ok;
+    free(text);
 }
 
 static void paste(struct window *w)
@@ -1157,9 +1184,14 @@ static void paste(struct window *w)
     }
     if (to.bottom >= ROWS || to.right >= COLUMNS) {
         ask(CAUTION, "There is no room for this here.", "OK");
-    } else if (changed(w, sheet_paste(t->cells, c, &to))) {
-        c->cut_from = 0;
-        select(w, to.top, to.left, to.bottom, to.right);
+    } else {
+        struct sheet *from = c->cut_from;
+        int leaves = from && from != t->cells && is_cut(table_of(cut_window));
+        if (changed(w, sheet_paste(t->cells, c, &to))) {
+            select(w, to.top, to.left, to.bottom, to.right);
+            if (leaves)
+                changed(cut_window, sheet_clear(from, &c->cut));
+        }
     }
     if (text.cells)
         sheet_free(text.cells);
@@ -1363,13 +1395,12 @@ static void undo(struct window *w, int again)
         sheet_undo(t->cells, &a);
     changed(w, 1);
     select(w, a.top, a.left, a.bottom, a.right);
-    show_cell(w, a.top, a.left);
+    show_selected(w, a.top, a.left);
 }
 
 static void command(struct window *w, int command)
 {
     struct table *t = table_of(w);
-    struct area a = selected(t);
     int for_line = command == DO_CUT || command == DO_COPY ||
                    command == DO_PASTE || command == DO_SELECT_ALL;
     if (t->doing && for_line) {
@@ -1396,8 +1427,7 @@ static void command(struct window *w, int command)
         undo(w, command == DO_REDO);
         break;
     case DO_CUT:
-        if (copy(w, 1))
-            changed(w, sheet_clear(t->cells, &a));
+        copy(w, 1);
         break;
     case DO_COPY:
         copy(w, 0);
@@ -1440,7 +1470,7 @@ static void close_sheet(struct window *w)
 {
     struct table *t = table_of(w);
     if (copied.cut_from == t->cells)
-        copied.cut_from = 0;
+        forget_cut();
     paper_closed(&t->paper);
     sheet_free(t->cells);
     free(t);
