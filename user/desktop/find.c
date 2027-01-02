@@ -27,7 +27,7 @@ void find_begin(struct finder *f, const char *word,
                 unsigned letter_of(unsigned c))
 {
     memset(f, 0, sizeof(*f));
-    f->last = ' ';              /* none at the beginning of a word, */
+    f->last = ' ';              /* none at the beginning */
     while (*word) {
         uint32_t c = 0xFFFD;
         word += max(utf8_get(word, 4, &c), 1);
@@ -35,9 +35,8 @@ void find_begin(struct finder *f, const char *word,
         if (c && !(c == ' ' && f->last == ' '))
             f->word[f->length++] = f->last = c;
     }
-    f->length -= f->length && f->last == ' ';   /* nor at its end */
     if (!f->length)
-        f->word[0] = 0xFFFFFFFF;        /* then it is nowhere */
+        f->word[0] = 0xFFFFFFFF;        /* it is nowhere */
     for (int i = 1; i < f->length; i++)
         f->still[i + 1] = (unsigned char)after_letter(f, f->still[i],
                                                       f->word[i]);

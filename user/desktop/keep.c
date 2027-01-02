@@ -202,7 +202,7 @@ void keep_page(const char *title, const char *address)
 static struct {
     char *texts;                /* name and address of each, with their NULs */
     int size, count;
-    int places[LINKS_MOST];      /* in texts */
+    int places[LINKS_MOST];     /* in texts */
 } kept;
 
 int kept_pages(void)

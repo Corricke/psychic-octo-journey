@@ -1905,6 +1905,7 @@ enum {
     /* BACK, FORWARD and HOME come first, and then a line. */
     GO_HISTORY = 4, GO_KEPT = 6
 };
+_Static_assert(GO_KEPT + LINKS_MOST <= DO_WINDOW - DO_OWN, "too many rows");
 
 static int menu(struct window *w, int row, struct own_item *item)
 {
@@ -2085,7 +2086,9 @@ static void command(struct window *w, int command)
         return;
     case DO_SAVE:
         page_title(web, title);
+        web->wait = 1;                  /* its address has to stay */
         keep_page(title, address_shown(web));
+        web->wait = 0;
         return;
     case DO_SAVE_AS:
         save_as(w);

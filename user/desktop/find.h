@@ -26,7 +26,7 @@ struct finder {
     int from;                   /* where the word begins that was found */
 };
 
-/* A word or several. If the text doesn't have all letters as they are in the
+/* A word or several, with no blank at the end. If the text doesn't have all letters as they are in the
  * word, `letter_of` says what one is there, or 0 for none. */
 void find_begin(struct finder *f, const char *word,
                 unsigned letter_of(unsigned c));

@@ -487,7 +487,8 @@ WORDS = """<title>Words</title><h1>A page</h1>
 <ul><li>Milk<li>Bread</ul><pre>if  a
 then  b</pre>
 <form>Name: <input name=n value=secret> <button>Press</button> <select><option>List
-</select> done. <img src=none.gif alt="A red fish"> <img alt="">aaaab"""
+</select> done. <img src=none.gif alt="A red fish"> <img src=none.gif>aaaab
+<p>Four<img src=dot.bmp alt=and>teen"""
 
 
 def test_what_can_be_found(image):
@@ -501,8 +502,10 @@ def test_what_can_be_found(image):
              ("fish aaaab", "A red fish aaaab"), ("swims", "swims"))
 
     def setup(v):
-        pages({"words.html": WORDS})(v)
+        dot = make_bmp(8, 8, 1, lambda x, y: 0, [0, 0xFFFFFF])
+        pages({"words.html": WORDS, "dot.bmp": dot})(v)
         v.put("/cafe.txt", "caFÉ".encode())
+        v.put("/soft.txt", "\u00ad".encode())
 
     with VM(image, args=OFFLINE, setup=setup) as v:
         def note_down():
@@ -532,12 +535,23 @@ def test_what_can_be_found(image):
             type_text(v, word + "\n")
             note_down()
         # What is there to use has no words, and the title isn't in the page.
+        # Nor is the text for a picture that can be seen.
         for word in ("secret", "press", "list", "swims cafe", "wordss", "words "
-                     "a page", "page some bold words, and a link. the blue ab"):
+                     "a page", "fourteen", "four and", "page some bold words, and a link. the blue ab"):
             find(v, word)
             assert see(v, "isn't here.") or len(word) > 30, word
             v.press("ret")
         note_down()                     # the last one is still selected
+        # A hyphen that nobody sees isn't in any page, and no picture either.
+        v.press("tab")
+        type_text(v, "/soft.txt\n")
+        v.settle()
+        v.press("ctrl-g", "ctrl-a", "ctrl-c", "ctrl-w", "backspace")
+        v.settle()
+        v.press("ctrl-f", "ctrl-v", "ret")
+        v.settle()
+        assert see(v, "isn't here.")
+        v.press("ret")
         v.press("ctrl-e", "ctrl-s")
         v.settle()
         type_text(v, "/found\n")
@@ -563,6 +577,12 @@ def test_the_way_through_the_page(image):
         start(v)
         choose(v, "OctoOS", "Web")
         go(v, "/web/long.html")
+        find(v, "dog")
+        usual = see(v, "“dog” isn't here.")
+        assert usual
+        v.press("ret")
+        find(v, " ")                    # that is no word
+        assert not see(v, "isn't here.")
         find(v, "fish")                 # nothing moves for this one
         assert selected(v, "fish") and shows(v, "One", "Line 1.")
         v.press("ctrl-k")
@@ -603,6 +623,10 @@ def test_the_way_through_the_page(image):
         v.settle()
         assert see(v, "“A CAT” is only here.")
         assert SMALL.find(inverted(v.picture()), "A cat")
+        v.press("ret")
+        # The next question has its usual place again.
+        find(v, "dog")
+        assert see(v, "“dog” isn't here.") == usual
         v.press("ret")
         find(v, "line 1.")
         assert selected(v, "Line 1.")

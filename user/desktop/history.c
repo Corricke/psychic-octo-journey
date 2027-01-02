@@ -152,7 +152,7 @@ static void add_link(struct page *p, const struct entry *e)
 }
 
 /* From the end of the file to its beginning. What was seen several times on one
- * day is there once. Returns whether there was any. */
+ * day is there once. Returns 0 if there is nothing. */
 static int add_entries(struct page *p, char *s, int size)
 {
     struct seen {
@@ -163,8 +163,10 @@ static int add_entries(struct page *p, char *s, int size)
     struct entry last = { 0 }, e;
     for (int i = start; i < size; i++)
         lines += s[i] == '\n';
-    if (!(seen = malloc((size_t)lines * sizeof(*seen))))
-        return 0;
+    if (!(seen = malloc((size_t)lines * sizeof(*seen)))) {
+        add(p, "There isn't enough memory for this list.");
+        return 1;
+    }
     for (int end = size, at; end > start; end = at - 1) {
         unsigned sum = 0;
         int i = 0;
