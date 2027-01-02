@@ -24,10 +24,11 @@ issues](https://github.com/Corricke/psychic-octo-journey/issues). For changes,
   Pentium without SSE, with 4 MB of memory and 16 KB of stack.
 - The words on the screen are plain and short. They say what is, and what one
   can do about it.
-- [GUIDE.md](GUIDE.md) says what is new for whoever uses it, and
-  [CHANGELOG.md](CHANGELOG.md) in one line.
+- What somebody who uses OctoOS has to know goes into [GUIDE.md](GUIDE.md), and
+  what is new, in one line, into [CHANGELOG.md](CHANGELOG.md).
 - If you change a file in `examples/` or `web/`, add its checksum to
-  `versions.md5`, so that older disks get it: a test shows the line.
+  `versions.md5`, so that older disks get it: a test shows the line. If the
+  desktop looks different, `make pictures` takes the pictures in the texts anew.
 - Programs and files of 1.0 [go on working](TECHNICAL.md#what-stays-as-it-is).
 
 OctoOS stays small on purpose. Some things would be right for another system,

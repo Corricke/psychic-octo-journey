@@ -76,14 +76,16 @@ menu with the octopus.
 ## Your files
 
 All that you save is in one file on your computer: `my-disk.img`, or `disk.img`
-with `make`, or the volume `octoos_disk` with Docker. A copy of it is a backup.
-To get single files out or in, open *Share* in OctoOS, and then
-http://localhost:8080/files/ in the browser of your computer. A newer OctoOS
-[keeps your files](GUIDE.md#a-newer-octoos).
+with `make`, or the volume `octoos_disk` with Docker. A copy of it is a
+[backup](GUIDE.md#your-disk-backups-and-newer-versions). To get single files out
+or in, open *Share* in OctoOS, and then http://localhost:8080/files/ in the
+browser of your computer. A newer OctoOS [keeps your
+files](GUIDE.md#a-newer-octoos).
 
 ## What it can't do
 
-- It has no users and no passwords, and every program can read every file.
+- It has no users and no passwords, and every program can read and change every
+  file.
 - Its encryption for `https` was written for it too, and nobody from outside has
   checked that. Don't send anything secret through it.
 - Web is no browser for today's web: nothing that needs scripts or a password

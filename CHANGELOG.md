@@ -32,7 +32,8 @@ If you come from 0.9:
 - Your disk comes along: `update.sh`, `make run` and the container bring it up
   to date, and your files and settings stay as they are. What goes are the files
   `hello.txt` and `lorem.txt` and the programs `hello`, `ticker` and `greet`,
-  which were there for our own tests, unless you have changed them.
+  which were there for our own tests, unless you have changed them. The guide
+  takes the place of `README.md`, and *Help* leads to it.
 - A new disk begins with the windows. Yours begins as it did: *System →
   Settings* can change that.
 - New windows are called "New Note" or "New Picture" and not "Untitled".
@@ -53,7 +54,7 @@ If you come from 0.9:
 ## 0.8, 2026-12-31
 
 - Web, a window for simple pages from the network or from the disk, with links
-  and forms. *Keep This Page* puts one on its first page.
+  and forms. *Keep This Page* puts one on its start page.
 - Pages of your own: write one in Notes, and see it in Web.
 - Programs in BASIC can save and load files. The shopping list, a new example,
   does.

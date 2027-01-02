@@ -37,15 +37,20 @@ see [Older disks](#older-disks). [From the source](GUIDE.md#from-the-source) in
 the guide has the other port, the size of the window and the sound. Share knows
 the port from the file `/bin/web-port`, which is written at each start.
 
-`os.img` has what is for the user, and the line `windows yes` in `/settings`.
-`build/test.img` begins with a prompt and has more: `hello.txt`, `lorem.txt`,
-the small programs `hello`, `ticker` and `greet`, and those in `/test`, most of
-which misbehave on purpose.
+`os.img` has what is for the user, and the lines `windows yes` and `help yes` in
+`/settings`. The second one is for the first start: the desktop takes it out,
+and then opens *Help*. `build/test.img` begins with a prompt and has more:
+`hello.txt`, `lorem.txt`, the small programs `hello`, `ticker` and `greet`, and
+those in `/test`, most of which misbehave on purpose.
 
 gcc 13 and clang 18 build it without warnings, with the linkers of GNU and of
 LLVM. The code of gcc is smaller, and all tests run with that. Options that only
 some compilers know are only given to those (`known` in the Makefile asks the
 compiler).
+
+The guide in OctoOS, `/web/guide.html`, is made from `GUIDE.md` by `guide.awk`.
+That knows the Markdown which is used there, and no more: a test compares the
+two texts.
 
 **The same source gives the same `os.img`**, byte for byte, in whatever folder
 and at whatever time it is built, with the same compiler, linker, `mkfs.fat` and
@@ -324,7 +329,8 @@ and uses mtools, QEMU and what every Linux and Mac has.
 all that OctoOS has ever brought and somebody may have changed: if a file on the
 disk is there, it is as we brought it. Whoever changes a file in `examples/` or
 `web/` adds its new checksum; a test shows the line. If a file is taken out of
-OctoOS, its lines stay there, and that is what deletes it from older disks.
+OctoOS, its lines stay there, and that is what deletes it from older disks. The
+guide isn't in that list: like the programs, it is always the newest.
 
 A larger disk, of 64 MB for example, which `update.sh` then keeps up to date:
 

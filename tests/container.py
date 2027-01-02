@@ -370,6 +370,15 @@ def main():
     wait_for(ended)
     print("ok   Shut Down ends the container")
 
+    # A copy of the disk, and back with it, as the guide says it.
+    with tempfile.TemporaryFile() as copy:
+        compose("run", "--rm", "-T", "octoos", "cat", "disk.img", stdout=copy,
+                stderr=subprocess.DEVNULL)
+        assert os.fstat(copy.fileno()).st_size == 16 << 20
+        copy.seek(0)
+        compose("run", "--rm", "-T", "octoos", "sh", "-c", "cat > disk.img",
+                stdin=copy, stderr=subprocess.DEVNULL)
+
     # The disk is one of an older version now, with a file of somebody.
     compose("run", "--rm", "-T", "octoos", "sh", "-ec", """
         dd if=/dev/zero of=disk.img bs=512 seek=1 count=256 conv=notrunc

@@ -35,15 +35,16 @@ end of its title.
    *Notes*. An empty window opens. Type a few words.
 2. **Save it.** Press Ctrl-S, type `hello` and press Enter. The title of the
    window is "hello.txt" now.
-3. **Find it again.** Click twice on the disk at the top right. A window shows
-   what is on it, with your text among the folders.
+3. **Find it again.** Double-click on the disk at the top right: that is two
+   clicks, one quickly after the other. A window shows what is on it, with your
+   text among the folders.
 4. **Throw it away, and get it back.** Hold the button on hello.txt, drag it
    onto the trash and let go. Then press Ctrl-Z, and it is back in its place.
-5. **Play.** Click twice on the folder `examples`, and in there on `bricks.bas`.
-   That is a game, and what you see is its text. Press Ctrl-G to run it. The
-   mouse moves the paddle, and a click throws the ball. Ctrl-W closes its
-   window.
-6. **Draw.** In the same folder, click twice on `harbour.bmp`, and draw
+5. **Play.** Double-click on the folder `examples`, and in there on
+   `bricks.bas`. That is a game, and what you see is its text. Press Ctrl-G to
+   run it. The mouse moves the paddle, and a click throws the ball. Ctrl-W
+   closes its window.
+6. **Draw.** In the same folder, double-click on `harbour.bmp`, and draw
    something into the picture.
 7. **Switch off.** Choose *Shut Down* in the menu *System*. If something isn't
    saved, you are asked first.
@@ -51,9 +52,10 @@ end of its title.
 ## Windows, menus and keys
 
 **Menus** open with a click, and another click chooses. Or hold the button down
-from the title to the item. What is grey means nothing at the moment. The menus
-are for the window in front. Some windows have a menu of their own in the place
-of *View*, such as *Go* in Web.
+from the title to the item. What is grey isn't possible at the moment. The first
+menu, the one with the octopus, has all the applications; the others are for the
+window in front. Some windows have a menu of their own in the place of *View*,
+such as *Go* in Web.
 
 **Windows** come to the front when you click on them. Drag a window by its
 title. The box at the left end of the title closes it. Many have a box at the
@@ -79,11 +81,11 @@ Most things can be done with keys, too:
 | Ctrl-P | save as PDF |
 | Ctrl-G | run a program, or stop it. In Web it is *Edit*, and for a page in Notes *Show* |
 | Ctrl-E | next window. Again and again, it shows one after the other |
-| Ctrl-D, Ctrl-I, Ctrl-R | for files: duplicate, get info, rename |
+| Ctrl-D, Ctrl-I, Ctrl-R | for files: duplicate, get info, rename. Sheet has [others](#the-menu-cells) |
 
 The menus show these keys. In an open menu, the arrows, Enter and Esc work as
-well. The [Terminal](#the-terminal) is different: every key goes to the program
-in there, so while it is in front, its menus are only for the mouse.
+well. Only the [Terminal](#the-terminal) is different: all keys go to the program
+in there.
 
 **Without a mouse**, Ctrl with an arrow moves the pointer, faster if you hold it
 and dot by dot if you hold Shift, too. Ctrl with the space bar is the button.
@@ -159,7 +161,7 @@ The end of a name tells what a file is.
 | `.bmp` | [Paint](#paint) |
 | `.sheet`, `.csv` | [Sheet](#sheet) |
 | `.html`, `.htm` | [Web](#web), and so do the pictures `.gif`, `.png` and `.jpg` |
-| `.elf` | programs. They run in the [Terminal](#the-terminal). The games are `snake.elf` and `blocks.elf` in the folder `bin` |
+| `.elf` | the [Terminal](#the-terminal), as it is a program. The games are `snake.elf` and `blocks.elf` in the folder `bin` |
 
 OctoOS can't show anything else, not even the PDF files that it makes itself:
 those are for other computers.
@@ -200,12 +202,12 @@ it.
 
 ## Notes
 
-Notes is for writing. Choose it in the first menu, or click twice on a text.
+Notes is for writing. Choose it in the first menu, or double-click on a text.
 Lines are broken between words where the window ends.
 
 The arrows, Home, End, Page Up and Page Down move. Ctrl-Home and Ctrl-End go to
 the beginning and the end of the text. With Shift, all of these select. With the
-mouse, drag over the text, also out of the window for more; click twice for a
+mouse, drag over the text, also out of the window for more; double-click for a
 word, or click with Shift. *Undo* goes back word by word, up to 1000 steps, also
 past a *Save*.
 
@@ -225,9 +227,8 @@ Closing the window, *Text Screen*, *Restart* and *Shut Down* ask what to do with
 changes. After *Cancel*, all windows are still open. `shutdown` at the command
 line has to be typed once more then.
 
-If a file can't be saved, the text stays in its window, and the old file stays
-on the disk. If somebody else has changed the file since you opened it, Notes
-asks before it replaces that.
+If a file can't be saved, the text stays in its window. If somebody else has
+changed the file since you opened it, Notes asks before it replaces that.
 
 All of this is the same in Paint, Sheet and BASIC, except for the ending.
 
@@ -251,7 +252,7 @@ isn't a text.
 ![Paint, with its tools at the left, the patterns below, and a part of a picture, 8 times as large](pictures/paint.png)
 
 Paint is for drawing in black and white. Choose it in the first menu for an
-empty picture of 384 x 256 dots, or click twice on a `.bmp` file. Choose a tool
+empty picture of 384 x 256 dots, or double-click on a `.bmp` file. Choose a tool
 at the left, the width of its line below the tools, and a pattern in the row at
 the bottom. Then draw with the button held down. These are the tools, from the
 top, row by row:
@@ -293,14 +294,14 @@ and `.jpg`: [Web](#web) shows those.
 ![Sheet, with what a household gets and spends in each month, and the sums below](pictures/sheet.png)
 
 Sheet is for numbers in cells: the costs of a household, a table of results, a
-list. Choose it in the first menu, and click twice on `budget.sheet` in the
+list. Choose it in the first menu, or double-click on `budget.sheet` in the
 folder `examples` to see what it can do.
 
 Click on a cell and type. Enter takes what you have typed and goes down, Tab
 goes to the right, and after a row with Tabs, Enter goes to the beginning of the
 next one. With Shift they go the other way. An arrow takes it, too, and goes
 there. Esc leaves what was there before. To change something, click into the
-line above, or twice on the cell, or press Enter on it.
+line above, double-click on the cell, or press Enter on it.
 
 | Typed | |
 |---|---|
@@ -330,12 +331,12 @@ themselves.
 
 | Function | |
 |---|---|
-| `SUM` `AVERAGE` `MIN` `MAX` | of any cells, ranges and values: `=SUM(B2:B9,C4)` |
-| `COUNT` `PRODUCT` | how many numbers there are; all of them multiplied |
-| `ROUND(x,2)` `INT` `ABS` | with two digits behind the point; the next lower whole number; without its sign |
-| `SQRT` `MOD(x,y)` | the square root; the remainder of a division |
-| `EXP` `LN` `LOG10` `PI()` | the natural logarithm is `LN` |
-| `SIN` `COS` `TAN` | angles are in radians |
+| `SUM`, `AVERAGE`, `MIN`, `MAX` | of any cells, ranges and values: `=SUM(B2:B9,C4)` |
+| `COUNT`, `PRODUCT` | how many numbers there are; all of them multiplied |
+| `ROUND(x,2)`, `INT`, `ABS` | with two digits behind the point; the next lower whole number; without its sign |
+| `SQRT`, `MOD(x,y)` | the square root; the remainder of a division |
+| `EXP`, `LN`, `LOG10`, `PI()` | the natural logarithm is `LN` |
+| `SIN`, `COS`, `TAN` | angles are in radians |
 | `IF(B2>10,"much","little")` | one or the other, and with `AND`, `OR` and `NOT` for more than one condition. `TRUE` and `FALSE` are values, too |
 
 `;` between the values is fine as well, and then a comma in a number is its
@@ -370,9 +371,9 @@ digits. In a cell that looks like *12%*, a 5 that you type is 5%. *Bold*
 (Ctrl-B) is for texts, too. If you select a whole column or row, what is typed
 there later looks the same.
 
-Drag the line between two letters to change how wide a column is, and click
-twice on it to make it fit. If a number doesn't fit, it loses digits behind the
-point, and if that isn't enough, the cell is full of `#`.
+Drag the line between two letters to change how wide a column is, and
+double-click on it to make it fit. If a number doesn't fit, it loses digits
+behind the point, and if that isn't enough, the cell is full of `#`.
 
 ### Moving and copying cells
 
@@ -456,8 +457,8 @@ the mouse is over a link, its address is shown there.
 | fill in a form | click into a field, or press Tab to get from one to the next. Enter in a field sends the form |
 | choose from a list | click on it. With keys: Tab, the space bar, the arrows, Enter |
 | stop | the last button, or Esc |
-| copy | drag over the text, or click twice on a word, and then *Copy*. If a picture is all that is selected, it is copied for [Paint](#paint) |
-| see a picture alone | click twice on it |
+| copy | drag over the text, or double-click on a word, and then *Copy*. If a picture is all that is selected, it is copied for [Paint](#paint) |
+| see a picture alone | double-click on it |
 | find a word | *Edit → Find* (Ctrl-F), and Ctrl-K for the next place |
 | save | *File → Save As*. It also saves a picture that is shown alone. For paper there is [Save as PDF](#save-as-pdf) |
 | open another window | *File → New Web Window* |
@@ -537,7 +538,7 @@ compressed, although OctoOS says that it can't read that. Then a page says so.
 
 **Calculator** is like one on a desk: every key works at once, so 2 + 3 × 4 is
 20. You can use the keyboard as well. *Copy* takes the number, and *Paste* gets
-    one. A comma is the point.
+one. A comma is the point.
 
 **Clock** has hands, and shows the date. *Copy* takes the date as a text, for a
 letter. The time is also at the right end of the menu bar. If it is wrong, see
@@ -558,7 +559,7 @@ With Share, files get out of OctoOS and into it while it runs.
    is http://localhost:8080/files/.
 3. The page there shows what is on the disk. *Save* beside a name gets that file
    onto your computer, and a click on the name shows it.
-4. To bring files into OctoOS, choose *Put files into OctoOS…*, or drop them
+4. To bring files into OctoOS, choose *Put files into OctoOS*, or drop them
    anywhere on the page. They go into the folder `Downloads`.
 
 It works as long as the window is open. The window says what was taken or has
@@ -1186,9 +1187,9 @@ The window shows the same as the text screen, black on white. Closing it stops
 nothing: opened again, it shows what has happened since.
 
 Every key goes to the program in the window, Ctrl-C and Ctrl-W too, so the menus
-are only for the mouse there. Drag over the text to select it, or click twice on
-a word or a path. *Copy* takes that, and *Paste* types what has been copied: the
-command line runs each line that is complete.
+are only for the mouse there. Drag over the text to select it, or double-click
+on a word or a path. *Copy* takes that, and *Paste* types what has been copied:
+the command line runs each line that is complete.
 
 A program that you open in a window of files runs here. If something else is
 still running, a dialog says so instead. *Restart* and *Shut Down* ask first if
@@ -1340,9 +1341,9 @@ make run-vga
 ```
 
 `make run-vga` builds OctoOS and opens QEMU's window. The terminal shows the
-command line meanwhile, and types there as well. `make run` is the same without
-a window: then there is only the command line. How all this is made is in
-[TECHNICAL.md](TECHNICAL.md).
+command line meanwhile, and you can type there as well. `make run` is the same
+without a window: then there is only the command line. How all this is made is
+in [TECHNICAL.md](TECHNICAL.md).
 
 - To end it, use *Shut Down* or `shutdown`. Closing the window, or Ctrl-] and
   then x in the terminal, is like pulling the plug.
@@ -1369,7 +1370,15 @@ All that you save is in one file on your computer, the disk of OctoOS:
 | `make` | `disk.img` beside the source |
 
 A copy of that file, made while OctoOS is switched off, is a backup of
-everything. For a fresh start, delete it, or with Docker type
+everything. With Docker, the first of these lines makes one, and the second puts
+it back (on Windows, type them in WSL or `cmd`, and not in PowerShell):
+
+```sh
+docker compose run --rm -T octoos cat disk.img > backup.img
+docker compose run --rm -T octoos sh -c "cat > disk.img" < backup.img
+```
+
+For a fresh start, delete the disk, or with Docker type
 `docker compose down --volumes`. Only one OctoOS at a time can run from a disk.
 
 While OctoOS runs, [Share](#share) gets files out and in. While it is switched
