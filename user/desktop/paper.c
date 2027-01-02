@@ -243,7 +243,7 @@ static int save_as(struct paper *p, int usual)
     else
         snprintf(name, sizeof(name), "%s%s", p->name, *now ? "" : ending);
     if (*p->path && !has_file(p))
-        snprintf(text, sizeof(text), "“%s” is in the trash. Save this %s in",
+        snprintf(text, sizeof(text), "“%s” is in the trash.\nSave this %s in",
                  p->name, p->what);
     else
         snprintf(text, sizeof(text), "Save this %s in", p->what);

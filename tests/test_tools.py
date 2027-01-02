@@ -154,7 +154,10 @@ def test_grep_in_a_folder(image):
                  *["::" + deep[:5 + 19 * (n + 1)] for n in range(20)])
         for path, text in texts.items():
             v.put(path, text.encode())
+        # No texts, which one of them only shows further on.
         v.put("/docs/picture.bmp", b"BM\0 apple\n")
+        v.put("/docs/paper.pdf", b"%PDF-1.4\n" + b"words\n" * 1000 +
+              b"an apple \0\x1b[2J\n apple\n")
 
     def lines(begin, numbers=False, contain=lambda s: "apple" in s):
         return {begin + path[len("/docs/"):] + ":" +

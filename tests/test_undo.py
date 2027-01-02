@@ -1,8 +1,8 @@
 """Undo and Redo in the windows for files, and copies that are made by
 dragging."""
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, open_menu,
-                     place, see, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, inverted,
+                     open_menu, place, see, type_text)
 from octo import VM
 from test_desktop import RTC
 from test_files import (before_and_after, click, files, find, hold_stop,
@@ -135,6 +135,39 @@ def test_one_thing_after_the_other(image):
                 if not path.startswith("/Trash/docs copy")} == v.before
 
 
+def test_a_name_that_is_still_typed(image):
+    """It gets it before anything is done in another window, and then that is
+    the last thing."""
+    def setup(v):
+        no_examples(v)
+        v.mtools("mmd", "::/docs")
+        v.put("/docs/x.txt", b"x")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click(v, "docs", 2)
+        x, y = place(v, "docs")
+        drag(v, x, y, x, 215)
+        click(v, "x.txt")
+        # At once, before anything else can have happened.
+        v.press("ctrl-e", "ctrl-n", *"new", "ctrl-e", "delete")
+        v.wait_for(lambda: "x.txt" in list_of(v, "/Trash"))
+        v.settle()
+        assert "new" in list_of(v, "/")
+        undo(v, "/docs/x.txt")
+        assert "new" in list_of(v, "/") and not list_of(v, "/Trash")
+        # From the ground, it is that which is undone.
+        v.press("ctrl-e")
+        click(v, "new")
+        v.press("ctrl-r", *"old")
+        v.settle()
+        v.click(440, 320)
+        undo(v, "/new")
+        assert "old" not in list_of(v, "/") and possible(v) == ["Undo", "Redo"]
+        assert list_of(v, "/docs") == {"x.txt"}     # that was before
+        check(v)
+
+
 def test_something_has_changed(image):
     """Then it is said, and nothing is lost."""
     def setup(v):
@@ -152,6 +185,12 @@ def test_something_has_changed(image):
         for line in command.split(";"):
             assert v.cmd(line.strip()) in ("", "ok\n")
         v.press("ctrl-z")
+
+    def pick(name):
+        """Select it. The last click can have been there, too, only just now:
+        then it would open."""
+        click(v, "bin")
+        click(v, name)
 
     gone = "It isn't there any more."
     with VM(image, args=RTC, setup=setup) as v:
@@ -195,6 +234,15 @@ def test_something_has_changed(image):
         v.cmd("rm b.txt")
         undo(v, "/b.txt")
 
+        # A folder has its name now.
+        pick("b.txt")
+        again("ctrl-r", "d", "ret", "rm d.txt; mkdir d.txt")
+        says(v, "“d.txt” can't be renamed.", gone)
+        assert "d.txt" in list_of(v, "/")
+        v.cmd("rm d.txt")
+        v.cmd("write b.txt b")
+        comes(v, "b.txt")
+
         # A new folder isn't empty any more, or a file has its name now.
         again("ctrl-n", "ret", "write 'New Folder/z' z")
         says(v, "“New Folder” can't be removed.",
@@ -217,7 +265,7 @@ def test_something_has_changed(image):
         assert v.cmd("cat 'New Folder 2'") == "nor is this\n"
 
         # A copy that somebody has changed is work of somebody.
-        click(v, "b.txt")
+        pick("b.txt")
         again("ctrl-d", "write 'b copy.txt' changed")
         says(v, "“b copy.txt” can't be moved to the trash.",
              "It has been changed since then.")
@@ -231,7 +279,7 @@ def test_something_has_changed(image):
         v.cmd("rm 'box copy/inside'")
         v.cmd("rm 'box copy'")
         v.wait_for(lambda: not find(v, "box copy"))
-        click(v, "box")
+        pick("box")
         again("ctrl-d", "write box/inside three")
         v.wait_for(lambda: "box copy" in list_of(v, "/Trash"))
         v.cmd("rm 'b copy.txt'")
@@ -362,23 +410,6 @@ def test_many_and_stop(image):
         assert files(v) == {**v.before, "/Trash/": None}
 
 
-# ---- copies by dragging -----------------------------------------------------
-
-def drag_with(v, key, start, to):
-    """The key is only held while the button is let go."""
-    v.move_to(*start)
-    v.button(1)
-    v.move_to(*to)
-    if key:
-        v.key(key, 1)
-    v.settle()
-    v.button(0)
-    if key:
-        v.key(key, 0)
-    v.move_to(*AWAY)
-    v.settle()
-
-
 def test_names_that_can_not_be_shown(image):
     """Such a file has a short name in OctoOS. Where there is another one like
     that already it gets a new one, and must be found all the same."""
@@ -488,6 +519,60 @@ def test_dragging_makes_copies(image):
                      "/box/docs/": None, "/box/docs/in/": None,
                      "/box/docs/in/b": b"b" * 5000}
         assert files(v) == v.before
+
+
+def test_no_copies_in_the_trash(image):
+    """Undo would only put them there."""
+    def setup(v):
+        no_examples(v)
+        v.mtools("mmd", "::/Trash", "::/Trash/old")
+        v.put("/a.txt", b"a")
+        v.before = before_and_after(v)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click(v, "Trash", 2)
+        x, y = min(SYSTEM.find(v.picture(), "Trash"))
+        drag(v, x + 5, y + 5, x + 5, 215)
+        click(v, "old")
+        open_menu(v, "File")
+        assert see(v, "Rename") and not see(v, "Duplicate")
+        v.press("esc", "ctrl-d")
+        v.click(200, 41)
+        drag_with(v, "ctrl", on_icon(v, "a.txt"), on_icon(v, "old"))
+        assert list_of(v, "/Trash/old") == {"a.txt"}
+        assert "a.txt" not in list_of(v, "/")
+        undo(v, "/a.txt")
+        check(v)
+        assert files(v) == v.before
+
+
+def test_the_key_is_seen_at_once(image):
+    """Where the copy would go is lit as soon as the key is down, also while
+    the mouse rests, and not any longer."""
+    def setup(v):
+        no_examples(v)
+        v.put("/a.txt", b"a")
+
+    def is_lit():
+        return bool(SMALL.find(inverted(v.picture()), "items"))
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        there = list_of(v, "/")
+        v.move_to(*on_icon(v, "a.txt"))
+        v.button(1)
+        v.move_to(300, 190)
+        v.settle()
+        for key in "alt", "ctrl":
+            assert not is_lit()
+            v.key(key, 1)
+            v.wait_for(is_lit)
+            v.key(key, 0)
+            v.wait_for(lambda: not is_lit())
+        v.button(0)
+        v.settle()
+        assert list_of(v, "/") == there
 
 
 def test_dragging_with_the_keyboard(image):

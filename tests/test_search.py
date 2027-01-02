@@ -126,7 +126,14 @@ def test_names_and_texts(image):
         look_for(v, "gate")
         v.wait_for(lambda: see(v, "8 items", SMALL))
         assert found(v, *no) == ["no5"]
-        v.press("ctrl-w")
+        # The same once more is no other window. It is a new list.
+        v.cmd("rm no5.txt")
+        v.press("ctrl-e")
+        look_for(v, "GATE")
+        v.wait_for(lambda: see(v, "7 items", SMALL))
+        open_menu(v, "Windows")
+        assert see(v, "OctoOS") and not SYSTEM.find(v.picture(), "“gate”")
+        v.press("esc", "ctrl-w")
         click(v, "Trash", 2)
         look_for(v, "gate")
         v.wait_for(lambda: see(v, "1 item", SMALL))
@@ -155,7 +162,7 @@ def test_it_holds_up_nobody(image):
         # Most of these have a file open when they are closed. There is room
         # for 16, and for hardly any in the memory.
         v.press(*["ctrl-w", "ctrl-k"] * 30, "ctrl-w")
-        v.settle(timeout=60)
+        v.settle(timeout=60)            # all of these wait for their turn
         slow(v, 60)
         v.press("ctrl-k")
         v.wait_for(lambda: see(v, "Looking in OctoOS", SMALL))

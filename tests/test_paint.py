@@ -983,7 +983,7 @@ def test_saving(image):
         v.click(*picture)
         p.click(250, 92)
         v.press("ctrl-s")
-        assert says(v, "“b.bmp” is in the trash. Save this")
+        assert says(v, "“b.bmp” is in the trash.", "Save this picture in")
         type_text(v, "/c.bmp\n")
         assert not says(v, "•")
         check(v)

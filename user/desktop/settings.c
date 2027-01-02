@@ -49,10 +49,19 @@ static int read_file(void)
 #define SET_VIEW (SETTINGS + 1)
 static const char *const views[] = { "icons", "list", "date" };
 
+static int is_blank(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r';
+}
+
 /* As settings_line, but it also knows that one. */
 static int next_line(int *pos, char word[SETTING_SIZE])
 {
-    int is_view = length - *pos > 5 && memcmp(text + *pos, "view ", 5) == 0;
+    int i = *pos;
+    while (i < length && is_blank(text[i]))
+        i++;
+    int is_view = length - i > 4 && memcmp(text + i, "view", 4) == 0 &&
+                  is_blank(text[i + 4]);
     int which = settings_line(text, length, pos, word);
     return is_view ? SET_VIEW : which;
 }

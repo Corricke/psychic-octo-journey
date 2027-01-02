@@ -47,6 +47,7 @@ int is_for_trash(const char *path);
 /* A sentence. It stays until something else fails. */
 const char *why(void);
 int because(const char *sentence);      /* that is why; always 0 */
+extern const char gone[];               /* this one: it isn't there any more */
 int no_memory(void);
 /* What the kernel has said since the last time, in the words of the desktop
  * and without the paths. "" if that is nothing. */

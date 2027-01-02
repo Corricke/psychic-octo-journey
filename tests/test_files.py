@@ -231,18 +231,20 @@ def test_by_date(image):
     def setup(v):
         v.mtools("mmd", "::/box")
         for name, when in (("same", 1_600_000_000), ("Same 2", 1_600_000_000),
-                           ("Zebra", 1_700_000_000), ("apple", 1_700_000_000)):
+                           ("Zebra", 1_700_000_000), ("apple", 1_700_000_000),
+                           ("zoo", 1_700_000_010)):     # the same minute
             path = f"{v.dir}/{name}"
             with open(path, "w") as f:
                 f.write(name)
             os.utime(path, (when, when))        # 2020 and 2023
             v.mtools("mcopy", "-m", path, "::/box/")
-        v.put("/settings", b"# by hand\nview list\nviewer 3\n")
+        v.put("/settings", b"# by hand\n\tview\tlist\nviewer 3\n")
 
     def rows():
         """The names from the top to the bottom."""
         there = {find(v, name)[1]: name for name in
-                 ("same", "Zebra", "apple", "Same 2", "folder", "new.txt")
+                 ("same", "Zebra", "apple", "Same 2", "folder", "new.txt",
+                  "zoo")
                  if find(v, name)}
         return [there[y] for y in sorted(there)]
 
@@ -262,12 +264,12 @@ def test_by_date(image):
         # What is opened from there looks the same.
         v.click(*on_name(v, "box"), 2)
         v.move_to(*AWAY)
-        by_name = ["folder", "apple", "same", "Same 2", "Zebra"]
+        by_name = ["folder", "apple", "same", "Same 2", "Zebra", "zoo"]
         assert rows() == by_name
         v.press("home", "s")
         # What is selected stays that, and what is next is below it.
         choose(v, "View", "by Date")
-        by_date = ["apple", "Zebra", "folder", "same", "Same 2"]
+        by_date = ["zoo", "apple", "Zebra", "folder", "same", "Same 2"]
         assert rows() == by_date
         assert selected(v, *by_date) == ["same"] and ticked() == "by Date"
         v.press("down")
@@ -291,13 +293,13 @@ def test_by_date(image):
         v.move_to(*AWAY)
         assert rows() == by_date
         # What is new comes to the top, and nothing else moves.
-        v.press("home", "z")
+        v.press("home", "z", "e")
         v.cmd("write box/new.txt x")
         v.wait_for(lambda: SMALL.find(v.picture(), "new.txt"))
         assert rows() == ["new.txt", *by_date]
         assert selected(v, *by_date) == ["Zebra"]
         v.press("delete", "ctrl-z")
-        v.wait_for(lambda: len(rows()) == 6)
+        v.wait_for(lambda: len(rows()) == 7)
         assert rows() == ["new.txt", *by_date]
         assert selected(v, *by_date) == ["Zebra"]
         choose(v, "View", "as Icons")
