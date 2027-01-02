@@ -22,8 +22,9 @@
 
 /* A file that is open for writing gets this title. */
 void pdf_begin(int fd, const char *title);
-/* What is drawn now goes on the next page, which has so many dots: they are made
- * larger or smaller to fill PAPER_W or PAPER_H. 0 if that can't be. */
+/* What is drawn now goes on the next page, which has so many dots, as each of
+ * them has: they are made larger or smaller to fill PAPER_W or PAPER_H. 0 if
+ * that can't be. */
 int pdf_page(int w, int h);
 /* The page is ready, or there is none, and nothing was drawn. It gets a number,
  * the first one only if there is another one. */

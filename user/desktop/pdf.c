@@ -520,14 +520,10 @@ static void put_fonts(void)
 int pdf_page(int w, int h)
 {
     struct bitmap *b = &pdf.shapes;
-    if (b->w != w || b->h != h) {
-        free(b->words);
-        if (!new_bitmap(b, w, h)) {
-            *b = (struct bitmap){ 0, 0, 0 };
-            pdf.failed = 1;
-            return 0;
-        }
-    }
+    if (!b->words && !new_bitmap(b, w, h))
+        pdf.failed = 1;
+    if (pdf.failed)
+        return 0;
     int is_wide = w * PAPER_H > h * PAPER_W;
     pdf.scale = is_wide ? PAPER_W * ONE / w : PAPER_H * ONE / h;
     pdf.left = SHEET_LEFT * ONE + (PAPER_W * ONE - w * pdf.scale) / 2;
@@ -535,7 +531,7 @@ int pdf_page(int w, int h)
     pdf.height = h;
     pdf.first = 0;
     draw_on_paper(b);
-    return !pdf.failed;
+    return 1;
 }
 
 static void put_page_number(int n)

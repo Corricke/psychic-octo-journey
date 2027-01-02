@@ -1172,7 +1172,7 @@ static unsigned bring_pictures(struct window *w)
     int top = web->whole ? 0 : w->scroll;
     int bottom = web->whole ? html_height(web->page) : top + 2 * w->h;
     unsigned next = images_work(&web->images, base_of(web), top, bottom,
-                                web->next.address ? NOT_NOW
+                                web->next.address && !web->whole ? NOT_NOW
                                 : MOST - FOR_PAGES - in_use(w));
     if (web->images.arrived)
         redraw_part(w, 0, w->scroll, w->w, w->h);
@@ -1434,8 +1434,9 @@ static int print(struct window *w, struct printing *p)
     if (!web->page || web->what != PAGE)
         return 0;
     page_title(web, written);
-    if (!*html_title(web->page))
-        written[ending_of(written) - written] = '\0';
+    int kind = kind_by_name(written);
+    if (!*html_title(web->page) && kind && kind != OTHER_FILE)
+        written[ending_of(written) - written] = '\0';  /* not ".com" */
     on_disk[0] = '\0';
     if (address[0] == '/')
         path_of(on_disk, address);
@@ -1448,7 +1449,7 @@ static int print(struct window *w, struct printing *p)
     return 1;
 }
 
-/* ------------------------------------------------------------------------- */
+/* ---- drawing the header ------------------------------------------------- */
 
 /* One that has nothing to do has only every other dot. GREY could take whole
  * diagonal lines away, depending on where the window is. */

@@ -1,0 +1,534 @@
+"""Save as PDF: what windows of the desktop show, in files that are read here
+by pdf.py, and compared with the screen dot for dot."""
+
+import random
+import re
+import threading
+
+from desktop import (SMALL, SYSTEM, TERMINAL, answer, choose, drag, open_menu,
+                     place, see, start, type_text)
+from octo import LITTLE, VM
+from pdf import Pdf
+from test_desktop import RTC
+from test_fetch import page, web
+from test_files import (bar, click as click_icon, hold_stop, let_go, open_disk,
+                        press_esc, says as complains, slow, wait_for_work)
+from test_make import ROOT
+from test_notes import LINE, Note, is_changed, says, wrap
+from test_paint import Paint, make_bmp
+from test_storage import check, fill
+from test_web import (BOLD, HEIGHT, HTML, OFFLINE, Faint, X, Y, comes, go,
+                      pages)
+
+W, H = 480, 680                 # the room on a page, in dots
+ROWS = H // LINE                # of a text
+FOOT = 9                        # the row below the letters of a line
+
+
+def save(v, what, name, folder="OctoOS", typed=None):
+    """Save what the active window shows, with the name that it offers or with
+    another one. What is in the file?"""
+    v.press("ctrl-p")
+    assert says(v, f"Save this {what} as PDF in “{folder}”")
+    assert SYSTEM.find([row.translate({35: 46, 46: 35})
+                        for row in v.picture()], name)
+    if typed:
+        type_text(v, typed)
+    v.press("ret")
+    v.settle(timeout=60)
+    assert not see(v, "Save")
+    return Pdf(v.disk_file("/" + (typed or name)))
+
+
+def lines(area):
+    """The rows of a text, by their numbers."""
+    return {(y - FOOT) // LINE: text for y, text in
+            zip(sorted({letter[1] for letter in area.letters}), area.text(),
+                strict=True)}
+
+
+def same(v, x, y, w, h, area, left=0, top=0):
+    """Does the screen show this part of a page? The caret has to be gone."""
+    want = area.rows(w, h, left, top)
+    assert any("#" in row for row in want)
+    v.wait_for(lambda: [row[x:x + w] for row in v.picture()[y:y + h]] == want)
+
+
+def all_letters():
+    """What is in the small font, or put together from it."""
+    source = (ROOT / "user/desktop/text.c").read_text()
+    composed = re.search(r"composed\[\] =\n(.*?);", source, re.S)[1]
+    composed = "".join(re.findall(r'"(.*)"', composed)).split()
+    return sorted({c for c in SMALL.by_name if c not in "ıȷ "} |
+                  {c[0] for c in composed})
+
+
+# ---- texts ------------------------------------------------------------------
+
+def test_a_note(image):
+    letters = all_letters()
+    assert len(letters) > 250
+    rows = ["".join(letters[i:i + 28]) for i in range(0, len(letters), 28)]
+    rows += ["", "  (a\\b)) \xa0 ((c)", "\tx\tyy\tz"]
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/Letter.txt", "\n".join(rows).encode())) as v:
+        open_disk(v)
+        click_icon(v, "Letter.txt", 2)
+        note = Note(v, "Letter.txt")
+        open_menu(v, "File")
+        assert place(v, "Save as PDF…")
+        v.press("esc", "ctrl-end", "ret")
+        type_text(v, "The end.")
+        rows += ["The end."]
+        pdf = save(v, "note", "Letter.pdf")
+        assert pdf.title == "Letter" and len(pdf.pages) == 1
+        area, number = pdf.draw(0)
+        assert number is None and area.at == (57, 64, 1, H)
+
+        # A tab is as many spaces as there is room for.
+        rows[-2] = 8 * " " + "x" + 6 * " " + "\tyy" + 5 * " " + "\tz"
+        assert lines(area) == dict((i, row) for i, row in enumerate(rows)
+                                   if row)
+        same(v, note.left, note.top, 360, 18 * LINE, area)
+
+        # It isn't saved by that, and has its name. What is selected is only
+        # selected on the screen.
+        assert is_changed(v) and place(v, "• Letter.txt")
+        v.press("ctrl-a")
+        pdf = save(v, "note", "Letter.pdf", typed="web/second.pdf")
+        again, _ = pdf.draw(0)
+        assert again.black == area.black
+        assert is_changed(v)
+        check(v)
+
+
+def test_what_the_font_has_not(image):
+    """It is a box on paper, too, but who copies it gets what it was."""
+    text = "日本 😀 x\x02 é ｅ́"
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/a.txt", text.encode() + b" \xFF.")) as v:
+        open_disk(v)
+        click_icon(v, "a.txt", 2)
+        note = Note(v, "a.txt")
+        area, _ = save(v, "note", "a.pdf").draw(0)
+        assert area.text() == [text.replace("\x02", "\uFFFD") + " \uFFFD."]
+        same(v, note.left, note.top, 360, LINE, area)
+
+
+def test_a_long_text(image):
+    random.seed(7)
+    words = "the lights of a little harbour came up (one) by one".split()
+    text = "\n".join(" ".join(random.choices(words, k=random.randrange(70)))
+                     for _ in range(99)) + "\n" + "x" * 400 + "\n\nEnd\n"
+    full = "".join(f"{i}\n" for i in range(ROWS))
+
+    def setup(v):
+        v.put("/long.txt", text.encode())
+        v.put("/full.txt", full.encode())
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "long.txt", 2)
+        Note(v, "long.txt")
+        pdf = save(v, "note", "long.pdf")
+        rows = wrap(text, W)[:-1]
+        assert len(pdf.pages) == -(-len(rows) // ROWS) > 3
+        for i in range(len(pdf.pages)):
+            area, number = pdf.draw(i)
+            here = rows[i * ROWS:i * ROWS + ROWS]
+            assert {n: row.rstrip() for n, row in lines(area).items()
+                    if row.strip()} == \
+                {n: row.rstrip() for n, row in enumerate(here)
+                 if row.strip()}
+            assert number.text() == [str(i + 1)]
+            want = {(x, LINE * n + y) for n, row in enumerate(here)
+                    for y, dots in enumerate(SMALL.draw(row.rstrip()), 2)
+                    for x, c in enumerate(dots) if c == "#"}
+            assert area.black == want
+            # The number is below the page and in the middle.
+            left, bottom, _, high = number.at
+            black = {x for x, _ in number.black}
+            assert abs(2 * left + min(black) + max(black) + 1 - 595) <= 2
+            assert 20 < bottom < bottom + high < 64 - 10
+
+        # There is no empty page after one that is full.
+        v.press("ctrl-w")
+        click_icon(v, "full.txt", 2)
+        Note(v, "full.txt")
+        pdf = save(v, "note", "full.pdf")
+        assert len(pdf.pages) == 1
+        assert pdf.draw(0)[0].text() == [str(i) for i in range(ROWS)]
+
+
+def test_a_program(image):
+    rows = ["PRINT \"<\"; 1 + 2; \"░▒▓│┤╣║╗└┴┬├─┼█▄▌▐▀αßΓπΣ≡±≥≤\"",
+            "    IF a = 2 THEN PRINT (a)", "'" + "1234567890" * 6]
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/p.bas", ("\n".join(rows) + "\n\tEND").encode())) as v:
+        open_disk(v)
+        choose(v, "OctoOS", "BASIC")
+        Note(v, "Untitled")
+        v.press("ctrl-p")               # there is nothing to be saved
+        assert not says(v, "Cancel")
+        v.press("ctrl-w")
+        v.settle()
+        click_icon(v, "p.bas", 2)
+        note = Note(v, "p.bas")
+        wide = "'" + "0123456789" * 7 + "012345678"
+        v.press("ctrl-home")
+        type_text(v, wide + "9\n")
+        pdf = save(v, "program", "p.pdf")
+        area, _ = pdf.draw(0)
+        assert lines(area) == dict(enumerate(
+            [wide, "9", *rows, "    END"]))
+        same(v, note.left, note.top + 2 * LINE, 384, 4 * LINE, area,
+             top=2 * LINE)
+        assert area.rows(W, TERMINAL.rows, 0, 1) == TERMINAL.draw(wide)
+
+
+# ---- pictures ---------------------------------------------------------------
+
+def test_pictures(image):
+    """Dots without any order, lines and areas, as large as the paper and
+    larger: each dot has to be there."""
+    random.seed(3)
+    noise = {(x, y) for x in range(300) for y in range(200)
+             if random.random() < x / 300}
+    lines_ = {(x, y) for x in range(701) for y in range(900)
+              if y % 50 == 0 or x % 70 == 0 or x == 700 or 100 < y < 140}
+
+    def setup(v):
+        for name, w, h, dots in (("a.bmp", 300, 200, noise),
+                                 ("b.bmp", 701, 900, lines_)):
+            v.put("/" + name, make_bmp(
+                w, h, 1, lambda x, y, dots=dots: (x, y) in dots,
+                (0xFFFFFF, 0)))
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "a.bmp", 2)
+        paint = Paint(v, "a.bmp")
+        v.press("ctrl-a")               # the dashes aren't on paper
+        pdf = save(v, "picture", "a.pdf")
+        assert len(pdf.pages) == 1 and pdf.title == "a"
+        area, number = pdf.draw(0)
+        left = (W - 300) // 2
+        assert number is None and area.at == (57, 64, 1, H)
+        assert area.black == {(x + left, y) for x, y in noise}
+        # It isn't packed, as that would make it longer.
+        assert 7500 < len(pdf.data) < 9000
+        v.press("esc", "ctrl-w")
+
+        click_icon(v, "b.bmp", 2)
+        paint = Paint(v, "b.bmp")
+        paint.draw((1, 1), (3, 3))
+        pdf = save(v, "picture", "b.pdf")
+        area, _ = pdf.draw(0)
+        assert area.black >= lines_ and \
+            0 < len(area.black - lines_) < 400
+        x, y, scale, high = area.at
+        assert high == 900 and abs(scale - W / 701) < 1e-5
+        assert abs(x - 57) < 1e-2 and abs(y + 900 * scale - 744) < 1e-2
+        assert len(pdf.data) < 40000
+        assert place(v, "• b.bmp")
+
+
+# ---- pages ------------------------------------------------------------------
+
+STYLES = """<title>Boats: new/old? 5 €</title><h1>Two boats</h1>
+<p>A <b>bold</b> word, <a href=x.html>gypy</a> and <a href="http://h.test/(b)?c=d&amp;e=é\\#f">
+a link that is so long that it goes on in the next line of the page</a>, H<sub>2</sub>O and 10<sup>6</sup>, <code>x = 1</code>, <s>not</s>.
+<table><tr><th>Boat<th>Length<tr><td>Anna<td>7.5 m<tr><td>Ćma<td>12 m</table>
+<hr><ul><li>one<li>two</ul><form action=x><p><input value="mmmmmmmmmmmmmmmmm">
+<input placeholder="What for?"> <input type=checkbox checked> Oars
+<input type=radio checked> Sail <input type=radio> Steam
+<p><select><option>May<option selected>June</select> <button>Order</button></form>"""
+
+
+def test_a_page(image):
+    with VM(image, args=OFFLINE, setup=pages({"a.html": STYLES})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/a.html")
+        pdf = save(v, "page", "Boats_ new_old_ 5 €.pdf", folder="web",
+                   typed="/a.pdf")
+        assert pdf.title == "Boats: new/old? 5 €" and len(pdf.pages) == 1
+        area, number = pdf.draw(0)
+        left, bottom, scale, high = area.at
+        assert number is None and abs(scale - W / 406) < 1e-5
+        assert abs(left - 57) < .01 and abs(bottom + high * scale - 744) < .01
+
+        # All is as on the screen, where the page begins 8 dots further down
+        # and the margin on paper is 2. Only what is grey depends on where the
+        # window is.
+        for odd in 0, 1:
+            hint = Faint(SYSTEM, odd).find(
+                [row + "." * 32 for row in area.rows(W, 342)], "What for?")
+            if hint:
+                break
+        (x, y), = hint
+        grey = {(i, j) for i in range(x - 1, x + 90)
+                for j in range(y - 3, y + 14)}
+        picture = v.picture()
+        screen = {(i, j - 6) for i in range(400) for j in range(HEIGHT)
+                  if picture[Y + j][X + i] == "#"}
+        assert area.black - grey == screen - grey
+        assert len(screen) > 2000
+
+        text = area.text()
+        assert text[0] == "Two boats"
+        for want in ("A bold word, gypy and a link that is", "Boat\tLength",
+                     "Anna\t7.5 m", "Ćma\t12 m", "•\tone", "What\tfor?", "June", "Order"):
+            assert any(want in line for line in text), (want, text)
+        assert BOLD.find(area.rows(W, 342), "bold")
+        # The letter that the edge of the field cuts through is only dots.
+        field = next(line for line in text if "Oars" in line)
+        room = len("mmmmmmmmmmmmmmmmm") - len(field.split("\t")[0])
+        assert set(field.split("\t")[0]) == {"m"} and room > 0, field
+        x, y = SMALL.find([row + "." * 32 for row in area.rows(W, 342)],
+                          "m" * (17 - room))[0]
+        x += len(SMALL.draw("m" * (17 - room))[0]) + 1
+        assert any("#" in row for row in area.rows(5, 5, x, y + 2))
+
+        # One link, in two lines. That to the disk would lead nowhere.
+        links = pdf.links(0, area)
+        assert [link[0] for link in links] == \
+            ["http://h.test/(b)?c=d&e=%C3%A9\\#f"] * 2, links
+        for _, x, y, w, h in links:
+            assert h == 13 and 9 <= x < x + w <= 400
+            assert any("#" in row for row in area.rows(w, h, x, y))
+        assert links[1][2] == links[0][2] + 13
+        check(v)
+
+
+def drawing(w, h, seed):
+    """Every row has black dots, and it isn't like any other picture."""
+    rng = random.Random(seed)
+    dots = {(x, y) for y in range(h) for x in rng.sample(range(w), w // 3)}
+    return dots, make_bmp(w, h, 1, lambda x, y: (x, y) in dots, (0xFFFFFF, 0))
+
+
+def test_the_pages_of_a_page(image):
+    """They end between two lines, and in a picture only if it is higher than
+    all of a page."""
+    small, tall = drawing(120, 300, 1), drawing(90, 1000, 2)
+    source = "<title>Exercise</title>" + "".join(
+        f"<p>Line {i} of<br>many gyp<sup>{i}</sup>" for i in range(14)) + \
+        "<p><img src=small.bmp><p>Between.<p><img src=tall.bmp><p>The end."
+    with VM(image, args=OFFLINE, setup=pages({
+            "long.html": source, "small.bmp": small[1],
+            "tall.bmp": tall[1]})) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        go(v, "/web/long.html")
+        # The pictures are far below the window, and nobody has seen them.
+        pdf = save(v, "page", "Exercise.pdf", folder="web", typed="/long.pdf")
+        assert pdf.title == "Exercise"
+        areas = [pdf.draw(i) for i in range(len(pdf.pages))]
+        assert [number.text() for _, number in areas] == \
+            [[str(i + 1)] for i in range(len(areas))]
+        text = [line for area, _ in areas for line in area.text()
+                if len(line) > 2]
+        assert text == [line for i in range(14) for line in
+                        (f"Line {i} of", "many gyp")] + \
+            ["Between.", "The end."]
+
+        # The first picture goes to the second page, and the other one from the
+        # third on as far as it needs.
+        high = H * 406 // W
+        assert all(area.at[3] == high for area, _ in areas)
+        first, second, *others = [area for area, _ in areas]
+        assert max(y for _, y in first.black) < high - 60
+        assert {(x, y) for x, y in second.black if y < 302} == \
+            {(x + 10, y + 2) for x, y in small[0]}
+        assert second.text() == ["Between."]
+        assert len(others) == 2
+        part = high - 4
+        for i, area in enumerate(others):
+            want = {(x + 10, y + 2 - i * part) for x, y in tall[0]}
+            rest = 1000 - i * part + 2
+            assert {(x, y) for x, y in area.black if 2 <= y < min(
+                rest, high - 2)} == {(x, y) for x, y in want
+                                     if 2 <= y < high - 2}
+        assert others[1].text() == ["The end."]
+
+        # A narrow window: its lines are in the middle, a quarter larger.
+        drag(v, X + 406 + 7, Y + HEIGHT - 7, X + 250 + 7, Y + HEIGHT - 7)
+        pdf = save(v, "page", "Exercise.pdf", folder="web", typed="/narrow.pdf")
+        area, _ = pdf.draw(0)
+        assert abs(area.at[2] - 1.25) < 1e-5 and area.at[3] == H * 4 // 5
+        assert min(x for x, _, _, _ in area.letters) == (384 - 250) // 2 + 10
+
+
+def test_pictures_come_first(image):
+    """Those that nobody has looked at are asked for when the page is saved,
+    also while another page is coming, and one can stop waiting for them."""
+    dots, picture = drawing(50, 40, 3)
+    gate, asked = threading.Event(), threading.Event()
+
+    def late(request):
+        asked.set()
+        gate.wait(60)
+        request.wfile.write(page(picture, "Content-Type: image/bmp"))
+
+    def never(request):
+        gate.wait(100)
+
+    source = "<title>Sea</title><p>Top." + "<p>more" * 42 + \
+        "<p><a href=next>x</a><img src=sea.bmp><p><img src=no.bmp alt=Nothing>"
+    with web(image, {"/": page(source.encode(), HTML), "/sea.bmp": late,
+                     "/next": never}, RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Web")
+        comes(v, "Start")
+        go(v, v.url[7:] + "/")
+        comes(v, "Sea")
+        assert not asked.is_set()
+        v.press("ctrl-p")
+        assert says(v, "Save this page as PDF in “OctoOS” as:")
+        v.press("ret")
+        wait_for_work(v, "Loading the rest of this page first")
+        assert asked.is_set()
+        press_esc(v)
+        v.settle()
+        assert not see(v, "Sea.pdf") and "Sea.pdf" not in v.cmd("ls")
+
+        # The next page doesn't come, and keeps nobody from this one.
+        go(v, v.url[7:] + "/next")
+        asked.clear()
+        v.press("ctrl-p", "ret")
+        wait_for_work(v, "Loading the rest of this page first")
+        gate.set()
+        v.wait_for(lambda: not see(v, "Stop"), 60)
+        v.settle(timeout=60)
+        pdf = Pdf(v.disk_file("/Sea.pdf"))
+        area, _ = pdf.draw(len(pdf.pages) - 1)
+        assert area.text()[-1] == "Nothing"
+        x, y = next((x, y) for x, y, _, c in area.letters if c == "x")
+        x, y = x + 6 + 4, y - 40
+        assert {(i, j) for i, j in area.black if x <= i < x + 50 and
+                y <= j < y + 40} == {(x + i, y + j) for i, j in dots}
+
+
+# ---- the file ---------------------------------------------------------------
+
+def test_the_name(image):
+    """It is asked for as by Save As, but always ends in .pdf."""
+    def setup(v):
+        v.put("/a.txt", b"first")
+        v.put("/a.pdf", b"old")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "a.txt", 2)
+        Note(v, "a.txt")
+        for name, text in (("no/a", "There is no folder “no”."),
+                           ("bin", None), ("a*", "A name can't contain"),
+                           ("a.txt", None)):
+            v.press("ctrl-p")
+            v.settle()
+            type_text(v, name)
+            v.press("ret")
+            if text:
+                assert says(v, text)
+                v.press("ret", "esc")
+        v.settle()
+        assert not see(v, "Save")
+        # bin.pdf is no folder, and the text wasn't replaced.
+        assert Pdf(v.disk_file("/bin.pdf")).title == "a"
+        assert Pdf(v.disk_file("/a.txt.pdf")).title == "a"
+        assert v.cmd("cat a.txt") == "first"
+
+        v.press("ctrl-p", "ret")
+        assert says(v, "There is a file “a.pdf” already. Replace")
+        v.press("ret")                  # not that; but the question is there
+        assert says(v, "Save this note as PDF")
+        assert v.cmd("cat a.pdf") == "old"
+        v.press("ret")
+        answer(v, "Replace")
+        v.settle()
+        assert Pdf(v.disk_file("/a.pdf")).draw(0)[0].text() == ["first"]
+
+        # OctoOS knows what it is, and that it can't show it.
+        v.press("ctrl-w")
+        v.settle()
+        click_icon(v, "a.pdf")
+        v.press("ctrl-i")
+        assert says(v, "Kind: PDF")
+        v.press("esc", "ctrl-o")
+        assert says(v, "“a.pdf” can't be shown.")
+        assert says(v, "OctoOS can make PDF files for other")
+        v.press("ret")
+        check(v)
+
+
+def test_no_room_for_it(image):
+    """No half of a file stays, and not less than there was."""
+    def setup(v):
+        v.put("/a.txt", b"some words\n" * 9000)
+        v.put("/a.pdf", b"old")
+        fill(v, 40_000)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "a.txt", 2)
+        Note(v, "a.txt")
+        v.press("ctrl-p", "ret")
+        answer(v, "Replace")
+        complains(v, "“a.pdf” couldn't be saved.",
+                  "The disk is full, or something is wrong")
+        v.press("esc")
+        assert v.cmd("cat a.pdf") == "old"
+        check(v)
+
+
+def test_no_memory_for_it(image):
+    """Nothing bad happens, and there is enough when something is closed."""
+    with VM(image, args=[*RTC, *LITTLE]) as v:
+        start(v)
+        choose(v, "OctoOS", "Paint")
+        v.press("ctrl-p")
+        assert says(v, "Save this picture as PDF")
+        v.press("esc")
+        for _ in range(100):
+            v.press("ctrl-n")
+            if says(v, "There isn't enough memory for another"):
+                break
+        v.press("ret", "ctrl-p")
+        v.settle()
+        type_text(v, "a\n")
+        complains(v, "“a.pdf” couldn't be saved.",
+                  "There isn't enough memory for it.")
+        v.press("esc")
+        assert "a.pdf" not in v.cmd("ls")
+        for _ in range(3):
+            v.press("ctrl-w")
+        v.settle()
+        v.press("ctrl-p")
+        v.settle()
+        type_text(v, "a\n")
+        v.settle()
+        assert not Pdf(v.disk_file("/a.pdf")).draw(0)[0].black
+        check(v)
+
+
+def test_stopping_it(image):
+    with VM(image, args=RTC, setup=lambda v: v.put(
+            "/a.txt", b"some words that go on\n" * 47000)) as v:
+        open_disk(v)
+        click_icon(v, "a.txt", 2)
+        Note(v, "a.txt")
+        slow(v, 300)
+        v.press("ctrl-p", "ret")
+        wait_for_work(v, "Saving “a.pdf”", 20)
+        hold_stop(v)
+        assert 20 <= bar(v, "Saving “a.pdf”") < 200
+        let_go(v, stop=True)
+        slow(v, 0)
+        v.settle(timeout=60)
+        assert not see(v, "Stop") and "a.pdf" not in v.cmd("ls")
+        pdf = save(v, "note", "a.pdf")
+        assert len(pdf.pages) == -(-47000 // ROWS)
+        assert pdf.draw(len(pdf.pages) - 1)[0].text() == \
+            ["some words that go on"] * (47000 % ROWS)
+        check(v)
