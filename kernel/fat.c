@@ -2162,7 +2162,8 @@ static void look(enum job what)
     memset(&seen, 0, sizeof(seen));
     if (what == MARK)
         memset(marks, 0, fs.max_cluster + 1);
-    walk_begin(&w, FOLDER, TODO);
+    /* (Only when FATs are compared, what is in a damaged directory counts.) */
+    walk_begin(&w, what == AGAIN ? FOLDER | DOUBT : FOLDER, TODO);
     while (walk_next(&w, &f)) {
         int wrong = examine(&f, &c, what == MARK);
         if (unreadable) {
