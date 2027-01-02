@@ -788,6 +788,20 @@ about 15 digits, of which `PRINT` shows 9, or all of a whole number.
 | `ON n GOTO 100, 200` | to the first of them if n is 1, and so on. So does `ON n GOSUB a, b` |
 | `END`, `STOP` | end the program |
 
+An `IF` in several lines looks like this:
+
+```
+' How large?
+INPUT "A number? "; a
+IF a > 100 THEN
+  PRINT "That is a lot."
+ELSEIF a > 10 THEN
+  PRINT "That is some."
+ELSE
+  PRINT "That is little."
+END IF
+```
+
 | Parts of your own | |
 |---|---|
 | `SUB draw(a, b$)` | a statement of your own, up to its `END SUB`. It is used as `draw 1, "x"` or `CALL draw(1, "x")` |

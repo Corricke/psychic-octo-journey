@@ -1,7 +1,8 @@
 """The texts for people: README.md, GUIDE.md, TECHNICAL.md, CONTRIBUTING.md and
 CHANGELOG.md. What they name is there, and what they have to tell is in them.
 The programs in BASIC and the lines for the shell in the guide are tried out by
-test_basic.py, test_basics.py, test_program.py and test_sheet.py."""
+test_basic.py, test_basics.py, test_program.py and test_sheet.py, if not here.
+"""
 
 import re
 import textwrap
@@ -9,7 +10,7 @@ from html import unescape
 
 from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, place, see,
                      type_text)
-from octo import ROOT, VM, the_users_disk
+from octo import PROMPT, ROOT, VM, the_users_disk
 from test_files import click, on_icon
 from test_program import is_front
 
@@ -258,6 +259,19 @@ def test_the_example_for_a_test(image):
     made = [thing for name, thing in known.items() if name.startswith("test_")]
     assert len(made) == 1
     made[0](image)
+
+
+def test_an_if_in_several_lines(image):
+    """The program for it in the guide."""
+    program = re.search(r"```\n(' How large\?\n.*?)```", read("GUIDE.md"),
+                        re.S)[1]
+    with VM(image, setup=lambda v: v.put("/a.bas", program.encode())) as v:
+        for number, says in ((101, "a lot"), (100, "some"), (10, "little")):
+            v.send("basic a.bas\r")
+            v.expect("A number? ")
+            v.send(f"{number}\r")
+            v.expect(f"That is {says}.")
+            v.expect(PROMPT)
 
 
 def test_the_first_five_minutes(image):
