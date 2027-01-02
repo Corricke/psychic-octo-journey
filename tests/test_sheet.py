@@ -920,6 +920,14 @@ def test_moving_cells(image):
         t.click("A12")
         t.shows(B12="1", B13="10", C1="2", B6="5")
         content(C1="=B12*2", C6="=B6/$B$12")
+        # Once more it is only a copy: nobody follows.
+        t.click("D12")
+        type_text(v, "=b1+b12\n")
+        t.click("E12")
+        v.press("ctrl-v")
+        t.click("A12")
+        t.shows(D12="1", E12="1", E13="10", C1="2")
+        content(D12="=B1+B12", C1="=B12*2")
         # Delete empties, and nothing else.
         t.click("B12")
         v.press("delete")
