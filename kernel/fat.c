@@ -2037,7 +2037,9 @@ static int is_same_there(const struct dirent *d)
     uint16_t at = d->cluster_lo;
     if (!cluster_ok(at))
         return 1;               /* it is empty */
-    for (uint32_t n = cluster_bytes(); n < d->size; n += cluster_bytes()) {
+    /* (The entry of a directory can say any size.) */
+    for (uint32_t n = cluster_bytes(); n < d->size && cluster_ok(at);
+         n += cluster_bytes()) {
         if (second[at] != table[at])
             return 0;
         at = table[at];
