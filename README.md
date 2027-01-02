@@ -37,7 +37,8 @@ cd psychic-octo-journey
 docker compose up
 ```
 
-When the terminal says "OctoOS is at http://localhost:8080/", open that address.
+The first time takes a few minutes. When the terminal says "OctoOS is at
+http://localhost:8080/", open that address.
 
 **From the source**, on Debian or Ubuntu:
 
