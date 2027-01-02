@@ -10,7 +10,7 @@ from desktop import open_menu, place as place_of, see, start
 from octo import FAT_OFFSET, LITTLE, PROMPT, VM
 from test_storage import (FAULTY, FOUND, LOGGED, clusters, dirent_offset,
                           fail_to_read, layout, lose, random_bytes,
-                          writes_between_flushes)
+                          rules_from, writes_between_flushes)
 
 HOPELESS = ("Something is wrong with the disk: "
             "copy what you need to another one.")
@@ -600,21 +600,40 @@ def test_what_cannot_be_read(image):
         unchanged(v)
 
 
+DATA = [random_bytes(7000, i) for i in range(6)]
+
+
+def hurt(v):
+    """Something of everything."""
+    v.mtools("mmd", "::/A", "::/B", "::/A/SUB", "::/B/SUB")
+    for i, data in enumerate(DATA):
+        v.put(f"/F{i}", data)
+    v.put("/A/SUB/DEEP", DATA[0])
+    v.put("/A/A LONG NAME", b"")
+    same_start(v, "/A", b"SUB        ", "/B", b"SUB        ")
+    lose(v, 3)
+    link(v, chain(v, "/F0")[1], chain(v, "/F1")[2])
+    link(v, chain(v, "/F2")[1], 0)
+    link(v, chain(v, "/F3")[3], 0x1234, [1])
+
+
+def all_there(v, where, healed=True):
+    """What could be read of it is the same as before."""
+    size = layout(v)[3]
+    want = [DATA[0][:2 * size] + DATA[1][2 * size:], DATA[1],
+            DATA[2][:2 * size], *DATA[3:]]
+    for i, data in enumerate(want):
+        if healed or i != 2:            # of that one a part is missing
+            assert v.disk_file(f"/F{i}") == data, (where, i)
+    deep = [v.disk_file(f"/{d}/SUB/DEEP") for d in "AB"]
+    assert deep == [DATA[0], None] or \
+        (not healed and deep == [DATA[0]] * 2), where
+
+
 def test_the_power_fails_in_the_middle_of_it(image):
     """After any of its writes. The next start goes on with the rest."""
-    data = [random_bytes(7000, i) for i in range(6)]
-
     def setup(v):
-        v.mtools("mmd", "::/A", "::/B", "::/A/SUB", "::/B/SUB")
-        for i, bytes_ in enumerate(data):
-            v.put(f"/F{i}", bytes_)
-        v.put("/A/SUB/DEEP", data[0])
-        v.put("/A/A LONG NAME", b"")
-        same_start(v, "/A", b"SUB        ", "/B", b"SUB        ")
-        lose(v, 3)
-        link(v, chain(v, "/F0")[1], chain(v, "/F1")[2])
-        link(v, chain(v, "/F2")[1], 0)
-        link(v, chain(v, "/F3")[3], 0x1234, [1])
+        hurt(v)
         shutil.copyfile(v.img, v.dir + "/before")
         with open(v.dir + "/log", "w") as f:
             f.truncate(1 << 24)
@@ -625,7 +644,6 @@ def test_the_power_fails_in_the_middle_of_it(image):
                   for w in step]
         with open(v.dir + "/before", "rb") as f:
             disk = bytearray(f.read())
-        size = layout(v)[3]
         assert len(writes) > 20
         for n, (offset, sector) in enumerate(writes):
             # Starting takes longer than all the rest.
@@ -636,14 +654,31 @@ def test_the_power_fails_in_the_middle_of_it(image):
                 v.args[:2] = "-drive", f"format=raw,file={v.img}"
                 v.start()
                 whole(v, n)
-                one = data[0][:2 * size] + data[1][2 * size:]
-                assert [v.disk_file(f"/F{i}") for i in range(6)] == \
-                    [one, data[1], data[2][:2 * size], *data[3:]], n
-                deep = [v.disk_file(f"/{d}/SUB/DEEP") for d in "AB"]
-                assert deep == [data[0], None], n
+                all_there(v, n)
                 again(v)
                 v.poweroff()
             disk[offset:offset + 512] = sector
+
+
+def test_the_disk_refuses_to_write_meanwhile(image):
+    """From one of its writes on. What was there can still be read, and the next
+    start that can write goes on."""
+    for n in 1, 4, 9, 15, 22:
+        def setup(v):
+            hurt(v)
+            with open(v.dir + "/rules", "w") as f:
+                f.write(rules_from("write_aio", n, 'iotype = "write"\n'
+                                   'errno = "5"\n'))
+
+        with VM(image, setup=setup, drive=FAULTY) as v:
+            v.poweroff()
+            all_there(v, n, healed=False)
+            with open(v.dir + "/rules", "w"):
+                pass
+            v.start()
+            whole(v, n)
+            all_there(v, n)
+            again(v)
 
 
 def test_the_desktop_tells_it_once(image):

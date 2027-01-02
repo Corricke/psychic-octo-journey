@@ -1963,6 +1963,7 @@ static int is_nonsense(const struct dirent *d)
     return (d->attr & ~ATTR_MASK) || is_dots(d);
 }
 
+/* Follows its chain as well, and with `take` its clusters are its own. */
 static int examine(const struct found *f, struct chain *c, int take)
 {
     const struct dirent *d = &f->d;
@@ -2129,12 +2130,13 @@ static int copy(struct found *f, uint32_t size)
             rc = chain_write(&w, piece, n);
     }
     kfree(piece);
+    if (rc < 0) {
+        fat_drop(&w);
+        return 0;
+    }
     f->d.cluster_lo = w.first;
     f->d.size = size;
-    if (rc == 0 && loc_update(&f->at, &f->d) == 0)
-        return 1;
-    fat_drop(&w);
-    return 0;
+    return loc_update(&f->at, &f->d) == 0;
 }
 
 enum job { LOOK, NAMES, TELL, MEND };
@@ -2278,9 +2280,9 @@ static int give_name(uint16_t first, char *name)
  * What to do with what nothing leads to? Of a file that wasn't written to its
  * end when the power failed, the room can be given back. But if something is
  * damaged, this can be a part of that, and gets a name. It can't come from a
- * power cut either if it is a directory that isn't empty, or if it is more than
- * what a few programs were writing. Returns 1 if something has a name again, so
- * that this has to be done once more, or -1 if it would be too much.
+ * power cut either if it is a directory that isn't empty, or if more files end
+ * there than a few programs were writing. Returns 1 if something has a name
+ * again, so that this has to be done once more, or -1 if it would be too much.
  */
 enum fate { GIVE_BACK, DECIDE, KEEP };
 
@@ -2290,10 +2292,11 @@ static int clear_up(enum fate fate)
     int keep = fate == KEEP;
     struct dirent d;
     struct loc l;
-    uint32_t lost = 0, n = 0, folders = 0;
+    uint32_t lost = 0, ends = 0, n = 0, folders = 0;
     for (uint32_t c = 2; c <= fs.max_cluster; c++) {
         if (is_lost((uint16_t)c)) {
             lost++;
+            ends += IS_EOC(table[c]);
             if (is_lost(table[c]))
                 marks[table[c]] |= SHARED;      /* it isn't the first */
         }
@@ -2316,7 +2319,7 @@ static int clear_up(enum fate fate)
     }
     if (!lost || unreadable)
         return 0;
-    keep |= n > 4;
+    keep |= ends > 4;
     /* Much more may be in the folders. */
     if (keep && (folders ? folders : n) > 2 * A_FEW)
         return -1;
