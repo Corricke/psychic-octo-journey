@@ -107,7 +107,7 @@ function put(files) {
         } else if (file.size > 1024 * free) {
             say("There isn't enough room for it on the disk.");
         } else {
-            say("…");
+            say("on its way…");
             waiting++;
             queue = queue.then(() => send(file, say)).then(look_again);
         }
@@ -116,8 +116,9 @@ function put(files) {
 
 const send = (file, say) => new Promise(done => {
     const x = new XMLHttpRequest();
-    x.upload.onprogress = e =>
-        say(Math.floor(100 * e.loaded / (e.total || 1)) + "%");
+    /* The last megabytes may still be somewhere between here and there. */
+    x.upload.onprogress = e => say(e.loaded < e.total
+        ? Math.floor(100 * e.loaded / e.total) + "%" : "on its way…");
     x.onloadend = () => {
         const text = /^text.plain/.test(x.getResponseHeader("content-type"));
         /* If it has come, that says what it's called now. */

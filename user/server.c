@@ -12,7 +12,7 @@
 #define NAME_LEN   241          /* the longest name that the kernel shows */
 #define HEAD_MAX   65536        /* of a request */
 #define ROOM       1024         /* of that, for what is shorter than this */
-#define AT_ONCE    20           /* entries of a directory in one step */
+#define AT_ONCE    5            /* entries of a directory in one step */
 #define PAGE       "/bin/server.html"
 
 /* How long one can take to ask, and then to get the answer, with a second more

@@ -472,50 +472,110 @@ def test_many_visitors_at_once(image):
             answered(t)
 
 
-def test_make_run_web(image):
-    """The way it is meant to be used, somewhere to the east."""
-    with VM(image) as v:
-        v.poweroff()
-        with socket.socket() as s:      # to find a port that is free
-            s.bind(("127.0.0.1", 0))
-            v.port = s.getsockname()[1]
-        p = subprocess.Popen(
-            ["make", "-s", "-o", "os.img", f"WEB_PORT={v.port}",
-             f"QEMU={QEMU} {' '.join(QEMU_ARGS)}", "run-web"],
-            cwd=Project(v).dir, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+# What "make run" takes for QEMU. It writes down how it was called, sees to it
+# that nothing can reach the internet, and needs no screen for run-vga.
+INSTEAD = """#!/bin/sh
+echo "scale $GDK_SCALE $*" >> "$0.log"
+for arg; do
+    shift
+    case $arg in user,*) arg=user,restrict=on,${arg#user,} ;; esac
+    set -- "$@" "$arg"
+done
+exec %s -display none "$@"
+"""
+
+
+class Made:
+    """OctoOS as make starts it from this folder, somewhere to the east."""
+
+    def __init__(self, folder, target, port, **env):
+        self.qemu = folder + "/qemu"
+        with open(self.qemu, "w") as f:
+            f.write(INSTEAD % " ".join([QEMU, *QEMU_ARGS]))
+        os.chmod(self.qemu, 0o755)
+        self.out = b""
+        self.p = subprocess.Popen(
+            ["make", "-s", "-o", "os.img", f"WEB_PORT={port}",
+             f"QEMU={self.qemu}", target],
+            cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, start_new_session=True,
             env={**{k: x for k, x in os.environ.items()
-                    if not k.startswith("MAKE")}, "TZ": "XYZ-9"})
+                    if not k.startswith("MAKE")}, "TZ": "XYZ-9", **env})
         # If something never comes, end it: then the reading below fails.
-        too_long = threading.Timer(60, os.killpg, (p.pid, signal.SIGKILL))
-        too_long.start()
-        try:
-            out = b""
+        self.too_long = threading.Timer(60, self.kill)
+        self.too_long.start()
 
-            def read_to(end):
-                nonlocal out
-                while end not in out:
-                    part = p.stdout.read1()
-                    assert part, out
-                    out += part
+    def kill(self):
+        os.killpg(self.p.pid, signal.SIGKILL)           # QEMU too
 
-            read_to(b"at http://127.0.0.1:%d/" % v.port)
-            read_to(b"octo:/> ")
-            assert out.index(b"at http://127.0.0.1") < out.index(b"octo:/> ")
-            p.stdin.write(b"date\rserve\r")
-            p.stdin.flush()
-            read_to(b"the files are at http://")
-            clock = re.search(rb"\n(\d+-\d+-\d+ \d+:\d+:\d+)", out)[1]
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.too_long.cancel()
+        if self.p.poll() is None:
+            self.kill()
+            self.p.wait()
+
+    def read_to(self, end):
+        """All that came before it."""
+        while end not in self.out:
+            part = self.p.stdout.read1()
+            assert part, self.out
+            self.out += part
+        before, _, self.out = self.out.partition(end)
+        return before
+
+    def type(self, text):
+        self.p.stdin.write(text)
+        self.p.stdin.flush()
+
+    def called(self):
+        """How QEMU was started: the first time only to try the port."""
+        with open(self.qemu + ".log") as f:
+            return f.read().splitlines()
+
+
+def test_make_run(image):
+    """The way it is meant to be used."""
+    with VM(image) as v:
+        v.poweroff()
+        folder = Project(v).dir
+        # Somebody else has the port.
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            v.port = s.getsockname()[1]
+            with Made(folder, "run-vga", v.port) as made:
+                said = made.read_to(b"octo:/> ")
+                assert b"The port %d is in use" % v.port in said and \
+                    b"make run-vga WEB_PORT=9000" in said, said
+                assert b"http" not in said
+                made.type(b"shutdown\r")
+                made.p.wait(30)
+                call = made.called()[-1]
+                assert call.startswith("scale 2 ") and \
+                    "-display none" not in call and "-nic" not in call, call
+
+        address = b"at http://localhost:%d/files/\n" % v.port
+        with Made(folder, "run", v.port) as made:
+            assert address in made.read_to(b"octo:/> ")
+            assert "-display none" in made.called()[-1]
+            made.type(b"date\rserve\r")
+            clock = re.search(rb"\n(\d+-\d+-\d+ \d+:\d+:\d+)",
+                              made.read_to(b"the files are at http://"))[1]
             clock = datetime.strptime(clock.decode() + " +0900",
                                       "%Y-%m-%d %H:%M:%S %z")
             assert abs(clock - datetime.now(timezone.utc)) < \
                 timedelta(minutes=5)
-            assert get(v, "/hello.txt")[2].startswith(b"Hello from")
-            p.stdin.write(b"\x03shutdown\r")
-            p.stdin.flush()
-            p.wait(30)
-        finally:
-            too_long.cancel()
-            if p.poll() is None:
-                os.killpg(p.pid, signal.SIGKILL)        # QEMU too
-                p.wait()
+            assert get(v, "/files/hello.txt")[2].startswith(b"Hello from")
+            made.type(b"\x03shutdown\r")
+            made.p.wait(30)
+
+        # The name that it had in older versions. Somebody has a screen with
+        # fine dots, and knows what he wants.
+        with Made(folder, "run-web", v.port, GDK_SCALE="1") as made:
+            assert address in made.read_to(b"octo:/> ")
+            made.type(b"shutdown\r")
+            made.p.wait(30)
+            assert made.called()[-1].startswith("scale 1 ")

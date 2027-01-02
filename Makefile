@@ -297,24 +297,32 @@ disk: os.img
 # listens to itself: Ctrl-] followed by x quits.
 STDIO := -serial mon:stdio -echr 0x1d
 
-# FAT has local time, and so do the files that mcopy puts on the disk. rdrand:
-# with it, the random numbers of this computer reach OctoOS.
-RUN = $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime \
-      -cpu qemu32,+rdrand $(STDIO)
-
-run: disk
-	$(RUN) -display none
-
-run-vga: disk
-	$(RUN)
-
-# With 'serve' running in OctoOS, a browser on this computer, and nobody
-# else, sees its files at http://127.0.0.1:8080/. Another port: WEB_PORT=n.
+# Through this port a browser on this computer, and nobody else, gets at the
+# files of OctoOS, while the window Share is open there or `serve` runs.
 WEB_PORT ?= 8080
-run-web: disk
-	@echo "Type 'serve' in OctoOS. Then a browser on this computer finds" \
-	    "the files at http://127.0.0.1:$(WEB_PORT)/"
-	$(RUN) -display none -nic user,hostfwd=tcp:127.0.0.1:$(WEB_PORT)-:80
+NIC := -nic user,hostfwd=tcp:127.0.0.1:$(WEB_PORT)-:80
+
+DISPLAY_OPTION := -display none
+run-vga: DISPLAY_OPTION :=
+# Each dot is 2 x 2 in a window of GTK, or that would be as small as a stamp.
+run-vga: export GDK_SCALE ?= 2
+
+# QEMU doesn't start if another program has the port: then OctoOS has to do
+# without it. FAT has local time, and so do the files that mcopy puts on the
+# disk. rdrand: with it, the random numbers of this computer reach OctoOS.
+# (Older versions had run-web for what `run` does now.)
+run run-web run-vga: disk
+	@if echo quit | $(QEMU) -S -display none -serial none -monitor stdio \
+	        $(NIC) > /dev/null 2>&1 ; then \
+	    nic="$(NIC)" ; \
+	    echo "With Share open in OctoOS, a browser on this computer finds" \
+	        "its files at http://localhost:$(WEB_PORT)/files/" ; \
+	else \
+	    echo "The port $(WEB_PORT) is in use, so no browser can reach Share" \
+	        "in OctoOS. With another port: make $@ WEB_PORT=9000" ; \
+	fi ; \
+	exec $(QEMU) -drive format=raw,file=disk.img -rtc base=localtime \
+	    -cpu qemu32,+rdrand $(STDIO) $(DISPLAY_OPTION) $$nic
 
 # Boot the test image in QEMU and check behaviour from the outside.
 # One test: make test T=name
