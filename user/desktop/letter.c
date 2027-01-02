@@ -198,5 +198,5 @@ unsigned plain_letter(unsigned c)
         return ' ';
     if (c == 0xFEFF || (c >= 0xFE00 && c < 0xFE10))
         return 0;
-    return c < 0x10000 ? c : 0xFFFD;
+    return c;
 }
