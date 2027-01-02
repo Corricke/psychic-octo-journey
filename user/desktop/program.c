@@ -744,6 +744,14 @@ static void break_at_form(char *text)
         last[1] = '\n';
 }
 
+int programs_run(void)
+{
+    for (struct program *p = programs; p; p = p->next)
+        if (p->basic)
+            return 1;
+    return 0;
+}
+
 /* From the beginning. Returns 0 if that isn't possible, and has said why. */
 static int start(struct program *p)
 {

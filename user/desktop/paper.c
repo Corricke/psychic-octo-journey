@@ -305,11 +305,16 @@ int paper_is_open(const struct paper_kind *kind, const char *path)
     return 1;
 }
 
+static int would_be_lost(const struct paper *p)
+{
+    return p->kind->is_changed(p->w) &&
+           (*p->path || !p->kind->is_empty(p->w));
+}
+
 int paper_may_close(struct paper *p)
 {
     look_for_file(p);
-    if (!p->kind->is_changed(p->w) ||
-        (!*p->path && p->kind->is_empty(p->w)))
+    if (!would_be_lost(p))
         return 1;
     activate(p->w);
     int answer = ask_about("Save changes to ", p->name, "?",
@@ -323,6 +328,14 @@ void paper_closed(struct paper *p)
     while (*place != p)
         place = &(*place)->next;
     *place = p->next;
+}
+
+int papers_changed(void)
+{
+    for (struct paper *p = papers; p; p = p->next)
+        if (would_be_lost(p))
+            return 1;
+    return 0;
 }
 
 void path_changed(const char *from, const char *to)

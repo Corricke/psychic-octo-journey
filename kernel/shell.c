@@ -779,7 +779,13 @@ static void cmd_date(char *args)
 {
     struct datetime t;
 
-    (void)args;
+    if (*args) {
+        console_puts("The clock is put right in the windows, with System > "
+                     "Settings, or for the next\nstart by a line such as "
+                     "'clock +2:00' in " SETTINGS_PATH ".\n");
+        wrong = 1;
+        return;
+    }
     if (rtc_read(&t) < 0) {
         console_puts("this machine's clock is not set, or it has none\n");
         return;
@@ -1138,16 +1144,33 @@ static void cmd_keys(char *args)
     }
 }
 
+/* Something in the windows would be lost: see screen_unsaved. This line says
+ * so, or the one before has. */
+static int warns, warned;
+
+static void end(const char *name, int how)
+{
+    int unsaved = screen_unsaved(-1);
+    if (!unsaved || unsaved == warned) {
+        machine_power(how);
+        return;
+    }
+    kprintf("Something in the windows isn't saved, or a program runs there. "
+            "Save it first, or\ntype '%s' once more to lose it.\n", name);
+    warns = unsaved;
+    wrong = 1;
+}
+
 static void cmd_reboot(char *args)
 {
     (void)args;
-    machine_power(POWER_RESTART);
+    end("reboot", POWER_RESTART);
 }
 
 static void cmd_shutdown(char *args)
 {
     (void)args;
-    machine_power(POWER_OFF);
+    end("shutdown", POWER_OFF);
 }
 
 static void cmd_desktop(char *args);
@@ -1500,6 +1523,8 @@ static int job_stopped(int job)
 
 static void run_pipeline(struct pipeline *p)
 {
+    warned = warns;
+    warns = 0;
     for (int i = 0; i < p->count; i++) {
         if (look_up(&p->stage[i]) < 0)
             return;

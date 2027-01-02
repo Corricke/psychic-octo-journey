@@ -423,6 +423,8 @@ void menus_follow(void);                /* another window is active now */
 void use_menus(const struct event *e);  /* the button is down in their bar */
 void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);
+int papers_changed(void);               /* is there anything to be saved? */
+int programs_run(void);                 /* any in BASIC? */
 void open_about(void);
 void open_settings(void);
 extern int background;                  /* of the ground: one of patterns */

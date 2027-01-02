@@ -7,7 +7,7 @@ from textwrap import wrap
 from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
                      inverted, is_grey, open_menu, place, reads, see, start,
                      trim, type_text)
-from octo import VM
+from octo import PROMPT, VM
 from test_desktop import RTC
 from test_files import (click as click_icon, no_pages, pointer_in_bar, slow,
                         wait_for_work)
@@ -1559,3 +1559,27 @@ def test_the_examples(image):
         v.move_to(*AWAY)
         v.wait_for(lambda: black(program, 104, 88, 8, 24) > 90)
         v.wait_for(lambda: black(program, 96, 96, 24, 8) > 90)
+
+
+def test_switching_off_while_one_runs(image):
+    """The shell asks first. When it has ended, or there are no windows any
+    more, nobody has to be asked."""
+    with VM(image, args=RTC, setup=lambda v: put(v, ("loop", ENDLESS))) as v:
+        for stop in True, False:
+            start(v)
+            click_icon(v, "OctoOS", 2)
+            open_program(v, "loop")
+            run(v, "loop")
+            said = v.cmd("reboot")
+            assert "a program runs there" in said and "type 'reboot'" in said
+            if stop:
+                v.press("ctrl-g")
+                ended(v, "loop")
+            else:
+                v.click(*place_now(v, "System"))
+                v.click(*place_now(v, "Text Screen"))
+                v.wait_for(v.is_text)
+                v.expect("Type 'desktop' to go back to the windows.")
+                v.expect(PROMPT)
+            v.poweroff()
+            v.start()
