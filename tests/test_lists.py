@@ -45,10 +45,12 @@ def corner(v, text):
 
 def box_around(v, text):
     """The frame of the open list that has this text in it: from its left and
-    top edge on the screen to its size."""
+    top edge on the screen to its size. If it is there twice, the other one is
+    the title of a window further up."""
     v.settle()
     picture = v.picture()
-    x, y = place(v, text)
+    x, y = max(SYSTEM.find(picture, text), key=lambda at: at[1])
+    y += SYSTEM.rows // 2
     left = max(i for i in range(x) if all(
         picture[y + j][i] == "#" for j in range(-7, 8)))
     top = y

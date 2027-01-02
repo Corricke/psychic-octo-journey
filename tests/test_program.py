@@ -4,9 +4,9 @@ which they run."""
 import re
 from textwrap import wrap
 
-from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, choose,
-                     inverted, is_grey, open_menu, place, reads, see, start,
-                     trim, type_text)
+from desktop import (AWAY, BAR, SMALL, SYSTEM, TERMINAL, answer, asks_where,
+                     choose, inverted, is_grey, open_menu, place, reads, see,
+                     start, trim, type_text)
 from octo import VM
 from test_desktop import RTC
 from test_files import (click as click_icon, no_pages, pointer_in_bar, slow,
@@ -203,7 +203,7 @@ def test_from_the_menu_to_the_disk(image):
         ended(v, "New Program")
 
         v.press("ctrl-e", "ctrl-s")
-        assert place(v, "Save this program in “OctoOS” as:")
+        assert asks_where(v, "Save this program in", "OctoOS")
         type_text(v, "count\n")
         v.wait_for(lambda: is_active(v, "count.bas"))
         # Its window has the new name at once.
@@ -283,7 +283,7 @@ def test_the_name_says_what_it_is(image):
         v.settle()
         assert is_active(v, "plain.txt")
         choose(v, "File", "Save As…")
-        assert place(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         type_text(v, "/examples/again.BAS\n")
         Text(v, "again.BAS").shows("PRINT 1")
         # Another name from elsewhere does the same.

@@ -100,8 +100,7 @@ void save_as_pdf(struct window *w)
     name_for(text, p.name);
     snprintf(name, NAME_SIZE - sizeof(ending), "%s", text);
     snprintf(name + strlen(name), sizeof(ending), "%s", ending);
-    snprintf(text, sizeof(text), "Save this %s as PDF in “%s” as:", p.what,
-             name_of(folder));
+    snprintf(text, sizeof(text), "Save this %s as PDF in", p.what);
     while (ask_for_path(text, folder, name, ending, 1, path) &&
            !write_file(w, &p, path))
         ;

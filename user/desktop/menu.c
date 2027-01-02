@@ -151,7 +151,7 @@ static int rows_of(const struct menu *m)
 
 static struct choice choice_at(int row)
 {
-    struct choice c = { "", 0, 0, 0 };
+    struct choice c = { .name = "" };
     list.get(list.data, row, &c);
     return c;
 }
@@ -266,7 +266,11 @@ static void draw_open_menu(void)
             fill(r.x + 1, y + ROW / 2 - 1, r.w - 2, 1, GREY);
             continue;
         }
-        if (lit == &list_menu && choice_at(i).is_title) {
+        struct choice c = { 0 };
+        if (lit == &list_menu)
+            c = choice_at(i);
+        margin += c.indent;
+        if (c.is_title) {
             margin = 5;                 /* a name for what follows stands
                                          * out */
             color = BLACK;
@@ -521,8 +525,10 @@ static void place_list(const struct rect *r)
 {
     int rows = min(list.count, MOST_ROWS), wide = 0, now = max(list.now, 0);
     int h = rows * ROW + 2, low = MENU_HEIGHT + 1, high = SCREEN_H - h - 2;
-    for (int i = 0; i < list.count; i++)
-        wide = max(wide, text_width(SYSTEM, item_at(&list_menu, i).name));
+    for (int i = 0; i < list.count; i++) {
+        struct choice c = choice_at(i);
+        wide = max(wide, text_width(SYSTEM, c.name) + c.indent);
+    }
     wide = limit(MARGIN + wide + 12, r->w + MARGIN - 8, SCREEN_W - 4);
     int above = limit((r->y - low) / ROW, max(now - (list.count - rows), 0),
                       min(now, rows - 1));

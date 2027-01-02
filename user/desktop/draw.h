@@ -145,6 +145,10 @@ int bytes_in_line(int font, const char *s, int n, int width);
 int draw_paragraph(int font, int x, int y, int width, const char *s,
                    int height_only);
 
+/* A list to choose from while it is closed: what is chosen, with its foot in
+ * this row, and an arrow. See choose_from in desktop.h. */
+void draw_list(const struct rect *r, int foot, const char *chosen, int color);
+
 /* n characters of code page 437 for the terminal's screen. The ground is
  * drawn as well. */
 #define CELL_INVERSE 1

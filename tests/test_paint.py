@@ -4,8 +4,8 @@ screen, and as files that other programs can read."""
 import re
 import struct
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, drag, is_grey,
-                     open_menu, place, see, start, trim, type_text)
+from desktop import (AWAY, SMALL, SYSTEM, answer, asks_where, choose, drag,
+                     is_grey, open_menu, place, see, start, trim, type_text)
 from octo import VM
 from test_desktop import RTC
 from test_make import ROOT
@@ -909,7 +909,7 @@ def test_saving(image):
         assert says(v, "Save changes to “New Picture”?")
         answer(v, "Cancel")
         v.press("ctrl-s")
-        assert says(v, "Save this picture in “OctoOS” as:")
+        assert asks_where(v, "Save this picture in", "OctoOS")
         type_text(v, "docs/b.bmp\n")
         assert says(v, "There is a file “b.bmp” already. Replace")
         v.press("ret", "ctrl-a")
@@ -1105,7 +1105,7 @@ def test_reading(image):
 
         # It is a new picture: the file isn't touched.
         v.press("ctrl-s")
-        assert says(v, "Save this picture in “OctoOS” as:")
+        assert asks_where(v, "Save this picture in", "OctoOS")
         type_text(v, "dots\n")
         Paint(v, "dots.bmp")
         check(v)

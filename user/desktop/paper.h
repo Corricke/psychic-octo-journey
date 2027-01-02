@@ -68,9 +68,11 @@ void paper_prints(const struct paper *p, const char *what,
  * trash, in the folder that is in front. */
 void folder_beside(char folder[PATH_SIZE], const char *path);
 /* Ask for a name until a file can be written there, or not any more: 0. What is
- * there already is asked about. `name` has the first answer. One that has no
- * ending gets this one, and with `always` one with another ending as well. */
-int ask_for_path(const char *text, const char *folder, char name[256],
+ * there already is asked about. `text` is the beginning of the question: "Save
+ * this text in". Both the folder and `name` have the first answer. A name that
+ * has no ending gets this one, and with `always` one with another ending as
+ * well. */
+int ask_for_path(const char *text, char folder[PATH_SIZE], char name[256],
                  const char *ending, int always, char path[PATH_SIZE]);
 
 /* “name” what: with what the kernel has said about it. */

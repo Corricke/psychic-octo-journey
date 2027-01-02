@@ -235,6 +235,9 @@ int ask(int icon, const char *text, const char *buttons);
  * are there to begin with. */
 int ask_text(int icon, const char *text, char *answer, int size,
              const char *buttons);
+/* The same for something to be saved, with Save and Cancel: text in FOLDER as:
+ * and the folder, which has all PATH_SIZE bytes, can be changed there. */
+int ask_where(const char *text, char *folder, char *answer, int size);
 /* If its height isn't 0, dialogs leave this part of the screen free as far as
  * there is room: what they are about. */
 extern struct rect keep_in_sight;
@@ -256,6 +259,7 @@ struct choice {
     int on;                     /* it has a tick */
     int grey, is_title;         /* it can't be chosen; and it is only a name
                                  * for what follows */
+    int indent;                 /* so many dots further to the right */
 };
 /* The list opens over everything, like a menu. */
 struct choices {
@@ -272,6 +276,8 @@ struct choices {
  * or nothing. r is on the screen, and what is chosen now is there with its name
  * 8 dots from the left. */
 void choose_from(const struct choices *c, const struct rect *r);
+/* Choose another folder than this one, with that list. In where.c. */
+void choose_folder(char *folder, const struct rect *r);
 
 /* ---- work that takes long ------------------------------------------------ */
 
@@ -389,6 +395,8 @@ void open_directory(const char *path) PERHAPS;
 /* The one in the window for files that is nearest to the front, or "/". It
  * is where something new belongs. */
 const char *directory_in_front(void) PERHAPS;
+/* That of the window after so many others, from the front on, or null. */
+const char *window_folder(int i) PERHAPS;
 /* Make a new folder there, for the user to type its name. */
 void new_folder(void) PERHAPS;
 /* Ask first. The directory needn't exist. */

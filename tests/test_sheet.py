@@ -3,8 +3,8 @@ screen."""
 
 import re
 
-from desktop import (AWAY, OCTOPUS, SMALL, SYSTEM, answer, choose, inverted,
-                     open_menu, reads, see, start, trim, type_text)
+from desktop import (AWAY, OCTOPUS, SMALL, SYSTEM, answer, asks_where, choose,
+                     inverted, open_menu, reads, see, start, trim, type_text)
 from octo import LITTLE, VM
 from test_desktop import RTC
 from test_files import click as click_icon, on_icon, open_disk, says
@@ -288,7 +288,7 @@ def test_typing_a_table(image):
         t.first = 0, 0
         t.name("A1")
         v.press("ctrl-s")
-        says(v, "Save this sheet in “OctoOS” as:", key=None)
+        assert asks_where(v, "Save this sheet in", "OctoOS")
         type_text(v, "costs\n")
         Table(v, "costs.sheet")
         check(v)
@@ -1299,7 +1299,8 @@ def test_csv_files(image):
                 assert see(v, "formulas.csv") and not see(v, "Cancel")
                 save_as(v, "lost.csv")
                 v.press("ret")          # it offers a .sheet instead
-                says(v, "Save this sheet in “tables” as:")
+                assert asks_where(v, "Save this sheet in", "tables")
+                v.press("ret")
                 Table(v, "lost.sheet")
                 save_as(v, "z-" + name)
                 answer(v, "As .csv")

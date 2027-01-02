@@ -2,8 +2,8 @@
 
 import random
 
-from desktop import (AWAY, H, SMALL, SYSTEM, answer, choose, drag, inverted,
-                     open_menu, place, reads, see, start, type_text)
+from desktop import (AWAY, H, SMALL, SYSTEM, answer, asks_where, choose, drag,
+                     inverted, open_menu, place, reads, see, start, type_text)
 from octo import LITTLE, VM
 from test_desktop import FORM, RTC
 from test_storage import check, fill
@@ -172,7 +172,7 @@ def test_writing_and_saving(image):
         second = Note(v, "New Note 2")
         type_text(v, "ab")
         v.press("ctrl-s")
-        assert says(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         v.press("esc", "ctrl-w")
         assert says(v, "Save changes to “New Note 2”?")
         answer(v, "Cancel")
@@ -222,7 +222,7 @@ def test_writing_and_saving(image):
             assert place(v, name)
             new_note(v)
             v.press("x", "ctrl-s")
-            assert says(v, f"Save this text in “{folder}” as:")
+            assert asks_where(v, "Save this text in", folder)
             type_text(v, name + ".txt\n")
             Note(v, name + ".txt")
             v.press("ctrl-w", "ctrl-w")
@@ -631,7 +631,7 @@ def test_saving_fails(image):
         Note(v, "mine.txt")
         assert not is_changed(v)
         choose(v, "File", "Save As…")
-        assert says(v, "Save this text in “docs” as:")
+        assert asks_where(v, "Save this text in", "docs")
         v.press("esc")
 
         # A full disk leaves the old text there, and the new one here.
@@ -718,7 +718,7 @@ def test_what_others_do_to_a_file(image):
         assert says(v, "The folder isn't there any more.")
         v.press("ret")
         choose(v, "File", "Save As…")
-        assert says(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         v.press("esc")
         v.cmd("mv other papers")
         v.press("ctrl-s")
@@ -744,7 +744,7 @@ def test_what_others_do_to_a_file(image):
         v.press("ctrl-w")
         assert says(v, "Save changes to “b.txt”?")
         v.press("ret")
-        assert says(v, "Save this text in “OctoOS” as:")
+        assert asks_where(v, "Save this text in", "OctoOS")
         v.press("ret")
         assert not says(v, "b.txt")
         check(v)

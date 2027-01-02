@@ -1158,7 +1158,7 @@ static void draw_pick(const struct page *p, const struct control *k,
 {
     char text[40];
     const char *chosen = "";
-    int count = 0, x = r->x + r->w - 14, color = k->grey ? GREY : BLACK;
+    int count = 0, color = k->grey ? GREY : BLACK;
     for (int i = 0; i < k->items; i++) {
         const struct item *item = &p->items[k->first + i];
         if (item->state & ITEM_ON) {
@@ -1170,13 +1170,7 @@ static void draw_pick(const struct page *p, const struct control *k,
         snprintf(text, sizeof(text), "%d chosen", count);
         chosen = count ? text : NONE_CHOSEN;
     }
-    /* With a shadow, as the menu that it is a part of. */
-    fill(r->x + 2, r->y + r->h - 1, r->w - 2, 1, BLACK);
-    fill(r->x + r->w - 1, r->y + 2, 1, r->h - 2, BLACK);
-    frame(r->x, r->y, r->w - 1, r->h - 1);
-    draw_text_in(SYSTEM, r->x + 8, foot - 12, r->w - 32, chosen, color, LEFT);
-    for (int i = 0; i < 4; i++)
-        fill(x - 3 + i, r->y + r->h / 2 - 2 + i, 7 - 2 * i, 1, color);
+    draw_list(r, foot, chosen, color);
     if (active)
         fill(r->x + 1, r->y + 1, r->w - 3, r->h - 3, INVERTED);
 }

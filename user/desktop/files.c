@@ -1126,6 +1126,14 @@ const char *directory_in_front(void)
     return "/";
 }
 
+const char *window_folder(int i)
+{
+    EACH_WINDOW(w)
+        if (i-- == 0)
+            return folder_of(w)->path;
+    return 0;
+}
+
 /* ---- a new name, typed in the place of the old one ---------------------- */
 
 /* The field is as wide as its text, as long as there is room. */

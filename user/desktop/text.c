@@ -500,6 +500,18 @@ int draw_paragraph(int font, int x, int y, int width, const char *s,
     return y - start;
 }
 
+void draw_list(const struct rect *r, int foot, const char *chosen, int color)
+{
+    int x = r->x + r->w - 14;
+    /* With a shadow, as the menu that it is a part of. */
+    fill(r->x + 2, r->y + r->h - 1, r->w - 2, 1, BLACK);
+    fill(r->x + r->w - 1, r->y + 2, 1, r->h - 2, BLACK);
+    frame(r->x, r->y, r->w - 1, r->h - 1);
+    draw_text_in(SYSTEM, r->x + 8, foot - 12, r->w - 32, chosen, color, LEFT);
+    for (int i = 0; i < 4; i++)
+        fill(x - 3 + i, r->y + r->h / 2 - 2 + i, 7 - 2 * i, 1, color);
+}
+
 unsigned cell_char(unsigned char c)
 {
     return fonts[TERMINAL].glyphs[1 + c].code;
