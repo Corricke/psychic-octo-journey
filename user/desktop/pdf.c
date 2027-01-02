@@ -288,12 +288,48 @@ static void put_dots(void)
     put_byte(128);
 }
 
+/* A grey line, one dot wide: with dashes. As a picture, many programs would
+ * show one line wider than the next. */
+static void put_dashes(const struct rect *r, const unsigned char *pattern)
+{
+    int across = r->h == 1, from = 0, black = 0;
+    /* The pattern along the line begins again after 8 dots. */
+    for (int i = 0; i < 8; i++) {
+        int x = r->x + (across ? i : 0), y = r->y + (across ? 0 : i);
+        black |= (pattern[y % 8] >> (7 - x % 8) & 1) << i;
+    }
+    if (!black)
+        return;
+    /* A dash begins here, unless there is only one. */
+    while (black != 255 &&
+           (!(black >> from & 1) || black >> (from + 7) % 8 & 1))
+        from++;
+    put("q[");
+    for (int i = 0, n = 0; i < 8; i++) {
+        n++;
+        if ((black >> (from + i) % 8 ^ black >> (from + i + 1) % 8) & 1) {
+            put_f("%d ", n);
+            n = 0;
+        }
+    }
+    int y = pdf.height - r->y;
+    put_f("]%d d ", (8 - from) % 8);
+    if (across)
+        put_f("%d %d.5 m %d %d.5 l S Q\n", r->x, y - 1, r->x + r->w, y - 1);
+    else
+        put_f("%d.5 %d m %d.5 %d l S Q\n", r->x, y, r->x, y - r->h);
+}
+
 void pdf_dots(const struct rect *r, const struct bitmap *b, int x, int y,
               const unsigned char *pattern)
 {
     char text[150];
     begin_drawing();
     end_string();
+    if (pattern && (r->w == 1 || r->h == 1)) {
+        put_dashes(r, pattern);
+        return;
+    }
     dots.r = (struct rect){ r->x - x, r->y - y, r->w, r->h };
     dots.b = b;
     dots.pattern = pattern;

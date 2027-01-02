@@ -277,9 +277,9 @@ def test_a_page(image):
         screen = {(i, j - 6) for i in range(406) for j in range(HEIGHT)
                   if picture[Y + j][left + i] == "#"}
         assert area.black == screen and len(screen) > 2000
-        # The arrow of the grey list is four small pictures, and not a crowd of
+        # The arrow of the grey list is four dashed lines, and not a crowd of
         # single dots.
-        assert pdf.data.count(b"/IM true") == 4
+        assert pdf.data.count(b" d ") == 4
 
         text = area.text()
         assert text[0] == "Two boats"

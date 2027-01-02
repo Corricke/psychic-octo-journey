@@ -292,6 +292,26 @@ class Pdf:
                 assert len(shapes) == len(set(shapes))
                 areas[-1].black |= set(shapes)
                 path = []
+            elif op == "d":
+                assert open_ == 2 and not len(args[0]) % 2
+                dashes = [k % 2 == 0 for k, n in enumerate(args[0] or [8, 0])
+                          for _ in range(n)]
+                assert len(dashes) == 8
+                phase = args[1]
+            elif op == "m":
+                start_x, start_y = args
+            elif op == "l":             # as wide as a dot, and in its middle
+                x, y = args
+                across = y == start_y
+                assert (x == start_x) != across and \
+                    (start_y if across else start_x) % 1 == .5
+                n = x - start_x if across else start_y - y
+                areas[-1].black |= {
+                    (start_x + i, high - y - .5) if across else
+                    (x - .5, high - start_y + i)
+                    for i in range(n) if dashes[(i + phase) % 8]}
+            elif op == "S":
+                inner = None
             elif op in ("BI", "Do"):
                 if op == "Do":
                     used.add(args[0])
