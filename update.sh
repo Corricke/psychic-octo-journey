@@ -339,7 +339,7 @@ fi
 
 for file in $(cd new && find * -type f ! -path 'bin/*' ! -path settings); do
     folder=$(dirname $file)
-    # Even if it isn't a folder any more.
+    # Somebody may have a file of his own with that name.
     there $folder/. || ! there $folder || continue
     if get $file; then
         is_ours $file && [ $sum != $(sum_of new/$file) ] || continue
@@ -369,8 +369,8 @@ if [ $at = disk ]; then
 fi
 
 # The copy has to have all that is on the disk, and what has changed as "new"
-# has it now. It doesn't if two files were in the same place, for example. (FAT
-# takes small and large letters for the same.)
+# has it now, or not at all. It doesn't if two files were in the same place, for
+# example. (FAT takes small and large letters for the same.)
 list() {        # all files in beside/all, except for these
     (cd new && find . -type d)
     (cd beside/all && find . -type d && find . -type f "$@" -exec cksum {} +)
