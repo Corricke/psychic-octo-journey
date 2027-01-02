@@ -283,6 +283,8 @@ def test_pictures(image):
         assert 7500 < len(pdf.data) < 9000
         v.press("esc", "ctrl-w")
 
+        # The new file moves the next one on, but not at once.
+        v.wait_for(lambda: see(v, "a.pdf", SMALL))
         click_icon(v, "b.bmp", 2)
         paint = Paint(v, "b.bmp")
         paint.draw((1, 1), (3, 3))
