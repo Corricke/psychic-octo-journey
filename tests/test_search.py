@@ -59,7 +59,7 @@ def test_names_and_texts(image):
                 "/home/no2": b"gate\0", "/home/no3.pdf": b"%PDF- gate",
                 # And these don't.
                 "/home/no4.txt": b"gat e, get, ate\n", "/no5.txt": b"gate",
-                "/Trash/no6.txt": b"gate"}.items():
+                "/Trash/no6.txt": b"gate", "/more.txt": b"gate"}.items():
             v.put(path, data)
 
     yes = ("1.txt", "gate 2", "3.sheet", "4", "5.md", "gate.elf", "Gateway")
