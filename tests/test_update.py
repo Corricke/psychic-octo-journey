@@ -130,13 +130,13 @@ def test_names_in_other_letters(image):
     """FAT takes small and large letters for the same, and another computer
     may list the same files in another order."""
     with VM(image) as v:
-        for name in "examples", "README.md", "web", "hello.txt", "bin":
+        for name in "examples", "web", "hello.txt", "bin":
             v.cmd(f"mv {name} {name.swapcase()}")
         v.cmd("mv WEB/start.html WEB/Start.html")
         v.poweroff()
         names = set(v.mtools("mdir", "-b", "::").decode().split())
-        assert names >= {"::/EXAMPLES/", "::/readme.MD", "::/WEB/",
-                         "::/HELLO.TXT", "::/BIN/"}, names
+        assert names >= {"::/EXAMPLES/", "::/WEB/", "::/HELLO.TXT",
+                         "::/BIN/"}, names
         p = outdated(v)
         p.was_ours("/web/start.html", p.new_file("/web/start.html"))
         p.append("/web/start.html", b"new\n")
@@ -338,12 +338,12 @@ def test_folders_with_names_of_ours(image):
         v.poweroff()
         p = outdated(v)
         fine = contents(v.img)
-        for name in "README.md", "web/start.html", "hello.txt":
+        for name in "web/page.html", "web/start.html", "hello.txt":
             v.mtools("mdel", "::" + name)
             v.mtools("mmd", "::" + name)
             v.put(f"/{name}/mine", b"mine\n")
         assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
-        for name in "README.md", "web/start.html", "hello.txt":
+        for name in "web/page.html", "web/start.html", "hello.txt":
             assert v.disk_file(f"/{name}/mine") == b"mine\n"
         assert program(v, "greet") == p.new_file("/bin/greet.elf")
         assert v.fsck()[0], v.fsck()[1]

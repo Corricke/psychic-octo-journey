@@ -86,7 +86,7 @@ beside=$(mktemp -d "$disk.XXXXXX") && dir=$beside ||
 # have all letters in such names. "at" is the disk, or its copy from the first
 # change on. "new" has all files of the new one, and "old" what the disk has
 # under these names.
-cd "$tmp" && ln -s "$new" image && ln -s "$disk" disk &&
+cd "$tmp" && tmp=$PWD && ln -s "$new" image && ln -s "$disk" disk &&
     ln -s "$dir" beside && mkdir new old ||
     stay "Nothing can be written in $tmp, so $name stays as it is."
 at=disk
