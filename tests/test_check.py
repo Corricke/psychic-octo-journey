@@ -384,15 +384,23 @@ def test_damage_in_both_fats(image):
             link(v, two[2], 0, [1])
         elif what == "a folder":
             link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
+        elif what == "a name":          # of something that is damaged itself
+            v.mtools("mdel", *(f"::/LARGE/F{i}" for i in range(62, 70)))
+            v.put("/LARGE/LAST", random_bytes(9000))
+            link(v, chain(v, "/LARGE/LAST")[2], 0)
+            link(v, one[2], one[3], [1])
+            link(v, chain(v, "/LARGE")[0], 0xFFFF, [1])
         else:                           # it goes on where the old file was
             for at, to in zip((two[1], *old[2:]), (*old[2:], 0xFFFF)):
                 link(v, at, to, [0])
         shutil.copyfile(v.img, v.dir + "/before")
 
-    for what in "a file", "a folder", "differently":
+    for what in "a file", "a folder", "a name", "differently":
         with VM(image, setup=setup) as v:
             assert said(v) == [
-                HOPELESS, "/ONE is damaged, and only its beginning is left"]
+                HOPELESS, "/ONE is damaged, and only its beginning is left",
+                *["/LARGE/LAST is damaged, and only its beginning is left"]
+                * (what == "a name")]
             v.poweroff()
             unchanged(v)
 
@@ -618,6 +626,28 @@ def test_more_than_a_power_cut_leaves(image):
         for i in range(6):
             assert v.disk_file(f"/Found {i + 1}")[:5000] == \
                 random_bytes(5000, i)
+        again(v)
+
+
+def test_a_part_of_a_folder_is_a_copy_of_another(image):
+    """So many names twice don't come from a power cut, and what had its name
+    there was no half-written file."""
+    def setup(v):
+        v.mtools("mmd", "::/A", "::/B")
+        for i in range(8):
+            v.put(f"/{'AB'[i // 4]}/F{i}", random_bytes(5000, i))
+        a, b = [cluster_at(v, chain(v, d)[0]) + 64 for d in ("/A", "/B")]
+        v.poke(b, read(v, a, 128))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [
+            *(f"/A/F{i} was in two places, and is in one again"
+              for i in range(3)), "and 1 more",
+            "what has lost its name is called /Found 1 to /Found 4 now"]
+        whole(v)
+        for i in range(4):
+            assert v.disk_file(f"/Found {i + 1}")[:5000] == \
+                random_bytes(5000, i + 4)
         again(v)
 
 

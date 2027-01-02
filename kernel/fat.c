@@ -2180,7 +2180,13 @@ static int go_through(enum job what, uint8_t fine)
         }
         if (!(wrong & DAMAGE) && what == LOOK)
             marks[first] |= fine;
-        if (second && !(wrong & (NONSENSE | BROKEN)) && !is_same_there(&f.d))
+        /* And is its name there, if that isn't where the directory begins? */
+        uint16_t here = w.it.cluster;
+        if (!(wrong & NONSENSE) && here != w.dir && what == LOOK)
+            marks[here] |= fine;
+        if (second && !(wrong & NONSENSE) &&
+            ((here != w.dir && !(marks[here] & FINE_2)) ||
+             (!(wrong & BROKEN) && !is_same_there(&f.d))))
             worse = 1;
         if (!wrong || !is_sure(f.dir))
             continue;           /* of such a directory only itself counts */
@@ -2432,7 +2438,8 @@ static void check(uint16_t *other, uint32_t sectors)
     if (told > NAMED)
         say("and %d more\n", told - NAMED);
 
-    enum fate fate = damaged ? KEEP : DECIDE;
+    /* So many names twice aren't from a power cut either. */
+    enum fate fate = damaged || told > NAMED ? KEEP : DECIDE;
     int patience = 2 * A_FEW, more = 1;
     while (!leave && more && patience-- > 0) {
         more = damaged > A_FEW ? -1 : clear_up(fate);
