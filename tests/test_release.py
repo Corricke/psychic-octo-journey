@@ -52,7 +52,8 @@ def test_what_is_on_a_new_disk(image):
     with VM(image, args=("-nic", "none", *LITTLE),
             setup=the_users_disk) as v:
         # It starts with the windows, and the other terminal has the prompt.
-        v.wait_for(lambda: SYSTEM.find(v.picture(), "Help"), 60)
+        v.wait_for(lambda: not v.is_text() and
+                   SYSTEM.find(v.picture(), "Help"), 60)
         v.settle()
         assert SYSTEM.find(v.picture(), "Windows")
         assert v.cmd("echo hello | wc") == "1 lines, 1 words, 6 bytes\n"
