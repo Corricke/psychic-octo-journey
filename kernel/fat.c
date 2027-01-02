@@ -1839,6 +1839,8 @@ enum {
 
 static int damaged, odd;        /* how much is, and how much isn't as it should
                                  * be at all */
+static const uint16_t *second;  /* the other FAT, while both are compared, */
+static int worse;               /* and is anything whole that isn't with that? */
 #define NAMED 3                 /* so many are told by name, */
 static int told;                /* of so many */
 
@@ -2011,6 +2013,18 @@ static int is_sure(uint16_t dir)
     return !dir || find_parent(dir, &up, &l) == 0;
 }
 
+/* Is this file whole with the second FAT as well, and the same? */
+static int is_same_there(const struct dirent *d)
+{
+    uint16_t at = d->cluster_lo;
+    for (uint32_t n = cluster_bytes(); n < d->size; n += cluster_bytes()) {
+        if (second[at] != table[at])
+            return 0;
+        at = table[at];
+    }
+    return marks[d->cluster_lo] & FINE_2;
+}
+
 /* The path of an entry, or as much of its end as can be found and fits. */
 static const char *path_of(const struct found *f)
 {
@@ -2151,7 +2165,7 @@ static int go_through(enum job what, uint8_t fine)
     const char *path = 0;
     int done = 0, patience = 20;        /* looking for a name takes long */
     if (what == LOOK) {
-        damaged = odd = 0;
+        damaged = odd = worse = 0;
         for (uint32_t i = 0; i <= fs.max_cluster; i++)
             marks[i] &= (FINE | FINE_2) & (uint8_t)~fine;
     }
@@ -2166,6 +2180,8 @@ static int go_through(enum job what, uint8_t fine)
         }
         if (!(wrong & DAMAGE) && what == LOOK)
             marks[first] |= fine;
+        if (second && !(wrong & (NONSENSE | BROKEN)) && !is_same_there(&f.d))
+            worse = 1;
         if (!wrong || !is_sure(f.dir))
             continue;           /* of such a directory only itself counts */
         if (what == LOOK) {
@@ -2347,15 +2363,6 @@ static int clear_up(enum fate fate)
     return keep && first;
 }
 
-/* What can't be read of a FAT is nonsense, so that the other one is better. */
-static void read_fat(uint32_t lba, uint32_t sectors, uint16_t *to)
-{
-    if (disk_read(lba, sectors, to) < 0)
-        for (uint32_t i = 0; i < sectors; i++, to += 256)
-            if (disk_read(lba + i, 1, to) < 0)
-                memset(to, 0xF0, SECTOR_SIZE);
-}
-
 /* The two FATs aren't the same. After a power cut both are right, but with one
  * that is damaged something doesn't fit. Make both like the good one, which is
  * in `table` then. -1 if perhaps both are damaged, or on an error. */
@@ -2363,15 +2370,15 @@ static int choose_fat(uint16_t *other, uint32_t sectors)
 {
     uint16_t *first = table;
     uint32_t lba = fs.fat_lba + fs.fat_sectors;
-    int better = 0, worse = 0;
+    int better = 0;
     table = other;
     go_through(LOOK, FINE_2);
     table = first;
+    second = other;
     go_through(LOOK, FINE);
-    for (uint32_t c = 2; c <= fs.max_cluster; c++) {
+    second = 0;
+    for (uint32_t c = 2; c <= fs.max_cluster; c++)
         better |= (marks[c] & (FINE | FINE_2)) == FINE_2;
-        worse |= (marks[c] & (FINE | FINE_2)) == FINE;
-    }
     if (unreadable || (better && worse))
         return -1;
     if (better) {
@@ -2400,13 +2407,18 @@ static void check(uint16_t *other, uint32_t sectors)
     int leave = 0;              /* don't touch anything */
     report_end = IN_FRONT;
     memset(marks, 0, fs.max_cluster + 1);
-    read_fat(fs.fat_lba, sectors, table);
-    if (fs.num_fats > 1)
-        read_fat(fs.fat_lba + fs.fat_sectors, sectors, other);
-    if (fs.num_fats > 1 && memcmp(table, other, sectors * SECTOR_SIZE) != 0)
+    if (fs.num_fats < 2)
+        other = table;
+    if (disk_read(fs.fat_lba, sectors, table) < 0 ||
+        (other != table &&
+         disk_read(fs.fat_lba + fs.fat_sectors, sectors, other) < 0)) {
+        say("a part of it can't be read\n");
+        leave = 1;
+    } else if (memcmp(table, other, sectors * SECTOR_SIZE) != 0) {
         leave = choose_fat(other, sectors) < 0;
-    else
+    } else {
         go_through(LOOK, FINE);
+    }
 
     leave |= unreadable;
     if (!leave)

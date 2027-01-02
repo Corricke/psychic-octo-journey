@@ -829,6 +829,7 @@ def test_little_memory(image):
         note.shows("Short")
         v.press("ctrl-s")
         assert not is_changed(v)
+        assert "isn't saved" in v.cmd("shutdown")       # the other text
         check(v)
         assert v.disk_file("/some.txt") == b"Short"
 

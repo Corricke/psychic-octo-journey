@@ -342,20 +342,27 @@ def test_the_second_fat_counts_if_the_first_is_damaged(image):
             again(v)
 
 
-def test_the_first_fat_cannot_be_read(image):
-    """What comes from the second is written there, and that often helps. So
-    here it can be read at the third time."""
+def test_a_fat_that_cannot_be_read(image):
+    """Then nobody knows which of the two is right."""
     def setup(v):
+        link(v, chain(v, "/lorem.txt")[3], 0, [1])
+        fat, root, _, _ = layout(v)
+        at = [fat, (fat + root) // 2][which] // 512 + 3
         with open(v.dir + "/rules", "w") as f:
             f.write('[inject-error]\nevent = "read_aio"\nonce = "on"\n'
-                    'errno = "5"\nsector = '
-                    f'"{2048 + layout(v)[0] // 512 + 3}"\n' * 2)
+                    f'errno = "5"\nsector = "{2048 + at}"\n')
         shutil.copyfile(v.img, v.dir + "/before")
 
-    with VM(image, setup=setup, drive=FAULTY) as v:
-        assert said(v) == ["the disk was damaged, and is right again"]
-        v.poweroff()
-        unchanged(v)
+    for which in 0, 1:
+        with VM(image, setup=setup, drive=FAULTY) as v:
+            assert said(v) == [HOPELESS, "a part of it can't be read"]
+            v.poweroff()
+            unchanged(v)
+            with open(v.dir + "/rules", "w"):
+                pass                    # now it can be read
+            v.start()
+            assert said(v) == []
+            whole(v)
 
 
 def test_damage_in_both_fats(image):

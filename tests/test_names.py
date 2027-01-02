@@ -760,8 +760,9 @@ def test_mv_a_directory(image):
 
 
 def test_mv_a_directory_with_damage(image):
-    """The way up from a directory leads elsewhere, nowhere, or in a circle.
-    Trusting it could make a directory part of itself."""
+    """The way up from a directory leads nowhere, or in a circle. Trusting it
+    could make a directory part of itself. If it only leads elsewhere, the start
+    puts that right."""
     damaged = "cannot move {}: damaged or unreadable directory\n"
 
     def setup(v):
@@ -778,7 +779,8 @@ def test_mv_a_directory_with_damage(image):
         up_from_b = up_from_a + size
         v.poke(up_from_b + 26, struct.pack("<H", a + 2))    # it is in E
         v.start()
-        assert v.cmd("mv a a/b") == damaged.format("a")
+        assert v.cmd("mv a a/b") == \
+            "cannot move a: the new place is inside it\n"
         v.poweroff()
         v.poke(up_from_b, b"X")
         v.start()
