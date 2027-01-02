@@ -309,6 +309,28 @@ static void welcome(void)
     close_window(w);
 }
 
+/* What the start has said about the disk was only to be seen for a moment. */
+static void tell_about_disk(void)
+{
+    static char text[7000];
+    static const char more[] = "and more, on the Text Screen";
+    const int size = (int)(sizeof(text) - sizeof(more));
+    snprintf(text, sizeof(text), "Found on the disk at the start:\n");
+    const int first = (int)strlen(text);
+    int end = first + disk_report(text + first, size - first);
+    if (end <= first)
+        return;
+    while (!has_room(text)) {           /* one line less */
+        do
+            end--;
+        while (text[end - 1] != '\n');
+        if (end == first)
+            break;
+        memcpy(text + end, more, sizeof(more));
+    }
+    ask(CAUTION, text, "OK");
+}
+
 int main(const char *args)
 {
     (void)args;
@@ -327,6 +349,7 @@ int main(const char *args)
         return 1;
     redraw_screen(0, 0, SCREEN_W, SCREEN_H);
     welcome();
+    tell_about_disk();
     for (;;)
         next_turn();
 }

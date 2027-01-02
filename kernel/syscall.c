@@ -151,6 +151,8 @@ static int sys_socket(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
         fd++;
     if (fd == TASK_FDS - 1)     /* net_poll couldn't say it can be written */
         return NET_NO_ROOM;
+    if ((call == SYS_CONNECT || call == SYS_UDP) && c > 1)
+        return NET_FAILED;
 
     if (call == SYS_CONNECT)
         rc = tcp_connect(a, b, !c, &f);
@@ -204,10 +206,10 @@ static int user_path(uint32_t path, char full[PATH_MAX])
 static int sys_files(uint32_t call, uint32_t path, uint32_t to)
 {
     static char full[PATH_MAX], full_to[PATH_MAX];  /* not on the stack */
-    if (user_path(path, full) < 0 ||
+    if ((call == SYS_REMOVE && to > 1) || user_path(path, full) < 0 ||
         (call == SYS_RENAME && user_path(to, full_to) < 0))
         return -1;
-    return call == SYS_REMOVE ? fat_rm(full, to != 0) :
+    return call == SYS_REMOVE ? fat_rm(full, (int)to) :
            call == SYS_MKDIR ? fat_mkdir(full) : fat_rename(full, full_to, 0);
 }
 
@@ -270,6 +272,8 @@ static int sys_screen(uint32_t call, uint32_t a, uint32_t b, uint32_t c)
         return machine_setting((int)a, (int)b);
     case SYS_LAYOUT:
         return sys_layout((int)a, b);
+    case SYS_UNSAVED:
+        return a > 1 ? -1 : (screen_unsaved((int)a), 0);
     }
     return -1;
 }
@@ -333,8 +337,7 @@ int syscall_dispatch(struct regs *r)
     case SYS_SBRK:
         return sys_sbrk(r->ebx);
     case SYS_CONMODE:
-        return console_set_raw(r->ebx == RAW_KEYS ? RAW_KEYS :
-                               r->ebx ? RAW_ALL : 0);
+        return r->ebx > RAW_KEYS ? -1 : console_set_raw((int)r->ebx);
     case SYS_SLEEP:
         return sys_sleep(r->ebx);
     case SYS_WAITKEY: {
@@ -363,7 +366,7 @@ int syscall_dispatch(struct regs *r)
     case SYS_LIST:
         return sys_list(r->ebx, r->ecx, r->edx);
     case SYS_TAKE:
-        return screen_take(r->ebx != 0);
+        return r->ebx > 1 ? -1 : screen_take((int)r->ebx);
     case SYS_SHOW:
     case SYS_EVENT:
     case SYS_POINTER:
@@ -373,6 +376,7 @@ int syscall_dispatch(struct regs *r)
     case SYS_POWER:
     case SYS_SETTING:
     case SYS_LAYOUT:
+    case SYS_UNSAVED:
         return sys_screen(r->eax, r->ebx, r->ecx, r->edx);
     case SYS_REMOVE:
     case SYS_RENAME:
@@ -383,6 +387,9 @@ int syscall_dispatch(struct regs *r)
             return -1;
         machine_info((struct machine *)r->ebx);
         return 0;
+    case SYS_REPORT:
+        return r->ecx && user_range(r->ebx, r->ecx)
+            ? fat_report((char *)r->ebx, r->ecx) : -1;
     default:
         return -1;
     }

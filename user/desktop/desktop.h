@@ -228,6 +228,7 @@ void do_command(int command);
  * The answer is 0 for the first, and so on. The icon is NOTE, CAUTION or
  * STOP. There is room for 13 lines of text; what goes on isn't shown. */
 int ask(int icon, const char *text, const char *buttons);
+int has_room(const char *text);         /* or is it longer? */
 /* The same with a line to type in. answer has size bytes, and its contents
  * are there to begin with. */
 int ask_text(int icon, const char *text, char *answer, int size,
@@ -458,6 +459,8 @@ void menus_follow(void);                /* another window is active now */
 void use_menus(const struct event *e);  /* the button is down in their bar */
 void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);
+int papers_changed(void);               /* is there anything to be saved? */
+int programs_run(void);                 /* any in BASIC? */
 void open_about(void);
 void open_settings(void);
 extern int background;                  /* of the ground: one of patterns */

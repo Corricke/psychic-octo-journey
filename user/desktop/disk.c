@@ -799,10 +799,11 @@ static int undo_half_move(const char *folder, int *count, struct report *r,
 }
 
 /*
- * A move writes the new name before it takes away the old one, so if the power
- * fails between them, both are there for the same contents (kernel/fat.c), and
- * deleting one would take those from the other. The same move back takes only
- * the name away, and puts the ".." of a folder right.
+ * A move writes the new name before it takes away the old one, so if the disk
+ * fails between them, and when that should be undone, both are there for the
+ * same contents (kernel/fat.c), and deleting one would take those from the
+ * other. The same move back takes only the name away, and puts the ".." of a
+ * folder right. (After a power cut the next start has done that already.)
  */
 int undo_half_moves(const char *folder, struct report *r, may_go_on *go_on)
 {

@@ -2,7 +2,7 @@
 #
 # Produces os.img, a 16 MiB disk:
 #   LBA 0          boot sector (with MBR partition table)
-#   LBA 1-256      kernel (KERNEL_SECTORS)
+#   LBA 1-320      kernel (KERNEL_SECTORS)
 #   LBA 2047       empty; the boot sector marks the disk here at every start
 #   LBA 2048-      FAT16 partition (15 MiB, must match the MBR entry)
 #
@@ -10,7 +10,7 @@
 # the kernel, what is in /bin, README.md and what nobody has changed in
 # /examples and /web are brought up to date.
 
-KERNEL_SECTORS := 256
+KERNEL_SECTORS := 320
 FAT_SECTORS    := 30720
 FAT_START      := 2048
 
@@ -184,6 +184,9 @@ $(BUILD)/boot.bin: boot/boot.asm Makefile | $(BUILD)
 # some of them up there.
 $(BUILD)/kernel.bin: $(OBJS) kernel/linker.ld
 	$(LD) $(LDFLAGS) -Map=$(BUILD)/kernel.map $(OBJS) -o $@
+
+# What waits for the disk, or for somebody who types, needn't be fast itself.
+$(BUILD)/fat.o $(BUILD)/shell.o: CFLAGS += -Os
 
 $(BUILD)/%.o: kernel/%.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@

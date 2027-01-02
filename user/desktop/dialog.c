@@ -155,6 +155,11 @@ static int run(int icon, const char *text, struct field *field,
     return d.answer;
 }
 
+int has_room(const char *text)
+{
+    return draw_paragraph(SYSTEM, 0, 0, TEXT_W, text, 1) <= MOST_H;
+}
+
 int ask(int icon, const char *text, const char *buttons)
 {
     return run(icon, text, 0, buttons);

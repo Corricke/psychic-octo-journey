@@ -8,6 +8,7 @@ from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, choose, drag, inverted,
 from octo import LINE_END, PROMPT, VM
 from test_desktop import FORM, RTC
 from test_games import BLACK, Game
+from test_program import bring
 
 ROWS, COLS = 25, 80
 EDGE = ["######"] + 8 * ["#....#"] + ["######"]
@@ -665,6 +666,69 @@ def test_commands_from_other_windows(image):
         v.expect("\r\nhalf\r\n")
         v.expect(PROMPT)
         assert b"no\r\n" not in v.out
+
+
+NOT_YET = ("Something in the windows isn't saved, or a program runs there. "
+           "Save it first, or\ntype '{}' once more to lose it.\n")
+
+
+def test_switching_off_with_a_text_that_is_not_saved(image):
+    """The shell asks as well, and only for this. Typed once more, and nothing
+    else before that, it does it."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        choose(v, "OctoOS", "Notes")    # one without a word in it is no text
+        v.press("ctrl-w")
+        v.settle()
+        choose(v, "OctoOS", "Notes")
+        type_text(v, "two hours of work")
+        w = Window(v)
+        type_text(v, "shutdown\n")
+        w.shows(*NOT_YET.format("shutdown").splitlines())
+        assert v.cmd("echo x") == "x\n"
+        assert v.cmd("reboot") == NOT_YET.format("reboot")
+        assert v.cmd("") == ""
+        assert v.cmd("date 1 | wc") != "" and v.cmd("nonsense") != ""
+        for other in "write a.txt b", "echo 'no second quote", "cd /":
+            assert v.cmd("shutdown") == NOT_YET.format("shutdown"), other
+            v.cmd(other)
+        assert v.cmd("shutdown") == NOT_YET.format("shutdown")
+        # It is the same whether the text is new or only changed.
+        bring(v, "• Untitled")
+        v.press("ctrl-s")
+        type_text(v, "letter\n")
+        v.settle()
+        assert not see(v, "• letter.txt")
+        v.press("ctrl-end", "x")
+        assert place(v, "• letter.txt")
+        assert v.cmd("shutdown") == NOT_YET.format("shutdown")
+        v.send("shutdown\r")
+        v.proc.wait(20)
+        assert v.disk_file("/letter.txt") == b"two hours of work"
+
+        # When all is saved it does it at once.
+        v.start()
+        start(v)
+        choose(v, "OctoOS", "Notes")
+        type_text(v, "more")
+        v.press("ctrl-s")
+        type_text(v, "more\n")
+        choose(v, "OctoOS", "Notes")
+        v.press("x", "backspace")       # nobody would miss this one
+        v.settle()
+        v.poweroff()
+        assert v.disk_file("/more.txt") == b"more"
+
+        # And if there are no windows any more, all in them is lost already.
+        v.start()
+        start(v)
+        choose(v, "OctoOS", "Notes")
+        v.press("x")
+        v.settle()
+        pid = re.search(r"(\d+) .*desktop", v.cmd("ps"))[1]
+        v.cmd("kill " + pid)
+        v.wait_for(v.is_text)
+        v.poweroff()
 
 
 def test_restarting_while_a_program_runs(image):

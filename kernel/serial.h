@@ -1,6 +1,8 @@
 #ifndef SERIAL_H
 #define SERIAL_H
 
+#define COM1 0x3F8
+
 /* COM1. Without one, output goes nowhere and there is no input. */
 
 void serial_init(void);

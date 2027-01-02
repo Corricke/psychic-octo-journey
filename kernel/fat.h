@@ -18,9 +18,12 @@
 #define NAME_SIZE (255 * 3 + 1)
 
 int fat_mount(void);            /* 0 on success */
-/* Give back the room that a power cut has left marked as used, before anybody
- * opens a file. */
-void fat_free_lost(void);
+/* Look at all that is on the disk, before anybody opens a file, and put right
+ * what a power cut or something else has left. */
+void fat_check(void);
+/* What that has said, for the first who asks: then it is forgotten. At most
+ * n - 1 bytes and a NUL. Returns how many. */
+int fat_report(char *text, uint32_t n);
 
 struct fat_entry {              /* also in user/syscall.h: struct dir_entry */
     char name[256];
@@ -28,8 +31,8 @@ struct fat_entry {              /* also in user/syscall.h: struct dir_entry */
     uint32_t size;
     struct datetime modified;   /* as on the disk, so maybe nonsense */
     uint32_t start;             /* the cluster where its contents begin: what
-                                 * has two names after a move that was cut
-                                 * short has it twice. 0 if it is empty */
+                                 * has two names after a move that an error has
+                                 * cut short has it twice. 0 if it is empty */
 };
 
 /* Get the next entry of a directory ("" is the cwd). *pos says where to

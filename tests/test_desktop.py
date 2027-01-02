@@ -466,6 +466,27 @@ def test_trash(image):
 
 # ---- the applications -------------------------------------------------------
 
+def test_the_date_in_the_clock(image):
+    """On some days that are easily wrong, and Copy takes it into a letter."""
+    for day, name, date in (
+            ("2026-12-29", "Tuesday", "29 December 2026"),
+            ("2027-01-01", "Friday", "1 January 2027"),
+            ("2028-02-29", "Tuesday", "29 February 2028"),
+            ("2028-03-01", "Wednesday", "1 March 2028"),
+            ("2100-03-01", "Monday", "1 March 2100"),
+            ("2000-09-30", "Saturday", "30 September 2000")):
+        with VM(image, args=["-rtc", f"base={day}T14:05:00,clock=vm"]) as v:
+            start(v)
+            choose(v, "OctoOS", "Clock")
+            assert place(v, name, SMALL) and place(v, date, SMALL), day
+            v.press("ctrl-c")
+            choose(v, "OctoOS", "Notes")
+            before = len(SMALL.find(v.picture(), date))
+            v.press("ctrl-v")
+            v.settle()
+            assert len(SMALL.find(v.picture(), date)) == before + 1, day
+
+
 def test_about(image):
     with VM(image, args=(*RTC, "-m", "4M")) as v:
         start(v)

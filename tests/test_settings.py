@@ -4,7 +4,7 @@ desktop."""
 import re
 
 from desktop import (AWAY, SMALL, SYSTEM, answer, choose, open_menu, place,
-                     see, start)
+                     reads, see, start)
 from octo import PROMPT, VM
 from test_complete import abandon, line
 from test_desktop import RTC
@@ -207,6 +207,83 @@ def test_everything_at_once(image):
         v.press("esc")                  # as if it was a dialog
         v.settle()
         assert not see(v, "Settings")
+        check(v)
+
+
+def clock_arrows(v):
+    """The two beside the time: later, and earlier."""
+    x, y = SYSTEM.find(v.picture(), "Clock")[0]
+    return (x + 101, y + 8), (x + 118, y + 8)
+
+
+def it_is(v, hour, minute):
+    """In the bar, in the window for settings, and in the shell. This computer
+    may have needed some minutes since the start."""
+    def shown():
+        picture = v.picture()
+        x, y = SYSTEM.find(picture, "Clock")[0]
+        return [[m for m in range(24 * 60)
+                 if reads(picture, *place_, f"{m // 60}:{m % 60:02}")]
+                for place_ in ((460, 2, 44, 16), (x + 40, y - 2, 50, 16))]
+    v.settle()
+    v.wait_for(lambda: shown()[0] == shown()[1])    # (a new one begins)
+    (now,), _ = shown()
+    h, m = re.search(r" (\d\d):(\d\d):", v.cmd("date")).groups()
+    assert int(h) * 60 + int(m) - now in (0, 1), (h, m, now)
+    return 0 <= now - hour * 60 - minute < 10
+
+
+def test_the_clock(image):
+    """Each click moves it by half an hour, at once and for the next start."""
+    with VM(image, args=RTC) as v:
+        start(v)
+        open_settings(v)
+        later, earlier = clock_arrows(v)
+        assert it_is(v, 14, 5)
+
+        def press(where, hour, minute, line):
+            v.click(*where)
+            v.move_to(*AWAY)
+            assert it_is(v, hour, minute), line
+            assert v.cmd("cat settings") == f"clock {line}\n"
+
+        press(later, 14, 35, "+0:30")
+        press(later, 15, 5, "+1:00")
+        press(earlier, 14, 35, "+0:30")
+        press(earlier, 14, 5, "+0:00")
+        press(earlier, 13, 35, "-0:30")
+        press(earlier, 13, 5, "-1:00")
+        # Let go elsewhere, it does nothing.
+        v.drag(*later, *earlier)
+        v.drag(*earlier, *AWAY)
+        assert it_is(v, 13, 5)
+
+        # Somebody lives where the hours are at a quarter, and has written that
+        # into the file. It goes on from there, and no further than a day.
+        v.poweroff()
+        v.put("/settings", b"sound on\nclock +5:45\n")
+        v.start()
+        start(v)
+        open_settings(v)
+        assert it_is(v, 19, 50)
+        v.click(*later)
+        v.move_to(*AWAY)
+        assert v.cmd("cat settings") == "sound on\nclock +6:15\n"
+        v.click(*earlier)
+        v.move_to(*AWAY)
+        assert it_is(v, 19, 50)
+        v.poweroff()
+        v.put("/settings", b"clock +23:15\n")
+        v.start()
+        start(v)
+        open_settings(v)
+        for _ in range(2):
+            v.click(*later)
+            v.settle()
+        assert v.cmd("cat settings") == "clock +23:15\n"
+        v.click(*earlier)
+        v.settle()
+        assert v.cmd("cat settings") == "clock +22:45\n"
         check(v)
 
 

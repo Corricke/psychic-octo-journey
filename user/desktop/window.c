@@ -1044,6 +1044,16 @@ void hold_on(unsigned n)
     } while (left > 0);
 }
 
+/* So that the shell doesn't switch off without a word. */
+static void tell_unsaved(void)
+{
+    static int told;
+    int now = papers_changed() || programs_run();
+    if (now != told)
+        unsaved(now);
+    told = now;
+}
+
 int wait_event(struct event *e, unsigned n)
 {
     unsigned start = ticks();
@@ -1057,6 +1067,7 @@ int wait_event(struct event *e, unsigned n)
         unsigned pause = run_windows(), gone = ticks() - start;
         refresh();
         show_pointer(pointer_here());
+        tell_unsaved();
 
         if (n != FOREVER && gone > n)
             gone = n;

@@ -227,13 +227,32 @@ def test_damaged_files_do_no_harm(image):
         v.poke(layout(v)[0] + 2 * struct.unpack("<H", first)[0], first)
         v.poke(at + 28, struct.pack("<I", 100000))
 
-    with VM(image, setup=setup) as v:
+    def read_only(v):
+        """Then the check at the start leaves them alone."""
+        setup(v)
+        with open(v.dir + "/rules", "w") as f:
+            f.write(rules_from("write_aio", 1, 'iotype = "write"\n'
+                               'errno = "5"\n'))
+
+    with VM(image, setup=read_only, drive=FAULTY) as v:
         before = v.cmd("heap")
         assert "read error" in v.cmd("cat badstart.txt")
         # Of this one there is more to read than there is.
         assert "read error" in v.cmd("cat badsize.txt")
         assert "read error" in v.cmd("cat hello.txt >> badsize.txt")
         v.cmd("cat loop.txt", 20)
+        assert v.cmd("heap") == before
+
+    def too_many(v):
+        """Then it does so as well, but they can be removed."""
+        setup(v)
+        for i in range(8):
+            v.put(f"/F{i}", b"")
+            v.poke(dirent_offset(v, b"F%d         " % i) + 28, b"\x01")
+
+    with VM(image, setup=too_many) as v:
+        assert b"more\r\n" in v.out        # than it would put right
+        before = v.cmd("heap")
         for name in ("badstart.txt", "badsize.txt", "loop.txt"):
             assert v.cmd("rm " + name) == ""
         assert v.cmd("heap") == before
@@ -627,6 +646,18 @@ MIXED_NAME = (r"A new long file name starts within an old one\.|"
               r"  Not auto-correcting this\.")
 
 
+def put_right(v, n):
+    """Start once more, with a disk without errors. Of what was broken off only
+    parts of names may be left after that."""
+    with open(v.dir + "/rules", "w"):
+        pass
+    v.start()
+    v.poweroff()
+    only_harmless(v, MIXED_NAME, n)
+    report = v.fsck()[1]
+    assert "Reclaimed" not in report and "differ" not in report, (n, report)
+
+
 def broken_off_mv(image, setup, old, new, data, *, file="", replaced=None,
                   also=r"", target=None, short=None):
     """mv old new, which is a file or, with `file`, a directory with that
@@ -635,27 +666,34 @@ def broken_off_mv(image, setup, old, new, data, *, file="", replaced=None,
     command = utf8(f"mv '{old}' '{target or new}'")
     old, new = f"/{old}{file}", f"/{new}{file}"
 
+    def places(v):
+        """Where the file is. It may have only its short name."""
+        at_old = v.disk_file(old)
+        if short and at_old is None:
+            at_old = v.disk_file("/" + short)
+        return at_old, v.disk_file(new)
+
     def cut(v, done, n):
-        """The file is there, and doing it again puts everything right."""
-        at_old, at_new = v.disk_file(old), v.disk_file(new)
+        """The file is there, and after the next start it is in one place. Then
+        doing it again brings it to the new one, if it isn't there."""
+        at_old, at_new = places(v)
         if done:
             assert (at_old, at_new) == (None, data), n
             return
-        again = command
-        if short and at_old is None:
-            at_old = v.disk_file("/" + short)
-            again = utf8(f"mv {short} '{new}'")
         assert data in (at_old, at_new), (n, at_old, at_new)
         assert at_new in (None, replaced, data), (n, at_new)
-        with open(v.dir + "/rules", "w"):
-            pass                            # a disk without errors again
-        v.start()
+        put_right(v, n)
+        at_old, at_new = places(v)
+        assert (at_old, at_new) in ((data, None), (data, replaced),
+                                    (None, data)), (n, at_old, at_new)
         if at_old is not None:
-            assert v.cmd(again) == "", n
-        v.poweroff()
-        assert (v.disk_file(old), v.disk_file(new)) == (None, data), n
-        _, report = v.fsck()
-        assert "share" not in report and "Invalid" not in report, (n, report)
+            name = old if v.disk_file(old) else "/" + short
+            v.start()
+            assert v.cmd(utf8(f"mv '{name.removesuffix(file)}' "
+                              f"'/{target or new.removesuffix(file)}'")) == \
+                "", n
+            v.poweroff()
+            assert places(v) == (None, data), n
 
     def undone(v, done, n):
         """An error that goes away leaves nothing half done."""
@@ -1167,18 +1205,14 @@ def test_room_is_only_given_back_if_all_is_clear(image):
     lost may be what somebody wants to rescue."""
     def deep(v):
         """Directories in each other, one of them longer than a cluster. As
-        after moves that were cut short, one has two names, and the ".." of
-        another leads to a place that nobody has any more."""
+        after a move that was cut short, the ".." of another leads to a place
+        that nobody has any more."""
         lost = lose(v, 50)
-        v.mtools("mmd", "::/a", "::/a/b", "::/a/b/c", "::/two", "::/other")
+        v.mtools("mmd", "::/a", "::/a/b", "::/a/b/c", "::/other")
         for i in range(90):
             v.put(f"/a/b/file number {i}", b"%d" % i * 900)
         v.put("/a/b/c/last", random_bytes(9000))
         lose(v, 70)
-        with open(v.img, "rb") as f:
-            f.seek(FAT_OFFSET + dirent_offset(v, b"A          ") + 26)
-            start = f.read(2)
-        v.poke(dirent_offset(v, b"TWO        ") + 26, start)
         _, _, data, size = layout(v)
         c = int(re.search(rb"<(\d+)", v.mtools("mshowfat", "::/a/b/c"))[1])
         v.poke(data + (c - 2) * size + 32 + 26, struct.pack("<H", lost))
@@ -1194,16 +1228,24 @@ def test_room_is_only_given_back_if_all_is_clear(image):
         with open(v.img, "rb") as f:
             f.seek(FAT_OFFSET + dirent_offset(v, b"WRONG      ") + 26)
             start, = struct.unpack("<H", f.read(2))
-        v.poke(layout(v)[0] + 2 * (start + 1), b"\0\0")
+        fat, root, _, _ = layout(v)
+        for at in fat, (fat + root) // 2:
+            v.poke(at + 2 * (start + 1), b"\xf0\xff")
 
     for setup, found in (deep, True), (unreadable, False), (damaged, False):
         with VM(image, setup=setup, drive=FAULTY if setup == unreadable else
                 "-drive format=raw,file={}") as v:
             assert bool(FOUND.search(v.out)) == found, setup.__name__
-            if found:                   # with the one that was "two" before
-                assert int(FOUND.search(v.out)[1]) == 2 * (120 + 1)
+            if found:
+                assert int(FOUND.search(v.out)[1]) == 2 * 120
             v.poweroff()
-            assert ("Reclaimed" in v.fsck()[1]) != found, setup.__name__
+            # What is lost has a name now if something is damaged, and if
+            # something can't be read all is as it was.
+            assert ("Reclaimed" in v.fsck()[1]) == (setup == unreadable)
+            names = [v.disk_file(f"/Found/{i}") for i in range(1, 5)]
+            sizes = [(len(data) + 2047) // 2048 for data in names
+                     if data is not None]
+            assert sizes == ([50, 70, 3] if setup == damaged else []), sizes
             for i in range(90):
                 assert v.disk_file(f"/a/b/file number {i}") == b"%d" % i * 900
             assert v.disk_file("/a/b/c/last") == random_bytes(9000)
@@ -1385,34 +1427,37 @@ def test_reading_what_others_change(image):
 
 
 def test_two_names_for_what_is_read(image):
-    """As after a move that was cut short. The same move again only takes one
-    of the names away, and adding to a file doesn't change the other."""
+    """As a move leaves them that the disk didn't allow to be finished or
+    undone. The same move again only takes one of the names away, and adding to
+    a file doesn't change the other."""
     data, more = random_bytes(200_000), random_bytes(70_000, 2)
 
     def setup(v):
         v.put("/ONE", data)
-        v.put("/TWO", b"")
         v.put("/MORE", more)
-        with open(v.img, "rb") as f:
-            f.seek(FAT_OFFSET + dirent_offset(v, b"ONE        ") + 26)
-            start_and_size = f.read(6)
-        v.poke(dirent_offset(v, b"TWO        ") + 26, start_and_size)
+        v.mtools("mmd", "::/D")
+        with open(v.dir + "/rules", "w") as f:
+            f.write(rules_from("write_aio", 4, 'once = "on"\nerrno = "5"\n') +
+                    "".join(f'[inject-error]\nevent = "write_aio"\n'
+                            f'state = "{n}"\nonce = "on"\nerrno = "5"\n'
+                            for n in (3, 4)))
 
-    for first in "", "cat more >> one", "cat more >> two":
-        with VM(image, setup=setup) as v:
-            for name in "one", "two":
+    for first in "", "cat more >> one", "cat more >> d/two":
+        with VM(image, setup=setup, drive=FAULTY) as v:
+            assert "half moved" in v.cmd("mv one d/two")
+            for name in "one", "d/two":
                 v.send(f"test/pieces.elf read {name} /go &\r")
                 v.expect(f"{name} is open\r\n")
             if first:
                 assert v.cmd(first) == ""
-                other = "two" if first[-3:] == "one" else "one"
+                other = "d/two" if first[-3:] == "one" else "one"
                 assert v.cmd(f"wc {other}").endswith(", 200000 bytes\n")
-            assert v.cmd("mv one two") == ""
+            assert v.cmd("mv one d/two") == ""
             start = len(v.out)
             v.cmd("echo > go")
             v.wait_for(lambda: len(have_read(v, start)) == 2)
             said = v.out[start:].decode().replace("\r", "")
-            for name in "one", "two":
+            for name in "one", "d/two":
                 assert f"{name} is read: {checksum(data)}" in said, said
             v.prompt_until(lambda: "pieces" not in v.cmd("ps"))
             v.poweroff()
@@ -1421,7 +1466,7 @@ def test_two_names_for_what_is_read(image):
             only_harmless(v, MORE_CLUSTERS if first[-3:] == "two" else "",
                           first)
             assert v.disk_file("/one") is None
-            assert v.disk_file("/two") == \
+            assert v.disk_file("/d/two") == \
                 data + more * (first[-3:] == "one"), first
 
 
@@ -1605,10 +1650,8 @@ def test_everything_at_once_in_any_order(image):
 
 
 def test_everything_at_once_and_a_power_cut(image):
-    """Again and again on the same disk. Of what fsck would repair, the kernel
-    gives back lost room, and has to live with the rest. But if a file has two
-    names, removing one of them would ruin the other (see fat.c): then it's a
-    new disk."""
+    """Again and again on the same disk. The next start puts right what fsck
+    would repair, but for what may be behind the end of a file."""
     rng = random.Random(3)
     with VM(image, setup=lambda v: v.mtools("mmd", "::/mess")) as v:
         for seed in range(2, 10):
@@ -1619,13 +1662,12 @@ def test_everything_at_once_and_a_power_cut(image):
             v.proc.wait()
             assert b"is wrong" not in v.out and b"read error" not in v.out
             look_at_mess(v, TWO_NAMES + "|" + MORE_CLUSTERS)
-            if "share clusters" in v.fsck()[1]:
-                shutil.copyfile(image, v.img)
-                v.mtools("mmd", "::/mess")
             v.start()
-            # It has given back what had no owner. (fsck doesn't know who has
-            # what is behind the end of a file.)
+            assert b"damaged" not in v.out and b"lost its name" not in v.out
             v.poweroff()
+            look_at_mess(v, MORE_CLUSTERS)
+            # (fsck doesn't know who has what is behind the end of a file.)
             report = v.fsck()[1]
             assert "chain length" in report or "Reclaimed" not in report
+            assert "differ" not in report, report
             v.start()

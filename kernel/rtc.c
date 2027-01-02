@@ -35,10 +35,11 @@ static int from_bcd(int v)
     return (v & 0x0F) < 10 && (v >> 4) < 10 ? (v >> 4) * 10 + (v & 0x0F) : -1;
 }
 
+static const uint8_t days[] = { 31, 29, 31, 30, 31, 30,
+                                31, 31, 30, 31, 30, 31 };
+
 int datetime_ok(const struct datetime *t)
 {
-    static const uint8_t days[] = { 31, 29, 31, 30, 31, 30,
-                                    31, 31, 30, 31, 30, 31 };
     return t->year >= 1980 && t->year <= 2107 &&
            t->month >= 1 && t->month <= 12 &&
            t->day >= 1 && t->day <= days[t->month - 1] &&
@@ -59,6 +60,45 @@ static int read_registers(uint8_t *raw)
     for (uint32_t i = 0; i < sizeof(regs); i++)
         raw[i] = cmos_read(regs[i]);
     return 0;
+}
+
+static int shift;
+
+void rtc_shift(int minutes)
+{
+    shift = minutes;
+}
+
+static int days_in_month(const struct datetime *t)
+{
+    return t->month == 2 && (t->year % 4 || t->year == 2100)
+           ? 28 : days[t->month - 1];
+}
+
+/* Less than a day, so the date changes by one at most. */
+static void add_shift(struct datetime *t)
+{
+    struct datetime was = *t;
+    int now = t->hour * 60 + t->minute + shift, day = 24 * 60;
+    if (now < 0) {
+        now += day;
+        if (!--t->day) {
+            t->month = t->month > 1 ? t->month - 1 : 12;
+            t->year -= t->month == 12;
+            t->day = days_in_month(t);
+        }
+    } else if (now >= day) {
+        now -= day;
+        if (++t->day > days_in_month(t)) {
+            t->day = 1;
+            t->month = t->month % 12 + 1;
+            t->year += t->month == 1;
+        }
+    }
+    t->hour = now / 60;
+    t->minute = now % 60;
+    if (!datetime_ok(t))
+        *t = was;
 }
 
 int rtc_read(struct datetime *t)
@@ -101,8 +141,10 @@ int rtc_read(struct datetime *t)
     t->year = v[6] * 100 + v[5];
     if (t->year < 1980 || t->year > 2107)       /* no century, or an old one */
         t->year = v[5] + (v[5] < 80 ? 2000 : 1900);
-    if (datetime_ok(t))
+    if (datetime_ok(t)) {
+        add_shift(t);
         return 0;
+    }
 
 fail:
     *t = unknown;

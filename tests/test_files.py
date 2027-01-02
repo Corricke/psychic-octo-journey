@@ -5,7 +5,7 @@ import time
 
 from desktop import (AWAY, SMALL, SYSTEM, TERMINAL, answer, choose, drag,
                      inverted, is_grey, open_menu, place, see, start,
-                     type_text)
+                     start_and_read, type_text)
 from octo import VM, utf8
 from test_desktop import RTC
 from test_float import NO_FPU
@@ -59,7 +59,7 @@ def click(v, name, times=1):
     v.settle()
 
 
-def open_disk(v):
+def open_disk(v, start=start):
     start(v)
     click(v, "OctoOS", 2)
     assert shows(v, "OctoOS")
@@ -817,7 +817,8 @@ def test_long_names_and_the_delete_key(image):
 def test_a_move_that_was_cut_short(image):
     """The disk refuses to write in the middle of it, for a folder into the
     trash and a file out of there. Then they are in both places, and emptying
-    the trash must take nothing from the other one."""
+    the trash must take nothing from the other one: at once, if the disk works
+    again, and after the next start, which has put it right."""
     want = {"/letters/dear.txt": b"dear" * 999, "/letters/old/x": b"x",
             "/diary.txt": b"diary" * 999}
 
@@ -827,13 +828,23 @@ def test_a_move_that_was_cut_short(image):
         for path, content in want.items():
             v.put(path if path[1] == "l" else "/Trash" + path, content)
 
-    for name, writes, icon in (("letters", 2, "Trash"),
-                               ("diary.txt", 1, "OctoOS")):
+    for name, writes, icon, restart in (("letters", 2, "Trash", True),
+                                        ("letters", 2, "Trash", False),
+                                        ("diary.txt", 1, "OctoOS", True),
+                                        ("diary.txt", 1, "OctoOS", False)):
         def with_rules(v):
             setup(v)
+            error = 'iotype = "write"\nerrno = "5"\n'
             with open(v.dir + "/rules", "w") as f:
-                f.write(rules_from("write_aio", writes + 1,
-                                   'iotype = "write"\nerrno = "5"\n'))
+                if restart:             # it never writes again
+                    f.write(rules_from("write_aio", writes + 1, error))
+                    return
+                # Neither this write nor the two that should undo it.
+                error += 'once = "on"\n'
+                f.write(rules_from("write_aio", writes + 3, error))
+                for n in writes + 2, writes + 3:
+                    f.write('[inject-error]\nevent = "write_aio"\n'
+                            f'state = "{n}"\n' + error)
 
         with VM(image, args=RTC, setup=with_rules, drive=FAULTY) as v:
             open_disk(v)
@@ -841,14 +852,20 @@ def test_a_move_that_was_cut_short(image):
                 click(v, "Trash", 2)
             drag(v, *on_icon(v, name), *on_icon(v, icon))
             says(v, f"“{name}” can't be moved", "be in both places now")
-            v.poweroff()
-            with open(v.dir + "/rules", "w"):
-                pass                        # a disk without errors again
-            v.start()
-            open_disk(v)
+            if restart:
+                v.poweroff()
+                with open(v.dir + "/rules", "w"):
+                    pass                    # a disk without errors again
+                v.start()
+                open_disk(v, start_and_read)
+            elif icon == "Trash":           # the disk's window is in front
+                v.settle()
+            else:
+                v.press("ctrl-w")
+                v.settle()
             assert names(v, name) == [name]
             choose(v, "System", "Empty Trash…")
-            says(v, "Delete them for")
+            says(v, "The trash has")
             v.wait_for(lambda: not {"letters", "diary.txt"} &
                        set(v.cmd("ls Trash").split()))
             check(v)
@@ -1372,7 +1389,7 @@ def test_a_folder_that_cannot_be_read(image):
             SYSTEM.find(picture, text) for text in ("Copying 2 items", "Stop"))
 
     with VM(image, args=RTC, setup=setup, drive=FAULTY) as v:
-        open_disk(v)
+        open_disk(v, start_and_read)
         click(v, "letters")
         v.key("shift", 1)
         v.click(*on_icon(v, "music"))

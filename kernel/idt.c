@@ -9,6 +9,7 @@
 #include "task.h"
 #include "syscall.h"
 #include "random.h"
+#include "machine.h"
 
 struct idt_entry {
     uint16_t base_lo;
@@ -128,6 +129,20 @@ static const char *exception_names[32] = {
     "reserved",
 };
 
+/* From the keyboard or the serial port themselves: nothing else may work any
+ * more. Any other key could just be one of a text that somebody was typing. */
+static void wait_for_enter(void)
+{
+    __asm__ volatile ("cli");
+    for (int key = 0; key != '\r' && key != '\n'; ) {
+        if (inb(COM1 + 5) & 0x01)
+            key = inb(COM1);
+        int status = inb(0x64);
+        if ((status & 0x01) && inb(0x60) == 0x1C && !(status & 0x20))
+            key = '\r';         /* (0x20: it is from the mouse) */
+    }
+}
+
 static void dispatch(struct regs *r)
 {
     if (r->int_no < 32) {
@@ -151,8 +166,10 @@ static void dispatch(struct regs *r)
                 "cr2=%p eflags=%p task='%s'\n",
                 r->eax, r->ebx, r->ecx, r->edx, r->esi, r->edi, r->ebp,
                 (uint32_t)&r->user_esp, cr2, r->eflags, task_current()->name);
-        for (;;)
-            __asm__ volatile ("cli; hlt");
+        kprintf("\nThis is a mistake in OctoOS, not yours. What was saved is "
+                "on the disk.\nPress Enter to start again.\n");
+        wait_for_enter();
+        machine_restart();
     }
 
     if (r->int_no == 128) {

@@ -880,6 +880,7 @@ def test_zoom_and_hand(image):
             set(rows[y + 21 * 8][x - 1:x + 321]) == {"#"}
         assert is_ground(v, *p.at(4, 4), 24, 200)
         v.press("ctrl-s")
+        assert not says(v, "•")
         check(v)
         assert read_bmp(v.disk_file("/big.bmp")) == part(0, 0, 1000, 400)
         tiny = read_bmp(v.disk_file("/tiny.bmp"))
@@ -1023,6 +1024,7 @@ def test_a_full_disk(image):
         assert says(v, "couldn't be saved.")
         v.press("ret", "esc")
         assert shape(p.dots(), 0, 0, 40, 40) == box(10, 10, 11, 1)
+        assert "isn't saved" in v.cmd("shutdown")
         check(v)
         assert v.disk_file("/plan.bmp") == old
 
@@ -1280,6 +1282,7 @@ def test_little_memory(image):
         assert says(v, "Select All") and not see(v, "Undo")
         v.press("esc", "ctrl-s")
         assert not says(v, "•")
+        assert "isn't saved" in v.cmd("shutdown")       # the first picture
         check(v)
         assert read_bmp(v.disk_file("/huge.bmp")) == \
             ["." * 1024] * 1024

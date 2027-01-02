@@ -59,7 +59,9 @@ static int value_of(int which, const char *word)
 /* How that is at the next start. The last line about it counts. */
 static int in_file(int which)
 {
-    static const int without[SETTINGS] = { 0, 1, GREY_BACKGROUND, 0 };
+    static const int without[SETTINGS] = {
+        0, 1, GREY_BACKGROUND, 0, CLOCK_RIGHT
+    };
     char word[SETTING_SIZE];
     int found = without[which], value;
     if (read_file())
@@ -79,8 +81,12 @@ static int save(int which, int value)
     char line[32], word[SETTING_SIZE];
     if (!read_file())
         return 0;
+    int off = value - CLOCK_RIGHT, minutes = off < 0 ? -off : off;
     if (which == SET_BACKGROUND)
         snprintf(word, sizeof(word), "%d", value);
+    else if (which == SET_CLOCK)
+        snprintf(word, sizeof(word), "%c%d:%d%d", off < 0 ? '-' : '+',
+                 minutes / 60, minutes % 60 / 10, minutes % 10);
     else
         snprintf(word, sizeof(word), "%s",
                  which == SET_KEYBOARD ? layouts[value].name :
@@ -123,9 +129,12 @@ static int save(int which, int value)
 /* ---- the window --------------------------------------------------------- */
 
 #define WIDTH  335
-#define HEIGHT 226
+#define HEIGHT 255
 #define MARGIN 16
 #define SWATCH 24
+#define CLOCK_Y 228
+#define ARROW  18               /* a button for the clock */
+#define STEP   30               /* minutes */
 #define MARK   12               /* a round or square one, with its name */
 
 /* What can be clicked on. */
@@ -134,7 +143,7 @@ struct item {
     struct rect r;
     const char *name;
 };
-static struct item items[GROUNDS + LAYOUTS + 2];
+static struct item items[GROUNDS + LAYOUTS + 4];
 static int count;
 static const struct item *pressed;
 
@@ -142,9 +151,11 @@ static void add(int which, int value, int x, int y, const char *name)
 {
     struct item *i = &items[count++];
     *i = (struct item){ which, value, { x, y, SWATCH, SWATCH }, name };
-    if (which != SET_BACKGROUND) {
+    if (name) {
         i->r.w = MARK + 6 + text_width(SYSTEM, name);
         i->r.h = SYSTEM_HEIGHT;
+    } else if (which == SET_CLOCK) {
+        i->r.w = i->r.h = ARROW;
     }
 }
 
@@ -159,6 +170,8 @@ static void arrange(void)
             layouts[i].country);
     add(SET_SOUND, 1, MARGIN, 180, "Sound");
     add(SET_WINDOWS, 1, MARGIN, 198, "Start with the windows");
+    add(SET_CLOCK, STEP, MARGIN + 92, CLOCK_Y, 0);
+    add(SET_CLOCK, -STEP, MARGIN + 92 + ARROW - 1, CLOCK_Y, 0);
 }
 
 /* Only its mark tells whether it is chosen or pressed. */
@@ -173,6 +186,13 @@ static void draw_item(const struct item *i)
         }
         fill(x, y, SWATCH, SWATCH, PATTERN + i->value);
         frame(x, y, SWATCH, SWATCH);
+        return;
+    }
+    if (i->which == SET_CLOCK) {
+        frame(x, y, ARROW, ARROW);
+        draw_arrow(x, y, i->value < 0, 0);
+        if (down)
+            fill(x, y, ARROW, ARROW, INVERTED);
         return;
     }
     draw_text(SYSTEM, x + MARK + 6, y, i->name, BLACK);
@@ -196,10 +216,16 @@ static void draw_item(const struct item *i)
 
 static void draw(struct window *w)
 {
+    char time[8];
+    snprintf(time, sizeof(time), "%d:%d%d", machine.hour, machine.minute / 10,
+             machine.minute % 10);
+    draw_text(SYSTEM, MARGIN, CLOCK_Y + 1, "Clock", BLACK);
+    draw_text_in(SYSTEM, MARGIN, CLOCK_Y + 1, 84, time, BLACK, RIGHT);
     draw_text(SYSTEM, MARGIN, 10, "Background", BLACK);
     draw_text(SYSTEM, MARGIN, 78, "Keyboard", BLACK);
     fill(MARGIN, 70, w->w - 2 * MARGIN, 1, GREY);
     fill(MARGIN, 172, w->w - 2 * MARGIN, 1, GREY);
+    fill(MARGIN, 220, w->w - 2 * MARGIN, 1, GREY);
     for (int i = 0; i < count; i++)
         draw_item(&items[i]);
 }
@@ -213,6 +239,10 @@ static void change(int which, int value)
     if (which == SET_BACKGROUND) {
         background = value;
         redraw_screen(0, 0, SCREEN_W, SCREEN_H);
+    }
+    if (which == SET_CLOCK) {
+        machine_info(&machine);
+        redraw_time();
     }
     forget();
     int saved = save(which, value);
@@ -252,13 +282,16 @@ static void click(struct window *w, int x, int y, int clicks, int mods)
     if (!on)
         return;
     int which = item->which, value = item->value;
-    if (which == SET_SOUND || which == SET_WINDOWS)
+    if (which == SET_CLOCK)
+        value += now[which];
+    else if (which == SET_SOUND || which == SET_WINDOWS)
         value = !now[which];
     /* The shell can change the keyboard and the file. A click on what is
      * chosen now keeps that. */
     else if (value == now[which] && value == in_file(which))
         return;
-    change(which, value);
+    if (value >= 0 && value <= CLOCK_MOST)
+        change(which, value);
 }
 
 /* As if it was a dialog. */
@@ -271,21 +304,24 @@ static void key(struct window *w, int key, const struct event *e)
 
 static void look(int into_file)
 {
-    for (int i = 0; i < SET_WINDOWS; i++)
-        now[i] = setting(i, -1);
-    if (into_file)
-        now[SET_WINDOWS] = in_file(SET_WINDOWS);
+    for (int i = 0; i < SETTINGS; i++)
+        if (i != SET_WINDOWS)
+            now[i] = setting(i, -1);
+        else if (into_file)
+            now[i] = in_file(i);
 }
 
 static void tick(struct window *w)
 {
     static unsigned seen;       /* disk_changes at the last look */
+    static int minute;
     int before[SETTINGS];
     memcpy(before, now, sizeof(now));
     look(seen != machine.disk_changes);
     seen = machine.disk_changes;
-    if (memcmp(before, now, sizeof(now)))
+    if (memcmp(before, now, sizeof(now)) || minute != machine.minute)
         redraw(w);
+    minute = machine.minute;
 }
 
 static const struct window_kind kind = {
