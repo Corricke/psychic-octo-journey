@@ -482,50 +482,79 @@ def test_a_folder_that_makes_no_sense(image):
             assert said(v) == [HOPELESS, "the folder /DOCS/SUB is damaged"]
 
 
-def test_a_folder_that_leads_into_a_file(image):
-    """What is in the file can look like an entry of something damaged. But it
-    is the file's."""
+def test_a_folder_that_goes_on_in_a_file(image):
+    """What is in the file can look like an entry of something damaged, or of
+    something that is in another place as well. But it is the file's."""
     def setup(v):
-        size = layout(v)[3]
-        entry = struct.pack("<11sB14sHI", b"LOOKS   OK ", 0, bytes(14), 0, 5000)
-        data.append(random_bytes(size) + entry + bytes(32) + random_bytes(999))
+        v.put("/NOTE", b"text")
+        entry = struct.pack("<11sB14sHI", b"LOOKS   OK ", 0, bytes(14), 0, 9999)
+        if what == "twice":
+            entry = read(v, entry_at(v, "/", b"NOTE       "), 32)
+        data.append(random_bytes(layout(v)[3]) + entry + bytes(999))
         large_folder(v)
         v.mtools("mmd", "::/LATER")
-        v.put("/LATER/LETTER", data[0])
+        v.put("/LATER/LETTER", data[-1])
         link(v, chain(v, "/LARGE")[0], chain(v, "/LATER/LETTER")[1])
 
     data = []
-    with VM(image, setup=setup) as v:
-        assert "the folder /LARGE is damaged" in said(v)
-        v.poweroff()
-        assert v.disk_file("/LATER/LETTER") == data[0]
-        v.start()
-        v.poweroff()
-        assert v.disk_file("/LATER/LETTER") == data[0]
+    for what in "damaged", "twice":
+        with VM(image, setup=setup) as v:
+            assert "the folder /LARGE is damaged" in said(v)
+            for _ in range(2):
+                v.poweroff()
+                assert v.disk_file("/LATER/LETTER") == data[-1], what
+                assert v.disk_file("/NOTE") == b"text", what
+                v.start()
 
 
 def test_a_folder_that_goes_on_behind_its_end(image):
-    """In a file, and nothing in there is taken for lost names."""
+    """In a file, or in what nobody has. Nothing in there is a lost name."""
     def setup(v):
         v.mtools("mmd", "::/DOCS", "::/LATER")
         v.put("/DOCS/NOTE", b"text")
-        v.put("/OLD", b"text")
-        old, = chain(v, "/OLD")
-        v.mtools("mdel", "::/OLD")
-        link(v, old, 0xFFFF)
-        entry = struct.pack("<11sB14sHI", b"LOOKS   OK ", 0, bytes(14), old, 4)
-        data.append(random_bytes(layout(v)[3]) + entry + random_bytes(3000))
-        v.put("/LATER/LETTER", data[0])
-        link(v, chain(v, "/DOCS")[0], chain(v, "/LATER/LETTER")[1])
+        v.put("/LOST", b"text")
+        lost, = chain(v, "/LOST")
+        entry = struct.pack("<11sB14sHI", b"LOOKS   OK ", 0, bytes(14), lost, 4)
+        data.append(random_bytes(layout(v)[3]) + entry +
+                    (bytes(999) if what == "a file" else random_bytes(999)))
+        v.put("/LATER/LETTER", data[-1])
+        letter = chain(v, "/LATER/LETTER")
+        v.mtools("mdel", "::/LOST")
+        if what == "nothing":
+            v.mtools("mdel", "::/LATER/LETTER")
+            link(v, letter[1], 0xFFFF)
+        link(v, lost, 0xFFFF)
+        link(v, chain(v, "/DOCS")[0], letter[1])
 
     data = []
+    for what in "a file", "nothing":
+        with VM(image, setup=setup) as v:
+            said(v)
+            for _ in range(2):
+                assert v.cmd("ls docs") == \
+                    ".  <DIR>\n..  <DIR>\nNOTE  4 bytes\n", what
+                v.poweroff()
+                if what == "a file":
+                    assert v.disk_file("/LATER/LETTER") == data[-1]
+                v.start()
+
+
+def test_a_file_that_goes_on_in_its_folder(image):
+    """In the part of it that has its name."""
+    def setup(v):
+        large_folder(v)
+        v.put("/LARGE/LAST", random_bytes(5000))
+        link(v, chain(v, "/LARGE/LAST")[0], chain(v, "/LARGE")[1])
+
     with VM(image, setup=setup) as v:
-        said(v)
-        for _ in range(2):
-            assert v.cmd("ls docs") == ".  <DIR>\n..  <DIR>\nNOTE  4 bytes\n"
-            v.poweroff()
-            assert v.disk_file("/LATER/LETTER") == data[0]
-            v.start()
+        assert said(v) == [
+            "the folder /LARGE is damaged",
+            "/LARGE/LAST is damaged: a part of it may be from another file",
+            "what has lost its name is called /Found 1 now"]
+        whole(v)
+        assert v.disk_file("/LARGE/F69") == b"69"
+        assert v.disk_file("/LARGE/LAST")[:2048] == random_bytes(5000)[:2048]
+        again(v)
 
 
 def test_a_folder_that_became_a_copy(image):
@@ -641,6 +670,21 @@ def test_a_folder_that_says_it_is_a_file(image):
         assert v.cmd("mv docs/sub sub") == ""
         whole(v)
         assert v.disk_file("/DOCS/LETTER") == b"text"
+
+
+def test_an_empty_file_that_leads_to_an_old_folder(image):
+    """That one was removed, so this is still a file."""
+    def setup(v):
+        v.mtools("mmd", "::/OLD")
+        old, = chain(v, "/OLD")
+        v.mtools("mrd", "::/OLD")
+        v.put("/EMPTY", b"")
+        v.poke(entry_at(v, "/", b"EMPTY      ") + 26, struct.pack("<H", old))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == []
+        assert "EMPTY  0 bytes\n" in v.cmd("ls")
+        whole(v)
 
 
 def test_a_folder_that_says_it_is_a_label(image):

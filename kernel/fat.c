@@ -1841,7 +1841,7 @@ enum {
 static int damaged, odd;        /* how much is, and how much isn't as it should
                                  * be at all */
 static const uint16_t *second;  /* the other FAT, while both are compared, */
-static int worse;               /* and is anything whole that isn't with that? */
+static int worse;               /* and is anything less whole with that? */
 #define NAMED 3                 /* so many are told by name, */
 static int told;                /* of so many, */
 static uint16_t last_told = NOWHERE;    /* the last directory with NONSENSE */
@@ -1993,7 +1993,8 @@ static int examine(const struct found *f, struct chain *c, int take)
         wrong = DOUBLE;
     int loose = !c->last || !IS_EOC(c->end);
     if (!(d->attr & ATTR_DIR)) {
-        if (!d->size && find_parent(first, &up, &l) == 0)
+        if (!d->size && c->end != CLUSTER_FREE &&
+            find_parent(first, &up, &l) == 0)
             wrong |= MASKED;
         return wrong | (d->size > c->room ? BROKEN : loose ? LOOSE : 0);
     }
@@ -2015,12 +2016,12 @@ static int is_sure(uint16_t dir)
     return !dir || find_parent(dir, &up, &l) == 0;
 }
 
-/* A directory can also go on in a file. What looks like an entry in this part of
- * it is the file's then, and stays as it is, until that has its own copy. But it
+/* A directory can also go on in a file. What looks like an entry in this part
+ * is the file's then, and stays as it is until that has its own copy. But it
  * can be a file, beginning at `first`, that goes on in the directory. */
-static int is_in_a_file(uint16_t dir, uint16_t here, uint16_t first)
+static int is_in_a_file(uint16_t here, uint16_t first)
 {
-    if (here == dir || !(marks[here] & SHARED))
+    if (!(marks[here] & SHARED))
         return 0;
     for (uint32_t n = 0; cluster_ok(first) && n < fs.max_cluster; n++) {
         if (first == here)
@@ -2106,7 +2107,7 @@ static int drop_name(const struct found *f)
             return 0;
     } while (same_entry(f, &twin) || f->d.attr != twin.d.attr ||
              memcmp(&f->d.ctime_10ms, &twin.d.ctime_10ms, 19) != 0 ||
-             !is_sure(twin.dir) || is_in_a_file(w.dir, w.it.cluster, 0));
+             !is_sure(twin.dir) || is_in_a_file(w.it.cluster, 0));
 
     name_set(&wanted, "Trash", 5);
     int is_dir = f->d.attr & ATTR_DIR, in_trash = 0;
@@ -2138,12 +2139,14 @@ static int drop_name(const struct found *f)
  * new size it fits to both FATs, if the power fails between them. */
 static int cut(struct found *f, const struct chain *c)
 {
-    if (!c->last)
+    /* (If it is empty, it can be a cluster that it never had.) */
+    if (!c->last ||
+        (!f->d.size && table[f->d.cluster_lo] == CLUSTER_FREE))
         f->d.cluster_lo = 0;
     if (f->d.size > c->room)
         f->d.size = c->room;
     return loc_update(&f->at, &f->d) == 0 &&
-           (!c->last || IS_EOC(c->end) || chain_link(c->last, 0) == 0);
+           (!f->d.cluster_lo || IS_EOC(c->end) || chain_link(c->last, 0) == 0);
 }
 
 /* Give a file clusters of its own, with the same in them. */
@@ -2211,7 +2214,7 @@ static int go_through(enum job what, uint8_t fine)
         } else if (what == TELL) {
             if (wrong & DAMAGE)
                 tell(&f, &c, wrong);
-        } else if ((wrong & NONSENSE) || is_in_a_file(w.dir, here, first)) {
+        } else if ((wrong & NONSENSE) || is_in_a_file(here, first)) {
             continue;
         } else if (what == NAMES) {
             if (wrong & DAMAGE) {
@@ -2267,7 +2270,7 @@ static int join(uint16_t dir)
     while (dir_next(&it, &d, &l) > 0) {
         if (!d.name[0] || d.name[0] == DELETED || (d.attr & ATTR_VOLUME))
             continue;
-        if (is_nonsense(&d) || is_in_a_file(dir, it.cluster, 0))
+        if (is_nonsense(&d) || is_in_a_file(it.cluster, 0))
             return 0;
         lost |= is_lost(d.cluster_lo);
     }
