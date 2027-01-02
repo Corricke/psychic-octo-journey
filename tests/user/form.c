@@ -2,7 +2,8 @@
 
 /* The desktop with this file in the place of the application for files. Its
  * window uses what the small applications have no use for: a scroll bar, a
- * size box, a line to type in, and dialogs. For test_desktop.py. */
+ * size box, a line to type in, a menu of its own, and dialogs. For
+ * test_desktop.py. */
 
 #define LINES 40
 
@@ -44,6 +45,8 @@ static void key(struct window *w, int key, const struct event *e)
 static int can(struct window *w, int command)
 {
     (void)w;
+    if (command >= DO_OWN && command < DO_WINDOW)
+        return command == DO_OWN + 1 ? CHECKED : command != DO_OWN + 3;
     return command == DO_NEW || command == DO_OPEN || command == DO_SAVE ||
            command == DO_SAVE_AS || command == DO_GET_INFO ||
            command == DO_DUPLICATE || field_can(&name, command);
@@ -110,15 +113,50 @@ static void command(struct window *w, int command)
         ask(STOP, text, "Good|Bad");
         break;
     default:
-        field_command(&name, command);
+        if (command >= DO_OWN && command < DO_WINDOW)
+            snprintf(said, sizeof(said), "own %d", command - DO_OWN);
+        else
+            field_command(&name, command);
     }
     redraw(w);
+}
+
+static int own_menu(struct window *w, int row, struct own_item *item)
+{
+    static const struct own_item items[] = {
+        { "First", 'B' }, { "Second", 0 }, { 0, 0 }, { "Grey", 'H' },
+        { "A name that is too long to be seen as a whole in a menu", 0 },
+    };
+    (void)w;
+    *item = items[row];
+    return sizeof(items) / sizeof(items[0]);
+}
+
+/* Each line has its number, so a word is there once or never. */
+static int find(struct window *w, const char *word)
+{
+    static int found = -1;
+    char line[16];
+    for (int i = 0; i < LINES; i++) {
+        snprintf(line, sizeof(line), "Line %d.", i);
+        if (strcmp(line, word) != 0)
+            continue;
+        if (i == found)
+            return FOUND_SAME;
+        found = i;
+        snprintf(said, sizeof(said), "found %d", i);
+        scroll_into_view(w, 24 + 12 * i, 12);
+        redraw(w);
+        return FOUND;
+    }
+    return NOT_FOUND;
 }
 
 static const struct window_kind kind = {
     .flags = SCROLLS | RESIZES, .min_w = 100, .min_h = 64, .line = 12,
     .header = 15, .draw = draw, .draw_header = draw_header, .click = click,
     .key = key, .tick = redraw, .can = can, .command = command,
+    .menu_name = "Own", .menu = own_menu, .find = find,
 };
 
 void open_directory(const char *path)

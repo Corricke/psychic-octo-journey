@@ -18,6 +18,8 @@
 
 /* ---- windows ------------------------------------------------------------ */
 
+struct printing;                /* see print.h */
+
 struct window {
     const struct window_kind *kind;
     void *data;                 /* for the application */
@@ -35,6 +37,13 @@ struct window {
      * DO_RUN, in the place of New Folder, Save and Run. */
     const char *new_item, *save_item, *run_item;
     struct window *below;
+};
+
+/* An item of a window's own menu. The key is for Ctrl, or 0. Without a name it
+ * is a line between two groups. */
+struct own_item {
+    const char *name;
+    char key;
 };
 
 /*
@@ -78,7 +87,21 @@ struct window_kind {
     void (*command)(struct window *w, int command);
     int (*pointer)(struct window *w, int x, int y);     /* ARROW, BEAM... */
     int (*pointer_header)(struct window *w, int x, int y);
+    /* A menu of its own: it has the place of View while this window is active,
+     * also if a dialog is in front of it. Returns how many items there are, and
+     * puts the one in this row, from 0 on, into *item. They are the commands
+     * DO_OWN + 0, DO_OWN + 1 and so on, for can and command. */
+    const char *menu_name;
+    int (*menu)(struct window *w, int row, struct own_item *item);
+    /* Select the next place where this word is, after what is selected now, and
+     * show it. Behind the last one the first one follows. Small and capital
+     * letters are the same. See FOUND. */
+    int (*find)(struct window *w, const char *word);
+    /* How it goes on paper, for Save as PDF. 0 if there is nothing now. */
+    int (*print)(struct window *w, struct printing *p);
 };
+
+enum { NOT_FOUND, FOUND, FOUND_SAME };  /* the only place is selected already */
 
 #define SCROLLS  1              /* has a scroll bar */
 #define RESIZES  2              /* and below that, not without it, a box to
@@ -158,16 +181,20 @@ enum {
 
 enum {
     DO_NOTHING, DO_ABOUT,
-    DO_NEW, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_RUN, DO_GET_INFO,
+    DO_NEW, DO_OPEN, DO_CLOSE, DO_SAVE, DO_SAVE_AS, DO_SAVE_PDF, DO_RUN,
+    DO_GET_INFO,
     DO_DUPLICATE, DO_RENAME, DO_TRASH,
     DO_UNDO, DO_REDO, DO_CUT, DO_COPY, DO_PASTE, DO_SELECT_ALL,
+    DO_FIND, DO_FIND_NEXT,
     DO_ICONS, DO_LIST,
     DO_SETTINGS, DO_EMPTY_TRASH, DO_TEXT_SCREEN, DO_RESTART, DO_SHUT_DOWN,
     DO_NEXT_WINDOW,
     DO_STOP,                    /* if it is possible, the menu has it in the
                                  * place of DO_RUN */
     DO_APPLICATION,             /* + its place in the table */
-    DO_WINDOW = DO_APPLICATION + 100,   /* + its place: to the front */
+    DO_OWN = DO_APPLICATION + 100,      /* + the row in the window's own menu,
+                                         * of which there are at most 200 */
+    DO_WINDOW = DO_OWN + 200,           /* + its place: to the front */
 };
 #define CHECKED 2
 
@@ -192,6 +219,13 @@ extern struct rect keep_in_sight;
 /* Something didn't work: with what the kernel has said about it, if anything,
  * in plain words. */
 void complain(const char *what);
+
+/* ---- finding a word ----------------------------------------------------- */
+
+/* Ask for a word, or take the last one again, and have the window find it. All
+ * windows share that word. */
+void find_word(struct window *w, int again);
+int has_word(void);
 
 /* ---- a list to choose from ---------------------------------------------- */
 
@@ -385,6 +419,7 @@ void draw_arrow(int x, int y, int down);    /* in a square of 17 dots */
 extern int menu_is_open;
 void draw_menus(void);
 void redraw_menu(void);                 /* if one is open */
+void menus_follow(void);                /* another window is active now */
 void use_menus(const struct event *e);  /* the button is down in their bar */
 void menu_key(int letter);              /* with Ctrl */
 void redraw_time(void);

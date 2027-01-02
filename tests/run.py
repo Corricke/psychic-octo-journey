@@ -3,7 +3,8 @@
 
 The environment can name another QEMU, and more arguments for it in
 QEMU_ARGS: "-accel kvm -cpu host" tests on the real CPU. TEST_JOBS is how
-many tests run at the same time, normally one per processor.
+many tests run at the same time, normally one per processor. TEST_PART is for
+several computers that share the work: "1/3" are the first third of the tests.
 
 Tests are the test_* functions in tests/test_*.py. Each takes the image
 path, boots its own virtual machines from it, and fails by raising.
@@ -70,6 +71,9 @@ def main():
     if not tests:
         sys.exit(f"no tests match {want!r}")
     tests.sort(key=lambda t: not t[0].startswith(tuple(LONG)))
+    part, parts = map(int, os.environ.get("TEST_PART", "1/1").split("/"))
+    assert 1 <= part <= parts
+    tests = tests[part - 1::parts]
 
     def run(fn):
         t0 = time.time()

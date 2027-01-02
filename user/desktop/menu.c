@@ -24,14 +24,16 @@ static struct item octopus_menu[2 + 10] = {
 static const struct item file_menu[] = {
     { "New Folder", 'N', DO_NEW }, { "Open", 'O', DO_OPEN },
     { "Close", 'W', DO_CLOSE }, LINE, { "Save", 'S', DO_SAVE },
-    { "Save As…", 0, DO_SAVE_AS }, { "Run", 'G', DO_RUN }, LINE,
+    { "Save As…", 0, DO_SAVE_AS }, { "Save as PDF…", 'P', DO_SAVE_PDF },
+    { "Run", 'G', DO_RUN }, LINE,
     { "Get Info", 'I', DO_GET_INFO }, { "Duplicate", 'D', DO_DUPLICATE },
     { "Rename", 'R', DO_RENAME }, { "Move to Trash", 0, DO_TRASH },
 };
 static const struct item edit_menu[] = {
     { "Undo", 'Z', DO_UNDO }, { "Redo", 'Y', DO_REDO }, LINE,
     { "Cut", 'X', DO_CUT }, { "Copy", 'C', DO_COPY },
-    { "Paste", 'V', DO_PASTE }, { "Select All", 'A', DO_SELECT_ALL },
+    { "Paste", 'V', DO_PASTE }, { "Select All", 'A', DO_SELECT_ALL }, LINE,
+    { "Find…", 'F', DO_FIND }, { "Find Next", 'K', DO_FIND_NEXT },
 };
 static const struct item view_menu[] = {
     { "as Icons", 0, DO_ICONS }, { "as List", 0, DO_LIST },
@@ -62,6 +64,9 @@ static struct menu {
 };
 #define MENUS (int)(sizeof(menus) / sizeof(menus[0]))
 
+/* A window can have a menu of its own in the place of this one. */
+#define VIEW (&menus[3])
+
 /* A list to choose from is a menu without a title. */
 static struct menu list_menu;
 static struct choices list;
@@ -77,20 +82,44 @@ static int was_held;            /* it was chosen in one go: press, move, let
 
 /* ---- where things are --------------------------------------------------- */
 
+/* The window that the menus are for: a dialog has none. */
+static struct window *owner(void)
+{
+    struct window *w = active;
+    while (w->kind->flags & DIALOG && w->below)
+        w = w->below;
+    return w;
+}
+
 static void arrange(void)
 {
     int x = 8;
-    for (int i = 0; applications[i].name; i++) {
-        struct item *item = &octopus_menu[menus[0].count++];
-        item->name = applications[i].name;
-        item->command = DO_APPLICATION + i;
-    }
     for (int i = 0; i < MENUS; i++) {
         menus[i].x = x;
         menus[i].w = 16 + (i ? text_width(SYSTEM, menus[i].name) - 1
                              : art[OCTOPUS].w);
         x += menus[i].w;
     }
+}
+
+static void begin(void)
+{
+    for (int i = 0; applications[i].name; i++) {
+        struct item *item = &octopus_menu[menus[0].count++];
+        item->name = applications[i].name;
+        item->command = DO_APPLICATION + i;
+    }
+    arrange();
+}
+
+void menus_follow(void)
+{
+    const char *own = owner()->kind->menu_name, *name = own ? own : "View";
+    if (strcmp(name, VIEW->name) == 0)
+        return;
+    VIEW->name = name;
+    arrange();
+    redraw_screen(0, 0, SCREEN_W, MENU_HEIGHT);
 }
 
 /* Ctrl with this letter does the same, unless the active window gets even
@@ -110,8 +139,11 @@ static const char *label_of(const struct item *item)
 
 static int rows_of(const struct menu *m)
 {
+    struct own_item item;
     if (m == &list_menu)
         return list.count;
+    if (m == VIEW && owner()->kind->menu)
+        return owner()->kind->menu(owner(), 0, &item);
     if (m->items != windows_menu)
         return m->count;
     return window_count ? m->count + window_count : 1;  /* without a line */
@@ -128,6 +160,12 @@ static struct item item_at(const struct menu *m, int row)
 {
     if (m == &list_menu)
         return (struct item){ choice_at(row).name, 0, DO_NOTHING };
+    if (m == VIEW && owner()->kind->menu) {
+        struct own_item own = { 0, 0 };
+        owner()->kind->menu(owner(), row, &own);
+        return (struct item){ own.name, own.key,
+                              own.name ? DO_OWN + row : DO_NOTHING };
+    }
     if (row < m->count && m->items[row].command == DO_RUN &&
         possible(DO_STOP))
         return (struct item){ "Stop", m->items[row].key, DO_STOP };
@@ -159,7 +197,7 @@ static struct rect box(const struct menu *m)
         if (key_for(&item))
             keys = 32;
         /* A window has no key, so its name may have that room as well. */
-        if (item.command >= DO_WINDOW)
+        if (item.command >= DO_OWN && !key_for(&item))
             w = min(w, LONGEST) - keys;
         width = max(width, w);
     }
@@ -262,7 +300,7 @@ void draw_menus(void)
     struct rect r = time_place();
     char now[8];
     if (!menus[0].w)
-        arrange();
+        begin();
     if (is_seen(0, 0, SCREEN_W, MENU_HEIGHT)) {
         fill(0, 0, SCREEN_W, MENU_HEIGHT - 1, WHITE);
         fill(0, MENU_HEIGHT - 1, SCREEN_W, 1, BLACK);
@@ -523,7 +561,8 @@ void choose_from(const struct choices *c, const struct rect *r)
 void menu_key(int letter)
 {
     for (int i = 0; i < MENUS; i++) {
-        for (int k = 0; k < menus[i].count; k++) {
+        int rows = &menus[i] == VIEW ? rows_of(VIEW) : menus[i].count;
+        for (int k = 0; k < rows; k++) {
             struct item item = item_at(&menus[i], k);
             if (item.key != letter || !possible(item.command))
                 continue;

@@ -1278,8 +1278,9 @@ and makes up packets, or at 127.0.0.1.
 `tests/boot/oddbios.asm` gives the BIOS habits that real ones may have.
 
 GitHub runs them for every push (`.github/workflows/test.yml`), once with
-QEMU emulating the processor and once with KVM, on a real one. For the
-latter: `make test QEMU_ARGS="-accel kvm -cpu host"`. It also starts the
+QEMU emulating the processor and once with KVM, on a real one, each time in two
+halves side by side (`TEST_PART=1/2 make test`). For a real processor: `make
+test QEMU_ARGS="-accel kvm -cpu host"`. It also starts the
 container, looks at its page in Chrome and listens to it:
 `python3 tests/container.py`.
 

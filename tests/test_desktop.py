@@ -390,6 +390,56 @@ def test_dialogs(image):
         assert row == "." + "######......" * 5
 
 
+def test_own_menu_and_find(image):
+    with VM(image, args=RTC) as v:
+        # A window's own menu has the place of View, also below a dialog, and
+        # the titles behind it move.
+        open_form(v)
+        assert see(v, "Own") and not see(v, "View")
+        system = see(v, "System")
+        open_menu(v, "Own")
+        for name in "First", "Second", "✓":
+            assert see(v, name), name
+        assert see(v, "A name that") and see(v, "in a menu") and see(v, "^B")
+        assert not see(v, "Grey")       # it can't be chosen
+        v.click(*place(v, "Second"))
+        v.settle()
+        assert see(v, "own 1", SMALL)
+        v.press("ctrl-b")
+        v.settle()
+        assert see(v, "own 0", SMALL)
+        v.press("ctrl-h")
+        v.settle()
+        assert see(v, "own 0", SMALL)
+        v.press("ctrl-n")
+        assert place(v, "Is this a question?") and see(v, "Own")
+        v.press("esc")
+
+        # Find asks, and Find Next takes the same word. What isn't there, or
+        # only where it was already, is said.
+        open_menu(v, "Edit")
+        assert see(v, "Find…") and not see(v, "Find Next")
+        v.click(*place(v, "Find…"))
+        assert place(v, "Find what?")
+        type_text(v, "Line 30.")
+        v.press("ret")
+        v.settle()
+        assert see(v, "found 30", SMALL) and see(v, "Line 30.", SMALL)
+        v.press("ctrl-k")
+        v.settle()
+        assert see(v, "“Line 30.” is only here.")
+        v.press("ret", "ctrl-f")
+        v.settle()
+        type_text(v, "Line 77.")
+        v.press("ret")
+        v.settle()
+        assert see(v, "“Line 77.” isn't here.")
+        v.press("ret", "ctrl-f", "esc", "ctrl-w")
+        v.settle()
+        assert see(v, "View") and not see(v, "Own")
+        assert see(v, "System") != system
+
+
 def test_trash(image):
     def fill_it(v):
         v.mtools("mmd", "::/Trash")

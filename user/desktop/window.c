@@ -446,6 +446,7 @@ struct window *open_window(const struct window_kind *kind, const char *title,
         redraw_all_of(active);
     active = new;
     redraw_all_of(new);
+    menus_follow();
     return new;
 }
 
@@ -469,6 +470,7 @@ void activate(struct window *w)
     }
     active = w;
     redraw_all_of(w);
+    menus_follow();
 }
 
 int raise_window(const struct window_kind *kind)
@@ -516,6 +518,7 @@ static void remove_window(struct window *w)
     if (active == w)
         active = windows;
     redraw_all_of(active);
+    menus_follow();
     if (w->place) {
         window_count--;
         for (struct window *other = windows; other; other = other->below)

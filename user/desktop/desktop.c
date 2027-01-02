@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include "disk.h"
+#include "print.h"
 
 /*
  * desktop: windows, menus and icons, and small applications in the windows.
@@ -158,7 +159,8 @@ static int can(struct window *w, int command)
     }
     if (command == DO_WINDOW + active->place)
         return CHECKED;
-    return command >= DO_APPLICATION;
+    return command >= DO_WINDOW ||
+           (command >= DO_APPLICATION && command < DO_OWN);
 }
 
 /* A program in the Terminal can't be asked whether it has saved everything. */
@@ -231,9 +233,14 @@ static const struct window_kind ground_kind = {
  * time. */
 int possible(int command)
 {
+    struct printing p;
     int answer = 0;
     if (command == DO_CLOSE)
         return active != ground;
+    if (command == DO_FIND || command == DO_FIND_NEXT)
+        return active->kind->find && (command == DO_FIND || has_word());
+    if (command == DO_SAVE_PDF)
+        return active->kind->print && active->kind->print(active, &p);
     if (active != ground && active->kind->can)
         answer = active->kind->can(active, command);
     return answer ? answer : can(ground, command);
@@ -243,6 +250,10 @@ void do_command(int what)
 {
     if (what == DO_CLOSE)
         close_window(active);
+    else if (what == DO_SAVE_PDF && possible(what))
+        save_as_pdf(active);
+    else if ((what == DO_FIND || what == DO_FIND_NEXT) && possible(what))
+        find_word(active, what == DO_FIND_NEXT);
     else if (active != ground && active->kind->can &&
              active->kind->can(active, what))
         active->kind->command(active, what);
