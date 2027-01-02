@@ -45,6 +45,8 @@
 #define SYS_SETTING 42
 #define SYS_LAYOUT  43
 #define SYS_DISCARD 44
+#define SYS_REPORT  45          /* see fat.h */
+#define SYS_UNSAVED 46
 
 /* Failed calls return -1, but those for the network and for reading from it
  * return one of the numbers in net.h, and opening a file that isn't there

@@ -233,6 +233,16 @@ int screen_last_message(char *text, int n)
     return n;
 }
 
+int screen_unsaved(int yes)
+{
+    static int unsaved, count;
+    if (yes > 0 && !unsaved)
+        unsaved = ++count;
+    if (yes == 0)
+        unsaved = 0;
+    return unsaved;
+}
+
 /* ---- who has it --------------------------------------------------------- */
 
 int screen_has(const struct task *t)
@@ -283,6 +293,7 @@ void screen_release(struct task *t)
         return;
     owner = 0;                  /* from here on, keys are for the console */
     waiting = 0;
+    screen_unsaved(0);
     mouse_off();
     gfx_off();
 }

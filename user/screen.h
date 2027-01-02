@@ -147,6 +147,18 @@ static inline int machine_info(struct machine *m)
     return _sys(40, (int)m, 0, 0);
 }
 
+/* What the start has found on the disk that wasn't right, for the first who
+ * asks: then it is forgotten. At most n - 1 bytes and a NUL. Returns how
+ * many. */
+static inline int disk_report(char *text, int n)
+{
+    return _sys(45, (int)text, n, 0);
+}
+
+/* Is there something in the program with the screen that isn't saved (1), or not
+ * (0)? If so, the shell's shutdown and reboot have to be typed twice. */
+static inline int unsaved(int yes) { return _sys(46, yes, 0, 0); }
+
 /* As the shell's shutdown and reboot, for the program that has the screen.
  * All programs end, and the files that they or the shell were writing are
  * saved. */
@@ -156,8 +168,9 @@ static inline int power(int how) { return _sys(41, how, 0, 0); }
 
 /* What holds for the whole computer until it is switched off, for the program
  * that has the screen: with SET_KEYBOARD the number of the layout, see below;
- * with SET_SOUND whether any program can be heard; and with SET_BACKGROUND a
- * number that the kernel only keeps. Returns what it is now. A value less than
+ * with SET_SOUND whether any program can be heard; with SET_BACKGROUND a
+ * number that the kernel only keeps; and with SET_CLOCK how the clock is put
+ * right, see ../kernel/settings.h. Returns what it is now. A value less than
  * 0 only asks, and one that isn't possible gives -1. */
 static inline int setting(int which, int value)
 {

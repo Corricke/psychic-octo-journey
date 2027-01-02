@@ -300,6 +300,17 @@ static void welcome(void)
     close_window(w);
 }
 
+/* What the start has said about the disk was only to be seen for a moment. */
+static void tell_about_disk(void)
+{
+    static char said[2000], text[2100];
+    if (disk_report(said, sizeof(said)) > 0) {
+        snprintf(text, sizeof(text), "Found on the disk at the start:\n\n%s",
+                 said);
+        ask(CAUTION, text, "OK");
+    }
+}
+
 int main(const char *args)
 {
     (void)args;
@@ -318,6 +329,7 @@ int main(const char *args)
         return 1;
     redraw_screen(0, 0, SCREEN_W, SCREEN_H);
     welcome();
+    tell_about_disk();
     for (;;)
         next_turn();
 }

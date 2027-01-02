@@ -1,0 +1,504 @@
+"""Before anything else the kernel looks at all that is on the disk. What a power
+cut has left is put right, and what else is damaged is told. Nothing that could be
+read before may be gone or different after that."""
+
+import re
+import shutil
+import struct
+
+from desktop import open_menu, place, see, start
+from octo import FAT_OFFSET, LITTLE, PROMPT, VM
+from test_storage import (FAULTY, FOUND, LOGGED, clusters, dirent_offset,
+                          fail_to_read, layout, lose, random_bytes,
+                          writes_between_flushes)
+
+HOPELESS = "Something is wrong with the disk: copy what you need to another one."
+
+
+def said(v):
+    """What the start has printed about the disk, line by line."""
+    text = v.tail(4000)
+    return text[text.index("list of commands.") + 17:
+                text.rindex("octo:")].split("\n")[2:-1]
+
+
+def read(v, at, n):
+    with open(v.img, "rb") as f:
+        f.seek(FAT_OFFSET + at)
+        return f.read(n)
+
+
+def chain(v, path):
+    """The clusters of a file or directory, from mtools."""
+    text = v.mtools("mshowfat", "::" + path).decode()
+    return [c for a, b in re.findall(r"<(\d+)(?:-(\d+))?>", text)
+            for c in range(int(a), int(b or a) + 1)]
+
+
+def cluster_at(v, c):
+    _, _, data, size = layout(v)
+    return data + (c - 2) * size
+
+
+def entry_at(v, path, name83):
+    """Where the entry is, in a directory of one cluster."""
+    if path == "/":
+        return dirent_offset(v, name83)
+    at = cluster_at(v, chain(v, path)[0])
+    return at + read(v, at, layout(v)[3]).index(name83)
+
+
+def link(v, c, to, fats=(0, 1)):
+    """What the FATs say behind this cluster."""
+    fat, root, _, _ = layout(v)
+    for i in fats:
+        v.poke(fat + i * (root - fat) // 2 + 2 * c, struct.pack("<H", to))
+
+
+def same_start(v, path, name83, other, other83):
+    """Make the second one another name of the first, as a move does it."""
+    v.poke(entry_at(v, other, other83) + 11,
+           read(v, entry_at(v, path, name83) + 11, 21))
+
+
+def whole(v, where=""):
+    """Power off, and all has to be in order."""
+    v.poweroff()
+    clean, report = v.fsck()
+    assert clean, (where, report)
+
+
+def again(v):
+    """The next start has nothing to say."""
+    v.start()
+    assert said(v) == []
+
+
+def test_a_healthy_disk_is_left_alone(image):
+    """A start writes nothing on it, whatever is there."""
+    def setup(v):
+        v.mtools("mmd", "::/a", "::/a/b", "::/a/b/c", "::/Trash")
+        for i in range(70):
+            v.put(f"/a/b/a name that is long {i}", random_bytes(i * 90, i))
+        v.put("/EMPTY", b"")
+        v.mtools("mattrib", "+r", "+h", "::/EMPTY")
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    for args in [], LITTLE:
+        with VM(image, args, setup=setup) as v:
+            assert said(v) == []
+            v.poweroff()
+            with open(v.dir + "/before", "rb") as f, open(v.img, "rb") as g:
+                f.seek(FAT_OFFSET)
+                g.seek(FAT_OFFSET)
+                assert f.read() == g.read()
+
+
+def test_two_names_become_one(image):
+    """Of a file, and of a folder with all that is in it. In the trash is the
+    one that goes, and else that to which the ".." doesn't lead."""
+    data = random_bytes(9000)
+
+    def setup(v):
+        v.mtools("mmd", "::/Trash", "::/A", "::/B", "::/A/SUB", "::/B/SUB",
+                 "::/OLD", "::/Trash/OLD")
+        v.put("/Trash/KEEP.TXT", b"")
+        v.put("/KEEP.TXT", data)
+        v.put("/A/SUB/DEEP.TXT", data[:5000])
+        v.put("/OLD/DEEP.TXT", data[:3000])
+        same_start(v, "/", b"KEEP    TXT", "/Trash", b"KEEP    TXT")
+        # On its way from A to B: its ".." leads to B already.
+        same_start(v, "/A", b"SUB        ", "/B", b"SUB        ")
+        v.poke(cluster_at(v, chain(v, "/A/SUB")[0]) + 32 + 26,
+               struct.pack("<H", chain(v, "/B")[0]))
+        # And from the root to the trash.
+        same_start(v, "/", b"OLD        ", "/Trash", b"OLD        ")
+        v.poke(cluster_at(v, chain(v, "/OLD")[0]) + 32 + 26,
+               struct.pack("<H", chain(v, "/Trash")[0]))
+
+    with VM(image, setup=setup) as v:
+        lines = said(v)
+        # The folders that the other names had are lost, and empty.
+        assert FOUND.search(v.out)[1] == b"4"
+        assert sorted(line for line in lines if "KiB" not in line) == [
+            name + " was in two places, and is in one again"
+            for name in ("/B/SUB", "/KEEP.TXT", "/OLD")], lines
+        whole(v)
+        assert v.disk_file("/KEEP.TXT") == data
+        assert v.disk_file("/B/SUB/DEEP.TXT") == data[:5000]
+        assert v.disk_file("/OLD/DEEP.TXT") == data[:3000]
+        for path in ("/Trash/KEEP.TXT", "/A/SUB/DEEP.TXT",
+                     "/Trash/OLD/DEEP.TXT"):
+            assert v.disk_file(path) is None, path
+        again(v)
+        # The folders can be moved: their ".." is right.
+        assert v.cmd("mv b/sub old") == ""
+        assert v.cmd("rm keep.txt") == ""
+        whole(v)
+
+
+def test_two_files_in_the_same_place(image):
+    """They begin with the same cluster, but aren't the same: one was changed
+    since. So none goes, and each gets its own."""
+    data = random_bytes(5000)
+
+    def setup(v):
+        v.put("/ONE.TXT", data)
+        v.put("/TWO.TXT", b"")
+        same_start(v, "/", b"ONE     TXT", "/", b"TWO     TXT")
+        v.poke(dirent_offset(v, b"TWO     TXT") + 28, struct.pack("<I", 4100))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [
+            f"/{name}.TXT is damaged: a part of it may be from another file"
+            for name in ("ONE", "TWO")]
+        assert v.cmd("rm one.txt") == ""
+        assert v.cmd("cp lorem.txt new.txt").endswith("bytes copied\n")
+        whole(v)
+        assert v.disk_file("/TWO.TXT") == data[:4100]
+        again(v)
+
+
+def test_two_files_that_share_their_end(image):
+    """What was read before is read after that, and one can be removed without
+    harm to the other. What nothing leads to any more gets a name."""
+    one, two = random_bytes(200_000), random_bytes(200_000, 2)
+
+    def setup(v):
+        v.mtools("mmd", "::/D")
+        v.put("/D/ONE.TXT", one)
+        v.put("/D/TWO.TXT", two)
+        a, b = chain(v, "/D/ONE.TXT"), chain(v, "/D/TWO.TXT")
+        link(v, a[9], b[10])
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [
+            *(f"/D/{name}.TXT is damaged: a part of it may be from another file"
+              for name in ("ONE", "TWO")),
+            "what has lost its name is called /Found 1 now"]
+        whole(v)
+        size = layout(v)[3]
+        assert v.disk_file("/D/ONE.TXT") == one[:10 * size] + two[10 * size:]
+        assert v.disk_file("/Found 1")[:200_000 - 10 * size] == one[10 * size:]
+        again(v)
+        assert v.cmd("rm d/one.txt") == ""
+        assert v.cmd("cp lorem.txt new.txt").endswith("bytes copied\n")
+        whole(v)
+        assert v.disk_file("/D/TWO.TXT") == two
+
+
+def test_no_room_to_put_it_right(image):
+    """Then all stays as it is, and is told at each start."""
+    def setup(v):
+        v.put("/ONE", b"1" * 400_000)
+        v.put("/TWO", b"2" * 400_000)
+        link(v, chain(v, "/ONE")[2], chain(v, "/TWO")[3])
+        # Found 1 takes what "one" has lost.
+        v.put("/FILLER", bytes(2048 * (clusters(v).count(0) - 9)))
+
+    with VM(image, setup=setup) as v:
+        assert said(v)[0] == HOPELESS and len(said(v)) == 4, said(v)
+        v.poweroff()
+        v.start()
+        assert said(v)[0] == HOPELESS and len(said(v)) == 3, said(v)
+        v.poweroff()
+        assert v.disk_file("/TWO") == b"2" * 400_000
+        v.mtools("mdel", "::/FILLER")
+        v.start()
+        assert len(said(v)) == 2
+        whole(v)
+        assert v.disk_file("/TWO") == b"2" * 400_000
+
+
+def test_only_the_beginning_is_left(image):
+    data = random_bytes(20_000)
+    names = "FREE", "BAD", "LOOP", "LONG", "NOWHERE", "NOTHING", "TAIL", "WHOLE"
+
+    def setup(v):
+        for name in names:
+            v.put("/" + name, data)
+        size = layout(v)[3]
+        at = {name: chain(v, "/" + name) for name in names}
+        link(v, at["FREE"][2], 0)
+        link(v, at["BAD"][1], 0xFFF1)
+        link(v, at["LOOP"][4], at["LOOP"][1])
+        link(v, at["TAIL"][9], 0)       # the last one: nothing is missing
+        for name, offset, value in (("LONG", 28, 10 * size + 1),
+                                    ("NOWHERE", 26, 20_000 << 16 | 0xFFF0),
+                                    ("NOTHING", 26, 20_000 << 16)):
+            v.poke(dirent_offset(v, name.encode().ljust(11)) + offset,
+                   struct.pack("<I", value) + (b"\0\0" if offset == 26 else
+                                               b""))
+
+    with VM(image, setup=setup) as v:
+        begins = " is damaged, and only its beginning is left"
+        empty = " is damaged, and nothing of it is left"
+        assert said(v) == ["/FREE" + begins, "/BAD" + begins,
+                           "/LOOP" + begins, "/LONG" + begins, "and 2 more",
+                           "what has lost its name is called "
+                           "/Found 1 to /Found 5 now"], (said(v), empty)
+        whole(v)
+        size = layout(v)[3]
+        for name, left in (("FREE", 3), ("BAD", 2), ("LOOP", 5), ("LONG", 10),
+                           ("NOWHERE", 0), ("NOTHING", 0)):
+            there = v.disk_file("/" + name)
+            assert there[:20_000] == data[:left * size], name
+            assert len(there) == left * size, name
+        for name in "TAIL", "WHOLE":
+            assert v.disk_file("/" + name) == data, name
+        rest = {v.disk_file(f"/Found {i}")[:2048] for i in range(1, 6)}
+        assert rest == {data[left * size:][:2048] for left in (0, 2, 3, 5)}
+        again(v)
+
+
+def test_the_second_fat_counts_if_the_first_is_damaged(image):
+    """A wrong one may lead new files over old ones."""
+    def zeros(v):
+        fat, _, _, _ = layout(v)
+        v.poke(fat + 512, bytes(1024))
+
+    def nonsense(v):
+        fat, _, _, _ = layout(v)
+        v.poke(fat + 512, random_bytes(512))
+
+    def short(v):
+        """A folder that ends too early looks as if all was well with it."""
+        v.mtools("mmd", "::/LARGE")
+        for i in range(70):
+            v.put(f"/LARGE/F{i}", b"%d" % i)
+        link(v, chain(v, "/LARGE")[0], 0xFFFF, [0])
+
+    def second(v):
+        """And what if it is the other one? Nobody needs to know."""
+        fat, root, _, _ = layout(v)
+        v.poke((fat + root) // 2 + 512, random_bytes(512))
+
+    for damage in zeros, nonsense, short, second:
+        with VM(image, setup=damage) as v:
+            assert said(v) == ([] if damage == second else [
+                "the disk was damaged, and is right again"]), damage.__name__
+            assert v.cmd("cp lorem.txt new.txt").endswith("bytes copied\n")
+            whole(v, damage.__name__)
+            if damage == short:
+                assert v.disk_file("/LARGE/F69") == b"69"
+            again(v)
+
+
+def test_damage_in_both_fats(image):
+    """Each has something that the other hasn't. So nobody knows what is right,
+    and nothing is changed."""
+    def setup(v):
+        v.put("/ONE", random_bytes(9000))
+        v.put("/TWO", random_bytes(9000, 2))
+        link(v, chain(v, "/ONE")[2], 0, [0])
+        link(v, chain(v, "/TWO")[2], 0, [1])
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [
+            HOPELESS, "/ONE is damaged, and only its beginning is left"]
+        v.poweroff()
+        unchanged(v)
+
+
+def unchanged(v):
+    with open(v.dir + "/before", "rb") as f, open(v.img, "rb") as g:
+        f.seek(FAT_OFFSET)
+        g.seek(FAT_OFFSET)
+        assert f.read() == g.read()
+
+
+def test_a_folder_that_makes_no_sense(image):
+    """It is told at each start, by its name, and nothing in it is changed. What
+    can't be seen in it any more has another name now: its room isn't given
+    back."""
+    data = random_bytes(3000)
+
+    def text(v, at):
+        v.poke(at, b"This is no directory any more but a text. " * 12)
+
+    def noise(v, at):
+        v.poke(at + 512, random_bytes(512))
+
+    def other(v, at):
+        """Its first entry doesn't lead to itself."""
+        v.poke(at + 26, b"\x02\x00")
+
+    for damage in text, noise, other:
+        def setup(v):
+            v.mtools("mmd", "::/DOCS", "::/DOCS/SUB")
+            v.put("/DOCS/SUB/LETTER", data)
+            for i in range(20):         # more than one sector has room for
+                v.put(f"/DOCS/SUB/F{i}", b"")
+            damage(v, cluster_at(v, chain(v, "/DOCS/SUB")[0]))
+
+        with VM(image, setup=setup) as v:
+            hopeless, *lines = said(v)
+            assert hopeless == HOPELESS
+            assert "the folder /DOCS/SUB is damaged" in lines
+            if damage != noise:
+                assert lines[1:] == [
+                    "what has lost its name is called /Found 1 now"
+                    ] * (damage == text)
+            v.poweroff()
+            there = v.disk_file("/Found 1" if damage == text
+                                else "/DOCS/SUB/LETTER")
+            assert there[:3000] == data, damage.__name__
+            v.start()
+            assert said(v) == [HOPELESS, "the folder /DOCS/SUB is damaged"]
+
+
+def test_a_folder_without_a_cluster(image):
+    """Cluster 0 stands for the root. But it is not in there, and nothing leads
+    to the root that way."""
+    def setup(v):
+        v.mtools("mmd", "::/DOCS", "::/DOCS/OLD")
+        v.put("/DOCS/OLD/LETTER", b"text")
+        v.poke(entry_at(v, "/DOCS", b"OLD        ") + 26, b"\0\0")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [HOPELESS, "the folder /DOCS/OLD is damaged",
+                           "what has lost its name is called /Found 1 now"]
+        assert "OLD  <DIR>\n" in v.cmd("ls docs")
+        for line in ("ls docs/old", "cat docs/old/hello.txt",
+                     "write docs/old/new.txt x", "mkdir docs/old/new",
+                     "mv hello.txt docs/old", "rm docs/old/hello.txt",
+                     "cp hello.txt docs/old/x"):
+            answer = v.cmd(line)
+            assert "read error" in answer or "no such" in answer, (line, answer)
+        assert "new" not in v.cmd("ls /")
+        # What was in there has its own name now.
+        assert v.cmd("cat 'found 1/letter'") == "text"
+        assert v.cmd("rm docs/old") == ""
+        whole(v)
+        again(v)
+
+
+def test_a_folder_that_has_lost_its_name(image):
+    """A sector of a directory is full of zeros, as after a crash of the
+    computer that QEMU runs on. A power cut in here never leaves that."""
+    data = random_bytes(3000)
+
+    def setup(v):
+        v.mtools("mmd", "::/DOCS", "::/DOCS/SUB", "::/DOCS/SUB/SUB")
+        v.put("/DOCS/SUB/LETTER", data)
+        v.put("/DOCS/SUB/SUB/LETTER", data)
+        for i in range(40):
+            v.put(f"/DOCS/F{i}", b"%d" % i if i in (5, 20) else b"")
+        v.poke(cluster_at(v, chain(v, "/DOCS")[0]) + 64, bytes(512 - 64))
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [
+            # Those behind the zeros are there again.
+            "the folder /DOCS was damaged, and is right again",
+            "what has lost its name is called /Found 1 now",
+            "what has lost its name is called /Found 2 now"]
+        whole(v)
+        for path, text in (("/Found 1/LETTER", data), ("/DOCS/F20", b"20"),
+                           ("/Found 1/SUB/LETTER", data),
+                           ("/Found 2", b"5" + bytes(2047))):
+            assert v.disk_file(path) == text, path
+        again(v)
+
+
+def test_too_much_is_damaged(image):
+    """That was no small accident, so what is there may be worth more as it is.
+    Somebody has to look at it who can do more."""
+    def setup(v):
+        for i in range(12):
+            v.put(f"/F{i}", random_bytes(9000, i))
+        for i in range(12):
+            link(v, chain(v, f"/F{i}")[1], 0)
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    with VM(image, setup=setup) as v:
+        assert said(v) == [HOPELESS] + [
+            f"/F{i} is damaged, and only its beginning is left"
+            for i in range(4)] + ["and 8 more"]
+        v.poweroff()
+        unchanged(v)
+
+
+def test_what_cannot_be_read(image):
+    """Perhaps it can be at the next time."""
+    def setup(v):
+        v.mtools("mmd", "::/DOCS")
+        v.put("/DOCS/LETTER", b"text")
+        v.put("/ONE", random_bytes(9000))
+        link(v, chain(v, "/ONE")[2], 0)
+        lose(v, 5)
+        fail_to_read(v, b"DOCS       ", 0)
+        shutil.copyfile(v.img, v.dir + "/before")
+
+    with VM(image, setup=setup, drive=FAULTY) as v:
+        assert said(v) == [HOPELESS, "the folder /DOCS can't be read",
+                           "/ONE is damaged, and only its beginning is left"] \
+            or said(v) == [HOPELESS, "the folder /DOCS can't be read"]
+        v.poweroff()
+        unchanged(v)
+
+
+def test_the_power_fails_in_the_middle_of_it(image):
+    """After any of its writes. The next start goes on with the rest."""
+    data = [random_bytes(7000, i) for i in range(6)]
+
+    def setup(v):
+        v.mtools("mmd", "::/A", "::/B", "::/A/SUB", "::/B/SUB")
+        for i, bytes_ in enumerate(data):
+            v.put(f"/F{i}", bytes_)
+        v.put("/A/SUB/DEEP", data[0])
+        v.put("/A/A LONG NAME", b"")
+        same_start(v, "/A", b"SUB        ", "/B", b"SUB        ")
+        lose(v, 3)
+        link(v, chain(v, "/F0")[1], chain(v, "/F1")[2])
+        link(v, chain(v, "/F2")[1], 0)
+        link(v, chain(v, "/F3")[3], 0x1234, [1])
+        shutil.copyfile(v.img, v.dir + "/before")
+        with open(v.dir + "/log", "w") as f:
+            f.truncate(1 << 24)
+
+    with VM(image, setup=setup, drive=LOGGED) as v:
+        v.poweroff()
+        writes = [w for step in writes_between_flushes(v.dir + "/log")
+                  for w in step]
+        with open(v.dir + "/before", "rb") as f:
+            disk = bytearray(f.read())
+        size = layout(v)[3]
+        assert len(writes) > 20
+        for n, (offset, sector) in enumerate(writes):
+            # Starting takes longer than all the rest.
+            if offset >= FAT_OFFSET and (n < 4 or n % 5 == 0 or
+                                         n > len(writes) - 4):
+                with open(v.img, "wb") as f:
+                    f.write(disk)
+                v.args[:2] = "-drive", f"format=raw,file={v.img}"
+                v.start()
+                whole(v, n)
+                one = data[0][:2 * size] + data[1][2 * size:]
+                assert [v.disk_file(f"/F{i}") for i in range(6)] == \
+                    [one, data[1], data[2][:2 * size], *data[3:]], n
+                deep = [v.disk_file(f"/{d}/SUB/DEEP") for d in "AB"]
+                assert deep == [data[0], None], n
+                again(v)
+                v.poweroff()
+            disk[offset:offset + 512] = sector
+
+
+def test_the_desktop_tells_it_once(image):
+    """The text is covered by the windows at once."""
+    def setup(v):
+        v.put("/ONE", random_bytes(9000))
+        link(v, chain(v, "/ONE")[2], 0)
+
+    with VM(image, setup=setup) as v:
+        v.send("desktop\r")
+        v.expect(PROMPT, 30)
+        v.wait_for(lambda: see(v, "Found on the disk at the start:"), 30)
+        assert place(v, "/ONE is damaged, and only its")
+        v.press("ret")
+        v.settle()
+        open_menu(v, "System")
+        v.click(*place(v, "Text Screen"))
+        v.wait_for(v.is_text)
+        start(v)
+        assert not see(v, "Found on the disk at the start:")

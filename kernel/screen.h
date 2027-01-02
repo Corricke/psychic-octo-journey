@@ -58,6 +58,10 @@ int screen_take(int on);
 int screen_event(struct event *e, uint32_t ticks);      /* may sleep */
 void screen_look(struct console_view *v);
 int screen_last_message(char *text, int n);
+/* Does it have anything that isn't saved? Less than 0 only asks, and anybody
+ * may do that. Returns 0 if not, or else another number each time that it comes
+ * to that. */
+int screen_unsaved(int yes);
 
 /* A character of what the kernel says. 0 if that is for the console: the
  * current task doesn't have the screen. */
