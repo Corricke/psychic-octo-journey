@@ -239,7 +239,7 @@ def test_the_files_of_the_source(image):
     """The list in TECHNICAL.md has all of them, and no others."""
     told = re.search(r"```\n(.*?)```", chapter(
         "TECHNICAL.md", "The files of the source"), re.S)[1]
-    names = re.findall(r"[\w*./-]+\.(?:c|asm|h|py|sh|md5|ld|html|yaml)\b",
+    names = re.findall(r"[\w*./-]+\.(?:c|asm|h|py|sh|md5|ld|html|yaml|awk)\b",
                        told)
     there = [path.relative_to(ROOT) for path in ROOT.rglob("*.*")
              if "build" not in path.parts]

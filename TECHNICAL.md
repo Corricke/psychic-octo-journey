@@ -27,6 +27,7 @@ make build/test.img # the one for the tests
 make CC=clang       # with another compiler
 make run-vga        # QEMU with a window, and the command line in the terminal
 make run            # QEMU without a window
+make pictures       # takes those for the texts anew, from OctoOS itself
 make clean          # removes what was built, but not disk.img with your files
 ```
 
@@ -369,7 +370,9 @@ Makefile           builds the disk images, runs them and the tests
 update.sh          brings an older disk up to date, with nothing but a new one
 versions.md5       what OctoOS has ever brought, for older disks
 examples/          programs in BASIC, a sheet and a picture, for /examples
-web/               pages for Web: its first one, and one about writing pages
+web/               pages for Web: its first one, Help, and one about writing
+                   pages
+guide.awk          makes the page for the guide from GUIDE.md
 certificates/      whom OctoOS believes when a site says who it is: Mozilla's
                    list as roots.pem, its licence, and what makes that list from
                    a newer one
@@ -380,7 +383,7 @@ container/         what it does when it starts, and its pages: screen, sound,
 release/           release.py, which packs a release, and its START.txt
 .github/workflows/ test.yml has GitHub run the tests, release.yml makes a
                    release from a tag
-pictures/          those in README.md and GUIDE.md
+pictures/          those in README.md and GUIDE.md, from `make pictures`
 
 boot/boot.asm      boot sector: disk load, E820, A20, GDT, protected mode
 kernel/entry.asm   the first instructions, then kmain
@@ -509,6 +512,7 @@ user/*.c           the other programs
 tests/octo.py      drives a QEMU machine: serial, keys, mouse, screen, disk
 tests/desktop.py   finds texts on the desktop's screen, and clicks there
 tests/pdf.py       reads the files of Save as PDF, and draws their pages
+tests/pictures.py  takes the pictures for the texts
 tests/netpeer.py   the other end of the network cable, for the tests
 tests/certificates.py  sites with https, and certificates for them; insider.py:
                    somebody in between who can even change what is encrypted
