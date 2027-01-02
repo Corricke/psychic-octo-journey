@@ -340,7 +340,7 @@ guide isn't in that list: like the programs, it is always the newest.
 ## A larger disk
 
 On Linux, this makes `large.img`, a disk of 64 MB, with all that is on
-`my-disk.img`. Shut OctoOS down first.
+`my-disk.img` (with `make`, yours is called `disk.img`). Shut OctoOS down first.
 
 ```sh
 cp my-disk.img large.img && truncate -s 64M large.img
