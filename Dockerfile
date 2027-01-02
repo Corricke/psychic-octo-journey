@@ -1,5 +1,5 @@
 # OctoOS in QEMU, with its screen on a web page. See "In a browser" in
-# README.md; "docker compose up" builds and starts it.
+# GUIDE.md; "docker compose up" builds and starts it.
 
 FROM ubuntu:24.04 AS build
 # The compiler is one for 32-bit x86, whatever this computer has.

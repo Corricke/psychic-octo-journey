@@ -18,12 +18,15 @@ function plain(s) {             # as it has to be written in HTML
     return s
 }
 
-# What is on the disk is found there, and the other files where they are kept.
+# What is on the disk is found from /web, where this page is, and the other
+# files where they are kept.
 function target(s) {
     if (s ~ /^#/ || s ~ /^[a-z]+:/)
         return s
-    if (s ~ /^(examples|web)\//)
-        return "/" s
+    if (s ~ /^examples\//)
+        return "../" s
+    if (s ~ /^web\//)
+        return substr(s, 5)
     return "https://github.com/Corricke/psychic-octo-journey/blob/main/" s
 }
 

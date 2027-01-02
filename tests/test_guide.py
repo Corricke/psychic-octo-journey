@@ -145,7 +145,7 @@ PAGE = """<!DOCTYPE html>
 <h1 id="a--b">A &amp; B</h1>
 <p>One <b>slanted</b> and <b>bold word</b>, <code>a &lt; b</code>, \
 <code>`</code>, 2 * 3 * 4 in 1984. Then, *, Ctrl-\\ and "[x]". See <a href="{0}/blob/main/\
-README.md#a">the <code>file</code></a>, <a href="/web/page.html">a page</a>, \
+README.md#a">the <code>file</code></a>, <a href="page.html">a page</a>, \
 <a href="https://x.test/?a&amp;b">x</a> or <a href="#one">1984. One</a>.
 {1}<h2 id="one">One</h2>
 <ul>
@@ -282,7 +282,8 @@ def test_the_guide_has_one_text(image):
     assert page.headings == headings
     assert page.links == [
         link if re.match(r"#|[a-z]+:", link) else
-        "/" + link if re.match("(examples|web)/", link) else
+        "../" + link if link.startswith("examples/") else
+        link[4:] if link.startswith("web/") else
         f"{REPOSITORY}/blob/main/{link}" for link in links]
     assert not on_disk(image, "/README.md")
 
