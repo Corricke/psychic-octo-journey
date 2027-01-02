@@ -882,9 +882,10 @@ def test_folders_in_each_other_without_a_name(image):
     """They are found in any order, and each gets one name, or none if it has
     that in another one."""
     def setup(v):
-        v.mtools("mmd", "::/IN", "::/OUT", "::/OUT/MID")
+        v.mtools("mmd", "::/IN", "::/MID", "::/OUT")
         v.put("/IN/NOTE", b"note")
-        v.mtools("mmove", "::/IN", "::/OUT/MID")
+        v.mtools("mmove", "::/IN", "::/MID")
+        v.mtools("mmove", "::/MID", "::/OUT")
         v.poke(cluster_at(v, chain(v, "/OUT")[0]) + 64, bytes(32))
         v.poke(dirent_offset(v, b"OUT        "), b"\xe5")
 
