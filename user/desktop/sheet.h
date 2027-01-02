@@ -98,6 +98,8 @@ const struct cell *sheet_cell(const struct sheet *s, int row, int column);
 struct cell *sheet_next(const struct sheet *s, const struct area *a, int *row,
                         int *column);
 int sheet_look(const struct sheet *s, int row, int column);
+/* What its row and its column say about that, for a cell that isn't there. */
+int sheet_usual(const struct sheet *s, int row, int column);
 /* The smallest area from A1 on with all that isn't empty; bottom is -1 if
  * everything is. */
 struct area sheet_used(const struct sheet *s);
@@ -187,16 +189,17 @@ int cell_read(struct sheet *s, struct cell *c, const char *text,
               enum reading_from from, struct problem *wrong);
 /* The same back again: what the line above shows. */
 void cell_content(const struct cell *c, char to[CONTENT_SIZE]);
-/* The text that it shows, if it does that. */
+/* The text that it shows, or "" if it shows something else. */
 const char *cell_string(const struct cell *c);
-/* What it shows, in so many significant digits at most, if that matters. */
+/* What it shows, in so many significant digits at most, if that matters. This
+ * needs some room only for numbers. */
 #define MOST_DIGITS 12
-void cell_shown(const struct cell *c, char to[CONTENT_SIZE], int digits);
+const char *cell_shown(const struct cell *c, char to[DOUBLE_TEXT], int digits);
 /* All digits that make a difference. */
-void exact_text(char to[NUMBER_TEXT], double v);
+void write_digits(char to[NUMBER_TEXT], double v);
 
 /* "B4" */
-void place_name(char to[8], int row, int column);
+void cell_name(char to[8], int row, int column);
 void column_name(char to[4], int column);
 /* A place at the beginning of a text, such as B4, B or 4: then one of them is
  * -1. Returns how long it is. */
@@ -219,11 +222,17 @@ int formula_blames(const struct sheet *s, const struct cell *c, int *row,
 void sheet_restart(struct sheet *s);
 /* Do about so many steps of that. 1 if everything is right. */
 int sheet_calculate(struct sheet *s, int steps);
+static inline int sheet_is_right(const struct sheet *s)
+{
+    return !s->now && s->row >= s->count;
+}
 
 /* ---- table.c ------------------------------------------------------------ */
 
 enum loaded {
-    LOADED, IN_PART,            /* something is missing */
+    LOADED,
+    TOO_LARGE, NONSENSE,        /* a part is there: what is missing is at the
+                                 * end, or in lines that can't be understood */
     NO_MEMORY, NO_SHEET, TOO_NEW, FAILED
 };
 enum loaded sheet_load(struct sheet *s, int fd, int is_csv);

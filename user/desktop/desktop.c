@@ -8,7 +8,8 @@
  * a window, and the start. desktop.h tells how the rest works.
  */
 
-/* What the first menu offers, besides Notes, BASIC, Paint and Web. */
+/* What the first menu offers, besides Notes, BASIC, Paint, Sheet and
+ * Web. */
 void open_calculator(void);
 void open_clock(void);
 void open_puzzle(void);
@@ -21,6 +22,7 @@ const struct application applications[] = {
     { "Notes", open_notes },
     { "Paint", open_paint },
     { "Puzzle", open_puzzle },
+    { "Sheet", open_sheets },
     { "Terminal", open_terminal },
     { "Web", open_web },
     { 0, 0 }

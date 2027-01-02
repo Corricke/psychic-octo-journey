@@ -110,7 +110,7 @@ static void write_exact(char to[NUMBER_TEXT], double v, int percent)
         memcpy(to + strlen(to), "%", 2);
 }
 
-void exact_text(char to[NUMBER_TEXT], double v)
+void write_digits(char to[NUMBER_TEXT], double v)
 {
     write_exact(to, v, 0);
 }
@@ -226,7 +226,7 @@ void column_name(char to[4], int column)
     *to = '\0';
 }
 
-void place_name(char to[8], int row, int column)
+void cell_name(char to[8], int row, int column)
 {
     char name[4];
     column_name(name, column);
@@ -701,7 +701,7 @@ static void write_formula(const struct formula *f, char to[CONTENT_SIZE])
         switch (*t) {
         case T_NUMBER:
             memcpy(&v, t + 1, sizeof(v));
-            exact_text(to, v);
+            write_digits(to, v);
             break;
         case T_TEXT:
             *to++ = '"';
@@ -913,40 +913,30 @@ const char *cell_string(const struct cell *c)
 }
 
 /* With so many digits after the point. */
-static void write_fixed(char *to, double v, int digits)
+static void write_fixed(char to[DOUBLE_TEXT], double v, int digits)
 {
-    char all[DOUBLE_TEXT];
     v = round_to(v, digits);
-    double_text(all, v == 0 ? 0 : v, 'f', digits);
-    snprintf(to, DOUBLE_TEXT, "%s", all);
+    double_text(to, v == 0 ? 0 : v, 'f', digits);
 }
 
-void cell_shown(const struct cell *c, char to[CONTENT_SIZE], int digits)
+const char *cell_shown(const struct cell *c, char to[DOUBLE_TEXT], int digits)
 {
-    int look = c->look & NUMBER_LOOK;
-    *to = '\0';
-    switch (c->shows) {
-    case TEXT:
-        snprintf(to, CONTENT_SIZE, "%s", cell_string(c));
-        break;
-    case LOGICAL:
-        snprintf(to, CONTENT_SIZE, "%s", truths[c->number != 0]);
-        break;
-    case MISTAKE:
-        snprintf(to, CONTENT_SIZE, "%s", mistakes[(int)c->number]);
-        break;
-    case NUMBER:
-    case PERCENT:
-        if (look == WHOLE || look == CENTS)
-            write_fixed(to, c->number, look == CENTS ? 2 : 0);
-        else if (look == PERCENTS)
-            write_fixed(to, c->number * 100, 0);
-        else
-            write_number(to, c->shows == PERCENT ? c->number * 100
-                                                 : c->number, digits);
-        if (look == PERCENTS || (!look && c->shows == PERCENT))
-            memcpy(to + strlen(to), "%", 2);
-    }
+    int look = c->look & NUMBER_LOOK, percent = c->shows == PERCENT;
+    double v = c->number;
+    if (c->shows == LOGICAL || c->shows == MISTAKE)
+        return (c->shows == LOGICAL ? truths : mistakes)[(int)v];
+    if (c->shows != NUMBER && !percent)
+        return cell_string(c);
+    if (look)
+        percent = look == PERCENTS;
+    v = percent ? v * 100 : v;
+    if (look)
+        write_fixed(to, v, look == CENTS ? 2 : 0);
+    else
+        write_number(to, v, digits);
+    if (percent)
+        memcpy(to + strlen(to), "%", 2);
+    return to;
 }
 
 int formula_blames(const struct sheet *s, const struct cell *c, int *row,
@@ -1027,60 +1017,67 @@ static int has_work(struct sheet *s)
     return s->work != 0;
 }
 
-static struct value a_number(double v)
+/* These put something else in the place of a value. */
+static void set_number(struct value *v, double x)
 {
-    if (isnan(v) || isinf(v))
-        return (struct value){ .kind = MISTAKE, .number = NO_RESULT };
-    return (struct value){ .kind = NUMBER, .number = v == 0 ? 0 : v };
+    v->kind = isnan(x) || isinf(x) ? MISTAKE : NUMBER;
+    v->number = v->kind == MISTAKE ? NO_RESULT : x == 0 ? 0 : x;
 }
 
-static struct value a_truth(int v)
+static void set_truth(struct value *v, int x)
 {
-    return (struct value){ .kind = LOGICAL, .number = v != 0 };
+    v->kind = LOGICAL;
+    v->number = x != 0;
 }
 
-static struct value a_mistake(int which)
+static void set_mistake(struct value *v, int which)
 {
-    return (struct value){ .kind = MISTAKE, .number = which };
+    v->kind = MISTAKE;
+    v->number = which;
 }
 
-static struct value value_of(const struct cell *c)
+static void set_cell(struct value *v, const struct cell *c)
 {
-    struct value v = { .kind = EMPTY };
-    if (!c || c->shows == EMPTY)
-        return v;
-    v.kind = c->shows == PERCENT ? NUMBER : c->shows;
-    if (v.kind == TEXT)
-        v.text = cell_string(c);
+    v->kind = !c ? EMPTY : c->shows == PERCENT ? NUMBER : c->shows;
+    if (v->kind == TEXT)
+        v->text = cell_string(c);
     else
-        v.number = c->number;
-    return v;
+        v->number = c ? c->number : 0;
 }
 
 /* An area of one cell is what is in there. */
-static struct value single(const struct sheet *s, struct value v)
+static void make_single(const struct sheet *s, struct value *v)
 {
-    if (v.kind != FORMULA)
-        return v;
-    if (v.top != v.bottom || v.left != v.right)
-        return a_mistake(WRONG_KIND);
-    return value_of(sheet_cell(s, v.top, v.left));
+    if (v->kind != FORMULA)
+        return;
+    if (v->top != v->bottom || v->left != v->right)
+        set_mistake(v, WRONG_KIND);
+    else
+        set_cell(v, sheet_cell(s, v->top, v->left));
 }
 
-static struct value as_number(const struct sheet *s, struct value v)
+/* 0 if it is a mistake then. */
+static int make_number(const struct sheet *s, struct value *v)
 {
-    double number = 0;
-    v = single(s, v);
-    if (v.kind == TEXT) {
-        enum kind kind = kind_of(v.text, 0, &number);
+    double x = 0;
+    make_single(s, v);
+    if (v->kind == TEXT) {
+        enum kind kind = kind_of(v->text, 0, &x);
         if (kind == TEXT || kind == EMPTY)
-            return a_mistake(WRONG_KIND);
-    } else if (v.kind == MISTAKE) {
-        return v;
-    } else if (v.kind != EMPTY) {
-        number = v.number;
+            set_mistake(v, WRONG_KIND);
+    } else if (v->kind != EMPTY) {
+        x = v->number;
     }
-    return a_number(number);
+    if (v->kind == MISTAKE)
+        return 0;
+    v->kind = NUMBER;
+    v->number = x;
+    return 1;
+}
+
+static double larger(double a, double b)
+{
+    return a > b ? a : b;
 }
 
 /* 0.1 + 0.2 - 0.3 isn't quite 0, as a double can't say these numbers exactly.
@@ -1090,31 +1087,23 @@ static double without_rest(double v, double largest)
     return fabs(v) < largest * 0x1p-50 && v != floor(v) ? 0 : v;
 }
 
-static double larger(double a, double b)
-{
-    return a > b ? a : b;
-}
-
 static double plus(double a, double b)
 {
     return without_rest(a + b, larger(fabs(a), fabs(b)));
 }
 
 /* Less than 0, 0 or more. Numbers come before texts, and FALSE and TRUE
- * last. */
-static double compare_values(struct value a, struct value b)
+ * last. An empty cell is like the other one. */
+static double compare_values(const struct value *a, const struct value *b)
 {
-    if (a.kind == EMPTY)
-        a = b.kind == TEXT ? (struct value){ .kind = TEXT, .text = "" }
-                           : (struct value){ .kind = b.kind, .number = 0 };
-    if (b.kind == EMPTY)
-        b = a.kind == TEXT ? (struct value){ .kind = TEXT, .text = "" }
-                           : (struct value){ .kind = a.kind, .number = 0 };
-    if (a.kind != b.kind)
-        return a.kind == NUMBER || b.kind == LOGICAL ? -1 : 1;
-    if (a.kind == TEXT)
-        return compare_texts(a.text, b.text);
-    return a.kind == EMPTY ? 0 : plus(a.number, -b.number);
+    enum kind left = a->kind == EMPTY ? b->kind : a->kind;
+    enum kind right = b->kind == EMPTY ? left : b->kind;
+    if (left != right)
+        return left == NUMBER || right == LOGICAL ? -1 : 1;
+    if (left == TEXT)
+        return compare_texts(a->kind == EMPTY ? "" : a->text,
+                             b->kind == EMPTY ? "" : b->text);
+    return plus(a->number, -b->number);
 }
 
 /* As it is shown in a text. */
@@ -1127,52 +1116,68 @@ static const char *as_text(const struct value *v, char buffer[NUMBER_TEXT])
            v->kind == LOGICAL ? truths[v->number != 0] : buffer;
 }
 
-static struct value join(struct work *w, struct value a, struct value b)
+static void join(struct work *w, struct value *a, const struct value *b)
 {
     char first[NUMBER_TEXT], second[NUMBER_TEXT];
-    const char *s = as_text(&a, first), *t = as_text(&b, second);
-    int n = (int)strlen(s), m = (int)strlen(t);
+    const char *s = as_text(a, first), *t = as_text(b, second);
+    int n = (int)strlen(s), m = (int)strlen(t) + 1;
     /* If the first one was put together just before, the other one only comes
      * behind it. */
     char *to = w->texts + w->used;
     if (s >= w->texts && s + n + 1 == to)
         to -= n + 1;
-    if (n + m >= RESULT_SIZE || to + n + m >= w->texts + sizeof(w->texts))
-        return a_mistake(NO_RESULT);
+    if (n + m > RESULT_SIZE || to + n + m > w->texts + sizeof(w->texts)) {
+        set_mistake(a, NO_RESULT);
+        return;
+    }
     memmove(to, s, (size_t)n);
-    memcpy(to + n, t, (size_t)m + 1);
-    w->used = (int)(to - w->texts) + n + m + 1;
-    return (struct value){ .kind = TEXT, .text = to };
+    memcpy(to + n, t, (size_t)m);
+    w->used = (int)(to - w->texts) + n + m;
+    a->kind = TEXT;
+    a->text = to;
 }
 
-static struct value calculate(const struct sheet *s, struct work *w, int sign,
-                              struct value a, struct value b)
+/* The last two values become one. */
+static void calculate(const struct sheet *s, struct work *w, int sign)
 {
-    double order;
-    a = sign < T_PLUS ? single(s, a) : as_number(s, a);
-    b = sign < T_PLUS ? single(s, b) : as_number(s, b);
-    if (a.kind == MISTAKE || b.kind == MISTAKE)
-        return a.kind == MISTAKE ? a : b;
-    if (sign == T_JOIN)
-        return join(w, a, b);
-    order = sign < T_JOIN ? compare_values(a, b) : 0;
-    switch (sign) {
-    case T_EQUAL:       return a_truth(order == 0);
-    case T_UNEQUAL:     return a_truth(order != 0);
-    case T_BELOW:       return a_truth(order < 0);
-    case T_NOT_ABOVE:   return a_truth(order <= 0);
-    case T_ABOVE:       return a_truth(order > 0);
-    case T_NOT_BELOW:   return a_truth(order >= 0);
-    case T_PLUS:        return a_number(plus(a.number, b.number));
-    case T_MINUS:       return a_number(plus(a.number, -b.number));
-    case T_TIMES:       return a_number(a.number * b.number);
-    case T_DIVIDE:
-        return b.number == 0 ? a_mistake(DIVIDED_BY_0)
-                             : a_number(a.number / b.number);
+    struct value *b = &w->values[--w->count], *a = b - 1;
+    if (sign >= T_PLUS) {
+        make_number(s, a);
+        make_number(s, b);
+    } else {
+        make_single(s, a);
+        make_single(s, b);
     }
-    if (a.number == 0 && b.number <= 0)
-        return a_mistake(b.number == 0 ? NO_RESULT : DIVIDED_BY_0);
-    return a_number(pow(a.number, b.number));
+    if (a->kind == MISTAKE)
+        return;
+    if (b->kind == MISTAKE) {
+        *a = *b;
+        return;
+    }
+    if (sign == T_JOIN) {
+        join(w, a, b);
+        return;
+    }
+    if (sign < T_JOIN) {
+        double order = compare_values(a, b);
+        int less = sign == T_BELOW || sign == T_NOT_ABOVE;
+        int more = sign == T_ABOVE || sign == T_NOT_BELOW;
+        set_truth(a, order == 0 ? sign == T_EQUAL || sign == T_NOT_ABOVE ||
+                                  sign == T_NOT_BELOW
+                                : sign == T_UNEQUAL ||
+                                  (order < 0 ? less : more));
+        return;
+    }
+    double x = a->number, y = b->number;
+    if (sign == T_DIVIDE && y == 0)
+        set_mistake(a, DIVIDED_BY_0);
+    else if (sign == T_POWER && x == 0 && y <= 0)
+        set_mistake(a, y == 0 ? NO_RESULT : DIVIDED_BY_0);
+    else
+        set_number(a, sign == T_PLUS ? plus(x, y) :
+                      sign == T_MINUS ? plus(x, -y) :
+                      sign == T_TIMES ? x * y :
+                      sign == T_DIVIDE ? x / y : pow(x, y));
 }
 
 static int strength(int sign)
@@ -1185,57 +1190,45 @@ static int strength(int sign)
 static void catch_up(const struct sheet *s, struct work *w, int least)
 {
     while (w->waiting > w->brackets[w->depth].signs &&
-           strength(w->signs[w->waiting - 1]) >= least) {
-        struct value *v = &w->values[--w->count];
-        v[-1] = calculate(s, w, w->signs[--w->waiting], v[-1], v[0]);
-    }
-}
-
-/* A value is there, with its sign. */
-static void add_value(const struct sheet *s, struct work *w, struct value v)
-{
-    if (w->minus)
-        v = as_number(s, v);
-    if (w->minus == 1 && v.kind == NUMBER)
-        v = a_number(-v.number);
-    w->minus = 0;
-    w->values[w->count++] = v;
+           strength(w->signs[w->waiting - 1]) >= least)
+        calculate(s, w, w->signs[--w->waiting]);
 }
 
 static void open_up(struct work *w, int function)
 {
-    w->brackets[++w->depth] = (struct bracket){
-        .function = (unsigned char)function, .minus = (unsigned char)w->minus,
-        .signs = (unsigned char)w->waiting, .first = (short)w->count
-    };
+    struct bracket *b = &w->brackets[++w->depth];
+    memset(b, 0, sizeof(*b));
+    b->function = (unsigned char)function;
+    b->minus = (unsigned char)w->minus;
+    b->signs = (unsigned char)w->waiting;
+    b->first = (short)w->count;
     w->minus = 0;
 }
 
 /* One more for SUM and the like. In an area, only numbers count, but for AND
  * and OR also what is TRUE or FALSE. */
-static void gather(const struct sheet *s, struct bracket *b, struct value v,
+static void gather(const struct sheet *s, struct bracket *b, struct value *v,
                    int in_area)
 {
     int function = b->function, logical = function == AND || function == OR;
-    if (v.kind == EMPTY || (in_area && (v.kind == TEXT ||
-        (v.kind == LOGICAL && !logical))))
+    if (v->kind == EMPTY || (in_area && (v->kind == TEXT ||
+        (v->kind == LOGICAL && !logical))))
         return;
-    v = as_number(s, v);
-    if (v.kind == MISTAKE) {
+    if (!make_number(s, v)) {
         if (!b->mistake && function != COUNT)
-            b->mistake = (int)v.number + 1;
+            b->mistake = (int)v->number + 1;
         return;
     }
-    double x = logical ? v.number != 0 : v.number;
+    double x = logical ? v->number != 0 : v->number;
     if (b->count++ == 0) {
         b->best = x;
         b->sum = function == PRODUCT;
     }
     if (function == MIN || function == AND)
         b->best = -larger(-b->best, -x);
-    else if (function == MAX || function == OR)
+    else
         b->best = larger(b->best, x);
-    else if (function == PRODUCT)
+    if (function == PRODUCT)
         b->sum *= x;
     else
         b->sum += x;
@@ -1247,12 +1240,12 @@ static void gather(const struct sheet *s, struct bracket *b, struct value v,
 static int use_argument(const struct sheet *s, struct work *w, int *steps)
 {
     struct bracket *b = &w->brackets[w->depth];
-    const struct value *v = &w->values[w->count - 1];
+    struct value *v = &w->values[w->count - 1], one;
     const struct cell *c;
     if (b->function > OR && b->function != UNKNOWN)
         return 1;
     if (b->function <= OR && v->kind != FORMULA)
-        gather(s, b, *v, 0);
+        gather(s, b, v, 0);
     if (b->function <= OR && v->kind == FORMULA) {
         struct area a = { v->top, v->left, v->bottom, v->right };
         if (w->row < 0) {
@@ -1261,7 +1254,8 @@ static int use_argument(const struct sheet *s, struct work *w, int *steps)
         }
         for (int before = w->row;
              (c = sheet_next(s, &a, &w->row, &w->column)); before = w->row) {
-            gather(s, b, value_of(c), 1);
+            set_cell(&one, c);
+            gather(s, b, &one, 1);
             w->column++;
             *steps -= 1 + w->row - before;
             if (*steps <= 0)
@@ -1273,60 +1267,77 @@ static int use_argument(const struct sheet *s, struct work *w, int *steps)
     return 1;
 }
 
-static struct value call(const struct sheet *s, const struct bracket *b,
-                         const struct value *v, int n)
+/* What SUM and the like have gathered. */
+static void sum_up(const struct bracket *b, struct value *v)
 {
-    double x = 0, y = 0;
+    int function = b->function;
+    double sum = function == PRODUCT ? (double)b->sum
+                                     : without_rest((double)b->sum, b->largest);
+    if (b->mistake)
+        set_mistake(v, b->mistake - 1);
+    else if (function == AND || function == OR)
+        b->count ? set_truth(v, b->best != 0) : set_mistake(v, WRONG_KIND);
+    else if (function == AVERAGE && !b->count)
+        set_mistake(v, DIVIDED_BY_0);
+    else
+        set_number(v, function == COUNT ? b->count :
+                      function == MIN || function == MAX ? b->best :
+                      function == AVERAGE ? sum / b->count : sum);
+}
+
+/* The bracket is closed: the first of its n arguments becomes the value. */
+static void call(const struct sheet *s, const struct bracket *b,
+                 struct value *v, int n)
+{
     if (b->function == GROUP)
-        return *v;
+        return;
     if (b->function <= OR) {
-        if (b->mistake)
-            return a_mistake(b->mistake - 1);
-        if (b->count == 0 && b->function != SUM && b->function != COUNT &&
-            b->function != MIN && b->function != MAX)
-            return b->function == AVERAGE ? a_mistake(DIVIDED_BY_0) :
-                   b->function == PRODUCT ? a_number(0)
-                                          : a_mistake(WRONG_KIND);
-        x = without_rest((double)b->sum, b->largest);
-        switch (b->function) {
-        case AVERAGE:   return a_number(x / b->count);
-        case COUNT:     return a_number(b->count);
-        case AND:
-        case OR:        return a_truth(b->best != 0);
-        case MIN:
-        case MAX:       return a_number(b->best);
-        case PRODUCT:   return a_number((double)b->sum);
+        sum_up(b, v);
+        return;
+    }
+    for (int i = 0; i < n && (i == 0 || b->function != IF); i++) {
+        if (!make_number(s, &v[i])) {
+            *v = v[i];
+            return;
         }
-        return a_number(x);
     }
-    for (int i = 0; i < n && i < (b->function == IF ? 1 : 2); i++) {
-        struct value a = as_number(s, v[i]);
-        if (a.kind == MISTAKE)
-            return a;
-        x = i ? x : a.number;
-        y = a.number;
-    }
+    double x = v->number, y = v[1].number;
     switch (b->function) {
     case IF:
-        return x != 0 ? single(s, v[1]) : n > 2 ? single(s, v[2]) : a_truth(0);
-    case NOT:       return a_truth(x == 0);
-    case ROUND:     return a_number(round_to(x, y < -400 ? -400 : y > 400 ? 400
-                                                : (int)y));
-    case INT:       return a_number(floor(x));
-    case ABS:       return a_number(fabs(x));
-    case SQRT:      return a_number(x < 0 ? NAN : sqrt(x));
+        if (x != 0 || n > 2)
+            *v = v[x != 0 ? 1 : 2];
+        else
+            set_truth(v, 0);
+        make_single(s, v);
+        return;
+    case NOT:
+        set_truth(v, x == 0);
+        return;
+    case ROUND:
+        x = round_to(x, y < -400 ? -400 : y > 400 ? 400 : (int)y);
+        break;
     case MOD:
-        return y == 0 ? a_mistake(DIVIDED_BY_0) :
-               a_number(fabs(x / y) < 1e15 ? plus(x, -y * floor(x / y)) : NAN);
-    case PI:        return a_number(M_PI);
-    case EXP:       return a_number(exp(x));
-    case LN:        return a_number(x <= 0 ? NAN : log(x));
-    case LOG10:     return a_number(x <= 0 ? NAN : log10(x));
-    case SIN:       return a_number(sin(x));
-    case COS:       return a_number(cos(x));
-    case TAN:       return a_number(tan(x));
+        if (y == 0) {
+            set_mistake(v, DIVIDED_BY_0);
+            return;
+        }
+        x = fabs(x / y) < 1e15 ? plus(x, -y * floor(x / y)) : NAN;
+        break;
+    case INT:       x = floor(x); break;
+    case ABS:       x = fabs(x); break;
+    case SQRT:      x = x < 0 ? NAN : sqrt(x); break;
+    case PI:        x = M_PI; break;
+    case EXP:       x = exp(x); break;
+    case LN:        x = x <= 0 ? NAN : log(x); break;
+    case LOG10:     x = x <= 0 ? NAN : log10(x); break;
+    case SIN:       x = sin(x); break;
+    case COS:       x = cos(x); break;
+    case TAN:       x = tan(x); break;
+    default:
+        set_mistake(v, NO_NAME);
+        return;
     }
-    return a_mistake(NO_NAME);
+    set_number(v, x);
 }
 
 static void begin_work(struct work *w)
@@ -1344,48 +1355,51 @@ static int work_on(const struct sheet *s, struct work *w,
     while (*steps > 0) {
         const unsigned char *t = tokens + w->at;
         struct bracket *b = &w->brackets[w->depth];
-        struct value v = { .kind = NOTHING };
+        struct value *v = &w->values[w->count];
         struct area a;
+        int is_there = 1;               /* a new value */
         --*steps;
         switch (*t) {
         case T_NUMBER:
-            v.kind = NUMBER;
-            memcpy(&v.number, t + 1, sizeof(v.number));
+            v->kind = NUMBER;
+            memcpy(&v->number, t + 1, sizeof(v->number));
             break;
         case T_TEXT:
-            v.kind = TEXT;
-            v.text = (const char *)t + 2;
+            v->kind = TEXT;
+            v->text = (const char *)t + 2;
             break;
         case T_FALSE:
         case T_TRUE:
-            v = a_truth(*t == T_TRUE);
+            set_truth(v, *t == T_TRUE);
             break;
         case T_CELL:
         case T_RANGE:
             a = area_at(t);
-            v.kind = FORMULA;
-            v.top = (short)a.top;
-            v.bottom = (short)a.bottom;
-            v.left = (unsigned char)a.left;
-            v.right = (unsigned char)a.right;
+            v->kind = FORMULA;
+            v->top = (short)a.top;
+            v->bottom = (short)a.bottom;
+            v->left = (unsigned char)a.left;
+            v->right = (unsigned char)a.right;
             break;
         case T_LOST_CELL:
         case T_LOST_RANGE:
-            v = a_mistake(GONE);
+            set_mistake(v, GONE);
             break;
         case T_NAME:            /* or is it a function? */
-            if (t[token_size(t)] != T_FUNCTION + UNKNOWN)
-                v = a_mistake(NO_NAME);
+            set_mistake(v, NO_NAME);
+            is_there = t[token_size(t)] != T_FUNCTION + UNKNOWN;
             break;
         case T_MINUS_SIGN:
             w->minus = w->minus == 1 ? 2 : 1;
+            is_there = 0;
             break;
         case T_PLUS_SIGN:
+            is_there = 0;
             break;
         case T_PERCENT:
-            v = as_number(s, w->values[--w->count]);
-            if (v.kind == NUMBER)
-                v.number /= 100;
+            v = &w->values[--w->count];
+            if (make_number(s, v))
+                v->number /= 100;
             break;
         case T_COMMA:
         case T_SEMICOLON:
@@ -1397,17 +1411,21 @@ static int work_on(const struct sheet *s, struct work *w,
             /* PI() has no argument. */
             if (w->count > b->first && !use_argument(s, w, steps))
                 return 0;
-            if (*t != T_CLOSE)
+            is_there = *t == T_CLOSE;
+            if (!is_there)
                 break;
-            v = call(s, b, &w->values[b->first], w->count - b->first);
+            v = &w->values[b->first];
+            call(s, b, v, w->count - b->first);
             w->count = b->first;
             w->minus = b->minus;
             w->depth--;
             break;
         case T_OPEN:
             open_up(w, GROUP);
+            is_there = 0;
             break;
         default:
+            is_there = 0;
             if (*t >= T_FUNCTION) {
                 open_up(w, *t - T_FUNCTION);
                 break;
@@ -1415,35 +1433,38 @@ static int work_on(const struct sheet *s, struct work *w,
             catch_up(s, w, strength(*t));
             w->signs[w->waiting++] = *t;
         }
-        if (v.kind != NOTHING)
-            add_value(s, w, v);
+        if (is_there) {
+            if (w->minus && make_number(s, v))
+                set_number(v, w->minus == 1 ? -v->number : v->number);
+            w->minus = 0;
+            w->count++;
+        }
         w->at += token_size(t);
     }
     return 0;
 }
 
 /* The cell has its value. */
-static void store(struct sheet *s, struct cell *c, struct value v)
+static void store(struct sheet *s, struct cell *c, struct value *v)
 {
     struct formula *f = c->formula;
+    char *text = 0;
     f->state = READY;
     s->now = f->up;
-    if (v.kind == EMPTY)
-        v = a_number(0);
-    if (v.kind == TEXT) {
-        if (c->shows == TEXT && f->text && strcmp(f->text, v.text) == 0)
+    make_single(s, v);
+    if (v->kind == EMPTY)
+        set_number(v, 0);
+    if (v->kind == TEXT) {
+        if (c->shows == TEXT && strcmp(cell_string(c), v->text) == 0)
             return;
-        char *text = sheet_text(s, v.text);
-        lose_text(s, f);
-        f->text = text;
-        if (!text)
-            v = a_mistake(NO_RESULT);
-    } else {
-        lose_text(s, f);
+        text = sheet_text(s, v->text);
+        set_mistake(v, NO_RESULT);      /* if there is no memory for it */
     }
-    s->news |= v.kind == TEXT || c->shows != v.kind || c->number != v.number;
-    c->shows = (unsigned char)v.kind;
-    c->number = v.kind == TEXT ? 0 : v.number;
+    s->news |= text || c->shows != v->kind || c->number != v->number;
+    lose_text(s, f);
+    f->text = text;
+    c->shows = text ? TEXT : (unsigned char)v->kind;
+    c->number = v->number;
 }
 
 static void start(struct sheet *s, struct cell *c, struct cell *up)
@@ -1487,7 +1508,8 @@ static void look_around(struct sheet *s, struct cell *c, int *steps)
             /* All that need a circle are as wrong as those in it. */
             if (g->state != READY ||
                 (other->shows == MISTAKE && other->number == LOOP)) {
-                store(s, c, a_mistake(LOOP));
+                set_mistake(s->work->values, LOOP);
+                store(s, c, s->work->values);
                 return;
             }
         }
@@ -1512,8 +1534,8 @@ int sheet_calculate(struct sheet *s, int steps)
             look_around(s, c, &steps);
         } else if (c) {
             if (work_on(s, s->work, c->formula->tokens, &steps))
-                store(s, c, single(s, s->work->values[0]));
-        } else if (s->row >= s->count) {
+                store(s, c, s->work->values);
+        } else if (sheet_is_right(s)) {
             return 1;
         } else if (s->index >= s->rows[s->row].count) {
             s->index = 0;
@@ -1526,5 +1548,5 @@ int sheet_calculate(struct sheet *s, int steps)
                 start(s, c, 0);
         }
     }
-    return 0;
+    return sheet_is_right(s);
 }

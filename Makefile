@@ -54,8 +54,8 @@ DESKTOP    := $(patsubst %.c,$(BUILD)/%.o,$(wildcard user/desktop/*.c)) \
               $(BUILD)/user/settings.o $(BASIC) $(PICTURE)
 USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop)
 
-# Programs in BASIC, for people to read and change.
-EXAMPLES   := $(wildcard examples/*.bas)
+# Programs in BASIC for people to read and change, and a sheet.
+EXAMPLES   := $(wildcard examples/*.bas examples/*.sheet)
 # The first page of Web, and one about writing pages.
 PAGES      := $(wildcard web/*.html)
 # Whom programs trust to say who a site is.

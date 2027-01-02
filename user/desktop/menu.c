@@ -259,7 +259,7 @@ static void draw_open_menu(void)
         int y = r.y + 1 + (i - top) * ROW, can = can_choose(lit, i);
         int color = can ? BLACK : GREY, margin = MARGIN;
         if (is_arrow(i)) {
-            draw_arrow(r.x + MARGIN - 4, y, is_arrow(i) > 0);
+            draw_arrow(r.x + MARGIN - 4, y, is_arrow(i) > 0, 0);
             continue;
         }
         if (!item.name) {
@@ -537,7 +537,7 @@ void choose_from(const struct choices *c, const struct rect *r)
     if (list.count < 1)
         return;
     held = mouse_in(active, &e.x, &e.y);
-    e.x += active->x;
+    e.x += active->x - active->across;
     e.y += active->y - active->scroll;
     open_menu(&list_menu);
     place_list(r);

@@ -39,7 +39,7 @@ static void give(struct pool *p, void *block, int size)
 
 static void *take(struct pool *p, int size)
 {
-    int n = (size + 7) / 8, i = n;
+    int n = (size + 7) / 8;
     if (n >= SIZES) {
         struct large *l = malloc(sizeof(*l) + (size_t)size);
         if (!l)
@@ -53,30 +53,23 @@ static void *take(struct pool *p, int size)
     }
     if (!p->spare[n] && p->left < n) {
         struct slab *new = malloc(SLAB);
-        if (new) {
-            if (p->left)
-                give(p, p->rest, p->left * 8);
-            new->next = p->slabs;
-            p->slabs = new;
-            p->rest = new->bytes;
-            p->left = (int)(SLAB - sizeof(*new)) / 8;
-        } else {                /* a part of a larger one that is free */
-            while (i < SIZES && !p->spare[i])
-                i++;
-            if (i == SIZES)
-                return 0;
-        }
+        if (!new)
+            return 0;
+        if (p->left)
+            give(p, p->rest, p->left * 8);
+        new->next = p->slabs;
+        p->slabs = new;
+        p->rest = new->bytes;
+        p->left = (int)(SLAB - sizeof(*new)) / 8;
     }
-    char *block = p->spare[i];
-    if (!block) {
-        block = p->rest;
-        p->rest += n * 8;
-        p->left -= n;
+    void *block = p->spare[n];
+    if (block) {
+        p->spare[n] = *(void **)block;
         return block;
     }
-    p->spare[i] = *(void **)(void *)block;
-    if (i > n)
-        give(p, block + n * 8, (i - n) * 8);
+    block = p->rest;
+    p->rest += n * 8;
+    p->left -= n;
     return block;
 }
 
@@ -146,8 +139,7 @@ const struct cell *sheet_cell(const struct sheet *s, int row, int column)
     return sheet_next(s, &a, &row, &column);
 }
 
-/* Of a cell that isn't there. */
-static int usual_look(const struct sheet *s, int row, int column)
+int sheet_usual(const struct sheet *s, int row, int column)
 {
     int look = s->looks[column], other = row < s->count ? s->rows[row].look : 0;
     if (other & NUMBER_LOOK)
@@ -158,7 +150,7 @@ static int usual_look(const struct sheet *s, int row, int column)
 int sheet_look(const struct sheet *s, int row, int column)
 {
     const struct cell *c = sheet_cell(s, row, column);
-    return c ? c->look : usual_look(s, row, column);
+    return c ? c->look : sheet_usual(s, row, column);
 }
 
 struct area sheet_used(const struct sheet *s)
@@ -660,7 +652,7 @@ static struct change *add(struct sheet *s, int what, int row, int column,
 static int set(struct sheet *s, int row, int column, struct cell *new)
 {
     const struct cell *old = sheet_cell(s, row, column);
-    if (new->kind == EMPTY && new->look == usual_look(s, row, column))
+    if (new->kind == EMPTY && new->look == sheet_usual(s, row, column))
         new->kind = NOTHING;
     if (new->kind == NOTHING && !old)
         return 1;
@@ -732,10 +724,11 @@ static int set_look(struct sheet *s, int row, int column, int mask, int look)
     const struct cell *c = sheet_cell(s, row, column);
     int now = sheet_look(s, row, column), then = (now & ~mask) | look;
     struct cell new = empty(then);
-    if (then == now)
-        return 1;
-    return c && c->kind != EMPTY ? set_value(s, LOOK, row, column, then)
-                                 : set(s, row, column, &new);
+    if (c && c->kind != EMPTY)
+        return then == now || set_value(s, LOOK, row, column, then);
+    /* One that isn't needed any more goes. */
+    return (then == now && (!c || then != sheet_usual(s, row, column))) ||
+           set(s, row, column, &new);
 }
 
 int sheet_set_look(struct sheet *s, const struct area *a, int mask, int look)
@@ -776,45 +769,6 @@ int sheet_set_widths(struct sheet *s, int left, int right, int width)
         if (s->widths[i] != width)
             ok = set_value(s, WIDTH, -1, i, width);
     return finish(s, ok, &a);
-}
-
-/* A copy of one cell in another place, or if there is none, nothing. */
-static int fill_cell(struct sheet *s, int from_row, int from_column, int row,
-                     int column)
-{
-    const struct cell *c = sheet_cell(s, from_row, from_column);
-    struct cell new = empty(usual_look(s, from_row, from_column));
-    struct shift how = { .how = COPIED, .rows = row - from_row,
-                         .columns = column - from_column };
-    if (c && !copy_cell(s, c, &new))
-        return 0;
-    if (new.kind == FORMULA)
-        formula_shift(new.formula, &how);
-    return set(s, row, column, &new);
-}
-
-int sheet_fill(struct sheet *s, const struct area *a, int down)
-{
-    struct area used = sheet_used(s), to = *a;
-    int ok = 1;
-    if (WHOLE_COLUMNS(a))
-        to.bottom = used.bottom;
-    if (WHOLE_ROWS(a))
-        to.right = used.right;
-    int first = down ? to.top : to.left, last = down ? to.bottom : to.right;
-    if (first == last && first > 0)
-        first--;
-    if (!begin(s))
-        return 0;
-    for (int i = first + 1; ok && i <= last; i++) {
-        if (down)
-            for (int k = to.left; ok && k <= to.right; k++)
-                ok = fill_cell(s, first, k, i, k);
-        else
-            for (int k = to.top; ok && k <= to.bottom; k++)
-                ok = fill_cell(s, k, first, k, i);
-    }
-    return finish(s, ok, a);
 }
 
 /* ---- sorting ------------------------------------------------------------ */
@@ -1072,15 +1026,19 @@ int sheet_delete(struct sheet *s, int in_rows, int at, int n)
 struct sheet *sheet_copy(const struct sheet *s, const struct area *a)
 {
     struct sheet *copy = sheet_new();
-    int row = a->top, column = a->left;
-    const struct cell *c;
-    for (; copy && (c = sheet_next(s, a, &row, &column)); column++) {
-        struct cell new;
-        if (!copy_cell(copy, c, &new) ||
-            !sheet_add(copy, row - a->top, column - a->left, &new)) {
-            sheet_free(copy);
-            copy = 0;
+    int ok = copy != 0;
+    for (int row = a->top; ok && row <= a->bottom; row++) {
+        for (int i = a->left; ok && i <= a->right; i++) {
+            const struct cell *c = sheet_cell(s, row, i);
+            struct cell new = empty(sheet_usual(s, row, i));
+            if (c || new.look)
+                ok = (!c || copy_cell(copy, c, &new)) &&
+                     sheet_add(copy, row - a->top, i - a->left, &new);
         }
+    }
+    if (copy && !ok) {
+        sheet_free(copy);
+        copy = 0;
     }
     return copy;
 }
@@ -1135,6 +1093,36 @@ int sheet_paste(struct sheet *s, const struct copied *c, const struct area *to)
         }
     }
     return finish(s, ok, to);
+}
+
+int sheet_fill(struct sheet *s, const struct area *a, int down)
+{
+    struct area used = sheet_used(s), to = *a;
+    struct copied c = { 0 };
+    if (WHOLE_COLUMNS(a))
+        to.bottom = max(used.bottom, 0);
+    if (WHOLE_ROWS(a))
+        to.right = max(used.right, 0);
+    c.from = to;
+    if (down) {
+        c.from.top -= to.top == to.bottom;
+        c.from.bottom = c.from.top;
+        to.top = c.from.top + 1;
+    } else {
+        c.from.left -= to.left == to.right;
+        c.from.right = c.from.left;
+        to.left = c.from.left + 1;
+    }
+    /* There can be nothing to fill. */
+    if (c.from.top < 0 || c.from.left < 0 || to.top > to.bottom ||
+        to.left > to.right)
+        return 1;
+    c.cells = sheet_copy(s, &c.from);
+    if (!c.cells)
+        return 0;
+    int ok = sheet_paste(s, &c, &to);
+    sheet_free(c.cells);
+    return ok;
 }
 
 /* ---- the way back ------------------------------------------------------- */

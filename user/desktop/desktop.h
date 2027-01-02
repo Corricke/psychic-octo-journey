@@ -31,6 +31,9 @@ struct window {
      * row of that which is at the top now. Change them with set_total and
      * scroll_to. */
     int total, scroll;
+    /* The same for one that also scrolls SIDEWAYS: its width, and the column at
+     * the left. See set_wide and scroll_sideways. */
+    int wide, across;
     int place;                  /* in the Windows menu, from 1; 0: it isn't
                                  * there */
     /* If they aren't null, the File menu has these for DO_NEW, DO_SAVE and
@@ -49,14 +52,18 @@ struct own_item {
 /*
  * The first row of all there is to show has y = 0, also when it isn't in the
  * window now, and the leftmost column has x = 0. These are the coordinates
- * for drawing, clicks and redraw_part. On the screen (x, y) is at w->x + x,
- * w->y + y - w->scroll.
+ * for drawing, clicks and redraw_part. On the screen (x, y) is at
+ * w->x + x - w->across, w->y + y - w->scroll.
  */
 struct window_kind {
     int flags;
     int min_w, min_h;           /* for one that RESIZES: at least 64 high */
     int line;                   /* a click on an arrow scrolls so far */
     int header;                 /* a part above that doesn't scroll */
+    /* For one that scrolls SIDEWAYS, unless it can stop anywhere: the next
+     * place from x on where it can, to the right or, if `way` is -1, to the
+     * left. */
+    int (*stop)(struct window *w, int x, int way);
 
     /* All of these but draw may be missing. tick and console are called at
      * any moment: they can't open a dialog, and when they close a window it
@@ -109,6 +116,8 @@ enum { NOT_FOUND, FOUND, FOUND_SAME };  /* the only place is selected already */
 #define ALL_KEYS 4              /* even those of the menus */
 #define BY_LINES 32             /* a line at the top is never cut: w->scroll
                                  * is a multiple of kind->line */
+#define SIDEWAYS 128            /* and below that, not without it, a second
+                                 * scroll bar at its foot */
 #define DIALOG   8              /* for dialog.c: nothing else can be used */
 #define GROUND   16             /* for desktop.c: below all others */
 #define WAITS    64             /* a dialog that nobody has to answer: around
@@ -139,6 +148,8 @@ void redraw_header(struct window *w, const struct rect *r);
 void set_total(struct window *w, int total);
 void scroll_to(struct window *w, int y);
 void scroll_into_view(struct window *w, int y, int height);
+void set_wide(struct window *w, int wide);
+void scroll_sideways(struct window *w, int x);
 
 struct window *window_at(int x, int y); /* a place on the screen */
 
@@ -305,6 +316,8 @@ int field_key(struct field *f, int key, const struct event *e);
 /* Cut, Copy, Paste and Select All: for the functions can and command of a
  * window while it has a field. */
 int field_can(const struct field *f, int command);
+/* Put this in the place of what is selected, if there is room. */
+void field_put(struct field *f, const char *text);
 void field_command(struct field *f, int command);
 
 /* Is a caret shown in this half of the second? Only the active window has
@@ -319,6 +332,7 @@ void caret_now(void);
  * wasn't enough memory: then nothing should be cut. */
 extern char *clipboard;                 /* null if there is none */
 extern int clipboard_size;
+extern unsigned clipboard_number;       /* another one after each copy */
 int set_clipboard(const char *text, int n);
 /* Or a picture, whose memory it takes over: there is only what was copied
  * last. */
@@ -380,6 +394,10 @@ void open_picture(const char *path);
  * now, or it is gone: then to is null. The open documents have to know. */
 void path_changed(const char *from, const char *to);
 
+/* The same for Sheet. */
+void open_sheets(void);
+void open_sheet(const char *path);
+
 /* The same for Web, with its first page or a file, which is read again if it is
  * there already. */
 void open_web(void);
@@ -415,7 +433,8 @@ void redraw_screen(int x, int y, int w, int h);
 extern int window_count;
 struct window *window_in_menu(int place);
 void next_window(void);                 /* if there are at least two */
-void draw_arrow(int x, int y, int down);    /* in a square of 17 dots */
+/* In a square of 17 dots: up or down, or to the left or the right. */
+void draw_arrow(int x, int y, int down, int sideways);
 extern int menu_is_open;
 void draw_menus(void);
 void redraw_menu(void);                 /* if one is open */

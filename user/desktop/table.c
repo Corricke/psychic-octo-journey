@@ -12,10 +12,14 @@ int next_letter(const char *s, int n, int windows, unsigned *c);  /* letter.c */
  *
  *   OctoOS sheet 1
  *   A width 120
+ *   B 1234.50
  *   1 bold
- *   A1 bold: Rent
- *   B2 1234.50: 850
+ *   A1: Rent
+ *   B2: 850
+ *   B3 plain: 12
  *   B14 1234.50 bold: =SUM(B2:B13)
+ *
+ * A cell looks as its column and its row say, unless it says itself how.
  */
 static const char first_line[] = "OctoOS sheet ";
 #define VERSION 1
@@ -66,7 +70,7 @@ static void put_text(struct output *o, const char *s)
 
 static void put_look(struct output *o, int look)
 {
-    put_text(o, looks[look & NUMBER_LOOK]);
+    put_text(o, look ? looks[look & NUMBER_LOOK] : " plain");
     put_text(o, look & IS_BOLD ? " bold" : "");
 }
 
@@ -85,7 +89,8 @@ static void write_lines(const struct sheet *s, struct output *o)
         snprintf(line, sizeof(line), s->widths[i] ? "%s width %d" : "%s",
                  name, s->widths[i]);
         put_text(o, line);
-        put_look(o, s->looks[i]);
+        if (s->looks[i])
+            put_look(o, s->looks[i]);
         put_text(o, "\n");
     }
     for (int i = 0; i < s->count; i++) {
@@ -97,10 +102,11 @@ static void write_lines(const struct sheet *s, struct output *o)
         put_text(o, "\n");
     }
     for (; (c = sheet_next(s, &all, &row, &column)); column++) {
-        place_name(name, row, column);
+        cell_name(name, row, column);
         cell_content(c, o->text);
         put_text(o, name);
-        put_look(o, c->look);
+        if (c->look != sheet_usual(s, row, column))
+            put_look(o, c->look);
         put_text(o, *o->text ? ": " : ":");
         put_text(o, o->text);
         put_text(o, "\n");
@@ -112,15 +118,15 @@ static void write_value(const struct sheet *s, struct output *o,
                         const struct cell *c)
 {
     struct cell value = *c;
+    const char *text = o->text;
     if (c->shows == TEXT || c->shows == MISTAKE) {
-        cell_shown(c, o->text, 0);
+        text = cell_shown(c, o->text, 0);
     } else {
         value.kind = c->shows;
         cell_content(&value, o->text);
         for (char *p = o->text; *p && s->comma; p++)
             *p = *p == '.' ? ',' : *p;
     }
-    const char *text = o->text;
     int n = (int)strlen(text);
     if (!strchr(text, '"') && !strchr(text, s->separator) &&
         *text != ' ' && (n == 0 || text[n - 1] != ' ')) {
@@ -202,10 +208,8 @@ char *sheet_as_text(const struct sheet *s, const struct area *a, int *n)
         for (int i = a->left; i <= a->right; i++) {
             const struct cell *c = sheet_cell(s, row, i);
             put(o, "\t", i > a->left);
-            if (c) {
-                cell_shown(c, o->text, MOST_DIGITS);
-                put_text(o, o->text);
-            }
+            if (c)
+                put_text(o, cell_shown(c, o->text, MOST_DIGITS));
         }
         put(o, "\n", a->bottom > a->top);
     }
@@ -330,17 +334,17 @@ static enum loaded read_table(struct sheet *s, struct input *in,
         if (end < 0 && column == 0 && !*in->text)
             break;                      /* behind the last line */
         if (row == ROWS)
-            return IN_PART;
+            return TOO_LARGE;
         if (column == COLUMNS) {
-            result = IN_PART;
+            result = TOO_LARGE;
         } else {
             if (!cell_read(s, &c, in->text, in->from, 0))
-                return IN_PART;
+                return TOO_LARGE;
             if (c.kind == NUMBER && strchr(in->text, '.') &&
                 !strchr(in->text, ','))
                 s->comma = 0;
             if (c.kind != EMPTY && !sheet_add(s, row, column, &c))
-                return IN_PART;
+                return TOO_LARGE;
             size->right = max(size->right, column++);
         }
         size->bottom = row;
@@ -390,7 +394,7 @@ static void find_separator(struct sheet *s, struct input *in)
  * sense. */
 static int use_line(struct sheet *s, const char *p)
 {
-    int row, column, width = 0, look = 0, n = read_place(p, &row, &column);
+    int row, column, width = 0, look = -1, n = read_place(p, &row, &column);
     struct cell c = { .kind = EMPTY, .shows = EMPTY };
     const char *more;
     p += n;
@@ -401,26 +405,30 @@ static int use_line(struct sheet *s, const char *p)
         if ((more = starts(p, "width "))) {
             for (; *more >= '0' && *more <= '9' && width < 10000; more++)
                 width = width * 10 + *more - '0';
-        } else if ((more = starts(p, "bold"))) {
-            look |= IS_BOLD;
         } else {
-            for (int i = PERCENTS; i > AS_TYPED && !more; i--)
-                if ((more = starts(p, looks[i] + 1)))
-                    look |= i;
+            int word = PERCENTS;
+            look = max(look, 0);
+            for (; word > AS_TYPED && !more; word -= !more)
+                more = starts(p, looks[word] + 1);
+            if (!more && (more = starts(p, "bold")))
+                word = IS_BOLD;
+            else if (!more)
+                more = starts(p, "plain");
+            look |= word;
         }
         if (!more)
             return -1;
         p = more;
     }
     if (row < 0 || column < 0)
-        return *p ? -1 : sheet_add_line(s, row, column, width, look);
+        return *p ? -1 : sheet_add_line(s, row, column, width, max(look, 0));
     if (*p++ != ':')
         return -1;
     if (*p == ' ')
         p++;
     if (!cell_read(s, &c, p, IN_SHEET, 0))
         return 0;
-    c.look = (unsigned char)look;
+    c.look = (unsigned char)(look < 0 ? sheet_usual(s, row, column) : look);
     return sheet_add(s, row, column, &c);
 }
 
@@ -442,9 +450,9 @@ static enum loaded read_lines(struct sheet *s, struct input *in)
         }
         int done = *p ? use_line(s, p) : 1;
         if (!done)
-            return IN_PART;
+            return TOO_LARGE;
         if (done < 0)
-            result = IN_PART;
+            result = NONSENSE;
     }
     return result;
 }
@@ -470,7 +478,7 @@ enum loaded sheet_load(struct sheet *s, int fd, int is_csv)
         else if (in->has_nul)
             result = NO_SHEET;
         else if (in->cut && result == LOADED)
-            result = IN_PART;
+            result = TOO_LARGE;
     }
     free(spare);
     free(in);

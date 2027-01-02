@@ -568,6 +568,36 @@ static const char *const web_file[] = {
     0
 };
 
+/* Cells, some of them with something in them. */
+static const char *const sheet_file[] = {
+    "....#################.......",
+    "....#               ##......",
+    "....#               # #.....",
+    "....#               #  #....",
+    "....#               #   #...",
+    "....#               #    #..",
+    "....#               ######..",
+    "....#                    #..",
+    "....#  ################  #..",
+    "....#  #    #    #    #  #..",
+    "....#  # ## #    #    #  #..",
+    "....#  #    #    #    #  #..",
+    "....#  ################  #..",
+    "....#  #    #    #    #  #..",
+    "....#  # ## # ## # ## #  #..",
+    "....#  #    #    #    #  #..",
+    "....#  ################  #..",
+    "....#  #    #    #    #  #..",
+    "....#  # ## # ## # ## #  #..",
+    "....#  #    #    #    #  #..",
+    "....#  ################  #..",
+    "....#                    #..",
+    "....#                    #..",
+    "....#                    #..",
+    "....######################..",
+    0
+};
+
 /* ---- the tools of Paint ------------------------------------------------- */
 
 static const char *const select_tool[] = {
@@ -996,6 +1026,20 @@ static const char *const small_web_file[] = {
     0
 };
 
+static const char *const small_sheet_file[] = {
+    ".#######...",
+    ".#     ##..",
+    ".#     ###.",
+    ".#  #    #.",
+    ".#########.",
+    ".#  #    #.",
+    ".#########.",
+    ".#  #    #.",
+    ".#  #    #.",
+    ".#########.",
+    0
+};
+
 static const char *const small_program[] = {
     "############",
     "#          #",
@@ -1104,6 +1148,24 @@ static const char *const finger[] = {
     0
 };
 
+/* For what can be made wider or narrower. */
+static const char *const widen[] = {
+    ".....   .....",
+    ".....# #.....",
+    ".....# #.....",
+    "..  .# #.  ..",
+    ". # .# #. # .",
+    " ##  # #  ## ",
+    "####### #####",
+    " ##  # #  ## ",
+    ". # .# #. # .",
+    "..  .# #.  ..",
+    ".....# #.....",
+    ".....# #.....",
+    ".....   .....",
+    0
+};
+
 /* Something takes long. */
 static const char *const wait[] = {
     "....#######....",
@@ -1141,6 +1203,7 @@ static const char *const *const drawings[PICTURES] = {
     [PICTURE_FILE] = picture_file,
     [WEB_PICTURE] = picture_file,
     [WEB_FILE] = web_file,
+    [SHEET_FILE] = sheet_file,
     [OTHER_FILE] = other_file,
     [BIN] = bin,
     [FULL_BIN] = full_bin,
@@ -1156,6 +1219,7 @@ static const char *const *const drawings[PICTURES] = {
     [SMALL_BASIC_FILE] = small_basic_file,
     [SMALL_PICTURE_FILE] = small_picture_file,
     [SMALL_WEB_FILE] = small_web_file,
+    [SMALL_SHEET_FILE] = small_sheet_file,
     [SMALL_PROGRAM] = small_program,
     [SMALL_OTHER_FILE] = small_other_file,
     [SELECT_TOOL] = select_tool,
@@ -1185,6 +1249,7 @@ static const char *const *const drawings[PICTURES] = {
     [CROSS] = cross,
     [PALM] = hand_tool,
     [FINGER] = finger,
+    [WIDEN] = widen,
 };
 
 /* The eraser as a pointer. White inside of the black line, so that it can be

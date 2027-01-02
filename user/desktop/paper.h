@@ -31,6 +31,9 @@ struct paper_kind {
     int (*is_empty)(struct window *w);  /* so that nothing would be lost */
     /* Now it is saved, or with 0 it isn't any more. */
     void (*set_saved)(struct window *w, int saved);
+    /* Before it is written there: 1 if that is all right, 0 if not, or -1 if
+     * another name with the usual ending is wanted instead. May be missing. */
+    int (*prepare)(struct window *w, const char *path);
     int (*write)(struct window *w, int fd);     /* 1 if that has worked */
     void (*renamed)(struct window *w);          /* may be missing */
 };
