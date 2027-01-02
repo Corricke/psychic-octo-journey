@@ -45,8 +45,11 @@ static int read_file(void)
     return n == 0 && length <= SETTINGS_MAX;
 }
 
-/* A line `view list` is only for the desktop: the kernel leaves that alone. */
+/* Two lines are only for the desktop, and the kernel leaves them alone: `view
+ * list`, and `help yes`, which a new disk has until its first start. */
 #define SET_VIEW (SETTINGS + 1)
+#define SET_HELP (SETTINGS + 2)
+#define GONE     -1             /* for save: no such line any more */
 static const char *const views[] = { "icons", "list", "date" };
 
 static int is_blank(char c)
@@ -54,16 +57,17 @@ static int is_blank(char c)
     return c == ' ' || c == '\t' || c == '\r';
 }
 
-/* As settings_line, but it also knows that one. */
+/* As settings_line, but it also knows those. */
 static int next_line(int *pos, char word[SETTING_SIZE])
 {
-    int i = *pos;
+    int i = *pos, own = 0;
     while (i < length && is_blank(text[i]))
         i++;
-    int is_view = length - i > 4 && memcmp(text + i, "view", 4) == 0 &&
-                  is_blank(text[i + 4]);
+    if (length - i > 4 && is_blank(text[i + 4]))
+        own = memcmp(text + i, "view", 4) == 0 ? SET_VIEW :
+              memcmp(text + i, "help", 4) == 0 ? SET_HELP : 0;
     int which = settings_line(text, length, pos, word);
-    return is_view ? SET_VIEW : which;
+    return own ? own : which;
 }
 
 /* -1 if the word makes no sense. */
@@ -72,6 +76,8 @@ static int value_of(int which, const char *word)
     for (int i = 0; i < 3 && which == SET_VIEW; i++)
         if (strcmp(word, views[i]) == 0)
             return i;
+    if (which == SET_HELP)
+        return strcmp(word, "yes") == 0;
     if (which != SET_KEYBOARD)
         return setting_value(which, word);
     for (int i = 0; i < LAYOUTS; i++)
@@ -83,7 +89,7 @@ static int value_of(int which, const char *word)
 /* How that is at the next start. The last line about it counts. */
 static int in_file(int which)
 {
-    static const int without[SETTINGS + 2] = {
+    static const int without[SETTINGS + 3] = {
         0, 1, GREY_BACKGROUND, 0, CLOCK_RIGHT
     };
     char word[SETTING_SIZE];
@@ -97,8 +103,8 @@ static int in_file(int which)
     return found;
 }
 
-/* Change its line, or add one. All others stay, as people may have written
- * them. */
+/* Change its line, or add one, or take it out. All others stay, as people may
+ * have written them. */
 static int save(int which, int value)
 {
     static char new[SETTINGS_MAX + 32];
@@ -118,9 +124,10 @@ static int save(int which, int value)
                  which == SET_SOUND ? value ? "on" : "off" :
                  value ? "yes" : "no");
     snprintf(line, sizeof(line), "%s %s\n",
-             which == SET_VIEW ? "view" : setting_names[which], word);
+             which == SET_VIEW ? "view" : which == SET_HELP ? "help" :
+             setting_names[which], word);
 
-    int size = (int)strlen(line), done = 0;
+    int size = (int)strlen(line), done = value == GONE;
     int i = utf8_mark(text, (unsigned)length), n = i;
     memcpy(new, text, (size_t)n);
     while (i < length) {
@@ -163,6 +170,15 @@ void keep_view(int value)
     if (value != in_file(SET_VIEW))
         save(SET_VIEW, value);
     forget();
+}
+
+/* If the line can't be taken out, the next start would be the first one again:
+ * then this isn't one. */
+int first_start(void)
+{
+    int is_first = in_file(SET_HELP) && save(SET_HELP, GONE);
+    forget();
+    return is_first;
 }
 
 /* ---- the window --------------------------------------------------------- */

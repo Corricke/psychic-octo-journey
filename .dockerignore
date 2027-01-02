@@ -1,6 +1,7 @@
 *
 !Makefile
-!README.md
+!GUIDE.md
+!guide.awk
 !CHANGELOG.md
 !update.sh
 !versions.md5

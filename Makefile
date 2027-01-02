@@ -66,8 +66,8 @@ USER_BINS  := $(patsubst %,$(BUILD)/user/%.elf,$(USER_PROGS) desktop) \
 
 # Programs in BASIC for people to read and change, a sheet and a picture.
 EXAMPLES   := $(call files,examples/*.bas examples/*.sheet examples/*.bmp)
-# The first page of Web, and one about writing pages.
-PAGES      := $(call files,web/*.html)
+# The first page of Web, Help, one about writing pages, and the guide.
+PAGES      := $(call files,web/*.html) $(BUILD)/web/guide.html
 # Whom programs trust to say who a site is, and what update.sh has to know
 # about older disks.
 BIN        := $(USER_BINS) certificates/roots.pem versions.md5
@@ -80,7 +80,7 @@ TEST_PROGS := $(patsubst tests/user/%.c,%,$(call files,tests/user/*.c))
 TEST_TEXTS := $(BUILD)/hello.txt $(BUILD)/lorem.txt
 TEST_BINS  := $(patsubst %,$(BUILD)/test/%.elf,$(TEST_PROGS))
 
-.PHONY: all disk run run-vga run-web test release clean
+.PHONY: all disk run run-vga run-web test pictures release clean
 .DELETE_ON_ERROR:
 # Keep these; make would delete them as intermediate files.
 .SECONDARY: $(USER_BINS:.elf=.o) $(SMALL_BINS:.elf=.o) $(TEST_BINS:.elf=.o) \
@@ -130,24 +130,28 @@ TIME := $(shell date -u -d "$(DAY)" +%s)
 $(BUILD)/fat.img $(BUILD)/fat-test.img: export TZ := UTC0
 $(BUILD)/fat.img $(BUILD)/fat-test.img: export SOURCE_DATE_EPOCH ?= $(TIME)
 
-# The disk of the user. It starts with the windows.
-$(BUILD)/fat.img: README.md $(BIN) $(EXAMPLES) $(PAGES) CHANGELOG.md \
-                  Makefile | $(BUILD)
-	echo "windows yes" > $(BUILD)/settings
-	$(call filesystem,README.md $(BUILD)/settings,$(BIN))
+# The disk of the user. It starts with the windows, and Help the first time.
+$(BUILD)/fat.img: $(BIN) $(EXAMPLES) $(PAGES) CHANGELOG.md Makefile | $(BUILD)
+	printf 'windows yes\nhelp yes\n' > $(BUILD)/settings
+	$(call filesystem,$(BUILD)/settings,$(BIN))
 	mv $@.tmp $@
 
 # The one for the tests begins with a prompt. It has more files and programs,
 # also in /test.
-$(BUILD)/fat-test.img: README.md $(SMALL_BINS) $(BIN) $(EXAMPLES) $(PAGES) \
+$(BUILD)/fat-test.img: $(SMALL_BINS) $(BIN) $(EXAMPLES) $(PAGES) \
                        $(TEST_BINS) CHANGELOG.md Makefile | $(BUILD)
 	echo "Hello from the OctoOS filesystem!" > $(BUILD)/hello.txt
 	seq -f "line %.0f of a file big enough to span several clusters" 1 700 \
 	    > $(BUILD)/lorem.txt
-	$(call filesystem,README.md $(TEST_TEXTS),$(SMALL_BINS) $(BIN))
+	$(call filesystem,$(TEST_TEXTS),$(SMALL_BINS) $(BIN))
 	mmd -i $@.tmp ::test
 	mcopy -i $@.tmp $(TEST_BINS) ::test/
 	mv $@.tmp $@
+
+# The guide as a page for Web. There, `C` keeps awk from caring about languages.
+$(BUILD)/web/guide.html: GUIDE.md guide.awk | $(BUILD)
+	@mkdir -p $(@D)
+	LC_ALL=C awk -f guide.awk GUIDE.md > $@
 
 # User programs: static ELF executables linked at USER_BASE.
 $(BUILD)/user/%.o: user/%.c Makefile | $(BUILD)
@@ -285,6 +289,10 @@ run run-web run-vga: disk
 # One test: make test T=name
 test: os.img $(BUILD)/test.img
 	python3 tests/run.py $(BUILD)/test.img $(T)
+
+# The pictures in README.md. Look at them before you keep them.
+pictures: os.img
+	python3 tests/pictures.py os.img pictures
 
 # What people get who don't build it: build/octoos-1.0.zip, and SHA256SUMS.
 # GitHub does the same for a tag: see .github/workflows/release.yml.

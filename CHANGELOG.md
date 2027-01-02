@@ -16,13 +16,16 @@ own computer. This is what each version has brought, the newest first.
 - **Web** has a menu *Go* with the pages that you have kept, and a history.
   *Find* looks for a word, in Notes and Sheet as well.
 - **Files** can undo what was last moved, renamed, copied or thrown away. With
-  Ctrl held, dragging makes a copy, and the list can be sorted by date. When
-  something is saved, its folder is chosen from a list.
-- **Nothing gets lost**: each start looks for damage on the disk, such as from
-  a power cut, and repairs it or says what is broken. Who types `shutdown` with
-  unsaved work in a window is told first.
+  Ctrl held, dragging makes a copy, and the list can be sorted by date. *Find*
+  looks for a word in all that is in a folder. When something is saved, its
+  folder is chosen from a list.
+- **Your files are looked after**: each start looks for damage on the disk, such
+  as from a power cut, and repairs it or says what is broken. Who types
+  `shutdown` with unsaved work in a window is told first.
 - **The clock** can be put right in Settings, and the window Clock shows the
-  date. *Help* in the first menu is a guide to all of this.
+  date.
+- **Help** in the first menu leads to a guide to all of this. At the command
+  line, `help ls` explains one command, and `grep` looks through folders.
 - **A download** with the finished disk: with QEMU, one command starts it.
   `update.sh` in there brings older disks up to date.
 
@@ -31,7 +34,8 @@ If you come from 0.9:
 - Your disk comes along: `update.sh`, `make run` and the container bring it up
   to date, and your files and settings stay as they are. What goes are the files
   `hello.txt` and `lorem.txt` and the programs `hello`, `ticker` and `greet`,
-  which were there for our own tests, unless you have changed them.
+  which were there for our own tests, unless you have changed them. The guide
+  takes the place of `README.md`, and *Help* leads to it.
 - A new disk begins with the windows. Yours begins as it did: *System →
   Settings* can change that.
 - New windows are called "New Note" or "New Picture" and not "Untitled".
@@ -52,7 +56,7 @@ If you come from 0.9:
 ## 0.8, 2026-12-31
 
 - Web, a window for simple pages from the network or from the disk, with links
-  and forms. *Keep This Page* puts one on its first page.
+  and forms. *Keep This Page* puts one on its start page.
 - Pages of your own: write one in Notes, and see it in Web.
 - Programs in BASIC can save and load files. The shopping list, a new example,
   does.

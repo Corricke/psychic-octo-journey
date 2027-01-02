@@ -1398,8 +1398,8 @@ def test_without_an_fpu(image):
 
 # ---- the examples -----------------------------------------------------------
 
-def test_the_first_one_in_the_readme(image):
-    text = (ROOT / "README.md").read_text()
+def test_the_first_one_in_the_guide(image):
+    text = (ROOT / "GUIDE.md").read_text()
     text = re.search(r"```\n(' Balls\n.*?)```", text, re.S)[1]
     with VM(image, args=RTC, setup=lambda v: put(v, ("balls", text))) as v:
         start(v)

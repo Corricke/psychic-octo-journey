@@ -6,13 +6,13 @@
 # The first is the new OctoOS as it came, the second the disk from which you
 # start yours. Shut that down first.
 #
-# New are then the kernel and all that /bin of the new one has. Elsewhere, such
-# as in /examples and /web, files come that are missing, and those that nobody
-# has changed since an older OctoOS brought them get their newest version.
-# Links that Web has added to its first page come along. What no longer belongs
-# to OctoOS goes, if nobody has changed it. All else stays as it is, /settings
-# too. For who has changed what, versions.md5 has the checksums of all that has
-# ever been brought; the new disk has it in /bin.
+# New are then the kernel, the guide and all that /bin of the new one has.
+# Elsewhere, such as in /examples and /web, files come that are missing, and
+# those that nobody has changed since an older OctoOS brought them get their
+# newest version. Links that Web has added to its first page come along. What no
+# longer belongs to OctoOS goes, if nobody has changed it. All else stays as it
+# is, /settings too. For who has changed what, versions.md5 has the checksums of
+# all that has ever been brought; the new disk has it in /bin.
 #
 # All of this is done to a copy, which takes the place of the disk in one step
 # at the end. So whatever happens, the disk is either as it was or ready.
@@ -230,7 +230,7 @@ read_all() {
 # Before anything is changed: $1 is the name of a file, if it is one.
 changed=
 change() {
-    changed="$changed $1"
+    changed="$changed${1:+ $1}"
     [ $at = disk ] || return 0
     size=$(wc -c < disk)
     need=$(((2 * size - free) / 1024 + 8000))
@@ -278,13 +278,14 @@ is_ours() {
     plain=old/$1
     : > kept
     case $1 in
+    web/guide.html) ;;          # the guide is never anybody's own
     *.html)
         plain=plain
         sed "$link d" old/$1 > plain && sed -n "$link p" old/$1 > kept ||
             stay "$full"
     esac
     sum=$(sum_of $plain)
-    grep -qxF "$sum  $1" new/bin/versions.md5
+    [ $1 = web/guide.html ] || grep -qxF "$sum  $1" new/bin/versions.md5
 }
 
 # This comes first, as it makes room.
@@ -378,7 +379,7 @@ list() {        # all files in beside/all, except for these
 read_all $at || only_kernel
 one=$(list | tr A-Z a-z | sort -u)
 read_all disk || only_kernel
-two=$({ list $(printf ' ! -ipath ./%s' $changed)
+two=$({ list $([ ! "$changed" ] || printf ' ! -ipath ./%s' $changed)
         cd new && cksum $(printf ' ./%s' $changed) 2> /dev/null ; } |
       tr A-Z a-z | sort -u)
 [ "$one" = "$two" ] || only_kernel

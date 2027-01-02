@@ -10,7 +10,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from octo import FAT_OFFSET, QEMU, ROOT, VM
+from octo import FAT_OFFSET, QEMU, ROOT, UTF8, VM, utf8
 from test_make import Project, program
 
 UPDATED = "has the new OctoOS now, and your files are as they were.\n"
@@ -40,8 +40,7 @@ def outdated(v):
         f.seek(512)
         f.write(b"another kernel")
     p.change_program("greet", 9000)
-    p.was_ours("/README.md", v.disk_file("/README.md"))
-    p.append("/README.md", b"new\n")
+    p.append("/web/guide.html", b"new\n")
     p.put_new("/web/new.html", b"new\n")
     p.put_new("/settings", b"windows yes\n")       # only for new disks
     subprocess.run(["mdel", "-i", f"{p.image}@@{FAT_OFFSET}", "::hello.txt"],
@@ -53,10 +52,10 @@ def outdated(v):
 
 
 def is_done(v, p):
-    return (program(v, "greet"), v.disk_file("/README.md"),
+    return (program(v, "greet"), v.disk_file("/web/guide.html"),
             v.disk_file("/web/new.html"), v.disk_file("/hello.txt"),
             v.disk_file("/settings"), v.disk_file("/mine.txt")) == \
-        (p.new_file("/bin/greet.elf"), p.new_file("/README.md"), b"new\n",
+        (p.new_file("/bin/greet.elf"), p.new_file("/web/guide.html"), b"new\n",
          None, None, b"mine\n" * 1000) and \
         contents(v.img)[512:526] == b"another kernel" and v.fsck()[0]
 
@@ -127,6 +126,17 @@ def test_shells_and_odd_names(image):
         assert other.read_bytes() == before != mine.read_bytes()
 
 
+def test_only_the_kernel_is_new(image):
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        with open(p.image, "r+b") as f:
+            f.seek(512)
+            f.write(b"another kernel")
+        assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
+        assert contents(v.img)[512:526] == b"another kernel"
+
+
 def test_names_in_other_letters(image):
     """FAT takes small and large letters for the same, and another computer
     may list the same files in another order."""
@@ -172,6 +182,9 @@ def test_what_no_longer_belongs_to_octoos(image):
                         *("::" + name for name in gone)], check=True)
         v.put("/hello.txt", OURS + b"and from me\n")
         v.put("/bin/ticker.elf", b"my own ticker")
+        # There was a text before there was the guide.
+        p.was_ours("/README.md", b"# OctoOS\n")
+        v.put("/README.md", b"# OctoOS\n")
         v.put("/settings", b"sound no\n")
         p.put_new("/settings", b"windows yes\n")
         v.put("/My Letter", OURS)
@@ -181,12 +194,15 @@ def test_what_no_longer_belongs_to_octoos(image):
         p.leave_free(v, 0)
         assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
         assert program(v, "wc") == p.new_file("/bin/wc.elf")
-        for name in gone:
+        for name in *gone, "/README.md":
             assert v.disk_file(name) == {
                 "/hello.txt": OURS + b"and from me\n",
                 "/bin/ticker.elf": b"my own ticker"}.get(name), name
         assert v.disk_file("/settings") == b"sound no\n"
         assert v.disk_file("/My Letter") == OURS
+        v.put("/README.md", b"# OctoOS\nand from me\n")
+        assert update(p.image, v.img)[0] == 0
+        assert v.disk_file("/README.md") == b"# OctoOS\nand from me\n"
         assert v.fsck()[0], v.fsck()[1]
 
 
@@ -234,6 +250,34 @@ def test_a_larger_disk(image):
         assert update(image, v.img)[0] == 0
         v.start()
         assert v.cmd('cat "My Letters/a [1].txt"') == "Dear A.\n"
+
+
+def test_how_to_make_a_larger_disk(image):
+    """What TECHNICAL.md says for that, on a disk with somebody's files."""
+    text = (ROOT / "TECHNICAL.md").read_text()
+    lines = text.split("\n## A larger disk\n")[1].split("```")[1]
+    assert lines.startswith("sh\n")
+    with VM(image) as v:
+        v.cmd("mkdir 'My Letters'")
+        v.cmd(utf8("write 'My Letters/Grüße an Ada.txt' Dear A."))
+        v.cmd("write .hidden x")
+        v.poweroff()
+        old = contents(v.img)
+        os.link(v.img, v.dir + "/my-disk.img")
+        subprocess.run(["sh", "-ec", lines[3:]], cwd=v.dir, check=True,
+                       env=UTF8, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+        assert contents(v.img) == old and not os.path.exists(v.dir + "/t")
+        everything = v.mtools("mdir", "-/", "-b", "::")
+        os.rename(v.dir + "/large.img", v.img)
+        assert len(contents(v.img)) == 64 << 20 and v.fsck()[0], v.fsck()[1]
+        assert sorted(v.mtools("mdir", "-/", "-b", "::").split()) == \
+            sorted(everything.split())
+        assert update(image, v.img) == \
+            (0, f"{v.img} has this OctoOS already.\n")
+        v.start()
+        assert v.cmd(utf8("cat 'My Letters/Grüße an Ada.txt'")) == "Dear A.\n"
+        assert "(64 MiB)" in v.cmd("disk")
 
 
 def test_it_is_never_half_done(image):

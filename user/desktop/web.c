@@ -1304,17 +1304,6 @@ static void cannot_follow(const char *link)
     ask(NOTE, text, "OK");
 }
 
-static void follow_link(struct window *w, const char *link)
-{
-    const struct web *web = w->data;
-    /* One with only a # stays in this page, whatever its base is. */
-    if (join_address(whole, *link == '#' ? address_shown(web) : base_of(web),
-                     link))
-        go(w, whole);
-    else
-        cannot_follow(link);
-}
-
 /* The address of a picture, as if it was a link: the way to save its file. It
  * is asked for as it was for this page. */
 static void open_image(struct window *w, int image)
@@ -1340,6 +1329,20 @@ static void open_elsewhere(const char *address, void open(const char *path))
         open(file);
     else if (open_directory)
         open_directory(file);
+}
+
+static void follow_link(struct window *w, const char *link)
+{
+    const struct web *web = w->data;
+    /* One with only a # stays in this page, whatever its base is. */
+    if (!join_address(whole, *link == '#' ? address_shown(web) : base_of(web),
+                      link))
+        cannot_follow(link);
+    else if (open_directory && *whole == '/' && path_of(on_disk, whole) &&
+             folder_exists(on_disk) == 1)
+        open_elsewhere(whole, 0);       /* and this page stays */
+    else
+        go(w, whole);
 }
 
 /* The only button on that page. */

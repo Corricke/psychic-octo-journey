@@ -38,8 +38,8 @@
 
 struct basic;
 
-/* The numbers of mistakes, as ERR has them: those of old BASICs. The
- * README says what they mean. */
+/* The numbers of mistakes, as ERR has them: those of old BASICs. GUIDE.md says
+ * what they mean. */
 enum {
     NO_GOSUB = 3, NO_DATA, BAD_VALUE, TOO_BIG, NO_MEMORY, OUTSIDE = 9,
     BY_ZERO = 11, WRONG_TYPE = 13, TOO_LONG = 15, NO_MISTAKE = 20,

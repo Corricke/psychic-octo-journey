@@ -1,5 +1,5 @@
 # OctoOS in QEMU, with its screen on a web page. See "In a browser" in
-# README.md; "docker compose up" builds and starts it.
+# GUIDE.md; "docker compose up" builds and starts it.
 
 FROM ubuntu:24.04 AS build
 # The compiler is one for 32-bit x86, whatever this computer has.
@@ -8,7 +8,7 @@ RUN apt-get update -q && \
         make dosfstools mtools && \
     cd /tmp && apt-get download -q novnc && dpkg-deb -x novnc_*.deb /novnc
 WORKDIR /octoos
-COPY Makefile README.md CHANGELOG.md versions.md5 ./
+COPY Makefile GUIDE.md guide.awk CHANGELOG.md versions.md5 ./
 COPY boot boot
 COPY kernel kernel
 COPY user user

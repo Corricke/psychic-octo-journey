@@ -834,7 +834,7 @@ def test_files(image):
         assert before + 25 < now["free"] < first["free"] + 40
         finish(v)
 
-        assert v.cmd("cp README.md docs/copy").endswith("copied\n")
+        assert v.cmd("cp web/page.html docs/copy").endswith("copied\n")
         assert v.cmd("write docs/hi over it") == "ok\n"
         assert v.cmd("mv docs/copy docs/hi") == ""      # the shell's does
         begin(v)
@@ -842,7 +842,7 @@ def test_files(image):
         assert after["changes"] >= now["changes"] + 3
         finish(v)
         check(v)
-        assert v.disk_file("/docs/HI").startswith(b"# OctoOS")
+        assert v.disk_file("/docs/HI").startswith(b"<!DOCTYPE")
         said = v.mtools("mdir", "::").decode().splitlines()[-2]
         assert int(said.replace("bytes free", "").replace(" ", "")) == \
             after["free"] * 1024

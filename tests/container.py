@@ -302,7 +302,7 @@ def share_in_the_page():
         names = [row for row in rows if row != "file Save"]
         assert names == sorted(names, key=lambda row: (
             row.startswith("file"), row.lower())), rows
-        assert "folder web" in rows and "file README.md" in rows, rows
+        assert "folder web" in rows and "file settings" in rows, rows
         assert len(names) < len(rows) < 2 * len(names), rows
         # Even if there was no room for it when the page looked last.
         chrome.run("free = 0; put([new File(['hello'], 'Grüße?.txt')])")
@@ -370,10 +370,19 @@ def main():
     wait_for(ended)
     print("ok   Shut Down ends the container")
 
+    # A copy of the disk, and back with it, as the guide says it.
+    with tempfile.TemporaryFile() as copy:
+        compose("run", "--rm", "-T", "octoos", "cat", "disk.img", stdout=copy,
+                stderr=subprocess.DEVNULL)
+        assert os.fstat(copy.fileno()).st_size == 16 << 20
+        copy.seek(0)
+        compose("run", "--rm", "-T", "octoos", "sh", "-c", "cat > disk.img",
+                stdin=copy, stderr=subprocess.DEVNULL)
+
     # The disk is one of an older version now, with a file of somebody.
     compose("run", "--rm", "-T", "octoos", "sh", "-ec", """
         dd if=/dev/zero of=disk.img bs=512 seek=1 count=256 conv=notrunc
-        mdel -i disk.img@@1M ::bin/desktop.elf ::bin/roots.pem ::README.md \
+        mdel -i disk.img@@1M ::bin/desktop.elf ::bin/roots.pem \
             ::web/page.html ::bin/server.html
         echo mine | mcopy -i disk.img@@1M - ::mine.txt
         """, stderr=subprocess.DEVNULL)
@@ -381,7 +390,7 @@ def main():
     wait_for(desktop)
     for name, text in {"mine.txt": b"mine\n", **{
             name: (ROOT / ours).read_bytes() for name, ours in (
-                ("README.md", "README.md"), ("web/page.html", "web/page.html"),
+                ("web/page.html", "web/page.html"),
                 ("bin/roots.pem", "certificates/roots.pem"),
                 ("bin/server.html", "user/server.html"))}}.items():
         there = compose("exec", "-T", "octoos",

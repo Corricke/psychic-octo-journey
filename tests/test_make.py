@@ -123,6 +123,7 @@ def test_what_a_disk_of_an_older_version_gets(image):
         v.put("/examples/mine.bas", b"PRINT 2\n")
         v.mtools("mdel", "::/examples/shopping.bas", "::/web/page.html")
         v.put("/web/start.html", b"mine")
+        v.put("/web/guide.html", b'<li><a href="#mine">mine</a>\n')
         p.was_ours("/README.md", b"OctoOS 0.7\n")
         v.put("/README.md", b"OctoOS 0.7\n")
         v.put("/bin/roots.pem", b"whom we believed before\n")
@@ -138,10 +139,14 @@ def test_what_a_disk_of_an_older_version_gets(image):
         assert v.disk_file("/web/start.html") == b"mine"
         assert v.disk_file("/web/page.html") == \
             (ROOT / "web/page.html").read_bytes()
-        assert v.disk_file("/README.md") == (ROOT / "README.md").read_bytes()
+        # The guide is always the newest, and nobody's own.
+        guide = p.new_file("/web/guide.html")
+        assert len(guide) > 1000 and v.disk_file("/web/guide.html") == guide
         assert v.fsck()[0], v.fsck()[1]
 
-        # What he has written there is his own, too.
+        # There was a text before there was the guide. What he has written
+        # there is his own.
+        assert v.disk_file("/README.md") is None
         v.put("/README.md", b"to do\n")
         assert p.make_disk() == (True, "")
         assert v.disk_file("/README.md") == b"to do\n"
@@ -159,9 +164,10 @@ def test_what_a_disk_of_an_older_version_gets(image):
 
         v.mtools("mdeltree", "::/web")
         assert p.make_disk() == (True, "")
-        for name in "start.html", "page.html":
+        for name in "start.html", "page.html", "help.html":
             assert v.disk_file("/web/" + name) == \
                 (ROOT / "web" / name).read_bytes()
+        assert v.disk_file("/web/guide.html") == guide
 
         # Without room for all of them it says which are missing, and next
         # time there may be some.
@@ -286,8 +292,8 @@ def test_a_disk_without_room_for_a_new_version(image):
         with open(p.image, "r+b") as f:
             f.seek(512)
             f.write(b"another kernel")
-        p.was_ours("/README.md", v.disk_file("/README.md"))
-        for name in "/README.md", "/examples/life.bas", "/web/new.html":
+        for name in ("/web/guide.html", "/examples/life.bas",
+                     "/web/new.html"):
             p.append(name, b"new\n")
         old, new = (-(-size // 2048) for size in sizes)
         p.leave_free(v, (new - old - 1) * 2048)
@@ -304,7 +310,8 @@ def test_a_disk_without_room_for_a_new_version(image):
         assert p.make_disk() == (True, "")
         for name in "greet", "desktop", "serve":
             assert program(v, name) == p.new_file(f"/bin/{name}.elf")
-        assert v.disk_file("/README.md") == p.new_file("/README.md")
+        assert v.disk_file("/web/guide.html") == \
+            p.new_file("/web/guide.html")
         with open(v.img, "rb") as f:
             assert f.read(526)[512:] == b"another kernel"
         assert v.disk_file("/web/new.html") == b"new\n"
