@@ -1628,6 +1628,7 @@ def test_a_sheet_that_takes_long(image):
         type_text(v, "=sum(" + ",".join(["a1:b9999"] * 4) + ")\n")
         shown(str(4 * (sum(range(1, 10000)) + 9999 + 76)), SMALL)
         v.settle()
+        assert "isn't saved" in v.cmd("shutdown")
         check(v)
         assert v.disk_file("/slow.csv") is None
 

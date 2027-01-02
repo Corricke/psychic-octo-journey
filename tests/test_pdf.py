@@ -102,6 +102,7 @@ def test_a_note(image):
         again, _ = pdf.draw(0)
         assert again.black == area.black
         assert is_changed(v)
+        assert "isn't saved" in v.cmd("shutdown")
         check(v)
 
 
