@@ -190,6 +190,12 @@ Terminal, the clock and programs in BASIC go on.
 A folder can't be moved while the command line or a program works in it. The
 dialog says so.
 
+If OctoOS itself makes a mistake that it can't go on from, a text screen with
+numbers says so. What was saved is on the disk, and a key starts it again. A
+picture of that screen in [the
+issues](https://github.com/Corricke/psychic-octo-journey/issues) helps to repair
+it.
+
 ## Notes
 
 Notes is for writing. Choose it in the first menu, or click twice on a text.
@@ -245,7 +251,8 @@ isn't a text.
 Paint is for drawing in black and white. Choose it in the first menu for an
 empty picture of 384 x 256 dots, or click twice on a `.bmp` file. Choose a tool
 at the left, the width of its line below the tools, and a pattern in the row at
-the bottom. Then draw with the button held down.
+the bottom. Then draw with the button held down. These are the tools, from the
+top, row by row:
 
 | Tool | |
 |---|---|
@@ -278,6 +285,7 @@ computers know as well. Paint also opens such files from elsewhere, up to 1024 x
 dots, and that is a new picture without a name, so the file stays as it is.
 Paint can't change the size of a picture, or open other kinds, such as `.png`
 and `.jpg`: [Web](#web) shows those.
+
 ## Sheet
 
 ![Sheet, with the costs of a household for some months and their sums](pictures/sheet.png)
@@ -397,9 +405,10 @@ first. Before the colon there can be `width` (of a column, in dots), `1234`,
 Sheet also opens tables from other programs, `.csv`, with commas, semicolons or
 tabs between the cells. If the separator is a semicolon, a comma is usually the
 point. *Save* keeps such a file as it was made: with what the cells show, but
-without formulas and looks, so it asks first if that loses something. If a file
-is too large, or has lines that make no sense, what can be read opens without a
-name, so that nobody saves it over the whole one.
+without formulas and looks, so it asks first if that loses something. Any sheet
+can be saved in this way, under a name that ends in `.csv`. If a file is too
+large, or has lines that make no sense, what can be read opens without a name,
+so that nobody saves it over the whole one.
 
 A program in [BASIC](#basic) can write tables for Sheet:
 
@@ -445,7 +454,7 @@ the mouse is over a link, its address is shown there.
 | fill in a form | click into a field, or press Tab to get from one to the next. Enter in a field sends the form |
 | choose from a list | click on it. With keys: Tab, the space bar, the arrows, Enter |
 | stop | the last button, or Esc |
-| copy | drag over the text, or click twice on a word, and then *Copy*. So does a picture that is selected alone, for [Paint](#paint) |
+| copy | drag over the text, or click twice on a word, and then *Copy*. If a picture is all that is selected, it is copied for [Paint](#paint) |
 | see a picture alone | click twice on it |
 | find a word | *Edit → Find* (Ctrl-F), and Ctrl-K for the next place |
 | save | *File → Save As*. It also saves a picture that is shown alone. For paper there is [Save as PDF](#save-as-pdf) |
@@ -463,10 +472,10 @@ What isn't a page, such as a `.zip` file, can be saved in the folder
 ### Pages that you want to keep
 
 *File → Keep This Page* (Ctrl-S) adds a link to the start page, and the menu
-*Go* has all links that are in that list. For a page that is there already,
-*Take It Off* in the same place takes it out. The start page is a file like
-others, `/web/start.html`: with *File → Edit* you can give the links other names
-or another order, or write some yourself.
+*Go* has all links that are in that list. To take one out, go to that page,
+choose *Keep This Page* once more, and then *Take It Off*. The start page is a
+file like others, `/web/start.html`: with *File → Edit* you can give the links
+other names or another order, or write some yourself.
 
 ### History
 
@@ -478,12 +487,12 @@ it. When it has 64 KB, the older half goes.
 
 ### Your own pages
 
-A page is a text in a simple language, HTML, and `/web/page.html` tells how to
-write one: the start page has a link to it. *File → Edit* (Ctrl-G) shows the
-text of a page from the disk in Notes, and *File → Show* in Notes leads back. In
-Web, open your page by its path, such as `/web/cats.html`. Pictures can come
-from Paint. While [Share](#share) is open, the browser on your computer can show
-your pages, too.
+A page is a text in a simple language, HTML, and
+[`/web/page.html`](web/page.html) tells how to write one. *File → Edit* (Ctrl-G)
+shows the text of a page from the disk in Notes, and *File → Show* in Notes
+leads back. In Web, open your page by its path, such as `/web/cats.html`.
+Pictures can come from Paint. While [Share](#share) is open, the browser on your
+computer can show your pages, too.
 
 Web knows headings, paragraphs, lists, tables, quotes, bold letters, lines,
 links, also to places in a page, pictures, forms, and text that stays as it is
@@ -633,6 +642,7 @@ The file is read when OctoOS starts. A line that makes no sense isn't used, and
 the text screen says so. If the file can't be written, because the disk is full
 for example, a dialog says so, and what you choose lasts only until OctoOS is
 switched off.
+
 ## BASIC
 
 ![A program in BASIC, and the window in which it runs: a ball hits rows of bricks](pictures/basic.png)
@@ -695,7 +705,7 @@ between `DO` and `LOOP` is done again and again until `g` is the secret number.
 
 ### The examples
 
-The folder `examples` has more programs, to be read, changed and run:
+The folder [examples](examples/) has more programs, to be read, changed and run:
 
 | | |
 |---|---|
@@ -816,7 +826,7 @@ From the strongest to the weakest, the signs are `^`, the sign `-`, `*` and `/`,
 | `LEN(a$)` | how many letters |
 | `LEFT$(a$, 2)`, `RIGHT$(a$, 2)` | the first two; the last two |
 | `MID$(a$, 3, 2)` | two from the third one on; without the last 2, all from there on |
-| `INSTR(a$, b$)` | where in a$ is b$? 0 if it isn't there. `INSTR(5, a$, b$)` begins to look at the fifth letter |
+| `INSTR(a$, b$)` | where in `a$` is `b$`? 0 if it isn't there. `INSTR(5, a$, b$)` begins to look at the fifth letter |
 | `UPPER$(a$)`, `LOWER$(a$)` | in capital or small letters |
 | `STRING$(5, "ab")`, `SPACE$(5)` | the same text or a space, five times |
 | `STR$(x)`, `VAL(a$)` | a number as a text, and the other way round |
@@ -902,8 +912,8 @@ INPUT #1, name$, best
 |---|---|
 | `EXISTS("a.txt")` | `TRUE` if there is such a file |
 | `OPEN "a.txt" FOR INPUT AS #1` | to read it from its beginning. The number is one from 1 to 8 |
-| `OPEN "a.txt" FOR OUTPUT AS #1` | to write a new file. If there is one of that name, the new one takes its place |
-| `OPEN "a.txt" FOR APPEND AS #1` | to write more at its end, or a new one if there is none |
+| `OPEN ... FOR OUTPUT AS #1` | to write a new file. If there is one of that name, the new one takes its place |
+| `OPEN ... FOR APPEND AS #1` | to write more at its end, or a new one if there is none |
 | `CLOSE #1`, `CLOSE` | what was written is saved now, and the number is free again. Without a number, that is so for all that are open |
 | `PRINT #1, "Points: "; a` | as `PRINT`, but into the file: lines for people |
 | `WRITE #1, a, b$` | values for `INPUT #`, which gets back exactly the same |
@@ -1022,6 +1032,7 @@ is needed, as for an index, it is rounded down. `GET #` and `PUT #`, `PEEK` and
 `basic /examples/guess.bas` runs a program with text only. The names of files
 lead there from the current folder. What is printed can go into a file or a
 pipe, and `INPUT` and `INKEY$` can read from one. Ctrl-C ends a program.
+
 ## The command line
 
 OctoOS can also be used with typed commands. They work in the window *Terminal*
@@ -1136,7 +1147,7 @@ stays as it was.
 
 | Key | |
 |---|---|
-| Tab | complete a name. If there are several, press it again to see them |
+| Tab | complete a name, with quotes if it needs them. If there are several, press it again to see them |
 | ↑, ↓ | earlier lines |
 | ←, →, Home, End | move in the line. Delete and Ctrl-U delete |
 | Ctrl-C | stop the program, or forget the line |
@@ -1146,7 +1157,8 @@ stays as it was.
 
 A line can have up to 255 letters, fewer if some have accents. It takes the
 letters of the Latin, Greek, Cyrillic, Armenian and Georgian scripts. Others,
-such as Chinese or Arabic ones and emoji, aren't possible here.
+such as Chinese or Arabic ones and emoji, aren't possible here. The text screen
+shows a `?` for letters that it has no picture of.
 
 ### The Terminal
 
@@ -1306,7 +1318,8 @@ make run-vga
 
 `make run-vga` builds OctoOS and opens QEMU's window. The terminal shows the
 command line meanwhile, and types there as well. `make run` is the same without
-a window: then there is only the command line.
+a window: then there is only the command line. How all this is made is in
+[TECHNICAL.md](TECHNICAL.md).
 
 - To end it, use *Shut Down* or `shutdown`. Closing the window, or Ctrl-] and
   then x in the terminal, is like pulling the plug.
@@ -1357,18 +1370,26 @@ and `/web` you get what is missing, and the newest version of everything that
 you haven't changed. All else stays, also your settings and the links on the
 start page of Web.
 
-All of it is done to a copy beside your disk, which takes its place at the end.
-So whatever happens, a power cut or Ctrl-C, you have either your old disk or the
-finished new one.
+`update.sh` says at the end that your disk has the new OctoOS, and that your
+files are as they were. All of it is done to a copy beside your disk, which
+takes its place then. So whatever happens, a power cut or Ctrl-C, you have
+either your old disk or the finished new one.
 
-| It says | |
-|---|---|
-| … is in use | nothing has been done. Shut that OctoOS down first |
-| … has 12 KB too little room | nothing has been done. Start yours, delete something, empty the trash, shut it down, and do it again |
-| There is no room for … on … | the new OctoOS is there, only that example isn't. It comes the next time, if there is room |
-| … is damaged | start it once: OctoOS looks at the disk then, and repairs what it can. Shut it down and do this again. If it says the same once more, get your files out with [Share](#share) and begin with a new disk |
-| There isn't enough room on this computer | nothing has been done. It takes about twice the size of the disk for a moment |
-| … has been started already | the two names are the wrong way round, or you have started `octoos.img` itself. Unpack the zip again |
+What it may say:
+
+- "… is in use": nothing has been done. Shut that OctoOS down first.
+- "… has 12 KB too little room": nothing has been done. Start yours, delete
+  something, empty the trash, shut it down, and do it again.
+- "There is no room for …": the new OctoOS is there, only that example isn't. It
+  comes the next time, if there is room.
+- "… is damaged": start it once. OctoOS looks at the disk then, repairs what it
+  can, and says what it can't. Shut it down and do this again. If it says the
+  same once more, get your files out with [Share](#share), and begin with a new
+  disk.
+- "There isn't enough room on this computer": nothing has been done. It takes
+  about twice the size of the disk for a moment.
+- "… has been started already": the two names are the wrong way round, or you
+  have started `octoos.img` itself. Unpack the zip again.
 
 ## What OctoOS doesn't protect you from
 
@@ -1384,11 +1405,13 @@ that has to stay a secret, or that you have nowhere else.
   isn't checked whether somebody has taken a certificate back.
 - **Share and `serve` show all files** on the disk to everybody who can reach
   them. In the three ways of starting above, that is only your own computer. In
-  any other network, it is everybody there.
+  any other network, it is everybody there. Pages on the web can't get at your
+  files through your browser.
 - **The page of the container** has no password either. Whoever sees it can use
   OctoOS, and its network is yours. So it only answers your own computer: leave
   that as it is.
-- **The history of Web** is a plain text in `/web/history`.
+- **The history of Web** is a plain text, `/web/history`, which Share shows as
+  well.
 - **Your files are in one file** on your computer. Make a copy of it [now and
   then](#your-disk-backups-and-newer-versions).
 

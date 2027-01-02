@@ -65,6 +65,12 @@ def test_how_long_they_are(image):
     assert read("CONTRIBUTING.md").count("\n") <= 40
 
 
+def test_no_formulas(image):
+    """GitHub makes one of what is between two $ that aren't in a program."""
+    for name in TEXTS:
+        assert "$" not in re.sub(r"`[^`]+`", "", without_programs(read(name)))
+
+
 def test_every_link_leads_somewhere(image):
     """To a file, or to a place in one. What is elsewhere can't be tried, but
     what is said to be ours has our address."""
@@ -201,14 +207,9 @@ def test_the_guide_fits_into_web(image):
     for row in rows:
         _, first, _, *more = re.split(r"(?<!\\)\|", row)
         assert more == [""], row
-        first = first.strip()
-        assert not first.startswith("!") and "](" not in first, first
-        wide = 0
-        for part in re.findall(r"`[^`]+`|[^`]+", first):
-            font = TERMINAL if part[0] == "`" else SMALL
-            part = part.strip("`").replace(r"\|", "|")
-            wide += len(font.draw(part)[0]) + 1
-        assert wide <= 200, (first, wide)   # LONG_WIDTH in page.h
+        # More would leave too little room for what is behind it.
+        assert len(re.sub(r"[`*\\]", "", first).strip()) <= 28, first
+        assert "![" not in first and "](" not in first, first
 
     assert not re.search(r"<\w+[ >/]", re.sub(r"`[^`]+`", "", prose))
     assert not re.search(r"^ +([-*+]|\d+\.) ", prose, re.M)

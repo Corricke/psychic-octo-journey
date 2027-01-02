@@ -6,9 +6,9 @@ white, in the spirit of the computers of 1984.
 ![The desktop of OctoOS: a menu bar with an octopus at its left end, and some open windows over a grey ground](pictures/desktop.png)
 
 It is written from scratch in C and assembly: the kernel, the files, the
-network, the windows, and all that runs in them. It is for an ordinary PC
-processor and needs 4 MB of memory. So far it has only been tried in a virtual
-machine, QEMU, which shows it in a window, or in your browser.
+network, the windows, and all that runs in them. It is for 32-bit x86, and needs
+4 MB of memory. So far it has only been tried in a virtual machine, QEMU, which
+shows it in a window or in your browser.
 
 ## Try it
 
@@ -60,7 +60,7 @@ It is built in less than a minute, and then QEMU's window opens.
 - **Share**: files from your computer into OctoOS, and out of it.
 - **Save as PDF**, for notes, pictures, sheets and pages.
 - A calculator, a clock, a puzzle and three games.
-- **A command line** with pipes, scripts, an editor and 17 programs.
+- **A command line** with pipes, scripts and a text editor.
 
 <img src="pictures/paint.png" width="49%" alt="Paint, with its tools at the left
 and a picture of a harbour"> <img src="pictures/sheet.png" width="49%"
