@@ -504,6 +504,30 @@ def test_a_folder_that_leads_into_a_file(image):
         assert v.disk_file("/LATER/LETTER") == data[0]
 
 
+def test_a_folder_that_goes_on_behind_its_end(image):
+    """In a file, and nothing in there is taken for lost names."""
+    def setup(v):
+        v.mtools("mmd", "::/DOCS", "::/LATER")
+        v.put("/DOCS/NOTE", b"text")
+        v.put("/OLD", b"text")
+        old, = chain(v, "/OLD")
+        v.mtools("mdel", "::/OLD")
+        link(v, old, 0xFFFF)
+        entry = struct.pack("<11sB14sHI", b"LOOKS   OK ", 0, bytes(14), old, 4)
+        data.append(random_bytes(layout(v)[3]) + entry + random_bytes(3000))
+        v.put("/LATER/LETTER", data[0])
+        link(v, chain(v, "/DOCS")[0], chain(v, "/LATER/LETTER")[1])
+
+    data = []
+    with VM(image, setup=setup) as v:
+        said(v)
+        for _ in range(2):
+            assert v.cmd("ls docs") == ".  <DIR>\n..  <DIR>\nNOTE  4 bytes\n"
+            v.poweroff()
+            assert v.disk_file("/LATER/LETTER") == data[0]
+            v.start()
+
+
 def test_a_folder_that_became_a_copy(image):
     """A sector was written to the wrong place. So all that is in the trash has
     two names, but those in the copy don't count."""

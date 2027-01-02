@@ -2007,14 +2007,27 @@ static int examine(const struct found *f, struct chain *c, int take)
 }
 
 /* May the entries of this directory be believed and changed? Not if it can be
- * something else, or goes on in something else, to which a wrong number leads:
- * then they are in a file. */
+ * something else, to which a wrong number leads. */
 static int is_sure(uint16_t dir)
 {
     struct dirent up;
     struct loc l;
-    return !dir || (!(follow(dir, 0).marks & SHARED) &&
-                    find_parent(dir, &up, &l) == 0);
+    return !dir || find_parent(dir, &up, &l) == 0;
+}
+
+/* A directory can also go on in a file. What looks like an entry in this part of
+ * it is the file's then, and stays as it is, until that has its own copy. But it
+ * can be a file, beginning at `first`, that goes on in the directory. */
+static int is_in_a_file(uint16_t dir, uint16_t here, uint16_t first)
+{
+    if (here == dir || !(marks[here] & SHARED))
+        return 0;
+    for (uint32_t n = 0; cluster_ok(first) && n < fs.max_cluster; n++) {
+        if (first == here)
+            return 0;
+        first = table[first];
+    }
+    return 1;
 }
 
 /* Is this file whole with the second FAT as well, and the same? */
@@ -2093,7 +2106,7 @@ static int drop_name(const struct found *f)
             return 0;
     } while (same_entry(f, &twin) || f->d.attr != twin.d.attr ||
              memcmp(&f->d.ctime_10ms, &twin.d.ctime_10ms, 19) != 0 ||
-             !is_sure(twin.dir));
+             !is_sure(twin.dir) || is_in_a_file(w.dir, w.it.cluster, 0));
 
     name_set(&wanted, "Trash", 5);
     int is_dir = f->d.attr & ATTR_DIR, in_trash = 0;
@@ -2198,7 +2211,7 @@ static int go_through(enum job what, uint8_t fine)
         } else if (what == TELL) {
             if (wrong & DAMAGE)
                 tell(&f, &c, wrong);
-        } else if (wrong & NONSENSE) {
+        } else if ((wrong & NONSENSE) || is_in_a_file(w.dir, here, first)) {
             continue;
         } else if (what == NAMES) {
             if (wrong & DAMAGE) {
@@ -2241,7 +2254,8 @@ static int is_lost(uint16_t c)
 }
 
 /* If entries behind the end of a directory lead to what is lost, a part of it
- * was overwritten with zeros. With "deleted" in their place it goes on. */
+ * was overwritten with zeros. With "deleted" in their place it goes on. But
+ * nonsense there is nothing that was a directory. */
 static int join(uint16_t dir)
 {
     struct dir_iter it;
@@ -2249,9 +2263,14 @@ static int join(uint16_t dir)
     struct loc l;
     int lost = 0, done = 0;
     dir_begin(&it, dir);
-    while (dir_next(&it, &d, &l) > 0)
-        lost |= d.name[0] != DELETED && !(d.attr & ATTR_VOLUME) &&
-                !is_nonsense(&d) && is_lost(d.cluster_lo);
+    it.entry = dir ? 2 : 0;             /* not the dots */
+    while (dir_next(&it, &d, &l) > 0) {
+        if (!d.name[0] || d.name[0] == DELETED || (d.attr & ATTR_VOLUME))
+            continue;
+        if (is_nonsense(&d) || is_in_a_file(dir, it.cluster, 0))
+            return 0;
+        lost |= is_lost(d.cluster_lo);
+    }
     if (!lost || unreadable)
         return 0;
     dir_begin(&it, dir);

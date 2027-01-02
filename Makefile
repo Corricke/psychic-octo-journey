@@ -176,8 +176,8 @@ $(BUILD)/boot.bin: boot/boot.asm Makefile | $(BUILD)
 $(BUILD)/kernel.bin: $(OBJS) kernel/linker.ld
 	$(LD) $(LDFLAGS) -Map=$(BUILD)/kernel.map $(OBJS) -o $@
 
-# What waits for the disk needn't be fast itself.
-$(BUILD)/fat.o: CFLAGS += -Os
+# What waits for the disk, or for somebody who types, needn't be fast itself.
+$(BUILD)/fat.o $(BUILD)/shell.o: CFLAGS += -Os
 
 $(BUILD)/%.o: kernel/%.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
