@@ -1,16 +1,15 @@
 """Sheet: cells, formulas and their files, with mouse and keys on the real
 screen."""
 
-import random
 import re
 
-from desktop import (AWAY, SMALL, SYSTEM, answer, choose, inverted, place,
-                     reads, see, start, type_text)
+from desktop import (AWAY, OCTOPUS, SMALL, SYSTEM, answer, choose, inverted, open_menu,
+                     place, reads, see, start, trim, type_text)
 from octo import LITTLE, VM
 from test_desktop import RTC
-from test_files import click as click_icon, find as find_name, open_disk, says
+from test_files import click as click_icon, on_icon, open_disk, says
 from test_make import ROOT
-from test_storage import check, fill
+from test_storage import check
 
 LINE, SIDE, USUAL, HEADER = 14, 30, 64, 37      # as in user/desktop/sheet.c
 WIDTH, HEIGHT = SIDE + 6 * USUAL, 16 * LINE
@@ -38,7 +37,7 @@ class Table:
         x, y = self.find(title)
         box = v.picture()[y + 1].rindex(".#" + "." * 9 + "#.", 0, x) + 1
         self.x, self.y = box - 8, y + 14 + HEADER
-        self.first = place_of(first)
+        self.first, self.clicked = place_of(first), None
 
     def find(self, title):
         """With the stripes of the active one at both sides."""
@@ -62,6 +61,10 @@ class Table:
         return x + w // 2, y + h // 2
 
     def click(self, name, times=1):
+        """Once more at the same place would be two clicks."""
+        if name == self.clicked:
+            self.click("F16")
+        self.clicked = name
         self.v.click(*self.at(name), times)
         self.v.move_to(*AWAY)
         self.v.settle()
@@ -572,3 +575,632 @@ def test_scroll_bars(image):
         numbers = [row[:t.x + SIDE - 1].ljust(512, ".") for row in
                    v.picture()]
         assert SMALL.find(numbers, "12") and not SMALL.find(numbers, "13")
+
+
+# ---- looks and widths -------------------------------------------------------
+
+def bold(number):
+    """The dots of digits in bold: each is there twice, side by side."""
+    def twice(row):
+        return "".join("#" if "#" in pair else "." for pair in
+                       zip(row + "..", "." + row + "."))
+    return trim(["".join(twice(SMALL.by_name[c][y]) for c in number)
+                 for y in range(SMALL.rows)])
+
+
+def test_looks_and_widths(image):
+    """How numbers look, bold, and what fits into a column."""
+    def is_bold(t, name, number):
+        x, y, w, h = t.cell(name)
+        rows = [row[x + 1:x + w - 2] for row in
+                t.v.picture()[y + 1:y + h - 2]]
+        return trim(rows) == bold(number)
+
+    def setup(v):
+        v.put("/l.sheet", b"OctoOS sheet 1\nA1: 1234.567\nA2: 0.125\nA3: 2.5\n"
+              b"A4: -0.001\nA5: 123456789\nA6: 1234567.891\nA7: 1e20\n"
+              b"A8: 0.000012345\nA9: TRUE\nB1: 12.5%\nB2: =1/3\n"
+              b"C1: A long text goes on\nC2: and ends here:\nD2: 1\n"
+              b"A12: 1\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "l.sheet", 2)
+        t = Table(v, "l.sheet")
+        # A number gives up digits behind the point, but none in front of it.
+        t.shows(A1="1234.567", A5="123456789", A6="1234567.891", A7="1e20",
+                A8="1.2345e-5", B1="12.5%", B2="0.333333333", D2="1")
+        picture = v.picture()
+        x, y, _, _ = t.cell("C1")
+        assert reads(picture, x + 1, y + 1, 2 * USUAL - 3, 11,
+                     "A long text goes on", SMALL)
+        x, y, _, _ = t.cell("C2")       # cut off at the next one
+        assert SMALL.find(picture, "and ends her")
+        assert not SMALL.find(picture, "ends here:")
+
+        # The first column gets a look, also for what is typed there later.
+        v.click(*t.letter("A")[0])
+        use_cells(v, "1234.50")
+        t.shows(selected=True, A2="0.13", A3="2.50", A4="0.00",
+                A5="#" * 9, A6="1234567.89", A7="#" * 9, A8="0.00", A9="TRUE")
+        t.shows(A1="1234.57", B1="12.5%")
+        assert has_tick(v, "1234.50") and not has_tick(v, "As Typed")
+        t.click("A10")
+        type_text(v, "7\n")
+        t.shows(A10="7.00")
+        t.click("A1")
+        t.line("1234.567")              # all of it is still there
+        use_cells(v, "1234")
+        t.shows(A1="1235", A3="2.50")
+        t.drag("A2", "A3")
+        use_cells(v, "12%")
+        t.shows(A2="13%")
+        t.shows(selected=True, A3="250%")
+        use_cells(v, "As Typed")
+        t.shows(A2="0.125")
+        # Bold, and with the same again not.
+        t.click("A1")
+        v.press("ctrl-b")
+        v.settle()
+        assert is_bold(t, "A1", "1235")
+        t.click("A12")
+        assert not is_bold(t, "A12", "1.00")
+        t.click("A1")
+        v.press("ctrl-b")
+        t.shows(A1="1235")
+        v.press("ctrl-b")
+
+        # The width, by its line: with the mouse, and two clicks as it has to
+        # be.
+        x, y = t.letter("A")[1]
+        v.drag(x, y, x + 40, y)
+        v.move_to(*AWAY)
+        t.widths = {0: USUAL + 40}
+        t.shows(A5="123456789.00", B1="12.5%")
+        v.press("ctrl-z")
+        t.widths = {}
+        t.shows(selected=True, A5="#" * 9)
+        t.click("E1")
+        t.shows(A5="#" * 9, B1="12.5%")
+        x, y = t.letter("C")[1]
+        v.click(x, y, 2)
+        v.move_to(*AWAY)
+        t.widths = {2: len(SMALL.draw("A long text goes on")[0]) + 9}
+        t.shows(C1="A long text goes on", C2="and ends here:", D2="1")
+        x, y = t.letter("B")[1]
+        v.drag(x, y, x - 60, y)         # not to nothing
+        v.move_to(*AWAY)
+        t.widths[1] = 16
+        t.shows(B1="#", B2="#", C2="and ends here:")
+        v.press("ctrl-s")
+        v.settle()
+        check(v)
+        text = v.disk_file("/l.sheet").decode()
+        assert text.startswith(
+            "OctoOS sheet 1\nA 1234.50\nB width 16\n"
+            f"C width {t.widths[2]}\nA1 1234 bold: 1234.567\n"), text
+        assert "\nA2 plain: 0.125\nB2: " in text and \
+            "\nA10: 7\n" in text, text
+
+
+MENU = ("Insert Rows", "Insert Columns", "Delete Rows", "Delete Columns", "",
+        "Fill Down", "Fill Right", "", "Sort Upwards", "Sort Downwards", "",
+        "As Typed", "1234", "1234.50", "12%", "Bold")
+
+
+def use_cells(v, item, click=True):
+    """Choose it in the menu Cells, or only see whether it has a tick."""
+    v.settle()
+    left = see(v, "Cells")[0] + 8       # of the names in the menu
+    open_menu(v, "Cells")
+    picture = v.picture()
+    y = 21 + 16 * MENU.index(item)
+    assert reads(picture, left - 1, y, 100, 15, item), item
+    ticks = [at[1] for at in SYSTEM.find(picture, "✓") if y <= at[1] < y + 16]
+    if click:
+        v.click(left + 20, y + 8)
+    else:
+        v.press("esc")
+    v.move_to(*AWAY)
+    v.settle()
+    return len(ticks) == 1
+
+
+def has_tick(v, item):
+    return use_cells(v, item, click=False)
+
+
+# ---- rows and columns -------------------------------------------------------
+
+def test_moving_cells(image):
+    """New rows and columns, and some that go; filling; cut, copy and paste:
+    formulas follow. All of it can be undone, and done again."""
+    def setup(v):
+        v.put("/m.sheet", b"OctoOS sheet 1\nA1: 1\nB1: =A1*2\nC1: =$A1+A$1\n"
+              b"A2: 2\nA3: 3\nA4: =SUM(A1:A3)\nB4: =A4/$A$1\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "m.sheet", 2)
+        t = Table(v, "m.sheet")
+        states = [dict(A4="6", B4="6", B1="2")]
+
+        def now(**cells):
+            t.shows(**cells)
+            states.append(cells)
+
+        def content(**cells):
+            for name, text in cells.items():
+                t.click(name)
+                t.line(text)
+
+        t.drag("B1", "B3")
+        v.press("ctrl-d")
+        v.settle()
+        t.click("F1")
+        now(B2="4", B3="6")
+        content(B3="=A3*2")
+        t.drag("C1", "C3")
+        v.press("ctrl-d")
+        v.settle()
+        content(C3="=$A3+A$1")
+        now(C2="3", C3="4")
+        t.click("C4")                   # from the left, as it is only one
+        v.press("ctrl-r")
+        content(C4="=B4/$A$1")
+        now(C4="6")
+        t.drag("E2", "E3")
+        use_cells(v, "Insert Rows")
+        t.click("F1")
+        now(A2="", A3="", A4="2", A6="6", C6="6", B5="6")
+        content(A6="=SUM(A1:A5)", B6="=A6/$A$1")
+        t.click("A2")
+        type_text(v, "10\n")
+        now(A6="16")
+        v.click(*t.letter("A")[0])
+        use_cells(v, "Insert Columns")
+        t.click("F1")
+        now(B1="1", C1="2", B6="16", D5="4")
+        content(C6="=B6/$B$1")
+        v.click(*t.letter("B")[0])
+        use_cells(v, "Delete Columns")
+        t.click("F1")
+        now(B1="#REF!", C6="#REF!", A1="")
+        t.click("B1")
+        t.line("=#REF!*2", "A cell that this needs is gone.")
+        t.click("F1")
+        v.press("ctrl-z")
+        v.settle()
+        t.click("F1")
+        t.shows(B1="1", C6="16")
+
+        # A table for Notes, and back again as values.
+        t.drag("B1", "C2")
+        v.press("ctrl-c")
+        choose(v, "OctoOS", "Notes")
+        v.press("ctrl-v")
+        v.settle()
+        v.press("ctrl-a", "ctrl-c", "ctrl-w")
+        answer(v, "Don't Save")
+        t.click("B9")
+        v.press("ctrl-v")
+        t.click("F1")
+        t.shows(B9="1", C9="2", B10="10", C10="")
+        content(C9="2")
+        # A copy inside keeps its formulas, and fills what is selected.
+        t.click("C1")
+        v.press("ctrl-c")
+        t.drag("E1", "F2")
+        v.press("ctrl-v")
+        t.click("A12")
+        t.shows(E1="4", F1="8", E2="0", F2="0")
+        content(F2="=E2*2")
+        # What is cut stays what it is, and those who need it follow.
+        t.drag("B1", "B2")
+        v.press("ctrl-x")
+        t.click("A12")
+        t.shows(B1="", B2="", C1="0", B6="5")
+        t.click("B12")
+        v.press("ctrl-v")
+        t.click("A12")
+        t.shows(B12="1", B13="10", C1="2", B6="5")
+        content(C1="=B12*2", C6="=B6/$B$12")
+        # Delete empties, and nothing else.
+        t.click("B12")
+        v.press("delete")
+        t.click("A12")
+        t.shows(C1="0", C6="#DIV/0!")
+        check_all = lines_now(v, t)
+        for _ in range(20):
+            v.press("ctrl-z")
+        v.settle()
+        t.click("F1")
+        t.shows(**states[0])
+        assert see(v, "• m.sheet")      # that isn't what was saved
+        for _ in range(20):
+            v.press("ctrl-y")
+        v.settle()
+        t.click("F1")
+        t.shows(C1="0", C6="#DIV/0!", F1="0", C9="2")
+        assert lines_now(v, t) == check_all
+        check(v)
+
+
+def lines_now(v, t):
+    """What is in the sheet, by its file."""
+    v.press("ctrl-s")
+    v.settle()
+    assert not see(v, "• m.sheet")
+    return v.cmd("cat m.sheet")
+
+
+# ---- sorting ----------------------------------------------------------------
+
+LEAGUE = """Team,Played,Won,Points,Town
+Otters,10,7,22,Ulm
+Ravens,10,4,15,Bath
+Foxes,9,7,22,Oslo
+Herons,10,1,n/a,Riga
+Badgers,10,6,20,Bonn
+Newts,8,0,,Turin
+Lynxes,10,-1,3.5,Lyon
+"""
+
+
+def test_sorting(image):
+    """A table with a heading, a total below it, and only a part of it."""
+    def setup(v):
+        v.put("/league.csv", LEAGUE.encode())
+        v.put("/t.sheet", b"OctoOS sheet 1\n6 bold\nA1: 3\nB1: c\nC1: =A1*10\n"
+              b"A2: 1\nB2: a\nC2: =A2*10\nA3: 2\nB3: B\nC3: =A3*10+A$1\n"
+              b"A4: 2\nB4: first\nC4: 0\nA6: 8\nE1: 1\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "league.csv", 2)
+        v.press("ctrl-home", "right", "right", "right", "down")
+        v.settle()
+
+        def column(data, i):
+            return [row.split(",")[i] for row in data.split("\n")[1:-1]]
+
+        def order():
+            """The teams as they are in the file now."""
+            v.press("ctrl-s")
+            v.settle()
+            return column(v.cmd("cat league.csv"), 0)
+
+        # Numbers before texts, empty ones last, and equal ones as they were.
+        use_cells(v, "Sort Downwards")
+        assert order() == ["Otters", "Foxes", "Badgers", "Ravens", "Lynxes",
+                           "Herons", "Newts"]
+        use_cells(v, "Sort Upwards")
+        assert order() == ["Lynxes", "Ravens", "Badgers", "Otters", "Foxes",
+                           "Herons", "Newts"]
+        v.press("ctrl-home")
+        use_cells(v, "Sort Upwards")
+        assert order() == sorted(column(LEAGUE, 0))
+        # Whole rows have moved.
+        rows = set(v.cmd("cat league.csv").split("\n"))
+        assert rows == set(LEAGUE.split("\n"))
+        v.press("ctrl-z", "ctrl-z", "ctrl-z")
+        assert order() == column(LEAGUE, 0)
+        v.press("ctrl-w")
+        v.settle()
+
+        click_icon(v, "t.sheet", 2)
+        t = Table(v, "t.sheet")
+        t.click("A2")
+        use_cells(v, "Sort Upwards")
+        # Formulas move as if they were copied; the last row is another block.
+        t.shows(A1="1", A2="2", B2="B", A3="2", B3="first", A4="3", B4="c",
+                C1="10", C2="21", C3="0", C4="30", E4="1", E1="")
+        t.click("C2")
+        t.line("=A2*10+A$1")
+        v.press("ctrl-z")
+        t.click("E6")
+        t.shows(A1="3", B1="c", C3="23", E1="1")
+        # Only these cells.
+        t.drag("B4", "A1")
+        use_cells(v, "Sort Upwards")
+        t.click("E6")
+        t.shows(A1="1", B1="a", A2="2", B2="B", A3="3", B3="c", A4="2",
+                B4="first", C1="10", C2="20", C3="31", C4="0", E1="1")
+        check(v)
+
+
+# ---- files ------------------------------------------------------------------
+
+def test_csv_files(image):
+    """Each with its own separators, and it is written as it was."""
+    german = ("Name;Straße;PLZ;Betrag\r\nMüller;\"Am Bach; 3\";01069;1250,5\r\n"
+              "\"Öz \"\"Ö\"\"\";;10115;-3\r\n").encode("cp1252")
+    files = {
+        "german.csv": (german, german.decode("cp1252").encode()),
+        "excel.csv": (b"\xef\xbb\xbfa;1,5\r\nb;2,25\r\n",) * 2,
+        "tabs.csv": (b"a\t1.5\tx,y\n\tb;c\t\" z\"\n",) * 2,
+        "numbers.csv": (b'"1","1,250","x""y"\n2,TRUE,-\n',
+                        b'1,1250,"x""y"\n2,TRUE,-\n'),
+        "lines.csv": (b'a,"two\nlines",c\n\nd,,\n', b"a,two lines,c\n,,\nd,,\n"),
+        "one.csv": (b"only", b"only\n"),
+        "formulas.csv": (b"2,=A1*3,=FOO(1),=x+,'5\n",
+                         b"2,6,#NAME?,=x+,'5\n"),
+    }
+
+    def setup(v):
+        v.mtools("mmd", "::/tables")
+        for name, (data, _) in files.items():
+            v.put("/tables/" + name, data)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "tables", 2)
+        for name in files:
+            click_icon(v, name, 2)
+            t = Table(v, name)
+            if name == "german.csv":
+                assert see(v, "1250.5", SMALL) and see(v, "01069", SMALL)
+            if name == "formulas.csv":
+                v.press("right")
+                t.line("=A1*3")
+                v.press("right", "right")
+                t.line("'=x+")          # not one that can be understood
+                v.press("right")
+                t.line("''5")
+                save_as(v, "lost.csv")
+                says(v, "“lost.csv” would lose its", key="esc")
+                v.press("esc")          # no other name, either
+                v.settle()
+                assert see(v, "formulas.csv") and not see(v, "Cancel")
+                save_as(v, "lost.csv")
+                v.press("ret")          # it offers a .sheet instead
+                says(v, "Save this sheet in “tables” as:")
+                Table(v, "lost.sheet")
+                save_as(v, "new-" + name)
+                answer(v, "As .csv")
+            else:
+                save_as(v, "new-" + name)
+            Table(v, "new-" + name)
+            v.press("ctrl-w")
+            v.settle()
+        check(v)
+        for name, (data, want) in files.items():
+            assert v.disk_file("/tables/" + name) == data, name
+            assert v.disk_file("/tables/new-" + name) == want, name
+        assert v.disk_file("/tables/lost.csv") is None
+        assert lines(v.disk_file("/tables/lost.sheet")) == {
+            "A1": "2", "B1": "=A1*3", "C1": "=FOO(1)", "D1": "'=x+",
+            "E1": "''5"}
+
+
+def test_files_from_elsewhere(image):
+    """What can't be a sheet, or not all of one: the file stays as it is."""
+    files = {
+        "new.sheet": b"OctoOS sheet 2\nA1: 5\n",
+        "none.sheet": b"hello\n",
+        "zero.csv": b"a,b\0\n",
+        "odd.sheet": b"OctoOS sheet 1\nA1: 5\nA0: 1\nB1 big: 2\nAAA1: 3\n"
+                     b"what?\nB2: 7\nC3 bold\n",
+        "long.csv": b"".join(b"%d\n" % i for i in range(1, 10051)),
+        "wide.csv": b",".join(b"%d" % i for i in range(300)) + b"\n1,2\n",
+        "deep.csv": b"=" + b"(" * 5000 + b",=" + b"-" * 900 + b"1,\"" +
+                    b"x" * 9000,
+    }
+
+    def setup(v):
+        v.mtools("mmd", "::/tables")
+        for name, data in files.items():
+            v.put("/tables/" + name, data)
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "tables", 2)
+        for name, why in ("new.sheet", "was made with a"), \
+                ("none.sheet", "isn't a sheet."), ("zero.csv", "isn't a sheet"):
+            click_icon(v, name, 2)
+            says(v, f"“{name}” {why}")
+            assert see(v, "OctoOS")
+        for name, why, keys, last in (
+                ("odd.sheet", "has lines that make no", ["ctrl-end"], "7"),
+                ("long.csv", "is too large for Sheet.", ["ctrl-end"], "9999"),
+                ("wide.csv", "is too large for Sheet.", ["end"], "255"),
+                ("deep.csv", "is too large for Sheet.", ["right"],
+                 "'=" + "-" * 900 + "1")):
+            click_icon(v, name, 2)
+            says(v, f"“{name}” {why}")
+            # It has no name, so that nobody saves it over the whole one.
+            t = Table(v, "Untitled")
+            v.press(*keys)
+            if name != "deep.csv":
+                t.line(last)
+            v.press("ctrl-w")
+            v.settle()
+            assert not see(v, "Untitled")
+        check(v)
+        for name, data in files.items():
+            assert v.disk_file("/tables/" + name) == data
+
+
+def test_the_budget(image):
+    """The example shows all of a year, and a sheet that is read and written
+    is the same file."""
+    with VM(image, args=RTC) as v:
+        open_disk(v)
+        click_icon(v, "examples", 2)
+        click_icon(v, "budget.sheet", 2)
+        wide = {0: 60, **dict.fromkeys(range(1, 7), 54)}
+        t = Table(v, "budget.sheet", wide)
+        data = lines(BUDGET)
+        total = sum(float(data[f"B{i}"]) - sum(float(data[f"{c}{i}"])
+                                               for c in "CDEF")
+                    for i in range(2, 14))
+        t.shows(A2="January", A13="December", B2="2150.00", C16="36%",
+                G2="831.10", A16="Share")
+        t.click("G15")
+        t.line("=SUM(G2:G13)")
+        x, y, w, h = t.cell("G15")
+        rows = [row[x + 1:x + w - 2] for row in v.picture()[y + 1:y + h - 2]]
+        assert trim(rows) == bold(f"{total:.2f}")
+        save_as(v, "/mine.sheet")
+        Table(v, "mine.sheet")
+        check(v)
+        assert v.disk_file("/mine.sheet") == BUDGET
+
+
+# ---- and everything else ----------------------------------------------------
+
+def test_finding_and_closing(image):
+    """Find looks at formulas and at results. What is still in the line counts
+    when the window is closed."""
+    def setup(v):
+        v.put("/f.sheet", b"OctoOS sheet 1\nA1: Apple\nB1: 12\nC2: =B1*2\n"
+              b"A4: a PEAR\nB20: 0.5\nC20 12%: =B20/2\n")
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        click_icon(v, "f.sheet", 2)
+        t = Table(v, "f.sheet")
+
+        def search(word, name):
+            v.press("ctrl-f")
+            type_text(v, word + "\n")
+            t.name(name)
+
+        search("pear", "A4")
+        v.press("ctrl-k")
+        says(v, "“pear” is only here.")
+        search("b1*", "C2")
+        t.first = 4, 0
+        search("25%", "C20")            # as it is shown
+        t.first = 0, 0
+        search("12", "B1")
+        v.press("ctrl-k")
+        says(v, "“12” is only here.")
+        v.press("ctrl-f")
+        type_text(v, "nothing\n")
+        says(v, "“nothing” isn't here.")
+        t.name("B1")
+        search("4", "C2")
+        v.press("ctrl-k")
+        says(v, "“4” is only here.")
+
+        type_text(v, "=2*")
+        v.press("ctrl-w")
+        says(v, "Something is missing here.")
+        t.line("=2*")                   # so it stays open
+        type_text(v, "3")
+        v.press("ctrl-w")
+        says(v, "Save changes to “f.sheet”?", key="esc")
+        t.shows(C2="6")
+        v.press("ctrl-w", "ret")
+        v.settle()
+        assert not see(v, "f.sheet")
+        # An empty one that has been tried out asks nothing.
+        new_sheet(v)
+        type_text(v, "1\n")
+        v.press("up", "delete", "ctrl-w")
+        v.settle()
+        assert not see(v, "Untitled") and not see(v, "Cancel")
+        check(v)
+        assert b"\nC2: =2*3\n" in v.disk_file("/f.sheet")
+
+
+def middle(v, text, font=SYSTEM):
+    """Of a text on a screen that may still change."""
+    x, y = font.find(v.picture(), text)[0]
+    return x + len(font.draw(text)[0]) // 2, y + 5
+
+
+def test_a_sheet_that_takes_long(image):
+    """Its formulas would need minutes. All the time it can be used, and what
+    needs the results can be stopped."""
+    row = ",".join(["A1:B9999"] * 20)
+
+    def setup(v):
+        v.put("/slow.sheet", ("OctoOS sheet 1\n" + "".join(
+            f"A{i}: {i}\nB{i}: 1\nC{i}: =SUM({row})+{i}\n"
+            for i in range(1, 10000))).encode())
+
+    with VM(image, args=RTC, setup=setup) as v:
+        open_disk(v)
+        v.click(*on_icon(v, "slow.sheet"), 2)
+        v.move_to(*AWAY)
+        v.wait_for(lambda: see(v, "slow.sheet"), 30)
+        v.press("right", "down")
+
+        def shown(text, font=SYSTEM):
+            v.wait_for(lambda: font.find(v.picture(), text))
+
+        shown("B2", SMALL)
+        type_text(v, "77\n")
+        shown("77", SMALL)
+        shown("• slow.sheet")
+        # Another window goes on as well.
+        v.click(*OCTOPUS)
+        shown("Calculator")
+        v.press("esc", "ctrl-s")
+        v.wait_for(lambda: not see(v, "• slow.sheet"))
+        v.click(middle(v, "File")[0], 4)
+        shown("Save As…")
+        v.click(*middle(v, "Save As…"))
+        shown("Save this sheet in")
+        v.press("ctrl-a")
+        type_text(v, "slow.csv\n")
+        shown("As .csv")
+        v.click(*middle(v, "As .csv"))
+        shown("Calculating")
+        shown("Stop")
+        v.press("esc")
+        shown("Save this sheet in")
+        v.press("esc")
+        # Without the formulas it is ready at once.
+        v.wait_for(lambda: not see(v, "Cancel"))
+        v.click(*middle(v, "C", SMALL))
+        v.press("delete")
+        v.settle(timeout=60)
+        v.press("ctrl-home", *["right"] * 4)
+        type_text(v, "=sum(a1:b9999)\n")
+        shown(str(sum(range(1, 10000)) + 9999 + 76), SMALL)
+        v.settle()
+        check(v)
+        assert v.disk_file("/slow.csv") is None
+
+
+def test_little_memory(image):
+    """As much of a table as there is room for, and what doesn't fit changes
+    nothing. All of the memory comes back."""
+    rows = b"".join(b"%d,%d,abc%d,,%d,1.5,2.5,3.5,4.5\n" % (i, i * 7, i, -i)
+                    for i in range(1, 9000))
+
+    def setup(v):
+        v.put("/many.csv", rows)
+        v.put("/some.csv", rows[:20000])
+
+    with VM(image, args=(*RTC, *LITTLE), setup=setup) as v:
+        open_disk(v)
+        for _ in range(2):
+            click_icon(v, "many.csv", 2)
+            v.settle(timeout=60)
+            says(v, "“many.csv” is too large")
+            t = Table(v, "Untitled")
+            v.press("ctrl-end")
+            v.settle()
+            assert SMALL.find(v.picture(), "4.5")
+            v.press("ctrl-a", "ctrl-c")
+            says(v, "There isn't enough memory for")
+            v.press("ctrl-d")           # thousands of cells
+            says(v, "There isn't enough memory for")
+            v.press("ctrl-home")
+            type_text(v, "x\n")
+            v.press("down", "ctrl-z")
+            t = Table(v, "Untitled", {0: 30})
+            t.click("A1")
+            t.line("1")
+            v.press("ctrl-w")
+            v.settle()
+            assert not see(v, "Untitled")
+        click_icon(v, "some.csv", 2)
+        v.press("ctrl-a", "ctrl-c")
+        v.settle()
+        assert not see(v, "OK")
+        check(v)

@@ -654,7 +654,7 @@ static void drag(struct window *w, int row, int column, int whole_rows,
         from_row = t->row;
         from_column = t->column;
     }
-    while (held) {
+    for (;;) {
         struct area a = { from_row, from_column, row, column };
         if (whole_rows) {
             a.left = 0;
@@ -671,15 +671,20 @@ static void drag(struct window *w, int row, int column, int whole_rows,
                    whole_rows ? 0 : from_column,
                    whole_columns ? ROWS - 1 : row,
                    whole_rows ? COLUMNS - 1 : column);
-        held = mouse_held(w, &x, &y);
-        /* Out of the window there is more. */
-        if (!whole_columns && y < w->scroll)
+        if (!held)
+            break;
+        held = mouse_held(w, &x, &y);   /* where it was let go counts, too */
+        /* Out of the window there is more, and also at the end of the
+         * screen. */
+        int right = min(w->w, SCREEN_W - 1 - w->x);
+        int below = min(w->h, SCREEN_H - 1 - w->y);
+        if (held && !whole_columns && y < w->scroll)
             scroll_to(w, w->scroll - LINE);
-        else if (!whole_columns && y >= w->scroll + w->h)
+        else if (held && !whole_columns && y >= w->scroll + below)
             scroll_to(w, w->scroll + LINE);
-        if (!whole_rows && x < w->across + SIDE)
+        if (held && !whole_rows && x < w->across + SIDE)
             scroll_sideways(w, stop(w, w->across - 1, -1));
-        else if (!whole_rows && x >= w->across + w->w)
+        else if (held && !whole_rows && x >= w->across + right)
             scroll_sideways(w, stop(w, w->across + 1, 1));
         y = limit(y, w->scroll, w->scroll + w->h - 1);
         x = limit(x, w->across + SIDE, w->across + w->w - 1);
@@ -743,11 +748,12 @@ static void change_width(struct window *w, int column, int x, int clicks)
     struct table *t = table_of(w);
     struct area a = selected(t);
     unsigned short widths[COLUMNS], *now = &t->cells->widths[column];
-    int old = *now, start = width_of(t, column), y, to;
+    int old = *now, start = width_of(t, column), held = clicks == 1, y, to;
     if (!WHOLE_COLUMNS(&a) || column < a.left || column > a.right)
         a.left = a.right = column;
     x += w->across;
-    while (clicks == 1 && mouse_held(w, &to, &y)) {
+    while (held) {
+        held = mouse_held(w, &to, &y);  /* where it was let go counts, too */
         int new = limit(start + to - x, WIDTH_LEAST, WIDTH_MOST);
         if (new != width_of(t, column)) {
             *now = (unsigned short)new;
