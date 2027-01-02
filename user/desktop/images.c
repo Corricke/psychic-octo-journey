@@ -618,6 +618,17 @@ int images_busy(const struct images *m)
            (m->page && !m->stopped && (reading.of == m || m->wants));
 }
 
+int images_missing(const struct images *m)
+{
+    const struct page *p = m->page;
+    int n = 0;
+    for (int i = 0; p && i < p->image_list.count; i++) {
+        const struct file *f = &p->files[p->images[i].file];
+        n += !p->images[i].dots.words && !f->lost && !f->nothing;
+    }
+    return n;
+}
+
 int images_give_way(struct images *m)
 {
     for (int i = AT_ONCE - 1; i >= 0 && m->page; i--) {

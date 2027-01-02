@@ -1,5 +1,6 @@
 #include "document.h"
 #include "paper.h"
+#include "print.h"
 #include "program.h"
 
 /* Notes: texts in windows, and programs in BASIC, which are texts as well. How
@@ -22,6 +23,7 @@ struct note {
     struct document text;
     int goal;                   /* the caret comes from so many dots from the
                                  * left, if it moves up or down; or -1 */
+    int printed;                /* the pages so far end here */
 };
 
 /* ---- programs ----------------------------------------------------------- */
@@ -67,18 +69,30 @@ static int place_x(struct document *d, int row, int pos)
     return MARGIN + min(doc_x(d, row, pos), d->width + 1);
 }
 
-static void draw_text_row(struct window *w, struct document *d, int row)
+/* The bytes of a row. */
+static void draw_bytes_of(struct document *d, int start, int n, int left,
+                          int y)
 {
-    int start = doc_row_start(d, row), next = doc_row_start(d, row + 1);
-    int n = doc_row_end(d, row) - start, x = 0, y = row_y(row);
     const char *s = doc_bytes(d, start, n);
+    int x = 0, blank = char_width(d->font, ' ');
+    y += d->font == TERMINAL;
     for (int i = 0, end; i < n; i = end + 1) {
         for (end = i; end < n && s[end] != '\t'; end++)
             ;
-        x = draw_bytes(d->font, MARGIN + x, y + (d->font == TERMINAL), s + i,
-                       end - i, BLACK) - MARGIN;
+        x = draw_bytes(d->font, left + x, y, s + i, end - i, BLACK) - left;
+        int from = x;
         x = doc_advance(d, x, '\t');
+        /* Who copies the text from the paper gets spaces. */
+        for (; on_paper && end < n && from + blank <= x; from += blank)
+            draw_text(d->font, left + from, y, " ", BLACK);
     }
+}
+
+static void draw_text_row(struct window *w, struct document *d, int row)
+{
+    int start = doc_row_start(d, row), next = doc_row_start(d, row + 1);
+    int y = row_y(row);
+    draw_bytes_of(d, start, doc_row_end(d, row) - start, MARGIN, y);
 
     /* A line end that is selected goes on to the edge of the window. */
     int from = min(d->from, d->to), to = max(d->from, d->to);
@@ -112,6 +126,41 @@ static void draw(struct window *w)
         fill(r.x, r.y, r.w, r.h, BLACK);
     }
 }
+
+/* ---- on paper ----------------------------------------------------------- */
+
+static int draw_page(struct window *w, int page)
+{
+    struct note *n = w->data;
+    struct document *d = &n->text;
+    int at = page ? n->printed : 0, end;
+    if (page && at == d->size)
+        return 0;
+    for (int y = 0; at >= 0 && y + LINE <= PAPER_H; y += LINE) {
+        int start = at;
+        end = doc_row_on_paper(d, start, PAPER_W, &at);
+        draw_bytes_of(d, start, end - start, 0, y);
+    }
+    n->printed = at < 0 ? d->size : at;
+    return 1;
+}
+
+static int printed(struct window *w)
+{
+    const struct note *n = w->data;
+    return n->printed / (n->text.size / 1000 + 1);
+}
+
+static int print(struct window *w, struct printing *p)
+{
+    const struct note *n = w->data;
+    paper_prints(&n->paper, is_program(n) ? "program" : "note", p);
+    p->draw = draw_page;
+    p->done = printed;
+    return n->text.size > 0;
+}
+
+/* ---- drawing again ------------------------------------------------------ */
 
 static void redraw_rows(struct window *w, int first, int last)
 {
@@ -617,7 +666,7 @@ static const struct window_kind kind = {
     .min_w = 120, .min_h = TOP + 7 * LINE, .line = LINE,
     .draw = draw, .click = click, .key = key, .tick = tick,
     .resized = resized, .may_close = may_close, .close = close_note,
-    .can = can, .command = command, .pointer = pointer,
+    .can = can, .command = command, .pointer = pointer, .print = print,
 };
 
 /* ---- what others call --------------------------------------------------- */

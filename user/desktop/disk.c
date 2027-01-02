@@ -443,7 +443,7 @@ int kind_by_name(const char *name)
     static const char texts[] =
         " txt md c h asm s py sh cfg conf ini log csv css js json xml ";
     static const char others[] =
-        " bin img o a com exe ico pdf zip gz wav mp3 ";
+        " bin img o a com exe ico zip gz wav mp3 ";
     char word[20];
     const char *ending = ending_of(name);
     if (!*ending)
@@ -461,6 +461,8 @@ int kind_by_name(const char *name)
         return BASIC_FILE;
     if (strcmp(word, " html ") == 0 || strcmp(word, " htm ") == 0)
         return WEB_FILE;
+    if (strcmp(word, " pdf ") == 0)
+        return PDF_FILE;
     return contains(texts, word) ? TEXT_FILE
                                  : contains(others, word) ? OTHER_FILE : 0;
 }
@@ -470,10 +472,13 @@ int kind_by_look(const char *path)
     static const char unknown[] =
         "OctoOS only knows texts, pages, programs, and pictures (.gif, .png, "
         ".jpg and .bmp).";
+    static const char for_others[] =
+        "OctoOS can make PDF files for other computers, but not show them.";
     char text[512];
-    if (kind_by_name(last_name(path)) == OTHER_FILE) {
-        reason = unknown;
-        return OTHER_FILE;
+    int named = kind_by_name(last_name(path));
+    if (named == PDF_FILE || named == OTHER_FILE) {
+        reason = named == PDF_FILE ? for_others : unknown;
+        return named;
     }
     forget();
     int fd = open(path, O_RDONLY);
@@ -489,6 +494,10 @@ int kind_by_look(const char *path)
     if (n >= 18 && memcmp(text, "BM", 2) == 0 && text[14] >= 12 &&
         !text[15] && !text[16] && !text[17])
         return PICTURE_FILE;
+    if (n >= 5 && memcmp(text, "%PDF-", 5) == 0) {
+        reason = for_others;
+        return PDF_FILE;
+    }
     int kind = picture_kind(text, n);
     if (kind && kind != PICTURE_BMP)
         return WEB_PICTURE;

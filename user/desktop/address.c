@@ -158,21 +158,10 @@ static int is_plain(uint32_t c)
     return utf8_plain(c) && (c > 0x7F || !strchr("\"*/:<>?\\|", (int)c));
 }
 
-void name_in(char name[NAME_SIZE], const char *address)
+/* Make a name of n bytes. */
+static void make_name(char name[NAME_SIZE], char *all, int size)
 {
-    static char all[LINK_SIZE];
-    const char *from = address, *end = address + length_until(address, "?#");
-    int n = 0, size = 0, length;
-    while (end > address && end[-1] == '/')
-        end--;
-    for (const char *s = address; s < end; s++)
-        if (*s == '/')
-            from = s + 1;
-    /* Without a path it is the computer's name, and perhaps a port. */
-    int host = address[0] != '/' && from - address <= 8;
-    while (from < end && !(host && *from == ':'))
-        all[size++] = take_char(&from);
-
+    int n = 0, length;
     /* Other systems can write an accent as a character of its own. */
     for (int i = 0; i < size; i += length) {
         uint32_t c = 0;
@@ -194,6 +183,30 @@ void name_in(char name[NAME_SIZE], const char *address)
     memcpy(name, all, (size_t)length);
     snprintf(name + length, (size_t)(NAME_SIZE - length), "%s",
              n ? ending : "page");
+}
+
+void name_for(char name[NAME_SIZE], const char *title)
+{
+    char all[NAME_SIZE];
+    snprintf(all, sizeof(all), "%s", title);
+    make_name(name, all, (int)strlen(all));
+}
+
+void name_in(char name[NAME_SIZE], const char *address)
+{
+    static char all[LINK_SIZE];
+    const char *from = address, *end = address + length_until(address, "?#");
+    int size = 0;
+    while (end > address && end[-1] == '/')
+        end--;
+    for (const char *s = address; s < end; s++)
+        if (*s == '/')
+            from = s + 1;
+    /* Without a path it is the computer's name, and perhaps a port. */
+    int host = address[0] != '/' && from - address <= 8;
+    while (from < end && !(host && *from == ':'))
+        all[size++] = take_char(&from);
+    make_name(name, all, size);
 }
 
 /* ---- the start page ----------------------------------------------------- */

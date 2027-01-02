@@ -1,15 +1,102 @@
+#include "address.h"
+#include "paper.h"
 #include "print.h"
 
-/* (Only a beginning: the person who does PDF writes this.) */
+/* Save as PDF: the question, and then page after page. The file itself is made
+ * in pdf.c, and what is on the pages is drawn by the window. */
 
-void save_as_pdf(struct window *w)
-{
-    (void)w;
-    ask(NOTE, "This isn't there yet.", "OK");
-}
+static const char ending[] = ".pdf";
 
 void link_area(const struct rect *r, const char *address)
 {
-    (void)r;
-    (void)address;
+    struct rect seen = seen_part(r->x, r->y, r->w, r->h);
+    if (on_paper && seen.w > 0 && seen.h > 0)
+        pdf_link(&seen, address);
+}
+
+/* What the window shows isn't all there yet. Returns 0 if somebody doesn't want
+ * to wait for that. */
+static int wait_for_rest(struct window *w, const struct printing *p)
+{
+    char text[60];
+    int left = p->waits ? p->waits(w) : 0, go_on = 1;
+    if (!left)
+        return 1;
+    snprintf(text, sizeof(text), "Loading the rest of this %s first",
+             p->what);
+    work_begins(PDF_FILE, text, left);
+    for (int now; go_on && (now = p->waits(w)) > 0; left = now) {
+        go_on = work_goes_on("", left - now);
+        hold_on(1);
+    }
+    return go_on;
+}
+
+/* All pages. 0 if that didn't work or was stopped. */
+static int write_pages(struct window *w, const struct printing *p, int fd,
+                       const char *path)
+{
+    int w_dots = p->width ? p->width : PAPER_W, more = 1;
+    int h_dots = p->height ? p->height : PAPER_H, before = 0;
+    pdf_begin(fd, p->name);
+    for (int page = 0; pdf_page(w_dots, h_dots); page++) {
+        more = p->draw(w, page);
+        pdf_page_ends(more);
+        if (!more || !pdf_works())
+            break;
+        int now = p->done ? p->done(w) : 0;
+        if (!work_goes_on(path, now - before))
+            break;
+        before = now;
+    }
+    return pdf_ends(!more);
+}
+
+/* Returns 0 if another name can be tried. */
+static int write_file(struct window *w, struct printing *p, const char *path)
+{
+    char text[NAME_SIZE + 300], why[200];
+    int done = 0, fd = -1;
+    if (!wait_for_rest(w, p))
+        return work_ends();
+    snprintf(text, sizeof(text), "Saving “%s”", name_of(path));
+    work_begins(PDF_FILE, text, p->done ? 1000 : 0);
+    forget();
+    if (w->kind->print(w, p))           /* it is still there */
+        fd = open(path, O_WRONLY);
+    if (fd >= 0) {
+        done = write_pages(w, p, fd, path);
+        if (done)
+            done = close(fd) == 0;
+        else
+            discard(fd);                /* no half of a file stays */
+    }
+    snprintf(why, sizeof(why), "%s", kernel_says());
+    if (work_ends() || done)
+        return 1;
+    snprintf(text, sizeof(text), "“%s” couldn't be saved.\n%s", name_of(path),
+             *why ? why : "There isn't enough memory for it.");
+    ask(CAUTION, text, "OK");
+    return 0;
+}
+
+void save_as_pdf(struct window *w)
+{
+    char folder[PATH_SIZE], path[PATH_SIZE], text[400], name[256];
+    struct printing p = { 0 };
+    if (!w->kind->print(w, &p))
+        return;
+    if (p.hold)
+        p.hold(w, 1);
+    folder_beside(folder, p.path ? p.path : "");
+    name_for(text, p.name);
+    snprintf(name, NAME_SIZE - sizeof(ending), "%s", text);
+    snprintf(name + strlen(name), sizeof(ending), "%s", ending);
+    snprintf(text, sizeof(text), "Save this %s as PDF in “%s” as:", p.what,
+             name_of(folder));
+    while (ask_for_path(text, folder, name, ending, 1, path) &&
+           !write_file(w, &p, path))
+        ;
+    if (p.hold)
+        p.hold(w, 0);
 }

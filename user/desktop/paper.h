@@ -3,6 +3,7 @@
 
 #include "desktop.h"
 #include "disk.h"
+#include "print.h"
 
 /*
  * What is written or drawn in a window, and the file for it: this is what
@@ -55,6 +56,18 @@ int paper_save_as(struct paper *p);
 /* Ask what to do with changes. 0 if the window has to stay open. */
 int paper_may_close(struct paper *p);
 void paper_closed(struct paper *p);     /* its window is going away */
+/* For Save as PDF: what it is, its name without the ending, and its path. */
+void paper_prints(const struct paper *p, const char *what,
+                  struct printing *to);
+
+/* Where something new belongs: beside this file, or if that is "" or in the
+ * trash, in the folder that is in front. */
+void folder_beside(char folder[PATH_SIZE], const char *path);
+/* Ask for a name until a file can be written there, or not any more: 0. What is
+ * there already is asked about. `name` has the first answer. One that has no
+ * ending gets this one, and with `always` one with another ending as well. */
+int ask_for_path(const char *text, const char *folder, char name[256],
+                 const char *ending, int always, char path[PATH_SIZE]);
 
 /* “name” what: with what the kernel has said about it. */
 void complain_about(const char *name, const char *what);

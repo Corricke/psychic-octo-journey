@@ -68,6 +68,7 @@ unsigned images_work(struct images *m, const char *base, int top, int bottom,
 
 int images_open(const struct images *m);        /* files and connections */
 int images_busy(const struct images *m);
+int images_missing(const struct images *m);     /* so many aren't there */
 /* What isn't here yet comes later, or with `for_good` never. */
 void images_pause(struct images *m, int for_good);
 /* Close one connection, for something that is more important. 0 if there is

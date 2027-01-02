@@ -1209,11 +1209,28 @@ static void make_longer(struct part *part, const struct piece *got, int style)
 }
 
 /* A letter begins at its very first dot, so one more at the left. */
+static struct rect rect_of(const struct part *part, int y, int h)
+{
+    return (struct rect){ part->from - part->first, y,
+                          part->to - part->from + part->first, h };
+}
+
 static void invert(const struct part *part, int y, int h)
 {
+    struct rect r = rect_of(part, y, h);
     if (part->to)
-        fill(part->from - part->first, y,
-             part->to - part->from + part->first, h, INVERTED);
+        fill(r.x, r.y, r.w, r.h, INVERTED);
+}
+
+/* A link, or what there is of it in one line, has ended. */
+static void tell_link(const struct marks *m, int link, struct part *part,
+                      int foot)
+{
+    struct rect r = rect_of(part, foot - part->above,
+                            part->above + part->below);
+    if (part->to && m->at_link)
+        m->at_link(link - 1, &r);
+    *part = (struct part){ 0 };
 }
 
 static void draw_line_of(const struct page *p, int i, const struct marks *m)
@@ -1222,8 +1239,8 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
     struct cursor c = line_start(l);
     struct run r = { 0, 0, 0, 0, 0 };
     struct piece got;
-    struct part selected = { 0 }, held = { 0 };
-    int end = end_of(p, i), foot = l->y + (int)l->above;
+    struct part selected = { 0 }, held = { 0 }, linked = { 0 };
+    int end = end_of(p, i), foot = l->y + (int)l->above, last = 0;
     /* Any number of spaces can go on outside of the window. */
     while (c.at < end && c.x < p->width) {
         const char *s = (const char *)contents_at(p, c.at);
@@ -1249,7 +1266,13 @@ static void draw_line_of(const struct page *p, int i, const struct marks *m)
             make_longer(&selected, &got, c.style);
         if (got.w && c.link && c.link == m->link + 1)
             make_longer(&held, &got, c.style);
+        if (link != last)
+            tell_link(m, last, &linked, foot);
+        if (got.w && link)
+            make_longer(&linked, &got, c.style);
+        last = link;
     }
+    tell_link(m, last, &linked, foot);
     /* The space between two lines isn't to be seen. */
     while (r.n && r.s[r.n - 1] == ' ')
         r.n--;
@@ -1263,11 +1286,38 @@ void html_draw(const struct page *p, int top, int bottom,
                const struct marks *m)
 {
     const struct lines *lines = lines_shown(p);
-    int i = max(line_with(p, -1, top - OVER), 0);
-    for (; i < lines->count && line_at(lines, i)->y < bottom + OVER; i++) {
+    /* What a line on another page has here isn't wanted. */
+    int over = on_paper ? 0 : OVER;
+    int i = max(line_with(p, -1, top - over), 0);
+    for (; i < lines->count && line_at(lines, i)->y < bottom + over; i++) {
         const struct line *l = line_at(lines, i);
         if (height_of(l) &&
             is_seen(0, l->y - OVER, p->width, height_of(l) + 2 * OVER))
             draw_line_of(p, i, m);
     }
+}
+
+/* ---- pages of paper ----------------------------------------------------- */
+
+int html_page_start(const struct page *p, int y)
+{
+    const struct lines *lines = lines_shown(p);
+    for (int i = max(line_with(p, -1, y), 0); i < lines->count; i++) {
+        const struct line *l = line_at(lines, i);
+        if (height_of(l) && l->y + height_of(l) > y)
+            return max(l->y, y);
+    }
+    return -1;
+}
+
+int html_page_end(const struct page *p, int start, int h)
+{
+    const struct lines *lines = lines_shown(p);
+    int i = max(line_with(p, -1, start), 0), end = start + h;
+    while (i < lines->count &&
+           line_at(lines, i)->y + height_of(line_at(lines, i)) <= end)
+        i++;
+    if (i == lines->count)
+        return html_height(p);
+    return line_at(lines, i)->y > start ? line_at(lines, i)->y : end;
 }
