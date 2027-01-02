@@ -121,7 +121,7 @@ run mcopy -s -n -i image@@1M '::*' new && [ -f new/bin/versions.md5 ] &&
     [ $(wc -c < image) -ge $((start + 512 * $(number image 458 4))) ] ||
     fail "$1 isn't OctoOS 1.0 or anything newer, or it is damaged."
 # The boot sector leaves a mark there whenever it starts.
-[ "$(sectors image 2047 1 | tr -d '\0' | wc -c)" -eq 0 ] ||
+[ $(sectors image 2047 1 | tr -d '\0' | wc -c) -eq 0 ] ||
     fail "$1 has been started already. The first name has to be that of the" \
          "new OctoOS as it came, and the second that of your disk."
 

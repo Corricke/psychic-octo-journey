@@ -17,9 +17,10 @@ UPDATED = "has the new OctoOS now, and your files are as they were.\n"
 OURS = b"Hello from the OctoOS filesystem!\n"       # hello.txt
 
 
-def update(new, disk, shell="sh", env=(), **options):
+def update(new, disk, shell="sh", env=(), script=ROOT / "update.sh",
+           **options):
     """(how it ended, what it said)"""
-    r = subprocess.run([shell, str(ROOT / "update.sh"), new, disk],
+    r = subprocess.run([shell, script, new, disk],
                        env={**os.environ, "QEMU": QEMU, **dict(env)},
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True, **options)
@@ -89,14 +90,14 @@ def test_shells_and_odd_names(image):
             there.mkdir()
             disk = there / name
             disk.write_bytes(before)
-            disk.chmod(0o640)
+            disk.chmod(0o666)
             (there / "link").symlink_to(name)
             # Seen from there, as somebody types it.
             code, said = update("../os.img", "link", shell, cwd=there)
             assert (code, said) == (0, "link " + UPDATED), said
             assert sorted(os.listdir(there)) == sorted([name, "link"])
             assert (there / "link").is_symlink()
-            assert disk.stat().st_mode & 0o777 == 0o640
+            assert disk.stat().st_mode & 0o777 == 0o666
             shutil.copy(disk, v.img)
             assert is_done(v, p), name
             # Once more, and nothing happens to it.
@@ -156,7 +157,9 @@ def test_a_larger_disk(image):
                        for name in os.listdir(everything))
         v.mtools("mcopy", "-s", *names, "::")
 
-        # The sizes are counted in the clusters of this disk.
+        # The sizes are counted in the clusters of this disk: in smaller ones
+        # it would be more.
+        p.put_new("/bin/greet.elf", bytes(5 * 4096 + 3000))
         old, new = ([-(-len(f("/bin/greet.elf")) // 4096),
                      -(-len(f("/README.md")) // 4096)]
                     for f in (v.disk_file, p.new_file))
@@ -212,17 +215,48 @@ def test_it_is_never_half_done(image):
         assert {"cp", "dd", "mcopy", "mdel"} < set(commands), commands
         Path(v.img).write_bytes(before)
         for at in range(1, len(commands) + 1):
-            for name in "KILL", "INT":
+            for name in "KILL", "INT" if at % 3 else "TERM":
                 code, done = run(at, name)
                 assert code != 0 and len(done) >= at, (at, name, code)
                 assert contents(v.img) == before, (at, name)
                 left = [n for n in os.listdir(v.dir)
                         if n.startswith("disk.img.")]
-                assert name == "KILL" or (code, left) == (130, []), \
-                    (at, code, left)
+                if name != "KILL":
+                    assert (code, left) == (130 if name == "INT" else 143,
+                                            []), (at, name, code, left)
                 for n in left:
                     shutil.rmtree(f"{v.dir}/{n}")
         assert run(0)[0] == 0 and is_done(v, p)
+
+
+def test_a_folder_that_has_to_grow(image):
+    """A new name in /bin may need a cluster of its own."""
+    with VM(image) as v:
+        v.poweroff()
+        p = Project(v)
+        p.put_new("/bin/new.elf", bytes(3000))
+        before, count = contents(v.img), 0
+        while re.search(rb"<\d+>$", v.mtools("mshowfat", "::bin").strip()):
+            count += 1
+            v.put(f"/bin/F{count}", b"")
+        # With one file less it is full, but hasn't grown yet.
+        Path(v.img).write_bytes(before)
+        for i in range(1, count):
+            v.put(f"/bin/F{i}", b"")
+        p.leave_free(v, 2 * 2048)
+        before = contents(v.img)
+        code, said = update(p.image, v.img)
+        assert code == 2 and "has 2 KB too little room" in said, said
+        assert contents(v.img) == before
+        v.mtools("mdel", "::BIG")
+        p.leave_free(v, 3 * 2048)
+        assert update(p.image, v.img) == (0, f"{v.img} {UPDATED}")
+        # (The last cluster has something now: see test_make.py.)
+        r = subprocess.run(["mtype", "-i", f"{v.img}@@{FAT_OFFSET}",
+                            "::bin/new.elf"], capture_output=True,
+                           env={**os.environ, "MTOOLS_SKIP_CHECK": "1"})
+        assert r.stdout == bytes(3000), r
+        assert v.fsck()[0], v.fsck()[1]
 
 
 def test_damaged_disks(image):
@@ -401,6 +435,16 @@ def test_when_the_computer_is_in_the_way(image):
                 tools.env
             stays(code, why, why == "is damaged", env=env)
             shutil.rmtree(tools.dir)
+
+        # mcopy has been seen to go round in circles, and only a limit ends it.
+        text = (ROOT / "update.sh").read_text()
+        assert "\nulimit -t 60 " in text
+        script = Path(p.dir, "update.sh")
+        script.write_text(text.replace("ulimit -t 60 ", "ulimit -t 1 "))
+        tools = Tools(v)
+        tools.add("mcopy", 'case "$1" in -D) while :; do :; done ;; esac\n'
+                  'exec $real "$@"\n')
+        stays(2, "is damaged", True, env=tools.env, script=script)
 
         assert update(p.image, v.img)[0] == 0 and is_done(v, p)
         assert b'<li><a href="/a">a</a>\n</ul>' in \
